@@ -127,7 +127,11 @@ erDiagram
   - `project_scope` (`TextField(blank=True)`)
   - `architecture_notes` (`TextField(blank=True)`)
   - `logo` (`CharField(max_length=1024, blank=True)`)
-* **Properties**: `seats_assigned`, `seats_remaining`, `storage_quota_bytes`, `logo_url`.
+  - `github_repo_url` (`URLField(max_length=500, blank=True)`) — Primary GitHub repository.
+  - `github_code_url` (`URLField(max_length=500, blank=True)`) — Code browse destination.
+  - `github_issues_url` (`URLField(max_length=500, blank=True)`) — Issues destination.
+  - `github_contributions_url` (`URLField(max_length=500, blank=True)`) — Contribution guide destination.
+* **Properties**: `seats_assigned`, `seats_remaining`, `storage_quota_bytes`, `logo_url`, `github_links`.
 
 ### 3.2 `workspaces.WorkspaceMembership`
 * **App**: `workspaces`
@@ -193,7 +197,7 @@ erDiagram
 
 ### 4.3 `tasks.Subtask` & `tasks.TaskActivity` & `tasks.TaskComment`
 * **Subtask**: `task`, `title`, `is_completed`, `order`.
-* **TaskActivity**: `task`, `actor`, `action`, `old_value`, `new_value`, `message`.
+* **TaskActivity**: `task`, `actor`, `action`, `old_value`, `new_value`, `message`. Action choices: `CREATED`, `STATUS_CHANGED`, `ASSIGNED`, `PRIORITY_CHANGED`, `UPDATED`, `COMMENTED`, `BUG_LINKED`, `BUG_UNLINKED`. Used to record granular audit entries across task attributes (title, description, status, priority, assignee, due date, sprint, estimated hours, tags) and subtask lifecycle events.
 * **TaskComment**: `task`, `author`, `comment_type` (`USER`/`SYSTEM`), `content`, `metadata`.
 
 ### 4.4 `tasks.CodeReviewRequest`

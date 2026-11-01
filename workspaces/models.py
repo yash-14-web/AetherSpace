@@ -129,6 +129,30 @@ class Workspace(models.Model):
         default='',
         help_text="Supabase storage URL, storage path, or external link for workspace logo"
     )
+    github_repo_url = models.URLField(
+        max_length=500,
+        blank=True,
+        default='',
+        help_text="Primary GitHub repository URL for this workspace"
+    )
+    github_code_url = models.URLField(
+        max_length=500,
+        blank=True,
+        default='',
+        help_text="GitHub code browse URL (optional, defaults to repo URL)"
+    )
+    github_issues_url = models.URLField(
+        max_length=500,
+        blank=True,
+        default='',
+        help_text="GitHub issues tracker URL (optional, defaults to repo/issues)"
+    )
+    github_contributions_url = models.URLField(
+        max_length=500,
+        blank=True,
+        default='',
+        help_text="GitHub contribution guidelines URL (optional, defaults to repo CONTRIBUTING.md)"
+    )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -201,6 +225,64 @@ class Workspace(models.Model):
             "Data persistence and storage isolation are securely separated by workspace boundaries, "
             "enforcing strict role-based access control across Administrators, Managers, and Contributors."
         )
+
+    @property
+    def github_links(self):
+        """
+        Returns validated GitHub repository links for this workspace.
+        Safely validates URLs using core.utils.is_safe_external_url and derives
+        missing sub-destinations from the primary repo URL when applicable.
+        """
+        from core.utils import is_safe_external_url
+
+        repo_url = (self.github_repo_url or '').strip()
+        code_url = (self.github_code_url or '').strip()
+        issues_url = (self.github_issues_url or '').strip()
+        contrib_url = (self.github_contributions_url or '').strip()
+
+        # Validate URLs
+        valid_repo = repo_url if (repo_url and is_safe_external_url(repo_url)) else ''
+        valid_code = code_url if (code_url and is_safe_external_url(code_url)) else ''
+        valid_issues = issues_url if (issues_url and is_safe_external_url(issues_url)) else ''
+        valid_contrib = contrib_url if (contrib_url and is_safe_external_url(contrib_url)) else ''
+
+        if not valid_repo and not valid_code and not valid_issues and not valid_contrib:
+            return {
+                'configured': False,
+                'repo_url': '',
+                'code_url': '',
+                'issues_url': '',
+                'contributions_url': '',
+                'repo_name': '',
+            }
+
+        # Auto-derive from valid_repo if individual endpoints were not explicitly set
+        clean_repo_base = valid_repo.rstrip('/')
+        if valid_repo and 'github.com' in valid_repo.lower():
+            if not valid_code:
+                valid_code = clean_repo_base
+            if not valid_issues:
+                valid_issues = f"{clean_repo_base}/issues"
+            if not valid_contrib:
+                valid_contrib = f"{clean_repo_base}/blob/main/CONTRIBUTING.md"
+
+        # Determine readable repo name (e.g. org/repo)
+        repo_name = ''
+        if valid_repo:
+            parts = [p for p in clean_repo_base.split('/') if p]
+            if len(parts) >= 2:
+                repo_name = f"{parts[-2]}/{parts[-1]}"
+            elif parts:
+                repo_name = parts[-1]
+
+        return {
+            'configured': True,
+            'repo_url': valid_repo,
+            'code_url': valid_code or valid_repo,
+            'issues_url': valid_issues,
+            'contributions_url': valid_contrib,
+            'repo_name': repo_name or 'GitHub Repository',
+        }
 
     @property
     def storage_quota_bytes(self):

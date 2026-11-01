@@ -4,6 +4,7 @@ from django.contrib.auth.decorators import login_required
 from django.contrib import messages
 from django.urls import reverse
 from django.http import JsonResponse, HttpResponseBadRequest
+from django.db import transaction
 from django.db.models import Q, Count
 from django.core.paginator import Paginator, EmptyPage, PageNotAnInteger
 from django.utils import timezone
@@ -32,6 +33,11 @@ from files.services import (
 )
 
 logger = logging.getLogger(__name__)
+
+from bugs.models import Bug, BugActivity, BugStatus, BugPriority, BugSeverity
+
+from .activity_categories import setup_activity_category_patch
+setup_activity_category_patch()
 
 
 @workspace_member_required
@@ -307,8 +313,12 @@ def task_create_view(request, slug):
             "Only Managers and Administrators can create tasks. You may request temporary access."
         )
 
+    assignee_user = None
     if request.method == 'POST':
         form = TaskForm(request.POST, workspace=workspace)
+        assignee_id = request.POST.get('assignee')
+        if assignee_id:
+            assignee_user = User.objects.filter(id=assignee_id).first()
         if form.is_valid():
             sprint_ref = form.cleaned_data.get('sprint_ref')
             sprint_name = form.cleaned_data.get('sprint') or (sprint_ref.name if sprint_ref else 'Backlog')
@@ -339,24 +349,30 @@ def task_create_view(request, slug):
 
             messages.success(request, f"Task #{task.task_code} was successfully created.")
             return redirect('tasks:task_detail', slug=workspace.slug, task_code=task.task_code)
+        else:
+            messages.error(request, "Failed to create task. Please correct the validation errors below.")
+            existing_subtasks_json = request.POST.get('subtasks_json', '[]') or '[]'
     else:
         initial_status = request.GET.get('status', TaskStatus.TODO)
         if initial_status not in dict(TaskStatus.choices):
             initial_status = TaskStatus.TODO
         form = TaskForm(workspace=workspace, initial={'status': initial_status})
+        existing_subtasks_json = '[]'
 
     context = {
         'workspace': workspace,
         'membership': membership,
+        'task': None,
         'form': form,
         'is_create': True,
-        'existing_subtasks_json': '[]',
+        'existing_subtasks_json': existing_subtasks_json,
+        'assignee_user': assignee_user,
     }
     return render(request, 'tasks/task_form.html', context)
 
 
 @workspace_member_required
-def task_detail_view(request, slug, task_code):
+def task_detail_view(request, slug, task_code, extra_context=None):
     """
     Detailed task view featuring metadata sidebar, description, status dropdown,
     subtasks list, and chronological TaskActivity audit timeline.
@@ -376,7 +392,65 @@ def task_detail_view(request, slug, task_code):
         task_code=clean_code
     )
 
-    activities = task.activities.select_related('actor').order_by('-created_at')
+    activities = list(task.activities.select_related('actor').order_by('-created_at'))
+    
+    # Pre-fetch membership map for activity actors for universal hover card
+    activity_actor_ids = {a.actor_id for a in activities if a.actor_id}
+    if activity_actor_ids:
+        activity_memberships = {
+            m.user_id: m for m in WorkspaceMembership.objects.filter(
+                workspace=workspace,
+                user_id__in=activity_actor_ids
+            ).select_related('user')
+        }
+        for a in activities:
+            if a.actor_id and a.actor_id in activity_memberships:
+                a.actor_member = activity_memberships[a.actor_id]
+                a.actor_role = a.actor_member.functional_role or a.actor_member.get_role_display()
+            else:
+                a.actor_member = None
+                a.actor_role = "Member"
+    else:
+        for a in activities:
+            a.actor_member = None
+            a.actor_role = "Member"
+
+    # Pre-calculate date groupings and time display for chronological activity stream
+    import datetime
+    now_local = timezone.localtime(timezone.now())
+    today_date = now_local.date()
+    yesterday_date = today_date - datetime.timedelta(days=1)
+    
+    prev_date_label = None
+    for a in activities:
+        local_dt = timezone.localtime(a.created_at)
+        act_date = local_dt.date()
+        if act_date == today_date:
+            date_label = "Today"
+        elif act_date == yesterday_date:
+            date_label = "Yesterday"
+        else:
+            date_label = local_dt.strftime("%b %d, %Y")
+        
+        a.date_group_label = date_label
+        a.show_date_header = (date_label != prev_date_label)
+        prev_date_label = date_label
+        a.time_display = local_dt.strftime("%I:%M %p")
+
+    # Activity category counts for filter bar
+    activity_counts = {
+        'all': len(activities),
+        'status': sum(1 for a in activities if a.event_category == 'status'),
+        'assignment': sum(1 for a in activities if a.event_category == 'assignment'),
+        'subtask': sum(1 for a in activities if a.event_category == 'subtask'),
+        'comment': sum(1 for a in activities if a.event_category == 'comment'),
+        'attachment': sum(1 for a in activities if a.event_category == 'attachment'),
+        'bug': sum(1 for a in activities if a.event_category == 'bug'),
+        'review': sum(1 for a in activities if a.event_category == 'review'),
+        'sprint': sum(1 for a in activities if a.event_category == 'sprint'),
+        'update': sum(1 for a in activities if a.event_category == 'update'),
+    }
+    activity_hidden_count = max(0, len(activities) - 8)
     
     # Comments & threaded discussions
     all_comments = list(task.comments.select_related('author', 'code_review', 'bug').order_by('created_at'))
@@ -402,10 +476,14 @@ def task_detail_view(request, slug, task_code):
             c.author_member = None
             c.author_role = "Member"
 
-    # Pre-calculate reaction state for current user on all comments
+    # Pre-calculate reaction state and display helpers for current user on all comments
     current_user_id_str = str(request.user.id)
+    sprint_display_fallback = getattr(task, 'sprint_display', 'Sprint 1')
     for c in all_comments:
         c.has_user_reacted = current_user_id_str in c.reactions_dict.get('thumbs_up', [])
+        c.event_sprint = (c.metadata.get('sprint') if isinstance(c.metadata, dict) else None) or sprint_display_fallback
+        c.is_deleted = bool(c.metadata.get('is_deleted', False)) if isinstance(c.metadata, dict) else False
+
 
     # Group into root comments and threaded replies (zero-migration)
     comments_by_id = {str(c.id): c for c in all_comments}
@@ -423,6 +501,16 @@ def task_detail_view(request, slug, task_code):
     comments_total_count = len(all_comments)
     comments_system_count = sum(1 for c in all_comments if c.is_system)
     comments_user_count = sum(1 for c in all_comments if not c.is_system)
+
+    # Group system events: keep the 2 most recent visible, older ones behind expand/collapse
+    root_system_events = [c for c in root_comments if c.is_system]
+    recent_system_ids = {c.id for c in root_system_events[-2:]}
+    for c in root_comments:
+        if c.is_system:
+            c.is_older_system = (c.id not in recent_system_ids)
+        else:
+            c.is_older_system = False
+    older_system_events_count = max(0, len(root_system_events) - 2)
 
     # Active workspace members for @mention dropdown helper
     active_workspace_members = list(
@@ -617,11 +705,14 @@ def task_detail_view(request, slug, task_code):
         'subtasks': subtasks,
         'attachments': attachments,
         'activities': activities,
+        'activity_counts': activity_counts,
+        'activity_hidden_count': activity_hidden_count,
         'comments': comments,
         'root_comments': root_comments,
         'comments_total_count': comments_total_count,
         'comments_system_count': comments_system_count,
         'comments_user_count': comments_user_count,
+        'older_system_events_count': older_system_events_count,
         'active_workspace_members': active_workspace_members,
         'comment_form': comment_form,
         'related_bugs': related_bugs,
@@ -648,6 +739,8 @@ def task_detail_view(request, slug, task_code):
         'cr_approved_count': cr_approved_count,
         'cr_changes_requested_count': cr_changes_requested_count,
     }
+    if extra_context:
+        context.update(extra_context)
     return render(request, 'tasks/task_detail.html', context)
 
 
@@ -668,10 +761,16 @@ def task_edit_view(request, slug, task_code):
         task_code=clean_code
     )
 
+    assignee_user = task.assignee
+    existing_subtasks_json = '[]'
     if request.method == 'POST':
         form = TaskForm(request.POST, instance=task, workspace=workspace)
+        assignee_id = request.POST.get('assignee')
+        if assignee_id:
+            assignee_user = User.objects.filter(id=assignee_id).first()
         if not form.is_valid():
             messages.error(request, "Failed to update task. Please correct the validation errors below.")
+            existing_subtasks_json = request.POST.get('subtasks_json', '[]') or '[]'
         else:
             try:
                 from django.db import transaction
@@ -727,14 +826,15 @@ def task_edit_view(request, slug, task_code):
             except Exception as e:
                 logger.exception("Failed to update task %s: %s", getattr(task, 'id', None), e)
                 messages.error(request, "Failed to update task. An unexpected error occurred.")
+                existing_subtasks_json = request.POST.get('subtasks_json', '[]') or '[]'
     else:
         form = TaskForm(instance=task, workspace=workspace)
-
-    import json
-    existing_subtasks = [
-        {'id': str(st.id), 'title': st.title, 'is_completed': st.is_completed, 'order': st.order}
-        for st in task.subtasks.all()
-    ]
+        import json
+        existing_subtasks = [
+            {'id': str(st.id), 'title': st.title, 'is_completed': st.is_completed, 'order': st.order}
+            for st in task.subtasks.all()
+        ]
+        existing_subtasks_json = json.dumps(existing_subtasks)
 
     context = {
         'workspace': workspace,
@@ -742,7 +842,8 @@ def task_edit_view(request, slug, task_code):
         'task': task,
         'form': form,
         'is_create': False,
-        'existing_subtasks_json': json.dumps(existing_subtasks),
+        'existing_subtasks_json': existing_subtasks_json,
+        'assignee_user': assignee_user,
     }
     return render(request, 'tasks/task_form.html', context)
 
@@ -753,6 +854,7 @@ def code_review_create_view(request, slug, task_code):
     Creates a new CodeReviewRequest linked to a Task.
     Populates Task ID/Title, verifies workspace ownership and membership,
     validates GitHub PR URL, and generates a TaskActivity record.
+    Preserves entered values and displays field errors on failure.
     """
     workspace = request.workspace
     membership = request.membership
@@ -785,6 +887,20 @@ def code_review_create_view(request, slug, task_code):
         else:
             first_err = next(iter(form.errors.values()))[0] if form.errors else "Please check form fields."
             messages.error(request, f"Failed to create code review: {first_err}")
+            
+            reviewer_user = None
+            if form.data.get('reviewer'):
+                reviewer_user = User.objects.filter(id=form.data.get('reviewer')).first()
+            return task_detail_view(
+                request,
+                slug=workspace.slug,
+                task_code=task.task_code,
+                extra_context={
+                    'code_review_form': form,
+                    'cr_reviewer_user': reviewer_user,
+                    'show_cr_modal_initial': True,
+                }
+            )
 
     return redirect(f"{reverse('tasks:task_detail', kwargs={'slug': workspace.slug, 'task_code': task.task_code})}?tab=code_reviews")
 
@@ -1292,19 +1408,67 @@ def task_status_update_view(request, slug, task_code):
         try:
             old_sprint_display = task.sprint_display
             old_status = task.status
-            task.sprint_ref = None
-            task.sprint = 'Backlog'
-            task.save(update_fields=['sprint_ref', 'sprint', 'updated_at'])
-            if task.status != TaskStatus.TODO:
-                change_task_status(task, request.user, TaskStatus.TODO)
-            TaskActivity.objects.create(
-                task=task,
-                actor=request.user,
-                action=TaskActivity.Action.STATUS_CHANGED,
-                old_value=old_sprint_display if old_sprint_display != 'Backlog' else old_status,
-                new_value='Backlog',
-                message="Moved task to Backlog."
-            )
+            old_status_display = task.get_status_display()
+            is_already_backlog = (old_sprint_display == 'Backlog' and task.status == TaskStatus.TODO)
+
+            if not is_already_backlog:
+                from django.db import transaction
+                with transaction.atomic():
+                    task.sprint_ref = None
+                    task.sprint = 'Backlog'
+                    task.status = TaskStatus.TODO
+                    task.save(update_fields=['sprint_ref', 'sprint', 'status', 'updated_at'])
+
+                    actor_name = (request.user.full_name or request.user.username or request.user.email) if request.user else "System"
+
+                    # 1. Auditable Activity Record
+                    TaskActivity.objects.create(
+                        task=task,
+                        actor=request.user,
+                        action=TaskActivity.Action.STATUS_CHANGED,
+                        old_value=old_sprint_display if old_sprint_display != 'Backlog' else old_status_display,
+                        new_value='Backlog',
+                        message="Moved task to Backlog."
+                    )
+
+                    # 2. System-generated Comment in Comments tab
+                    TaskComment.objects.create(
+                        task=task,
+                        author=request.user,
+                        comment_type=TaskComment.CommentType.SYSTEM,
+                        system_event_type=getattr(TaskComment.SystemEventType, 'TASK_STATUS_CHANGED', 'TASK_STATUS_CHANGED'),
+                        content=f"{actor_name} moved the task to Backlog.",
+                        metadata={
+                            'task_code': task.task_code,
+                            'title': task.title,
+                            'old_status': old_status_display,
+                            'new_status': 'Backlog',
+                            'old_sprint': old_sprint_display,
+                            'new_sprint': 'Backlog',
+                            'actor': actor_name,
+                            'changed_by': actor_name,
+                            'actor_id': str(request.user.id) if request.user else None,
+                        }
+                    )
+
+                    # Notify reporter of status update
+                    try:
+                        from notifications.services import create_notification
+                        from notifications.models import NotificationCategory, NotificationType
+                        if task.reporter and request.user and task.reporter.id != request.user.id:
+                            create_notification(
+                                recipient=task.reporter,
+                                category=NotificationCategory.TASK,
+                                notification_type=NotificationType.TASK_STATUS_CHANGED,
+                                title=f"Task #{task.task_code} Status: Backlog",
+                                body=f"Task '{task.title}' was moved to Backlog by {actor_name}",
+                                workspace=task.workspace,
+                                actor=request.user,
+                                action_url=task.get_absolute_url()
+                            )
+                    except Exception:
+                        pass
+
             messages.success(request, f"Task #{task.task_code} moved to Backlog.")
             if is_ajax:
                 return JsonResponse({
@@ -1341,14 +1505,33 @@ def task_status_update_view(request, slug, task_code):
         if task.status != TaskStatus.TODO:
             change_task_status(task, request.user, TaskStatus.TODO)
         else:
-            TaskActivity.objects.create(
-                task=task,
-                actor=request.user,
-                action=TaskActivity.Action.STATUS_CHANGED,
-                old_value='Backlog',
-                new_value=TaskStatus.TODO,
-                message=f"Moved task to To Do ({task.sprint_display})."
-            )
+            actor_name = (request.user.full_name or request.user.username or request.user.email) if request.user else "System"
+            from django.db import transaction
+            with transaction.atomic():
+                TaskActivity.objects.create(
+                    task=task,
+                    actor=request.user,
+                    action=TaskActivity.Action.STATUS_CHANGED,
+                    old_value='Backlog',
+                    new_value=TaskStatus.TODO,
+                    message=f"Moved task to To Do ({task.sprint_display})."
+                )
+                TaskComment.objects.create(
+                    task=task,
+                    author=request.user,
+                    comment_type=TaskComment.CommentType.SYSTEM,
+                    system_event_type=getattr(TaskComment.SystemEventType, 'TASK_STATUS_CHANGED', 'TASK_STATUS_CHANGED'),
+                    content=f"{actor_name} changed the task status from Backlog to To Do.",
+                    metadata={
+                        'task_code': task.task_code,
+                        'title': task.title,
+                        'old_status': 'Backlog',
+                        'new_status': 'To Do',
+                        'actor': actor_name,
+                        'changed_by': actor_name,
+                        'actor_id': str(request.user.id) if request.user else None,
+                    }
+                )
         messages.success(request, f"Task #{task.task_code} moved to To Do.")
         if is_ajax:
             return JsonResponse({
@@ -1580,7 +1763,8 @@ def task_comment_add_view(request, slug, task_code):
     if parent_id:
         try:
             parent_comment = TaskComment.objects.filter(id=parent_id, task=task, task__workspace=workspace).first()
-            if parent_comment and not parent_comment.is_system:
+            is_parent_deleted = bool(parent_comment.metadata.get('is_deleted', False)) if parent_comment and isinstance(parent_comment.metadata, dict) else False
+            if parent_comment and not parent_comment.is_system and not is_parent_deleted:
                 comment_metadata['parent_id'] = str(parent_comment.id)
             else:
                 if request.headers.get('x-requested-with') == 'XMLHttpRequest' or 'application/json' in request.headers.get('accept', ''):
@@ -1594,29 +1778,30 @@ def task_comment_add_view(request, slug, task_code):
             return redirect(f"{reverse('tasks:task_detail', kwargs={'slug': slug, 'task_code': task.task_code})}?tab=comments")
 
     if content:
-        comment = TaskComment.objects.create(
-            task=task,
-            author=request.user,
-            comment_type=TaskComment.CommentType.USER,
-            code_review=code_review,
-            content=content,
-            metadata=comment_metadata
-        )
-        snippet = content[:60] + ('...' if len(content) > 60 else '')
-        if parent_comment:
-            parent_author = parent_comment.author.full_name if parent_comment.author else "team member"
-            activity_msg = f'Replied to {parent_author}: "{snippet}"'
-        elif code_review:
-            activity_msg = f'Added reviewer feedback on {code_review.review_code}: "{snippet}"'
-        else:
-            activity_msg = f'Added a comment: "{snippet}"'
+        with transaction.atomic():
+            comment = TaskComment.objects.create(
+                task=task,
+                author=request.user,
+                comment_type=TaskComment.CommentType.USER,
+                code_review=code_review,
+                content=content,
+                metadata=comment_metadata
+            )
+            snippet = content[:60] + ('...' if len(content) > 60 else '')
+            if parent_comment:
+                parent_author = parent_comment.author.full_name if parent_comment.author else "team member"
+                activity_msg = f'Replied to {parent_author}: "{snippet}"'
+            elif code_review:
+                activity_msg = f'Added reviewer feedback on {code_review.review_code}: "{snippet}"'
+            else:
+                activity_msg = f'Added a comment: "{snippet}"'
 
-        TaskActivity.objects.create(
-            task=task,
-            actor=request.user,
-            action=TaskActivity.Action.COMMENTED,
-            message=activity_msg
-        )
+            TaskActivity.objects.create(
+                task=task,
+                actor=request.user,
+                action=TaskActivity.Action.COMMENTED,
+                message=activity_msg
+            )
 
         # Scan for mentions and notify (ReDoS-hardened deterministic parser)
         from accounts.models import User
@@ -1661,8 +1846,8 @@ def task_comment_add_view(request, slug, task_code):
                         actor=request.user,
                         action_url=f"/tasks/w/{workspace.slug}/{task.task_code}/?tab=comments"
                     )
-                except Exception:
-                    pass
+                except Exception as notif_err:
+                    logger.warning("Failed to create mention notification for user %s on task %s: %s", getattr(u, 'id', None), task.task_code, notif_err)
 
                 try:
                     send_mention_email(
@@ -1673,8 +1858,8 @@ def task_comment_add_view(request, slug, task_code):
                         snippet=snippet,
                         action_url=f"/tasks/w/{workspace.slug}/{task.task_code}/?tab=comments"
                     )
-                except Exception:
-                    pass
+                except Exception as email_err:
+                    logger.warning("Failed to send mention email for user %s on task %s: %s", getattr(u, 'id', None), task.task_code, email_err)
 
         # Notify parent comment author if not mentioned already and not the actor
         if parent_comment and parent_comment.author and parent_comment.author != request.user and parent_comment.author not in mentioned_users:
@@ -1689,8 +1874,8 @@ def task_comment_add_view(request, slug, task_code):
                     actor=request.user,
                     action_url=f"/tasks/w/{workspace.slug}/{task.task_code}/?tab=comments"
                 )
-            except Exception:
-                pass
+            except Exception as reply_notif_err:
+                logger.warning("Failed to create reply notification for parent author %s on task %s: %s", getattr(parent_comment.author, 'id', None), task.task_code, reply_notif_err)
 
         if request.headers.get('x-requested-with') == 'XMLHttpRequest' or 'application/json' in request.headers.get('accept', ''):
             return JsonResponse({
@@ -1715,6 +1900,7 @@ def task_comment_edit_view(request, slug, task_code, comment_id):
     Edit a normal user comment.
     System-generated comments cannot be edited by normal users.
     Only the comment author or workspace Admin/Manager can edit.
+    Records edit history in comment.metadata['edit_history'] and logs TaskActivity.
     """
     workspace = request.workspace
     membership = request.membership
@@ -1727,6 +1913,10 @@ def task_comment_edit_view(request, slug, task_code, comment_id):
         from django.core.exceptions import PermissionDenied
         raise PermissionDenied("System-generated comments cannot be edited.")
 
+    if bool(comment.metadata.get('is_deleted', False)) if isinstance(comment.metadata, dict) else False:
+        from django.core.exceptions import PermissionDenied
+        raise PermissionDenied("Deleted comments cannot be edited.")
+
     if request.user != comment.author and not membership.can_manage_content:
         from django.core.exceptions import PermissionDenied
         raise PermissionDenied("You do not have permission to edit this comment.")
@@ -1737,12 +1927,48 @@ def task_comment_edit_view(request, slug, task_code, comment_id):
             if request.headers.get('x-requested-with') == 'XMLHttpRequest' or 'application/json' in request.headers.get('accept', ''):
                 return JsonResponse({'status': 'error', 'message': 'Comment content cannot be empty.'}, status=400)
             messages.error(request, "Comment content cannot be empty.")
+        elif content == comment.content:
+            # Unchanged content: skip activity logging and redundant update
+            if request.headers.get('x-requested-with') == 'XMLHttpRequest' or 'application/json' in request.headers.get('accept', ''):
+                return JsonResponse({'status': 'success', 'content': comment.content})
+            messages.info(request, "No changes were made to the comment.")
         else:
-            comment.content = content
-            meta = dict(comment.metadata or {})
-            meta['is_edited'] = True
-            comment.metadata = meta
-            comment.save(update_fields=['content', 'metadata', 'updated_at'])
+            old_content = comment.content
+            old_snippet = (old_content[:60] + '...') if len(old_content) > 60 else old_content
+            new_snippet = (content[:60] + '...') if len(content) > 60 else content
+
+            with transaction.atomic():
+                comment.content = content
+                meta = dict(comment.metadata or {})
+                meta['is_edited'] = True
+
+                # Record versioned edit history in metadata
+                edit_history = list(meta.get('edit_history', []))
+                edit_history.append({
+                    'previous_content': old_content,
+                    'edited_at': timezone.now().isoformat(),
+                    'edited_by': str(request.user.id),
+                    'editor_name': request.user.full_name or request.user.username,
+                })
+                meta['edit_history'] = edit_history
+                comment.metadata = meta
+                comment.save(update_fields=['content', 'metadata', 'updated_at'])
+
+                author_name = comment.author.full_name or comment.author.username if comment.author else "team member"
+                if request.user == comment.author:
+                    activity_msg = f'Edited comment: "{new_snippet}"'
+                else:
+                    activity_msg = f'Edited {author_name}\'s comment: "{new_snippet}"'
+
+                TaskActivity.objects.create(
+                    task=task,
+                    actor=request.user,
+                    action=TaskActivity.Action.COMMENTED,
+                    old_value=old_snippet,
+                    new_value=new_snippet,
+                    message=activity_msg
+                )
+
             if request.headers.get('x-requested-with') == 'XMLHttpRequest' or 'application/json' in request.headers.get('accept', ''):
                 return JsonResponse({'status': 'success', 'content': comment.content})
             messages.success(request, "Comment updated successfully.")
@@ -1753,9 +1979,11 @@ def task_comment_edit_view(request, slug, task_code, comment_id):
 @workspace_member_required
 def task_comment_delete_view(request, slug, task_code, comment_id):
     """
-    Delete a comment.
-    System-generated comments cannot be deleted by normal users.
-    Allowed only for the comment author or workspace Admin/Manager.
+    Delete a comment with thread integrity protection:
+    If comment has replies, soft-tombstone it so replies remain in place.
+    If comment has no replies, hard-delete it.
+    In both cases, record a TaskActivity audit log.
+    System comments cannot be deleted.
     """
     workspace = request.workspace
     membership = request.membership
@@ -1768,14 +1996,57 @@ def task_comment_delete_view(request, slug, task_code, comment_id):
         from django.core.exceptions import PermissionDenied
         raise PermissionDenied("System-generated comments cannot be deleted.")
 
+    if bool(comment.metadata.get('is_deleted', False)) if isinstance(comment.metadata, dict) else False:
+        from django.core.exceptions import PermissionDenied
+        raise PermissionDenied("Comment is already deleted.")
+
     if request.user != comment.author and not membership.can_manage_content:
         from django.core.exceptions import PermissionDenied
         raise PermissionDenied("You do not have permission to delete this comment.")
 
     if request.method == 'POST':
-        comment.delete()
+        author_name = comment.author.full_name or comment.author.username if comment.author else "team member"
+        snippet = (comment.content[:60] + '...') if len(comment.content) > 60 else comment.content
+
+        # Check if any replies point to this comment
+        comment_id_str = str(comment.id)
+        has_replies = any(
+            isinstance(c.metadata, dict) and c.metadata.get('parent_id') == comment_id_str
+            for c in task.comments.all()
+        )
+
+        with transaction.atomic():
+            if has_replies:
+                # Soft-tombstone to preserve thread hierarchy
+                meta = dict(comment.metadata or {})
+                meta['is_deleted'] = True
+                meta['deleted_at'] = timezone.now().isoformat()
+                meta['deleted_by'] = str(request.user.id)
+                meta['deleted_by_name'] = request.user.full_name or request.user.username
+                comment.metadata = meta
+                comment.content = "[This comment has been deleted]"
+                comment.save(update_fields=['content', 'metadata', 'updated_at'])
+            else:
+                # Leaf comment with no replies: safe to hard-delete
+                comment.delete()
+
+            # Record auditable deletion activity
+            if request.user == comment.author:
+                activity_msg = f'Deleted comment: "{snippet}"'
+            else:
+                activity_msg = f'Deleted {author_name}\'s comment: "{snippet}"'
+
+            TaskActivity.objects.create(
+                task=task,
+                actor=request.user,
+                action=TaskActivity.Action.COMMENTED,
+                old_value=author_name,
+                new_value="[Deleted]",
+                message=activity_msg
+            )
+
         if request.headers.get('x-requested-with') == 'XMLHttpRequest' or 'application/json' in request.headers.get('accept', ''):
-            return JsonResponse({'status': 'success', 'message': 'Comment removed.'})
+            return JsonResponse({'status': 'success', 'message': 'Comment removed.', 'is_tombstoned': has_replies})
         messages.success(request, "Comment removed.")
 
     return redirect(f"{reverse('tasks:task_detail', kwargs={'slug': slug, 'task_code': task.task_code})}?tab=comments")
@@ -1798,6 +2069,10 @@ def task_comment_react_view(request, slug, task_code, comment_id):
     if comment.is_system:
         from django.core.exceptions import PermissionDenied
         raise PermissionDenied("System-generated events cannot be reacted to.")
+
+    if bool(comment.metadata.get('is_deleted', False)) if isinstance(comment.metadata, dict) else False:
+        from django.core.exceptions import PermissionDenied
+        raise PermissionDenied("Deleted comments cannot be reacted to.")
 
     reaction_type = request.POST.get('reaction', 'thumbs_up')
     meta = dict(comment.metadata or {})
@@ -1846,10 +2121,28 @@ def task_bug_attach_view(request, slug, task_code):
         if bug_id:
             bug = Bug.objects.filter(workspace=workspace, id=bug_id).first()
         elif bug_code:
-            bug = Bug.objects.filter(workspace=workspace, bug_code=bug_code.strip()).first()
+            code_str = bug_code.strip()
+            if ' — ' in code_str:
+                code_str = code_str.split(' — ')[0].strip()
+            elif ' - ' in code_str:
+                code_str = code_str.split(' - ')[0].strip()
+
+            normalized_code = code_str.upper()
+            if not normalized_code.startswith('B-') and normalized_code.isdigit():
+                normalized_code = f"B-{normalized_code}"
+
+            from django.db.models import Q
+            bug = Bug.objects.filter(
+                workspace=workspace
+            ).filter(
+                Q(bug_code__iexact=code_str) | 
+                Q(bug_code__iexact=normalized_code)
+            ).first()
 
         if not bug:
             messages.error(request, "Bug not found or does not belong to this workspace.")
+        elif bug.linked_task_id == task.id:
+            messages.info(request, f"Bug {bug.bug_code} is already linked to this task.")
         else:
             try:
                 attach_bug_to_task(task=task, bug=bug, actor=request.user)
@@ -2029,17 +2322,20 @@ def subtask_update_view(request, slug, task_code, subtask_id):
         messages.error(request, "Subtask title cannot be empty.")
         return redirect(f"{reverse('tasks:task_detail', kwargs={'slug': slug, 'task_code': task.task_code})}?tab=subtasks")
 
-    st.title = title
-    st.save(update_fields=['title', 'updated_at'])
+    old_title = st.title
+    if title != old_title:
+        st.title = title
+        st.save(update_fields=['title', 'updated_at'])
 
-    if request.user:
-        TaskActivity.objects.create(
-            task=task,
-            actor=request.user,
-            action=TaskActivity.Action.UPDATED,
-            new_value=title,
-            message=f"Updated subtask: '{title}'"
-        )
+        if request.user:
+            TaskActivity.objects.create(
+                task=task,
+                actor=request.user,
+                action=TaskActivity.Action.UPDATED,
+                old_value=old_title,
+                new_value=title,
+                message=f"Updated subtask: '{title}'"
+            )
 
     if request.headers.get('x-requested-with') == 'XMLHttpRequest' or request.content_type == 'application/json':
         return JsonResponse({
@@ -2209,9 +2505,12 @@ def task_attachment_delete_view(request, slug, task_code, attachment_id):
 def sprint_planning_view(request, slug):
     """
     Agile Sprint Planning Command Center.
-    Visualizes the Active Sprint, Planned Sprints, and Product Backlog.
-    Supports drag/move between sprints, quick task creation, and sprint lifecycle controls.
+    Visualizes the Split View (Product Backlog on Left, Selected Sprint on Right).
+    Implements Option A truthful effort metrics and Option B bug backlog integration.
     """
+    import json
+    from bugs.models import Bug, BugStatus, BugPriority
+
     workspace = request.workspace
     membership = request.membership
 
@@ -2235,84 +2534,216 @@ def sprint_planning_view(request, slug):
             created_by=request.user
         )
 
+    all_sprints = Sprint.objects.filter(workspace=workspace).order_by('-created_at')
+
     # Active Sprint
-    active_sprint = Sprint.objects.filter(
-        workspace=workspace,
+    active_sprint = all_sprints.filter(
         status=SprintStatus.ACTIVE
     ).prefetch_related('tasks__assignee').first()
 
     # Planned Sprints
-    planned_sprints = Sprint.objects.filter(
-        workspace=workspace,
+    planned_sprints = all_sprints.filter(
         status=SprintStatus.PLANNING
     ).prefetch_related('tasks__assignee').order_by('created_at')
 
     # Completed Sprints
-    completed_sprints = Sprint.objects.filter(
-        workspace=workspace,
+    completed_sprints = all_sprints.filter(
         status=SprintStatus.COMPLETED
     ).order_by('-updated_at')[:5]
+
+    # Cancelled Sprints
+    cancelled_sprints = all_sprints.filter(
+        status=SprintStatus.CANCELLED
+    ).order_by('-updated_at')[:5]
+
+    # Selected Sprint Resolution (via ?sprint=<uuid> or defaulting to active -> first planned -> first available)
+    selected_sprint_id = request.GET.get('sprint', '').strip()
+    selected_sprint = None
+    if selected_sprint_id:
+        selected_sprint = all_sprints.filter(id=selected_sprint_id).prefetch_related('tasks__assignee').first()
+    if not selected_sprint:
+        selected_sprint = active_sprint or planned_sprints.first() or all_sprints.first()
 
     # Filters
     q = request.GET.get('q', '').strip()
     assignee_filter = request.GET.get('assignee', '').strip()
     priority_filter = request.GET.get('priority', '').strip()
+    type_filter = request.GET.get('type', 'all').strip().lower()
 
-    # Backlog Tasks: tasks without an active or planned sprint
+    # 1. Backlog Tasks: tasks without an active or planned sprint
     # Or tasks explicitly marked with sprint='Backlog'
-    backlog_qs = Task.objects.filter(
+    # Rule: strictly exclude DONE tasks
+    backlog_tasks_qs = Task.objects.filter(
         workspace=workspace
-    ).filter(
-        Q(sprint_ref__isnull=True) | Q(sprint__iexact='backlog') | Q(sprint_ref__status=SprintStatus.COMPLETED)
+    ).exclude(
+        sprint_ref__status__in=[SprintStatus.ACTIVE, SprintStatus.PLANNING]
     ).exclude(
         status=TaskStatus.DONE
     ).select_related('assignee')
 
     if q:
-        clean_code = q.lstrip('#')
-        backlog_qs = backlog_qs.filter(
-            Q(task_code__icontains=clean_code) |
-            Q(title__icontains=q)
+        clean_task_code = q.lstrip('#').replace('T-', '').replace('t-', '').replace('TASK-', '').replace('task-', '').strip()
+        backlog_tasks_qs = backlog_tasks_qs.filter(
+            Q(task_code__icontains=clean_task_code) |
+            Q(task_code__icontains=q.lstrip('#').strip()) |
+            Q(title__icontains=q) |
+            Q(description__icontains=q)
         )
 
     if assignee_filter:
         if assignee_filter == 'me':
-            backlog_qs = backlog_qs.filter(assignee=request.user)
+            backlog_tasks_qs = backlog_tasks_qs.filter(assignee=request.user)
+        elif assignee_filter == 'unassigned':
+            backlog_tasks_qs = backlog_tasks_qs.filter(assignee__isnull=True)
         else:
-            backlog_qs = backlog_qs.filter(assignee_id=assignee_filter)
+            backlog_tasks_qs = backlog_tasks_qs.filter(assignee_id=assignee_filter)
 
     if priority_filter and priority_filter in dict(TaskPriority.choices):
-        backlog_qs = backlog_qs.filter(priority=priority_filter)
+        backlog_tasks_qs = backlog_tasks_qs.filter(priority=priority_filter)
 
-    backlog_tasks = list(backlog_qs)
+    # 2. Backlog Bugs: Approved Option B
+    # Eligible if sprint == 'Backlog', blank, or null. Never infer backlog from 'Sprint 01'. Exclude CLOSED/RESOLVED.
+    backlog_bugs_qs = Bug.objects.filter(
+        workspace=workspace
+    ).filter(
+        Q(sprint__iexact='backlog') | Q(sprint='') | Q(sprint__isnull=True)
+    ).exclude(
+        status__in=[BugStatus.CLOSED, BugStatus.RESOLVED]
+    ).select_related('assignee')
 
-    # Team members for assignment filters and inline task creation
+    if q:
+        clean_bug_code = q.lstrip('#').replace('B-', '').replace('b-', '').replace('BUG-', '').replace('bug-', '').strip()
+        backlog_bugs_qs = backlog_bugs_qs.filter(
+            Q(bug_code__icontains=clean_bug_code) |
+            Q(bug_code__icontains=q.lstrip('#').strip()) |
+            Q(title__icontains=q) |
+            Q(description__icontains=q)
+        )
+
+    if assignee_filter:
+        if assignee_filter == 'me':
+            backlog_bugs_qs = backlog_bugs_qs.filter(assignee=request.user)
+        elif assignee_filter == 'unassigned':
+            backlog_bugs_qs = backlog_bugs_qs.filter(assignee__isnull=True)
+        else:
+            backlog_bugs_qs = backlog_bugs_qs.filter(assignee_id=assignee_filter)
+
+    if priority_filter and priority_filter in dict(BugPriority.choices):
+        backlog_bugs_qs = backlog_bugs_qs.filter(priority=priority_filter)
+
+    backlog_tasks = list(backlog_tasks_qs.order_by('-priority', 'created_at'))
+    backlog_bugs = list(backlog_bugs_qs.order_by('-priority', 'created_at'))
+
+    # 3. Selected Sprint Committed Items
+    sprint_tasks = []
+    sprint_bugs = []
+    if selected_sprint:
+        sprint_tasks = list(
+            Task.objects.filter(workspace=workspace, sprint_ref=selected_sprint)
+            .select_related('assignee')
+            .order_by('status', '-priority', 'created_at')
+        )
+        sprint_bugs = list(
+            Bug.objects.filter(workspace=workspace, sprint=selected_sprint.name)
+            .select_related('assignee')
+            .order_by('status', '-priority', 'created_at')
+        )
+
+    # 4. Approved Option A: Truthful Effort Summaries
+    committed_hours = sum(t.estimated_hours for t in sprint_tasks if t.estimated_hours is not None)
+    completed_hours = sum(t.estimated_hours for t in sprint_tasks if t.status == TaskStatus.DONE and t.estimated_hours is not None)
+    remaining_hours = sum(t.estimated_hours for t in sprint_tasks if t.status != TaskStatus.DONE and t.estimated_hours is not None)
+    unestimated_task_count = sum(1 for t in sprint_tasks if t.estimated_hours is None)
+    completed_task_count = sum(1 for t in sprint_tasks if t.status == TaskStatus.DONE)
+    total_task_count = len(sprint_tasks)
+    total_bug_count = len(sprint_bugs)
+    total_sprint_items = total_task_count + total_bug_count
+
+    def get_user_initials(user):
+        if not user:
+            return ""
+        if user.full_name and user.full_name.strip():
+            parts = user.full_name.strip().split()
+            if len(parts) >= 2:
+                return (parts[0][0] + parts[1][0]).upper()
+            return parts[0][:2].upper()
+        if user.first_name and user.last_name:
+            return (user.first_name[0] + user.last_name[0]).upper()
+        if user.first_name:
+            return user.first_name[:2].upper()
+        if user.username and '@' not in user.username:
+            return user.username[:2].upper()
+        if user.email:
+            return user.email.split('@')[0][:2].upper()
+        return "U"
+
+    # Attach initials to all tasks and bugs for reliable rendering without "??"
+    for t in backlog_tasks:
+        t.assignee_initials = get_user_initials(t.assignee) if t.assignee else ""
+    for t in sprint_tasks:
+        t.assignee_initials = get_user_initials(t.assignee) if t.assignee else ""
+    for b in backlog_bugs:
+        b.assignee_initials = get_user_initials(b.assignee) if b.assignee else ""
+    for b in sprint_bugs:
+        b.assignee_initials = get_user_initials(b.assignee) if b.assignee else ""
+
+    # 5. Members and Profiles JSON for Non-Clipping People Hover Card
     active_members = WorkspaceMembership.objects.filter(
         workspace=workspace,
         status=MembershipStatus.ACTIVE
     ).select_related('user')
 
-    # Workspace sprint velocity (completed tasks in completed sprints)
+    members_profile_data = {}
+    for m in active_members:
+        u = m.user
+        system_role = 'ADMIN' if m.is_admin else ('MANAGER' if m.is_manager else 'CONTRIBUTOR')
+        tagging_role = m.role_tag or m.functional_role or ''
+        designation = getattr(u, 'headline', '') or m.functional_role or ''
+        availability_status = getattr(u, 'availability_status', 'available') or 'available'
+        members_profile_data[str(u.id)] = {
+            'id': str(u.id),
+            'fullName': u.get_full_name() or u.email,
+            'email': u.email,
+            'initials': get_user_initials(u),
+            'systemRole': system_role,
+            'taggingRole': tagging_role,
+            'designation': designation,
+            'status': availability_status,
+            'avatar': getattr(u, 'avatar', '') or '',
+        }
+
+    # Register any assignees on sprint/backlog items that might not be in active_members
+    for item in (sprint_tasks + backlog_tasks + sprint_bugs + backlog_bugs):
+        u = getattr(item, 'assignee', None)
+        if u and str(u.id) not in members_profile_data:
+            members_profile_data[str(u.id)] = {
+                'id': str(u.id),
+                'fullName': u.get_full_name() or u.email,
+                'email': u.email,
+                'initials': get_user_initials(u),
+                'systemRole': getattr(u, 'role', 'CONTRIBUTOR'),
+                'taggingRole': '',
+                'designation': getattr(u, 'headline', '') or '',
+                'status': getattr(u, 'availability_status', 'available') or 'available',
+                'avatar': getattr(u, 'avatar', '') or '',
+            }
+
+    # Velocity count
     velocity_count = Task.objects.filter(
         workspace=workspace,
         sprint_ref__status=SprintStatus.COMPLETED,
         status=TaskStatus.DONE
     ).count()
 
-    # Sprint counts across all statuses for summary metrics (Real Database Aggregation)
-    all_sprints = Sprint.objects.filter(workspace=workspace)
     sprint_counts = {
-        'planned': all_sprints.filter(status=SprintStatus.PLANNING).count(),
-        'active': all_sprints.filter(status=SprintStatus.ACTIVE).count(),
-        'completed': all_sprints.filter(status=SprintStatus.COMPLETED).count(),
-        'cancelled': all_sprints.filter(status=SprintStatus.CANCELLED).count(),
+        'planned': planned_sprints.count(),
+        'active': 1 if active_sprint else 0,
+        'completed': completed_sprints.count(),
+        'cancelled': cancelled_sprints.count(),
         'total': all_sprints.count(),
     }
 
-    # Cancelled Sprints
-    cancelled_sprints = all_sprints.filter(
-        status=SprintStatus.CANCELLED
-    ).order_by('-updated_at')[:5]
+    sprint_form = SprintForm()
 
     context = {
         'title': f"Sprint Planning — {workspace.name} — AetherSpace",
@@ -2320,19 +2751,44 @@ def sprint_planning_view(request, slug):
         'membership': membership,
         'can_manage_sprint': can_manage_sprint,
         'is_manager_or_admin': can_manage_sprint,
-        'sprint_counts': sprint_counts,
+        'all_sprints': all_sprints,
+        'available_sprints': all_sprints,
+        'selected_sprint': selected_sprint,
         'active_sprint': active_sprint,
         'planned_sprints': planned_sprints,
         'completed_sprints': completed_sprints,
         'cancelled_sprints': cancelled_sprints,
+        'sprint_counts': sprint_counts,
+        # Split View Backlog Items
         'backlog_tasks': backlog_tasks,
-        'backlog_count': len(backlog_tasks),
+        'backlog_bugs': backlog_bugs,
+        'backlog_task_count': len(backlog_tasks),
+        'backlog_bug_count': len(backlog_bugs),
+        'backlog_count': len(backlog_tasks) + len(backlog_bugs),
+        # Selected Sprint Items
+        'sprint_tasks': sprint_tasks,
+        'sprint_bugs': sprint_bugs,
+        'sprint_task_count': total_task_count,
+        'sprint_bug_count': total_bug_count,
+        'sprint_items_count': total_sprint_items,
+        # Option A Effort Summaries
+        'committed_hours': committed_hours,
+        'completed_hours': completed_hours,
+        'remaining_hours': remaining_hours,
+        'unestimated_task_count': unestimated_task_count,
+        'completed_task_count': completed_task_count,
+        'total_task_count': total_task_count,
+        # Members & People Card Profiles
         'active_members': active_members,
         'members': active_members,
+        'members_profile_json': json.dumps(members_profile_data),
+        # Forms & Filter State
+        'sprint_form': sprint_form,
         'velocity_count': velocity_count,
         'q': q,
         'assignee_filter': assignee_filter,
         'priority_filter': priority_filter,
+        'type_filter': type_filter,
         'priorities': TaskPriority.choices,
         'sprint_statuses': SprintStatus.choices,
         'can_create_task': can_user_perform_action(request.user, workspace, 'task.create'),
@@ -2344,6 +2800,7 @@ def sprint_planning_view(request, slug):
 def sprint_create_view(request, slug):
     """
     Create a new Sprint in PLANNING status (or selected status).
+    Enforces server-side Admin/Manager RBAC and returns to sensible planning state.
     """
     workspace = request.workspace
     membership = request.membership
@@ -2355,6 +2812,8 @@ def sprint_create_view(request, slug):
         getattr(request.user, 'is_admin_role', False)
     )
     if not can_manage:
+        if request.headers.get('X-Requested-With') == 'XMLHttpRequest' or request.content_type == 'application/json':
+            return JsonResponse({'status': 'error', 'message': 'Permission denied. Only Admins and Managers can create Sprints.'}, status=403)
         messages.error(request, "Permission denied. Only Admins and Managers can create Sprints.")
         return redirect('tasks:sprint_planning', slug=slug)
 
@@ -2372,10 +2831,35 @@ def sprint_create_view(request, slug):
                 Sprint.objects.filter(workspace=workspace, status=SprintStatus.ACTIVE).update(status=SprintStatus.PLANNING)
 
             sprint.save()
+
+            if request.headers.get('X-Requested-With') == 'XMLHttpRequest' or request.content_type == 'application/json':
+                return JsonResponse({
+                    'status': 'success',
+                    'message': f"Sprint '{sprint.name}' created ({sprint.get_status_display()}).",
+                    'sprint': {
+                        'id': str(sprint.id),
+                        'name': sprint.name,
+                        'goal': sprint.goal,
+                        'status': sprint.status,
+                        'start_date': sprint.start_date.isoformat() if sprint.start_date else '',
+                        'end_date': sprint.end_date.isoformat() if sprint.end_date else '',
+                    }
+                })
+
             messages.success(request, f"Sprint '{sprint.name}' created ({sprint.get_status_display()}).")
+            redirect_url = reverse('tasks:sprint_planning', kwargs={'slug': slug}) + f"?sprint={sprint.id}"
+            return redirect(redirect_url)
         else:
-            first_err = next(iter(form.errors.values()))[0] if form.errors else "Invalid sprint data."
-            messages.error(request, f"Could not create sprint: {first_err}")
+            errors = []
+            for field, err_list in form.errors.items():
+                for err in err_list:
+                    errors.append(f"{field.capitalize()}: {err}" if field != '__all__' else str(err))
+            error_message = "; ".join(errors) if errors else "Invalid sprint data."
+
+            if request.headers.get('X-Requested-With') == 'XMLHttpRequest' or request.content_type == 'application/json':
+                return JsonResponse({'status': 'error', 'message': error_message, 'errors': form.errors}, status=400)
+
+            messages.error(request, f"Could not create sprint: {error_message}")
 
     return redirect('tasks:sprint_planning', slug=slug)
 
@@ -2444,7 +2928,8 @@ def sprint_edit_view(request, slug, sprint_id):
                 })
 
             messages.success(request, f"Sprint '{updated_sprint.name}' updated successfully.")
-            return redirect('tasks:sprint_planning', slug=slug)
+            redirect_url = reverse('tasks:sprint_planning', kwargs={'slug': slug}) + f"?sprint={updated_sprint.id}"
+            return redirect(redirect_url)
         else:
             errors = []
             for field, err_list in form.errors.items():
@@ -2455,7 +2940,8 @@ def sprint_edit_view(request, slug, sprint_id):
             if request.headers.get('x-requested-with') == 'XMLHttpRequest':
                 return JsonResponse({'status': 'error', 'message': error_message, 'errors': form.errors}, status=400)
             messages.error(request, f"Failed to update sprint: {error_message}")
-            return redirect('tasks:sprint_planning', slug=slug)
+            redirect_url = reverse('tasks:sprint_planning', kwargs={'slug': slug}) + f"?sprint={sprint.id}"
+            return redirect(redirect_url)
 
     # GET request - return sprint details as JSON
     if request.headers.get('x-requested-with') == 'XMLHttpRequest' or request.GET.get('format') == 'json':
@@ -2512,11 +2998,15 @@ def sprint_action_view(request, slug, sprint_id):
             sprint.status = SprintStatus.COMPLETED
             sprint.save()
 
-            # Move incomplete tasks to Backlog
+            # Move incomplete tasks and bugs to Backlog
             incomplete_tasks = sprint.tasks.exclude(status=TaskStatus.DONE)
             count = incomplete_tasks.count()
             if count > 0:
                 incomplete_tasks.update(sprint_ref=None, sprint='Backlog')
+            incomplete_bugs = Bug.objects.filter(workspace=workspace, sprint=sprint.name).exclude(status__in=[BugStatus.CLOSED, BugStatus.RESOLVED])
+            if incomplete_bugs.exists():
+                incomplete_bugs.update(sprint='Backlog')
+            if count > 0:
                 messages.info(request, f"Sprint '{sprint.name}' completed! {count} incomplete task(s) moved to Product Backlog.")
             else:
                 messages.success(request, f"Sprint '{sprint.name}' completed with 100% completion rate! 🎉")
@@ -2529,6 +3019,10 @@ def sprint_action_view(request, slug, sprint_id):
             count = incomplete_tasks.count()
             if count > 0:
                 incomplete_tasks.update(sprint_ref=None, sprint='Backlog')
+            incomplete_bugs = Bug.objects.filter(workspace=workspace, sprint=sprint.name).exclude(status__in=[BugStatus.CLOSED, BugStatus.RESOLVED])
+            if incomplete_bugs.exists():
+                incomplete_bugs.update(sprint='Backlog')
+            if count > 0:
                 messages.info(request, f"Sprint '{sprint.name}' cancelled. {count} incomplete task(s) returned to Backlog.")
             else:
                 messages.info(request, f"Sprint '{sprint.name}' cancelled.")
@@ -2546,6 +3040,9 @@ def sprint_action_view(request, slug, sprint_id):
                     incomplete_tasks = sprint.tasks.exclude(status=TaskStatus.DONE)
                     if incomplete_tasks.exists():
                         incomplete_tasks.update(sprint_ref=None, sprint='Backlog')
+                    incomplete_bugs = Bug.objects.filter(workspace=workspace, sprint=sprint.name).exclude(status__in=[BugStatus.CLOSED, BugStatus.RESOLVED])
+                    if incomplete_bugs.exists():
+                        incomplete_bugs.update(sprint='Backlog')
 
                 updated_sprint.save()
                 messages.success(request, f"Sprint '{updated_sprint.name}' updated.")
@@ -2554,11 +3051,16 @@ def sprint_action_view(request, slug, sprint_id):
                 messages.error(request, f"Failed to update sprint: {err_msg}")
 
         elif action == 'delete':
-            # Move any tasks to Backlog before deleting
+            # Move any tasks and bugs to Backlog before deleting
             sprint.tasks.update(sprint_ref=None, sprint='Backlog')
+            Bug.objects.filter(workspace=workspace, sprint=sprint.name).update(sprint='Backlog')
             sprint_name = sprint.name
             sprint.delete()
             messages.success(request, f"Sprint '{sprint_name}' deleted. Associated tasks moved to Backlog.")
+            return redirect('tasks:sprint_planning', slug=slug)
+
+        redirect_url = reverse('tasks:sprint_planning', kwargs={'slug': slug}) + f"?sprint={sprint.id}"
+        return redirect(redirect_url)
 
     return redirect('tasks:sprint_planning', slug=slug)
 
@@ -2566,35 +3068,178 @@ def sprint_action_view(request, slug, sprint_id):
 @workspace_member_required
 def sprint_move_task_view(request, slug):
     """
-    Move a task to a specific Sprint or to Product Backlog.
-    Accepts POST with task_id and target_sprint_id ('backlog' or UUID).
+    Move task(s) or bug(s) to a specific Sprint or to Product Backlog.
+    Enforces server-side Admin/Manager authorization, workspace isolation,
+    DONE task exclusion, and audit logging via TaskActivity/BugActivity.
     """
+    from bugs.models import Bug, BugActivity
+
     workspace = request.workspace
+    membership = request.membership
+
+    # Enforce RBAC: Only Admins and Managers can move tasks and allocate sprint work
+    can_manage = (
+        membership.is_admin or
+        membership.is_manager or
+        request.user.is_superuser or
+        getattr(request.user, 'is_admin_role', False)
+    )
+    if not can_manage:
+        if request.headers.get('X-Requested-With') == 'XMLHttpRequest' or request.POST.get('ajax') == '1':
+            return JsonResponse({'status': 'error', 'message': 'Permission denied. Only workspace Admins and Managers can allocate sprint work.'}, status=403)
+        raise PermissionDenied("Permission denied. Only workspace Admins and Managers can allocate sprint work.")
+
     if request.method != 'POST':
         return HttpResponseBadRequest("POST required")
 
-    task_id = request.POST.get('task_id', '').strip()
     target_sprint_id = request.POST.get('target_sprint_id', '').strip()
+    is_backlog = (target_sprint_id.lower() == 'backlog' or not target_sprint_id)
 
-    task = get_object_or_404(Task, id=task_id, workspace=workspace)
-
-    if target_sprint_id == 'backlog' or not target_sprint_id:
-        task.sprint_ref = None
-        task.sprint = 'Backlog'
-        task.save()
-        msg = f"Task #{task.task_code} moved to Product Backlog."
-    else:
+    target_sprint = None
+    if not is_backlog:
         target_sprint = get_object_or_404(Sprint, id=target_sprint_id, workspace=workspace)
-        task.sprint_ref = target_sprint
-        task.sprint = target_sprint.name
-        task.save()
-        msg = f"Task #{task.task_code} moved to '{target_sprint.name}'."
+
+    # Collect task and bug IDs (supports single or multi-select batch)
+    task_ids = request.POST.getlist('task_ids[]') or request.POST.getlist('task_ids')
+    single_task_id = request.POST.get('task_id', '').strip()
+    if single_task_id and single_task_id not in task_ids:
+        task_ids.append(single_task_id)
+
+    bug_ids = request.POST.getlist('bug_ids[]') or request.POST.getlist('bug_ids')
+    single_bug_id = request.POST.get('bug_id', '').strip()
+    if single_bug_id and single_bug_id not in bug_ids:
+        bug_ids.append(single_bug_id)
+
+    # Support generic item_id + item_type
+    item_id = request.POST.get('item_id', '').strip()
+    item_type = request.POST.get('item_type', '').strip().lower()
+    if item_id:
+        if item_type == 'bug' and item_id not in bug_ids:
+            bug_ids.append(item_id)
+        elif item_type != 'bug' and item_id not in task_ids:
+            task_ids.append(item_id)
+
+    if not task_ids and not bug_ids:
+        if request.headers.get('X-Requested-With') == 'XMLHttpRequest' or request.POST.get('ajax') == '1':
+            return JsonResponse({'status': 'error', 'message': 'No task or bug ID provided.'}, status=400)
+        messages.error(request, "No items specified to move.")
+        return redirect('tasks:sprint_planning', slug=slug)
+
+    moved_tasks_count = 0
+    moved_bugs_count = 0
+
+    with transaction.atomic():
+        # Process Tasks
+        if task_ids:
+            import uuid as uuid_mod
+            uuid_task_ids = []
+            code_task_ids = []
+            for tid in task_ids:
+                try:
+                    uuid_mod.UUID(str(tid))
+                    uuid_task_ids.append(tid)
+                except (ValueError, AttributeError):
+                    code_task_ids.append(str(tid).lstrip('#'))
+
+            tasks = Task.objects.filter(
+                Q(id__in=uuid_task_ids) | Q(task_code__in=code_task_ids),
+                workspace=workspace
+            )
+
+            for task in tasks:
+                # Rule: tasks with status=DONE cannot be returned to Product Backlog
+                if is_backlog and task.status == TaskStatus.DONE:
+                    continue
+
+                current_sprint_name = task.sprint_ref.name if task.sprint_ref else (task.sprint or "Backlog")
+                target_sprint_name = target_sprint.name if target_sprint else "Backlog"
+
+                if is_backlog:
+                    task.sprint_ref = None
+                    task.sprint = 'Backlog'
+                    task.save(update_fields=['sprint_ref', 'sprint', 'updated_at'])
+
+                    TaskActivity.objects.create(
+                        task=task,
+                        actor=request.user,
+                        action=TaskActivity.Action.UPDATED,
+                        old_value=current_sprint_name,
+                        new_value="Backlog",
+                        message=f"Moved task from '{current_sprint_name}' to Product Backlog"
+                    )
+                    moved_tasks_count += 1
+                else:
+                    if task.sprint_ref != target_sprint or task.sprint != target_sprint.name:
+                        task.sprint_ref = target_sprint
+                        task.sprint = target_sprint.name
+                        task.save(update_fields=['sprint_ref', 'sprint', 'updated_at'])
+                        TaskActivity.objects.create(
+                            task=task,
+                            actor=request.user,
+                            action=TaskActivity.Action.UPDATED,
+                            old_value=current_sprint_name,
+                            new_value=target_sprint.name,
+                            message=f"Moved task to sprint '{target_sprint.name}'"
+                        )
+                        moved_tasks_count += 1
+
+        # Process Bugs (Approved Option B convention)
+        if bug_ids:
+            import uuid as uuid_mod
+            uuid_bug_ids = []
+            code_bug_ids = []
+            for bid in bug_ids:
+                try:
+                    uuid_mod.UUID(str(bid))
+                    uuid_bug_ids.append(bid)
+                except (ValueError, AttributeError):
+                    code_bug_ids.append(str(bid).lstrip('#'))
+
+            bugs = Bug.objects.filter(
+                Q(id__in=uuid_bug_ids) | Q(bug_code__in=code_bug_ids),
+                workspace=workspace
+            )
+
+            for bug in bugs:
+                target_bug_sprint = "Backlog" if is_backlog else target_sprint.name
+                old_val = bug.sprint or "Backlog"
+                bug.sprint = target_bug_sprint
+                if is_backlog and bug.status in [BugStatus.CLOSED, BugStatus.RESOLVED]:
+                    bug.status = BugStatus.OPEN
+                    bug.save(update_fields=['sprint', 'status'])
+                else:
+                    bug.save(update_fields=['sprint'])
+
+                BugActivity.objects.create(
+                    bug=bug,
+                    actor=request.user,
+                    action=BugActivity.Action.UPDATED,
+                    old_value=old_val,
+                    new_value=target_bug_sprint,
+                    message=f"Moved bug to {'Product Backlog' if is_backlog else target_bug_sprint}"
+                )
+                moved_bugs_count += 1
+
+    total_moved = moved_tasks_count + moved_bugs_count
+    dest_name = "Product Backlog" if is_backlog else target_sprint.name
+    msg = f"Successfully moved {total_moved} item(s) to {dest_name}."
 
     if request.headers.get('X-Requested-With') == 'XMLHttpRequest' or request.POST.get('ajax') == '1':
-        return JsonResponse({'status': 'ok', 'message': msg})
+        return JsonResponse({
+            'status': 'ok',
+            'message': msg,
+            'moved_tasks': moved_tasks_count,
+            'moved_bugs': moved_bugs_count,
+            'target': dest_name
+        })
 
     messages.success(request, msg)
-    return redirect('tasks:sprint_planning', slug=slug)
+    redirect_url = reverse('tasks:sprint_planning', kwargs={'slug': slug})
+    if target_sprint:
+        redirect_url += f"?sprint={target_sprint.id}"
+    elif request.POST.get('current_sprint_id'):
+        redirect_url += f"?sprint={request.POST.get('current_sprint_id')}"
+    return redirect(redirect_url)
 
 
 @workspace_member_required

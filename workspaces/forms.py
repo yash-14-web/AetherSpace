@@ -21,7 +21,7 @@ class WorkspaceCreateForm(forms.ModelForm):
 
     class Meta:
         model = Workspace
-        fields = ['name', 'slug', 'description']
+        fields = ['name', 'slug', 'description', 'github_repo_url', 'github_code_url', 'github_issues_url', 'github_contributions_url']
         widgets = {
             'name': forms.TextInput(attrs={
                 'placeholder': 'e.g. Smart Classroom or Flora AI',
@@ -33,6 +33,26 @@ class WorkspaceCreateForm(forms.ModelForm):
                 'placeholder': 'Brief description of the workspace purpose and team focus...',
                 'class': TEXTAREA_CLASSES,
                 'rows': 3,
+            }),
+            'github_repo_url': forms.URLInput(attrs={
+                'placeholder': 'https://github.com/organization/repository',
+                'class': INPUT_CLASSES,
+                'autocomplete': 'off',
+            }),
+            'github_code_url': forms.URLInput(attrs={
+                'placeholder': 'https://github.com/organization/repository (optional)',
+                'class': INPUT_CLASSES,
+                'autocomplete': 'off',
+            }),
+            'github_issues_url': forms.URLInput(attrs={
+                'placeholder': 'https://github.com/organization/repository/issues (optional)',
+                'class': INPUT_CLASSES,
+                'autocomplete': 'off',
+            }),
+            'github_contributions_url': forms.URLInput(attrs={
+                'placeholder': 'https://github.com/organization/repository/blob/main/CONTRIBUTING.md (optional)',
+                'class': INPUT_CLASSES,
+                'autocomplete': 'off',
             }),
         }
 
@@ -50,6 +70,54 @@ class WorkspaceCreateForm(forms.ModelForm):
                 raise ValidationError("A workspace with this URL slug already exists. Please choose another.")
         return slug
 
+    def clean_github_repo_url(self):
+        url = self.cleaned_data.get('github_repo_url', '').strip()
+        if url:
+            from core.utils import is_safe_external_url
+            import urllib.parse
+            if not is_safe_external_url(url):
+                raise ValidationError("Please enter a valid, safe HTTP or HTTPS URL.")
+            parsed = urllib.parse.urlparse(url)
+            if 'github.com' not in parsed.netloc.lower():
+                raise ValidationError("Repository URL must be a valid GitHub destination (e.g. https://github.com/organization/repository).")
+        return url
+
+    def clean_github_code_url(self):
+        url = self.cleaned_data.get('github_code_url', '').strip()
+        if url:
+            from core.utils import is_safe_external_url
+            import urllib.parse
+            if not is_safe_external_url(url):
+                raise ValidationError("Please enter a valid, safe HTTP or HTTPS URL.")
+            parsed = urllib.parse.urlparse(url)
+            if 'github.com' not in parsed.netloc.lower():
+                raise ValidationError("Code URL must be a valid GitHub destination.")
+        return url
+
+    def clean_github_issues_url(self):
+        url = self.cleaned_data.get('github_issues_url', '').strip()
+        if url:
+            from core.utils import is_safe_external_url
+            import urllib.parse
+            if not is_safe_external_url(url):
+                raise ValidationError("Please enter a valid, safe HTTP or HTTPS URL.")
+            parsed = urllib.parse.urlparse(url)
+            if 'github.com' not in parsed.netloc.lower():
+                raise ValidationError("Issues URL must be a valid GitHub destination.")
+        return url
+
+    def clean_github_contributions_url(self):
+        url = self.cleaned_data.get('github_contributions_url', '').strip()
+        if url:
+            from core.utils import is_safe_external_url
+            import urllib.parse
+            if not is_safe_external_url(url):
+                raise ValidationError("Please enter a valid, safe HTTP or HTTPS URL.")
+            parsed = urllib.parse.urlparse(url)
+            if 'github.com' not in parsed.netloc.lower():
+                raise ValidationError("Contributions URL must be a valid GitHub destination.")
+        return url
+
     def clean(self):
         cleaned_data = super().clean()
         name = cleaned_data.get('name')
@@ -62,6 +130,14 @@ class WorkspaceCreateForm(forms.ModelForm):
                 candidate = f"{base_slug}-{counter}"
                 counter += 1
             cleaned_data['slug'] = candidate
+
+        repo = (cleaned_data.get('github_repo_url') or '').strip()
+        code = (cleaned_data.get('github_code_url') or '').strip()
+        issues = (cleaned_data.get('github_issues_url') or '').strip()
+        contrib = (cleaned_data.get('github_contributions_url') or '').strip()
+        if (code or issues or contrib) and not repo:
+            self.add_error('github_repo_url', "Primary Repository URL is required when configuring GitHub sub-links.")
+
         return cleaned_data
 
 
@@ -95,7 +171,7 @@ class WorkspaceUpdateForm(forms.ModelForm):
 
     class Meta:
         model = Workspace
-        fields = ['name', 'description', 'status', 'max_seats', 'storage_quota_mb']
+        fields = ['name', 'description', 'status', 'max_seats', 'storage_quota_mb', 'github_repo_url', 'github_code_url', 'github_issues_url', 'github_contributions_url']
         widgets = {
             'name': forms.TextInput(attrs={
                 'class': INPUT_CLASSES,
@@ -112,6 +188,26 @@ class WorkspaceUpdateForm(forms.ModelForm):
                 'class': INPUT_CLASSES,
                 'min': 1,
                 'max': 500,
+            }),
+            'github_repo_url': forms.URLInput(attrs={
+                'placeholder': 'https://github.com/organization/repository',
+                'class': INPUT_CLASSES,
+                'autocomplete': 'off',
+            }),
+            'github_code_url': forms.URLInput(attrs={
+                'placeholder': 'https://github.com/organization/repository (optional)',
+                'class': INPUT_CLASSES,
+                'autocomplete': 'off',
+            }),
+            'github_issues_url': forms.URLInput(attrs={
+                'placeholder': 'https://github.com/organization/repository/issues (optional)',
+                'class': INPUT_CLASSES,
+                'autocomplete': 'off',
+            }),
+            'github_contributions_url': forms.URLInput(attrs={
+                'placeholder': 'https://github.com/organization/repository/blob/main/CONTRIBUTING.md (optional)',
+                'class': INPUT_CLASSES,
+                'autocomplete': 'off',
             }),
         }
 
@@ -138,6 +234,64 @@ class WorkspaceUpdateForm(forms.ModelForm):
                         "Deactivate or remove members before reducing seats below this number."
                     )
         return seats
+
+    def clean_github_repo_url(self):
+        url = self.cleaned_data.get('github_repo_url', '').strip()
+        if url:
+            from core.utils import is_safe_external_url
+            import urllib.parse
+            if not is_safe_external_url(url):
+                raise ValidationError("Please enter a valid, safe HTTP or HTTPS URL.")
+            parsed = urllib.parse.urlparse(url)
+            if 'github.com' not in parsed.netloc.lower():
+                raise ValidationError("Repository URL must be a valid GitHub destination (e.g. https://github.com/organization/repository).")
+        return url
+
+    def clean_github_code_url(self):
+        url = self.cleaned_data.get('github_code_url', '').strip()
+        if url:
+            from core.utils import is_safe_external_url
+            import urllib.parse
+            if not is_safe_external_url(url):
+                raise ValidationError("Please enter a valid, safe HTTP or HTTPS URL.")
+            parsed = urllib.parse.urlparse(url)
+            if 'github.com' not in parsed.netloc.lower():
+                raise ValidationError("Code URL must be a valid GitHub destination.")
+        return url
+
+    def clean_github_issues_url(self):
+        url = self.cleaned_data.get('github_issues_url', '').strip()
+        if url:
+            from core.utils import is_safe_external_url
+            import urllib.parse
+            if not is_safe_external_url(url):
+                raise ValidationError("Please enter a valid, safe HTTP or HTTPS URL.")
+            parsed = urllib.parse.urlparse(url)
+            if 'github.com' not in parsed.netloc.lower():
+                raise ValidationError("Issues URL must be a valid GitHub destination.")
+        return url
+
+    def clean_github_contributions_url(self):
+        url = self.cleaned_data.get('github_contributions_url', '').strip()
+        if url:
+            from core.utils import is_safe_external_url
+            import urllib.parse
+            if not is_safe_external_url(url):
+                raise ValidationError("Please enter a valid, safe HTTP or HTTPS URL.")
+            parsed = urllib.parse.urlparse(url)
+            if 'github.com' not in parsed.netloc.lower():
+                raise ValidationError("Contributions URL must be a valid GitHub destination.")
+        return url
+
+    def clean(self):
+        cleaned_data = super().clean()
+        repo = (cleaned_data.get('github_repo_url') or '').strip()
+        code = (cleaned_data.get('github_code_url') or '').strip()
+        issues = (cleaned_data.get('github_issues_url') or '').strip()
+        contrib = (cleaned_data.get('github_contributions_url') or '').strip()
+        if (code or issues or contrib) and not repo:
+            self.add_error('github_repo_url', "Primary Repository URL is required when configuring GitHub sub-links.")
+        return cleaned_data
 
 
 ROLE_TAG_CHOICES = [

@@ -293,7 +293,7 @@ class CodeReviewsPhase1Tests(TestCase):
             'title': 'Task Detail Level Review',
             'reviewer': str(self.bob.id),
             'description': 'Created via task detail modal',
-            'github_pr_url': ''
+            'github_pr_url': 'https://github.com/aetherspace/aetherspace/pull/999'
         })
         self.assertEqual(resp.status_code, 302)
 

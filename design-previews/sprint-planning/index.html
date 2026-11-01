@@ -1,0 +1,1590 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AetherSpace — Sprint Planning UI Mockup</title>
+    <!-- Inter Font -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    colors: {
+                        obsidian: {
+                            950: '#09090b',
+                            900: '#0f172a',
+                            800: '#18181b',
+                            700: '#1e293b',
+                            border: '#27272a',
+                        },
+                        slate: {
+                            canvas: '#f8fafc',
+                            card: '#ffffff',
+                            border: '#e2e8f0',
+                        },
+                        aether: {
+                            blue: '#2563eb',
+                            'blue-hover': '#1d4ed8',
+                            'blue-subtle': '#1e3a8a',
+                            emerald: '#10b981',
+                            rose: '#f43f5e',
+                            amber: '#f59e0b',
+                        }
+                    },
+                    fontFamily: {
+                        sans: ['Inter', 'system-ui', '-apple-system', 'Segoe UI', 'Roboto', 'sans-serif'],
+                        mono: ['"JetBrains Mono"', 'monospace'],
+                    }
+                }
+            }
+        }
+    </script>
+    <!-- Alpine.js -->
+    <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.8/dist/cdn.min.js"></script>
+    <style>
+        [x-cloak] { display: none !important; }
+        
+        /* Square-Corner Visual System: Global strict sharp edge resets */
+        *, *::before, *::after {
+            border-radius: 0px !important;
+        }
+
+        /* Custom sharp scrollbars */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: transparent;
+        }
+        .dark ::-webkit-scrollbar-thumb {
+            background: #27272a;
+        }
+        .dark ::-webkit-scrollbar-thumb:hover {
+            background: #3f3f46;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8;
+        }
+    </style>
+</head>
+<body class="min-h-screen bg-slate-canvas text-slate-900 dark:bg-obsidian-950 dark:text-zinc-100 font-sans transition-colors duration-150 flex flex-col selection:bg-blue-600 selection:text-white"
+      x-data="sprintPlanningApp()"
+      x-cloak>
+
+    <!-- ==================== PROTOTYPE CONTROL BAR (TOP FLOATING BANNER) ==================== -->
+    <header class="border-b border-slate-border dark:border-obsidian-border bg-white dark:bg-obsidian-900 px-4 sm:px-6 py-2.5 sticky top-0 z-40 shadow-xs">
+        <div class="max-w-7xl mx-auto flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            
+            <!-- Left: Workspace identity & Breadcrumbs -->
+            <div class="flex items-center space-x-3 min-w-0">
+                <!-- AetherSpace Brand Sharp Pill -->
+                <div class="flex items-center space-x-2 shrink-0">
+                    <div class="w-8 h-8 bg-blue-600 text-white flex items-center justify-center font-black text-sm border border-blue-500 shadow-xs">
+                        Æ
+                    </div>
+                    <span class="font-bold text-sm tracking-tight text-slate-900 dark:text-zinc-50 hidden md:inline">
+                        AetherSpace
+                    </span>
+                </div>
+
+                <span class="text-slate-300 dark:text-zinc-700">/</span>
+
+                <!-- Workspace badge (Sharp Rectangular) -->
+                <div class="flex items-center space-x-2 px-2.5 py-1 bg-slate-100 dark:bg-obsidian-800 border border-slate-200 dark:border-zinc-800 shrink-0">
+                    <div class="w-4 h-4 bg-indigo-600 text-white text-[9px] font-bold flex items-center justify-center">
+                        AC
+                    </div>
+                    <span class="text-xs font-semibold text-slate-800 dark:text-zinc-200 truncate">
+                        AetherCore Engine
+                    </span>
+                </div>
+
+                <span class="text-slate-300 dark:text-zinc-700 hidden sm:inline">/</span>
+
+                <span class="text-xs font-medium text-slate-500 dark:text-zinc-400 hidden sm:inline">
+                    Sprint Planning
+                </span>
+            </div>
+
+            <!-- Right: Role Switcher & Theme Toggle -->
+            <div class="flex items-center space-x-3 shrink-0 self-end sm:self-auto">
+                <!-- Prototype Role Mode Toggle (Sharp Rectangular) -->
+                <div class="flex items-center space-x-1.5 px-2 py-1 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900/40 text-[11px]"
+                     title="Preview Contributor read-only UI vs Manager allocation controls (Server enforces RBAC)">
+                    <span class="text-amber-700 dark:text-amber-400 font-semibold uppercase text-[10px] tracking-wider">Role Preview:</span>
+                    <button type="button" 
+                            @click="isManager = !isManager; showToast(isManager ? 'Switched to Manager Mode (Allocation Enabled)' : 'Switched to Contributor Mode (Read-only View)')"
+                            class="font-bold px-2 py-0.5 transition cursor-pointer border"
+                            :class="isManager ? 'bg-amber-500 border-amber-600 text-white shadow-xs' : 'bg-transparent border-slate-300 dark:border-zinc-700 text-slate-600 dark:text-zinc-400 hover:text-slate-900'">
+                        <span x-text="isManager ? 'Manager (Admin)' : 'Contributor'"></span>
+                    </button>
+                </div>
+
+                <!-- Theme Toggle Button (Sharp Rectangular) -->
+                <button type="button" 
+                        @click="toggleTheme()" 
+                        class="p-2 border border-slate-200 dark:border-zinc-800 bg-white dark:bg-obsidian-800 text-slate-600 dark:text-zinc-300 hover:bg-slate-50 dark:hover:bg-zinc-800 transition cursor-pointer shadow-xs"
+                        :title="theme === 'dark' ? 'Switch to Clean Slate Light Mode' : 'Switch to Obsidian Dark Mode'">
+                    <!-- Sun icon -->
+                    <svg x-show="theme === 'dark'" class="w-4 h-4 text-amber-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z" />
+                    </svg>
+                    <!-- Moon icon -->
+                    <svg x-show="theme === 'light'" class="w-4 h-4 text-slate-700" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z" />
+                    </svg>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- ==================== MAIN WORKSPACE CONTAINER ==================== -->
+    <main class="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6 space-y-6">
+
+        <!-- Top Header & Subtitle -->
+        <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-border dark:border-obsidian-border pb-4">
+            <div>
+                <div class="flex items-center space-x-2.5 flex-wrap gap-y-1">
+                    <h1 class="text-xl sm:text-2xl font-black tracking-tight text-slate-900 dark:text-zinc-50">
+                        Sprint Planning
+                    </h1>
+                    <span class="px-2 py-0.5 text-[11px] font-bold bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 border border-blue-200 dark:border-blue-900/40">
+                        Scrum / Agile Split View
+                    </span>
+                    <span class="px-2 py-0.5 text-[11px] font-semibold bg-slate-100 dark:bg-zinc-800 text-slate-600 dark:text-zinc-400 border border-slate-200 dark:border-zinc-700">
+                        Square-Corner Visual System
+                    </span>
+                </div>
+                <p class="text-xs sm:text-sm text-slate-500 dark:text-zinc-400 mt-1">
+                    Allocate eligible backlog tasks and bugs into sprint iterations with transparent effort accounting and hover profile telemetry.
+                </p>
+            </div>
+
+            <!-- View Switcher (Sharp Rectangular Segmented Control) -->
+            <div class="inline-flex bg-slate-100 dark:bg-obsidian-800 p-1 border border-slate-200 dark:border-zinc-800 self-start md:self-auto shrink-0 shadow-2xs">
+                <span class="flex items-center space-x-1.5 px-3 py-1.5 text-xs font-medium text-slate-500 dark:text-zinc-400 opacity-60 cursor-not-allowed">
+                    <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 10h16M4 14h16M4 18h16"/></svg>
+                    <span>List</span>
+                </span>
+                <span class="flex items-center space-x-1.5 px-3 py-1.5 text-xs font-medium text-slate-500 dark:text-zinc-400 opacity-60 cursor-not-allowed">
+                    <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 17V7m0 10a2 2 0 01-2 2H5a2 2 0 01-2-2V7a2 2 0 012-2h2a2 2 0 012 2m0 10a2 2 0 002 2h2a2 2 0 002-2M9 7a2 2 0 012-2h2a2 2 0 012 2m0 10V7m0 10a2 2 0 002 2h2a2 2 0 002-2V7a2 2 0 00-2-2h-2a2 2 0 00-2 2"/></svg>
+                    <span>Board</span>
+                </span>
+                <span class="flex items-center space-x-1.5 px-3 py-1.5 text-xs font-bold bg-white dark:bg-obsidian-900 text-blue-600 dark:text-blue-400 shadow-xs border border-slate-200 dark:border-zinc-700/80">
+                    <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
+                    <span>Sprints</span>
+                </span>
+            </div>
+        </div>
+
+        <!-- ==================== 1. SPRINT OVERVIEW HERO CARD ==================== -->
+        <section class="border border-slate-border dark:border-obsidian-border bg-white dark:bg-obsidian-800 p-5 sm:p-6 shadow-xs relative overflow-hidden">
+            <!-- Subtle accent tint indicator on top -->
+            <div class="absolute top-0 inset-x-0 h-1 bg-gradient-to-r from-blue-600 via-indigo-500 to-emerald-500"></div>
+
+            <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-5">
+                <!-- Left: Sprint identity, selector & goal -->
+                <div class="space-y-2.5 max-w-2xl">
+                    <div class="flex items-center space-x-2.5 flex-wrap gap-y-1.5">
+                        <!-- Sprint Switcher Selector (Sharp Rectangular) -->
+                        <div class="relative inline-block">
+                            <select x-model="selectedSprintId" 
+                                    class="text-base sm:text-lg font-black bg-slate-50 dark:bg-obsidian-900 text-slate-900 dark:text-zinc-50 border border-slate-300 dark:border-zinc-700 hover:border-blue-500 focus:outline-none focus:border-blue-600 py-1 px-2.5 cursor-pointer">
+                                <template x-for="sprint in availableSprints" :key="sprint.id">
+                                    <option :value="sprint.id" 
+                                            class="dark:bg-obsidian-800 dark:text-zinc-100"
+                                            x-text="sprint.name + (sprint.status === 'ACTIVE' ? ' (Active)' : ' (Planned)')">
+                                    </option>
+                                </template>
+                            </select>
+                        </div>
+
+                        <!-- Status badge (Sharp) -->
+                        <template x-if="currentSprint.status === 'ACTIVE'">
+                            <span class="inline-flex items-center space-x-1.5 px-2.5 py-0.5 text-xs font-bold bg-emerald-50 text-emerald-600 dark:bg-emerald-950/60 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-900/40">
+                                <span class="w-1.5 h-1.5 bg-emerald-500 animate-pulse"></span>
+                                <span>Active Sprint</span>
+                            </span>
+                        </template>
+                        <template x-if="currentSprint.status === 'PLANNED'">
+                            <span class="inline-flex items-center space-x-1.5 px-2.5 py-0.5 text-xs font-bold bg-blue-50 text-blue-600 dark:bg-blue-950/60 dark:text-blue-400 border border-blue-200 dark:border-blue-900/40">
+                                <span class="w-1.5 h-1.5 bg-blue-500"></span>
+                                <span>Planned Sprint</span>
+                            </span>
+                        </template>
+
+                        <!-- Date range -->
+                        <span class="text-xs text-slate-500 dark:text-zinc-400 flex items-center space-x-1 font-mono">
+                            <svg class="w-3.5 h-3.5 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
+                            <span x-text="formatDateRange(currentSprint.startDate, currentSprint.endDate)"></span>
+                        </span>
+                    </div>
+
+                    <!-- Sprint Goal -->
+                    <div class="text-xs sm:text-sm text-slate-600 dark:text-zinc-300 leading-relaxed border-l-2 border-blue-500 pl-3">
+                        <strong class="font-semibold text-slate-900 dark:text-zinc-100">Sprint Goal:</strong>
+                        <span x-text="currentSprint.goal"></span>
+                    </div>
+                </div>
+
+                <!-- Right: Action Buttons Group (Sharp Rectangular) -->
+                <div class="flex items-center space-x-2.5 shrink-0 flex-wrap gap-y-2">
+                    
+                    <!-- 1. CREATE SPRINT ACTION (Explicitly distinct and prominent near header) -->
+                    <button type="button" 
+                            @click="openCreateSprintModal()"
+                            :disabled="!isManager"
+                            :class="isManager ? 'bg-slate-100 hover:bg-slate-200 dark:bg-obsidian-900 dark:hover:bg-zinc-800 text-slate-800 dark:text-zinc-200 border-slate-300 dark:border-zinc-700 cursor-pointer' : 'opacity-50 cursor-not-allowed text-slate-400 border-slate-200 dark:border-zinc-800'"
+                            class="inline-flex items-center space-x-1.5 px-3.5 py-2 text-xs font-bold border transition shadow-2xs"
+                            title="Create a new sprint cycle">
+                        <svg class="w-3.5 h-3.5 text-blue-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/>
+                        </svg>
+                        <span>Create Sprint</span>
+                    </button>
+
+                    <!-- 2. ADD FROM BACKLOG ACTION (Separate action for allocating work) -->
+                    <button type="button" 
+                            @click="scrollToBacklog()"
+                            class="inline-flex items-center space-x-2 px-4 py-2 text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white border border-blue-600 shadow-xs transition cursor-pointer">
+                        <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"/>
+                        </svg>
+                        <span>Add from Backlog</span>
+                    </button>
+                    
+                    <!-- 3. SPRINT LIFECYCLE CONTROLS: Complete / Start Sprint -->
+                    <template x-if="currentSprint.status === 'ACTIVE'">
+                        <button type="button" 
+                                @click="showToast('Demo action: Complete Sprint workflow simulated')"
+                                :disabled="!isManager"
+                                :class="isManager ? 'text-slate-700 dark:text-zinc-300 hover:bg-slate-50 dark:hover:bg-zinc-800 cursor-pointer' : 'opacity-50 text-slate-400 cursor-not-allowed'"
+                                class="inline-flex items-center space-x-1.5 px-3.5 py-2 text-xs font-semibold border border-slate-200 dark:border-zinc-800 bg-white dark:bg-obsidian-900 transition">
+                            <span>Complete Sprint</span>
+                        </button>
+                    </template>
+                    <template x-if="currentSprint.status === 'PLANNED'">
+                        <button type="button" 
+                                @click="startSprint(currentSprint)"
+                                :disabled="!isManager"
+                                :class="isManager ? 'bg-emerald-600 hover:bg-emerald-700 text-white border-emerald-600 cursor-pointer' : 'opacity-50 text-slate-400 cursor-not-allowed'"
+                                class="inline-flex items-center space-x-1.5 px-3.5 py-2 text-xs font-bold border transition">
+                            <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z"/>
+                            </svg>
+                            <span>Start Sprint</span>
+                        </button>
+                    </template>
+                </div>
+            </div>
+        </section>
+
+        <!-- ==================== 2. SPRINT EFFORT & CAPACITY SUMMARY (Approved Option A) ==================== -->
+        <section class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+            <!-- 1. Committed Hours -->
+            <div class="p-4 border border-slate-border dark:border-obsidian-border bg-white dark:bg-obsidian-800 shadow-2xs">
+                <span class="text-[11px] font-semibold text-slate-500 dark:text-zinc-400 block uppercase tracking-wider">Committed Effort</span>
+                <div class="flex items-baseline space-x-1.5 mt-1">
+                    <span class="text-xl sm:text-2xl font-black font-mono text-slate-900 dark:text-zinc-50" x-text="sprintCommittedHours + 'h'"></span>
+                    <span class="text-[11px] text-slate-400">est.</span>
+                </div>
+                <span class="text-[10px] text-slate-500 dark:text-zinc-400 mt-1 block font-mono" x-text="'Sum of ' + sprintEstimatedCount + ' estimated items'"></span>
+            </div>
+
+            <!-- 2. Completed Hours -->
+            <div class="p-4 border border-slate-border dark:border-obsidian-border bg-white dark:bg-obsidian-800 shadow-2xs">
+                <span class="text-[11px] font-semibold text-slate-500 dark:text-zinc-400 block uppercase tracking-wider">Completed Effort</span>
+                <div class="flex items-baseline space-x-1.5 mt-1">
+                    <span class="text-xl sm:text-2xl font-black font-mono text-emerald-600 dark:text-emerald-400" x-text="sprintCompletedHours + 'h'"></span>
+                    <span class="text-[11px] text-emerald-500">done</span>
+                </div>
+                <span class="text-[10px] text-slate-500 dark:text-zinc-400 mt-1 block font-mono" x-text="sprintCompletedCount + ' finished items'"></span>
+            </div>
+
+            <!-- 3. Remaining Hours -->
+            <div class="p-4 border border-slate-border dark:border-obsidian-border bg-white dark:bg-obsidian-800 shadow-2xs">
+                <span class="text-[11px] font-semibold text-slate-500 dark:text-zinc-400 block uppercase tracking-wider">Remaining Effort</span>
+                <div class="flex items-baseline space-x-1.5 mt-1">
+                    <span class="text-xl sm:text-2xl font-black font-mono text-blue-600 dark:text-blue-400" x-text="sprintRemainingHours + 'h'"></span>
+                    <span class="text-[11px] text-blue-500">left</span>
+                </div>
+                <span class="text-[10px] text-slate-500 dark:text-zinc-400 mt-1 block font-mono" x-text="(sprintItems.length - sprintCompletedCount) + ' items in progress'"></span>
+            </div>
+
+            <!-- 4. Unestimated Items (Visible honest coverage) -->
+            <div class="p-4 border border-amber-200 dark:border-amber-900/40 bg-amber-50/50 dark:bg-amber-950/20 shadow-2xs">
+                <span class="text-[11px] font-semibold text-amber-700 dark:text-amber-400 block uppercase tracking-wider">Unestimated Items</span>
+                <div class="flex items-baseline space-x-1.5 mt-1">
+                    <span class="text-xl sm:text-2xl font-black font-mono text-amber-800 dark:text-amber-300" x-text="sprintUnestimatedCount"></span>
+                    <span class="text-[11px] text-amber-600 dark:text-amber-400">items</span>
+                </div>
+                <span class="text-[10px] text-amber-700/80 dark:text-amber-400/80 mt-1 block font-mono">Hours not recorded</span>
+            </div>
+
+            <!-- 5. Total Sprint Items -->
+            <div class="p-4 border border-slate-border dark:border-obsidian-border bg-white dark:bg-obsidian-800 shadow-2xs col-span-2 sm:col-span-1">
+                <span class="text-[11px] font-semibold text-slate-500 dark:text-zinc-400 block uppercase tracking-wider">Committed Work</span>
+                <div class="flex items-baseline space-x-1.5 mt-1">
+                    <span class="text-xl sm:text-2xl font-black font-mono text-slate-900 dark:text-zinc-50" x-text="sprintItems.length"></span>
+                    <span class="text-[11px] text-slate-400">total</span>
+                </div>
+                <span class="text-[10px] text-slate-500 dark:text-zinc-400 mt-1 block font-mono" x-text="sprintTasksCount + ' Tasks · ' + sprintBugsCount + ' Bugs'"></span>
+            </div>
+        </section>
+
+        <!-- ==================== 3. MAIN SPLIT VIEW (BACKLOG VS SPRINT) ==================== -->
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start" id="split-view-container">
+
+            <!-- ==================== LEFT PANEL: PRODUCT BACKLOG (6 Cols) ==================== -->
+            <div class="lg:col-span-6 space-y-4 border border-slate-border dark:border-obsidian-border bg-white dark:bg-obsidian-800 p-4 sm:p-5 shadow-xs">
+                
+                <!-- Backlog Header & Controls -->
+                <div class="space-y-3 border-b border-slate-border dark:border-obsidian-border pb-4">
+                    <div class="flex items-center justify-between">
+                        <div class="flex items-center space-x-2">
+                            <h2 class="text-base font-bold text-slate-900 dark:text-zinc-100">
+                                Product Backlog
+                            </h2>
+                            <span class="px-2 py-0.5 text-xs font-bold bg-slate-100 dark:bg-zinc-800 text-slate-700 dark:text-zinc-300 border border-slate-200 dark:border-zinc-700" 
+                                  x-text="filteredBacklogItems.length + ' eligible'">
+                            </span>
+                        </div>
+
+                        <!-- Type Filter: All / Tasks / Bugs (Sharp) -->
+                        <div class="inline-flex bg-slate-100 dark:bg-obsidian-900 p-0.5 border border-slate-200 dark:border-zinc-800 text-[11px]">
+                            <button type="button" 
+                                    @click="backlogTypeFilter = 'all'"
+                                    :class="backlogTypeFilter === 'all' ? 'bg-white dark:bg-zinc-800 font-bold text-slate-900 dark:text-zinc-100 shadow-2xs' : 'text-slate-500 dark:text-zinc-400 hover:text-slate-900'"
+                                    class="px-2.5 py-1 transition cursor-pointer">
+                                All (<span x-text="backlogItems.length"></span>)
+                            </button>
+                            <button type="button" 
+                                    @click="backlogTypeFilter = 'task'"
+                                    :class="backlogTypeFilter === 'task' ? 'bg-white dark:bg-zinc-800 font-bold text-blue-600 dark:text-blue-400 shadow-2xs' : 'text-slate-500 dark:text-zinc-400 hover:text-slate-900'"
+                                    class="px-2.5 py-1 transition cursor-pointer">
+                                Tasks (<span x-text="backlogItems.filter(i => i.type === 'task').length"></span>)
+                            </button>
+                            <button type="button" 
+                                    @click="backlogTypeFilter = 'bug'"
+                                    :class="backlogTypeFilter === 'bug' ? 'bg-white dark:bg-zinc-800 font-bold text-rose-600 dark:text-rose-400 shadow-2xs' : 'text-slate-500 dark:text-zinc-400 hover:text-slate-900'"
+                                    class="px-2.5 py-1 transition cursor-pointer">
+                                Bugs (<span x-text="backlogItems.filter(i => i.type === 'bug').length"></span>)
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Search & Filter Controls -->
+                    <div class="flex flex-col sm:flex-row gap-2">
+                        <!-- Search Box (Sharp) -->
+                        <div class="relative flex-1">
+                            <div class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
+                                <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
+                                </svg>
+                            </div>
+                            <input type="text" 
+                                   x-model="searchQuery"
+                                   placeholder="Search backlog by ID (#619347, B-882316) or title..."
+                                   class="w-full pl-8 pr-7 py-1.5 text-xs border border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-obsidian-900 text-slate-900 dark:text-zinc-100 focus:outline-none focus:border-blue-600">
+                            <button type="button" 
+                                    x-show="searchQuery" 
+                                    @click="searchQuery = ''"
+                                    class="absolute inset-y-0 right-0 pr-2.5 flex items-center text-slate-400 hover:text-slate-600 dark:hover:text-zinc-200">
+                                <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+                            </button>
+                        </div>
+
+                        <!-- Priority Dropdown (Sharp) -->
+                        <select x-model="priorityFilter"
+                                class="py-1.5 px-2.5 text-xs border border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-obsidian-900 text-slate-700 dark:text-zinc-300 focus:outline-none focus:border-blue-600 shrink-0">
+                            <option value="all">All Priorities</option>
+                            <option value="URGENT">Urgent</option>
+                            <option value="HIGH">High</option>
+                            <option value="MEDIUM">Medium</option>
+                            <option value="LOW">Low</option>
+                        </select>
+
+                        <!-- Assignee Dropdown (Sharp) -->
+                        <select x-model="assigneeFilter"
+                                class="py-1.5 px-2.5 text-xs border border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-obsidian-900 text-slate-700 dark:text-zinc-300 focus:outline-none focus:border-blue-600 shrink-0">
+                            <option value="all">All Assignees</option>
+                            <option value="Alice Architect">Alice Architect</option>
+                            <option value="Bob Backend">Bob Backend</option>
+                            <option value="Charlie Frontend">Charlie Frontend</option>
+                            <option value="David DevOps">David DevOps</option>
+                            <option value="Unassigned">Unassigned</option>
+                        </select>
+                    </div>
+
+                    <!-- Batch Selection Toolbar (Shows when items are checked, Sharp) -->
+                    <div class="flex items-center justify-between text-xs px-3 py-2 bg-blue-50/80 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-900/60"
+                         x-show="selectedBacklogIds.length > 0"
+                         x-transition.opacity>
+                        <div class="flex items-center space-x-2">
+                            <input type="checkbox" 
+                                   :checked="isAllBacklogSelected" 
+                                   @change="toggleSelectAllBacklog()"
+                                   class="border-slate-300 dark:border-zinc-700 text-blue-600 focus:ring-0 h-3.5 w-3.5 cursor-pointer">
+                            <span class="font-semibold text-blue-700 dark:text-blue-300">
+                                <span x-text="selectedBacklogIds.length"></span> items selected
+                            </span>
+                        </div>
+
+                        <button type="button" 
+                                @click="addSelectedToSprint()"
+                                :disabled="!isManager"
+                                :class="isManager ? 'bg-blue-600 hover:bg-blue-700 text-white cursor-pointer' : 'bg-slate-300 dark:bg-zinc-700 text-slate-500 cursor-not-allowed'"
+                                class="px-3 py-1 text-xs font-bold border border-blue-600 shadow-xs transition flex items-center space-x-1.5"
+                                :title="isManager ? 'Allocate selected items to current sprint' : 'Only workspace Managers and Admins can allocate sprint work.'">
+                            <span>Add to <span x-text="currentSprint.name"></span></span>
+                            <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14 5l7 7m0 0l-7 7m7-7H3"/>
+                            </svg>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Backlog Items List (Sharp Rectangular Rows) -->
+                <div class="space-y-2 max-h-[640px] overflow-y-auto pr-1">
+                    <template x-for="item in filteredBacklogItems" :key="item.id">
+                        <div class="p-3 border border-slate-200 dark:border-zinc-800 bg-slate-50/60 dark:bg-obsidian-900/60 hover:bg-white dark:hover:bg-obsidian-900 hover:border-slate-300 dark:hover:border-zinc-700 transition flex items-center justify-between gap-3 group">
+                            
+                            <!-- Left: Checkbox + Code + Type + Title -->
+                            <div class="flex items-center space-x-2.5 min-w-0 flex-1">
+                                <!-- Checkbox -->
+                                <input type="checkbox" 
+                                       :value="item.id" 
+                                       x-model="selectedBacklogIds"
+                                       class="border-slate-300 dark:border-zinc-700 text-blue-600 focus:ring-0 h-3.5 w-3.5 shrink-0 cursor-pointer">
+
+                                <!-- Code pill: Task (#XXXXXX) vs Bug (B-XXXXXX) -->
+                                <span class="px-2 py-0.5 text-[11px] font-mono font-bold shrink-0 tracking-tight border"
+                                      :class="item.type === 'bug' 
+                                          ? 'bg-rose-50 text-rose-600 dark:bg-rose-950/60 dark:text-rose-400 border-rose-200 dark:border-rose-900/40' 
+                                          : 'bg-slate-200/80 text-slate-700 dark:bg-zinc-800 dark:text-zinc-300 border-slate-300 dark:border-zinc-700'">
+                                    <span x-text="item.type === 'bug' ? '🐛 ' + item.code : '#' + item.code"></span>
+                                </span>
+
+                                <!-- Priority Pill (Sharp) -->
+                                <span class="px-1.5 py-0.5 text-[10px] font-bold uppercase shrink-0 border"
+                                      :class="{
+                                          'bg-rose-100 text-rose-700 dark:bg-rose-950/80 dark:text-rose-300 border-rose-200 dark:border-rose-900/40': item.priority === 'URGENT',
+                                          'bg-amber-100 text-amber-700 dark:bg-amber-950/80 dark:text-amber-300 border-amber-200 dark:border-amber-900/40': item.priority === 'HIGH',
+                                          'bg-blue-100 text-blue-700 dark:bg-blue-950/80 dark:text-blue-300 border-blue-200 dark:border-blue-900/40': item.priority === 'MEDIUM',
+                                          'bg-slate-200 text-slate-700 dark:bg-zinc-700 dark:text-zinc-300 border-slate-300 dark:border-zinc-600': item.priority === 'LOW'
+                                      }"
+                                      x-text="item.priority">
+                                </span>
+
+                                <!-- Severity for bugs -->
+                                <template x-if="item.type === 'bug'">
+                                    <span class="px-1.5 py-0.5 text-[10px] font-mono font-semibold bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20 shrink-0" 
+                                          x-text="item.severity">
+                                    </span>
+                                </template>
+
+                                <!-- Title -->
+                                <span class="text-xs font-semibold text-slate-800 dark:text-zinc-200 truncate group-hover:text-blue-600 dark:group-hover:text-blue-400 transition"
+                                      x-text="item.title"
+                                      :title="item.title">
+                                </span>
+                            </div>
+
+                            <!-- Right: Assignee with Profile Hover, Estimate & Move Button -->
+                            <div class="flex items-center space-x-2.5 shrink-0">
+                                
+                                <!-- Assignee Avatar (Consistently Visible, Sharp, Hover Card Trigger) -->
+                                <div class="relative shrink-0">
+                                    <template x-if="item.assignee && sampleUsers[item.assignee]">
+                                        <div @mouseenter="showUserCard($event, item.assignee)"
+                                             @mouseleave="scheduleHideUserCard()"
+                                             class="w-6 h-6 border border-slate-300 dark:border-zinc-700 text-white font-bold text-[10px] flex items-center justify-center cursor-pointer transition shadow-2xs"
+                                             :class="sampleUsers[item.assignee].avatarBg"
+                                             :title="item.assignee + ' — Hover to inspect profile'">
+                                            <span x-text="sampleUsers[item.assignee].initials"></span>
+                                        </div>
+                                    </template>
+                                    <template x-if="!item.assignee || !sampleUsers[item.assignee]">
+                                        <div class="w-6 h-6 border border-dashed border-slate-300 dark:border-zinc-700 text-slate-400 dark:text-zinc-500 font-mono text-[10px] flex items-center justify-center"
+                                             title="Unassigned">
+                                            <span>?</span>
+                                        </div>
+                                    </template>
+                                </div>
+
+                                <!-- Estimate: Valid numeric hours for task; '--' for bug/unestimated -->
+                                <span class="text-[11px] font-mono font-medium px-2 py-0.5 bg-slate-100 dark:bg-obsidian-800 text-slate-600 dark:text-zinc-400 border border-slate-200 dark:border-zinc-800"
+                                      :class="item.type === 'bug' ? 'italic opacity-60' : ''"
+                                      :title="item.type === 'bug' ? 'Bugs do not have hour estimates in database schema' : (item.estimate ? item.estimate + ' estimated hours' : 'Unestimated task')"
+                                      x-text="item.type === 'bug' ? '--' : (item.estimate ? item.estimate + 'h' : '--')">
+                                </span>
+
+                                <!-- Single Move Button -->
+                                <button type="button" 
+                                        @click="addItemToSprint(item)"
+                                        :disabled="!isManager"
+                                        :class="isManager ? 'text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/60 cursor-pointer border-transparent hover:border-blue-200 dark:hover:border-blue-900/50' : 'text-slate-400 dark:text-zinc-600 cursor-not-allowed border-transparent'"
+                                        class="p-1 border transition"
+                                        :title="isManager ? 'Move item into current sprint' : 'View Only: Only workspace Managers and Admins can allocate sprint work.'">
+                                    <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14 5l7 7m0 0l-7 7m7-7H3"/>
+                                    </svg>
+                                </button>
+                            </div>
+                        </div>
+                    </template>
+
+                    <!-- Filter Empty State (Sharp) -->
+                    <div x-show="filteredBacklogItems.length === 0" 
+                         class="text-center py-12 border border-dashed border-slate-200 dark:border-zinc-800 bg-slate-50/50 dark:bg-obsidian-900/30 p-6 space-y-2">
+                        <div class="w-10 h-10 bg-slate-100 dark:bg-zinc-800 text-slate-400 dark:text-zinc-500 flex items-center justify-center mx-auto border border-slate-200 dark:border-zinc-700">
+                            <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+                        </div>
+                        <h4 class="text-xs font-bold text-slate-800 dark:text-zinc-200">No backlog items match your filters</h4>
+                        <p class="text-[11px] text-slate-400 dark:text-zinc-500">Try adjusting your search terms or clearing the priority/assignee filters.</p>
+                        <button type="button" 
+                                @click="searchQuery = ''; priorityFilter = 'all'; assigneeFilter = 'all'; backlogTypeFilter = 'all'"
+                                class="text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline pt-1">
+                            Clear all filters
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Option B Rule Demonstration Note (Sharp) -->
+                <div class="p-3 bg-slate-50 dark:bg-obsidian-900/80 border border-slate-200 dark:border-zinc-800/80 text-[11px] space-y-1">
+                    <div class="flex items-center space-x-1.5 text-slate-700 dark:text-zinc-300 font-semibold">
+                        <svg class="w-3.5 h-3.5 text-blue-500 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+                        <span>Bug Backlog Compliance (Option B):</span>
+                    </div>
+                    <p class="text-slate-500 dark:text-zinc-400 leading-relaxed pl-5">
+                        Bugs with <code class="px-1 py-0.2 bg-slate-200 dark:bg-zinc-800 text-[10px] border border-slate-300 dark:border-zinc-700">sprint='Backlog'</code> or blank are eligible. Notice <code class="px-1 py-0.2 bg-slate-200 dark:bg-zinc-800 text-[10px] border border-slate-300 dark:border-zinc-700">B-442190</code> (assigned to legacy <code class="px-1 py-0.2 bg-slate-200 dark:bg-zinc-800 text-[10px] border border-slate-300 dark:border-zinc-700">Sprint 01</code>) is strictly excluded from Backlog.
+                    </p>
+                </div>
+            </div>
+
+            <!-- ==================== RIGHT PANEL: SPRINT COMMITTED WORK (6 Cols) ==================== -->
+            <div class="lg:col-span-6 space-y-4 border border-slate-border dark:border-obsidian-border bg-white dark:bg-obsidian-800 p-4 sm:p-5 shadow-xs">
+                
+                <!-- Sprint Items Header -->
+                <div class="flex items-center justify-between border-b border-slate-border dark:border-obsidian-border pb-4">
+                    <div class="flex items-center space-x-2">
+                        <h2 class="text-base font-bold text-slate-900 dark:text-zinc-100" x-text="currentSprint.name + ' Committed Work'">
+                        </h2>
+                        <span class="px-2 py-0.5 text-xs font-bold bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300 border border-blue-200 dark:border-blue-900/40"
+                              x-text="sprintItems.length + ' committed'">
+                        </span>
+                    </div>
+
+                    <!-- Quick Status breakdown (Sharp) -->
+                    <div class="text-[11px] text-slate-500 dark:text-zinc-400 flex items-center space-x-2 font-mono">
+                        <span class="inline-flex items-center space-x-1">
+                            <span class="w-2 h-2 bg-emerald-500"></span>
+                            <span x-text="sprintCompletedCount + ' Done'"></span>
+                        </span>
+                        <span>·</span>
+                        <span class="inline-flex items-center space-x-1">
+                            <span class="w-2 h-2 bg-sky-500"></span>
+                            <span x-text="(sprintItems.length - sprintCompletedCount) + ' Open'"></span>
+                        </span>
+                    </div>
+                </div>
+
+                <!-- Sprint Items List (Sharp Rectangular Rows) -->
+                <div class="space-y-2 max-h-[640px] overflow-y-auto pr-1">
+                    <template x-for="item in sprintItems" :key="item.id">
+                        <div class="p-3 border border-slate-200 dark:border-zinc-800 bg-slate-50/60 dark:bg-obsidian-900/60 hover:bg-white dark:hover:bg-obsidian-900 hover:border-slate-300 dark:hover:border-zinc-700 transition flex items-center justify-between gap-3 group">
+                            
+                            <!-- Left: Code + Title + Status + Priority -->
+                            <div class="flex items-center space-x-2.5 min-w-0 flex-1">
+                                <!-- Code pill -->
+                                <span class="px-2 py-0.5 text-[11px] font-mono font-bold shrink-0 tracking-tight border"
+                                      :class="item.type === 'bug' 
+                                          ? 'bg-rose-50 text-rose-600 dark:bg-rose-950/60 dark:text-rose-400 border-rose-200 dark:border-rose-900/40' 
+                                          : 'bg-slate-200/80 text-slate-700 dark:bg-zinc-800 dark:text-zinc-300 border-slate-300 dark:border-zinc-700'">
+                                    <span x-text="item.type === 'bug' ? '🐛 ' + item.code : '#' + item.code"></span>
+                                </span>
+
+                                <!-- Status Pill (Sharp) -->
+                                <span class="px-2 py-0.5 text-[10px] font-bold uppercase shrink-0 border"
+                                      :class="{
+                                          'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/80 dark:text-emerald-300 border-emerald-200 dark:border-emerald-900/40': item.status === 'DONE',
+                                          'bg-sky-100 text-sky-700 dark:bg-sky-950/80 dark:text-sky-300 border-sky-200 dark:border-sky-900/40': item.status === 'IN_PROGRESS',
+                                          'bg-purple-100 text-purple-700 dark:bg-purple-950/80 dark:text-purple-300 border-purple-200 dark:border-purple-900/40': item.status === 'CODE_REVIEW',
+                                          'bg-amber-100 text-amber-700 dark:bg-amber-950/80 dark:text-amber-300 border-amber-200 dark:border-amber-900/40': item.status === 'TESTING',
+                                          'bg-slate-200 text-slate-700 dark:bg-zinc-700 dark:text-zinc-300 border-slate-300 dark:border-zinc-600': item.status === 'TODO' || item.status === 'OPEN'
+                                      }"
+                                      x-text="item.status">
+                                </span>
+
+                                <!-- Priority Pill (Sharp) -->
+                                <span class="px-1.5 py-0.5 text-[10px] font-bold uppercase shrink-0 border"
+                                      :class="{
+                                          'bg-rose-100 text-rose-700 dark:bg-rose-950/80 dark:text-rose-300 border-rose-200 dark:border-rose-900/40': item.priority === 'URGENT',
+                                          'bg-amber-100 text-amber-700 dark:bg-amber-950/80 dark:text-amber-300 border-amber-200 dark:border-amber-900/40': item.priority === 'HIGH',
+                                          'bg-blue-100 text-blue-700 dark:bg-blue-950/80 dark:text-blue-300 border-blue-200 dark:border-blue-900/40': item.priority === 'MEDIUM',
+                                          'bg-slate-200 text-slate-700 dark:bg-zinc-700 dark:text-zinc-300 border-slate-300 dark:border-zinc-600': item.priority === 'LOW'
+                                      }"
+                                      x-text="item.priority">
+                                </span>
+
+                                <!-- Title -->
+                                <span class="text-xs font-semibold text-slate-800 dark:text-zinc-200 truncate group-hover:text-blue-600 dark:group-hover:text-blue-400 transition"
+                                      :class="item.status === 'DONE' ? 'line-through opacity-70' : ''"
+                                      x-text="item.title"
+                                      :title="item.title">
+                                </span>
+                            </div>
+
+                            <!-- Right: Assignee with Profile Hover, Estimate & Return to Backlog Action -->
+                            <div class="flex items-center space-x-2.5 shrink-0">
+                                
+                                <!-- Assignee Avatar (Consistently Visible, Sharp, Hover Card Trigger) -->
+                                <div class="relative shrink-0">
+                                    <template x-if="item.assignee && sampleUsers[item.assignee]">
+                                        <div @mouseenter="showUserCard($event, item.assignee)"
+                                             @mouseleave="scheduleHideUserCard()"
+                                             class="w-6 h-6 border border-slate-300 dark:border-zinc-700 text-white font-bold text-[10px] flex items-center justify-center cursor-pointer transition shadow-2xs"
+                                             :class="sampleUsers[item.assignee].avatarBg"
+                                             :title="item.assignee + ' — Hover to inspect profile'">
+                                            <span x-text="sampleUsers[item.assignee].initials"></span>
+                                        </div>
+                                    </template>
+                                    <template x-if="!item.assignee || !sampleUsers[item.assignee]">
+                                        <div class="w-6 h-6 border border-dashed border-slate-300 dark:border-zinc-700 text-slate-400 dark:text-zinc-500 font-mono text-[10px] flex items-center justify-center"
+                                             title="Unassigned">
+                                            <span>?</span>
+                                        </div>
+                                    </template>
+                                </div>
+
+                                <!-- Estimate -->
+                                <span class="text-[11px] font-mono font-medium px-2 py-0.5 bg-slate-100 dark:bg-obsidian-800 text-slate-600 dark:text-zinc-400 border border-slate-200 dark:border-zinc-800"
+                                      :class="item.type === 'bug' ? 'italic opacity-60' : ''"
+                                      :title="item.type === 'bug' ? 'Bugs do not have hour estimates' : (item.estimate ? item.estimate + ' estimated hours' : 'Unestimated task')"
+                                      x-text="item.type === 'bug' ? '--' : (item.estimate ? item.estimate + 'h' : '--')">
+                                </span>
+
+                                <!-- Return to Backlog Button (Sharp) -->
+                                <template x-if="item.status !== 'DONE'">
+                                    <button type="button" 
+                                            @click="returnItemToBacklog(item)"
+                                            :disabled="!isManager"
+                                            :class="isManager ? 'text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/60 cursor-pointer border-transparent hover:border-rose-200 dark:hover:border-rose-900/50' : 'text-slate-300 dark:text-zinc-700 cursor-not-allowed border-transparent'"
+                                            class="p-1 border transition"
+                                            :title="isManager ? 'Move item back to Product Backlog' : 'View Only: Only workspace Managers and Admins can allocate sprint work.'">
+                                        <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 19l-7-7m0 0l7-7m-7 7h18"/>
+                                        </svg>
+                                    </button>
+                                </template>
+                                <!-- Disabled Return for Completed Items -->
+                                <template x-if="item.status === 'DONE'">
+                                    <span class="p-1 text-slate-300 dark:text-zinc-700 cursor-not-allowed border border-transparent" 
+                                          title="Completed tasks cannot be moved back to backlog">
+                                        <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
+                                    </span>
+                                </template>
+                            </div>
+                        </div>
+                    </template>
+
+                    <!-- Empty Sprint State (Sharp) -->
+                    <div x-show="sprintItems.length === 0" 
+                         class="text-center py-16 border border-dashed border-slate-200 dark:border-zinc-800 bg-slate-50/50 dark:bg-obsidian-900/30 p-8 space-y-3">
+                        <div class="w-12 h-12 bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 flex items-center justify-center mx-auto border border-blue-200 dark:border-blue-900/40">
+                            <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"/>
+                            </svg>
+                        </div>
+                        <h4 class="text-sm font-bold text-slate-800 dark:text-zinc-200">No items committed to <span x-text="currentSprint.name"></span></h4>
+                        <p class="text-xs text-slate-400 dark:text-zinc-500 max-w-sm mx-auto">Select tasks and bugs from the Product Backlog on the left and click "Add to Sprint" to commit work for this iteration.</p>
+                        <button type="button" 
+                                @click="seedDemoSprintItems()"
+                                class="inline-flex items-center space-x-1.5 px-3 py-1.5 text-xs font-semibold bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400 hover:bg-blue-100 transition cursor-pointer border border-blue-200 dark:border-blue-900/40">
+                            <span>Reset Sample Sprint Items</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Sprint Allocation Summary Footer (Sharp) -->
+                <div class="p-3.5 bg-slate-50 dark:bg-obsidian-900/80 border border-slate-200 dark:border-zinc-800/80 flex items-center justify-between text-xs text-slate-600 dark:text-zinc-400">
+                    <div class="flex items-center space-x-2">
+                        <span class="w-2 h-2 bg-blue-500"></span>
+                        <span class="font-medium">Agile Invariant:</span>
+                        <span>Moving tasks synchronizes <code class="text-[10px] bg-slate-200 dark:bg-zinc-800 px-1 py-0.5 border border-slate-300 dark:border-zinc-700">sprint_ref</code> and <code class="text-[10px] bg-slate-200 dark:bg-zinc-800 px-1 py-0.5 border border-slate-300 dark:border-zinc-700">sprint</code>.</span>
+                    </div>
+                    <span class="font-mono text-slate-700 dark:text-zinc-300 font-semibold" x-text="sprintItems.length + ' items total'"></span>
+                </div>
+            </div>
+
+        </div>
+
+    </main>
+
+    <!-- ==================== CREATE SPRINT MODAL (SHARP-CORNERED MODAL) ==================== -->
+    <div x-show="createSprintModalOpen" 
+         x-transition.opacity
+         class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-2xs"
+         style="display: none;"
+         @keydown.escape.window="createSprintModalOpen = false">
+        
+        <!-- Modal Dialog Surface (Strict Sharp Rectangular) -->
+        <div @click.away="createSprintModalOpen = false"
+             class="w-full max-w-lg bg-white dark:bg-obsidian-800 border border-slate-200 dark:border-zinc-700 shadow-2xl p-6 space-y-5 select-none relative">
+            
+            <!-- Modal Header -->
+            <div class="flex items-center justify-between border-b border-slate-200 dark:border-zinc-700 pb-3.5">
+                <div class="flex items-center space-x-2.5">
+                    <div class="w-7 h-7 bg-blue-600 text-white flex items-center justify-center font-bold text-xs border border-blue-500">
+                        <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/>
+                        </svg>
+                    </div>
+                    <div>
+                        <h3 class="text-sm font-bold text-slate-900 dark:text-zinc-50">Create New Sprint</h3>
+                        <p class="text-[11px] text-slate-500 dark:text-zinc-400">Initialize a new sprint cycle for workspace iterations.</p>
+                    </div>
+                </div>
+                <button type="button" 
+                        @click="createSprintModalOpen = false"
+                        class="text-slate-400 hover:text-slate-600 dark:hover:text-zinc-200 p-1">
+                    <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
+                    </svg>
+                </button>
+            </div>
+
+            <!-- Modal Form Body -->
+            <form @submit.prevent="submitCreateSprint()" class="space-y-4 text-xs">
+                
+                <!-- Sprint Name -->
+                <div class="space-y-1">
+                    <label class="block font-semibold text-slate-700 dark:text-zinc-300">
+                        Sprint Name <span class="text-rose-500">*</span>
+                    </label>
+                    <input type="text"
+                           x-model="newSprintForm.name"
+                           placeholder="e.g. Sprint 06 · Direct Storage Uploads & Sync"
+                           class="w-full px-3 py-2 border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-obsidian-900 text-slate-900 dark:text-zinc-100 focus:outline-none focus:border-blue-600 text-xs">
+                    <p x-show="newSprintErrors.name" x-text="newSprintErrors.name" class="text-[11px] text-rose-500 font-medium"></p>
+                </div>
+
+                <!-- Sprint Goal -->
+                <div class="space-y-1">
+                    <label class="block font-semibold text-slate-700 dark:text-zinc-300">
+                        Sprint Goal
+                    </label>
+                    <textarea x-model="newSprintForm.goal"
+                              rows="3"
+                              placeholder="What is the primary deliverable or objective for this iteration?"
+                              class="w-full px-3 py-2 border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-obsidian-900 text-slate-900 dark:text-zinc-100 focus:outline-none focus:border-blue-600 text-xs"></textarea>
+                </div>
+
+                <!-- Date Range Grid -->
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <!-- Start Date -->
+                    <div class="space-y-1">
+                        <label class="block font-semibold text-slate-700 dark:text-zinc-300">
+                            Start Date <span class="text-rose-500">*</span>
+                        </label>
+                        <input type="date"
+                               x-model="newSprintForm.startDate"
+                               class="w-full px-3 py-2 border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-obsidian-900 text-slate-900 dark:text-zinc-100 focus:outline-none focus:border-blue-600 text-xs">
+                        <p x-show="newSprintErrors.startDate" x-text="newSprintErrors.startDate" class="text-[11px] text-rose-500 font-medium"></p>
+                    </div>
+
+                    <!-- End Date -->
+                    <div class="space-y-1">
+                        <label class="block font-semibold text-slate-700 dark:text-zinc-300">
+                            End Date <span class="text-rose-500">*</span>
+                        </label>
+                        <input type="date"
+                               x-model="newSprintForm.endDate"
+                               class="w-full px-3 py-2 border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-obsidian-900 text-slate-900 dark:text-zinc-100 focus:outline-none focus:border-blue-600 text-xs">
+                        <p x-show="newSprintErrors.endDate" x-text="newSprintErrors.endDate" class="text-[11px] text-rose-500 font-medium"></p>
+                    </div>
+                </div>
+
+                <!-- Validation Error: End date before start date or missing fields -->
+                <div x-show="newSprintErrors.general" 
+                     class="p-2.5 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900/60 text-rose-700 dark:text-rose-300 text-[11px] flex items-center space-x-2">
+                    <svg class="w-4 h-4 text-rose-500 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/>
+                    </svg>
+                    <span x-text="newSprintErrors.general"></span>
+                </div>
+
+                <!-- Modal Action Buttons (Sharp) -->
+                <div class="flex items-center justify-end space-x-2.5 pt-3 border-t border-slate-200 dark:border-zinc-700">
+                    <button type="button"
+                            @click="createSprintModalOpen = false"
+                            class="px-4 py-2 border border-slate-200 dark:border-zinc-700 text-slate-700 dark:text-zinc-300 hover:bg-slate-50 dark:hover:bg-zinc-800 font-semibold cursor-pointer">
+                        Cancel
+                    </button>
+                    <button type="submit"
+                            class="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold cursor-pointer border border-blue-600 flex items-center space-x-1.5 shadow-xs">
+                        <span>Create Sprint</span>
+                    </button>
+                </div>
+            </form>
+
+        </div>
+    </div>
+
+    <!-- ==================== FIXED PEOPLE HOVER CARD (NON-CLIPPING VIEWPORT OVERLAY) ==================== -->
+    <div x-show="hoverCard.visible"
+         x-transition:enter="transition ease-out duration-100"
+         x-transition:enter-start="opacity-0 scale-95"
+         x-transition:enter-end="opacity-100 scale-100"
+         x-transition:leave="transition ease-in duration-75"
+         x-transition:leave-start="opacity-100 scale-100"
+         x-transition:leave-end="opacity-0 scale-95"
+         @mouseenter="cancelHideUserCard()"
+         @mouseleave="hideUserCard()"
+         :style="`position: fixed; top: ${hoverCard.top}px; left: ${hoverCard.left}px; z-index: 99999;`"
+         class="w-[320px] bg-white dark:bg-obsidian-800 border border-slate-200 dark:border-zinc-700 shadow-2xl p-4 select-none pointer-events-auto"
+         style="display: none;">
+        
+        <!-- Top Accent Gradient Line (Sharp) -->
+        <div class="h-1 -mt-4 -mx-4 mb-3 bg-gradient-to-r from-blue-600 via-indigo-600 to-purple-600"></div>
+
+        <template x-if="hoverCard.user">
+            <div class="space-y-3">
+                <!-- User Header: Avatar + Full Name + Email -->
+                <div class="flex items-center space-x-3">
+                    <div class="relative w-10 h-10 text-white font-bold text-xs flex items-center justify-center shrink-0 border border-white/20 dark:border-zinc-700"
+                         :class="hoverCard.user.avatarBg">
+                        <span x-text="hoverCard.user.initials"></span>
+                        <!-- Status indicator dot -->
+                        <span class="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 border-2 border-white dark:border-obsidian-800"
+                              :class="{
+                                  'bg-emerald-500': hoverCard.user.status === 'available',
+                                  'bg-rose-500': hoverCard.user.status === 'busy',
+                                  'bg-amber-400': hoverCard.user.status === 'away',
+                                  'bg-zinc-500': hoverCard.user.status === 'offline'
+                              }"></span>
+                    </div>
+                    <div class="min-w-0 flex-1">
+                        <h4 class="text-xs font-bold text-slate-900 dark:text-zinc-50 truncate" x-text="hoverCard.user.fullName"></h4>
+                        <p class="text-[11px] text-slate-500 dark:text-zinc-400 truncate" x-text="hoverCard.user.email"></p>
+                    </div>
+                </div>
+
+                <!-- Roles & Designation Details (Canonical AetherSpace RBAC Parity) -->
+                <div class="pt-2 border-t border-slate-100 dark:border-zinc-800/80 space-y-2 text-xs">
+                    <!-- Designation -->
+                    <div class="flex items-center justify-between text-[11px]">
+                        <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-zinc-500">Designation</span>
+                        <span class="font-medium text-slate-800 dark:text-zinc-200 truncate max-w-[180px]" x-text="hoverCard.user.designation"></span>
+                    </div>
+
+                    <!-- System Role -->
+                    <div class="flex items-center justify-between text-[11px]">
+                        <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-zinc-500">System Role</span>
+                        <span class="px-2 py-0.5 text-[10px] font-black uppercase tracking-wider text-white border"
+                              :class="{
+                                  'bg-purple-600 border-purple-500': hoverCard.user.systemRole === 'ADMIN',
+                                  'bg-emerald-600 border-emerald-500': hoverCard.user.systemRole === 'MANAGER',
+                                  'bg-blue-600 border-blue-500': hoverCard.user.systemRole === 'CONTRIBUTOR'
+                              }"
+                              x-text="hoverCard.user.systemRole">
+                        </span>
+                    </div>
+
+                    <!-- Tagging Role -->
+                    <div class="flex items-center justify-between text-[11px]">
+                        <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-zinc-500">Tagging Role</span>
+                        <span class="px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider bg-purple-500/10 text-purple-600 dark:text-purple-400 border border-purple-500/20"
+                              x-text="hoverCard.user.taggingRole">
+                        </span>
+                    </div>
+                </div>
+            </div>
+        </template>
+    </div>
+
+    <!-- ==================== FLOATING LIVE TOAST NOTIFICATION (SHARP) ==================== -->
+    <div x-show="toast.visible" 
+         x-transition:enter="transition ease-out duration-150"
+         x-transition:enter-start="transform opacity-0 translate-y-3"
+         x-transition:enter-end="transform opacity-100 translate-y-0"
+         x-transition:leave="transition ease-in duration-100"
+         x-transition:leave-start="transform opacity-100 translate-y-0"
+         x-transition:leave-end="transform opacity-0 translate-y-3"
+         class="fixed bottom-5 right-5 z-50 max-w-md p-3.5 bg-slate-900 dark:bg-zinc-100 text-white dark:text-slate-900 border border-slate-700 dark:border-zinc-300 shadow-2xl flex items-center space-x-3 text-xs font-semibold"
+         style="display: none;">
+        <span class="w-2 h-2 bg-emerald-400 shrink-0"></span>
+        <span x-text="toast.message" class="flex-1"></span>
+        <button type="button" @click="toast.visible = false" class="text-slate-400 hover:text-white dark:hover:text-black">
+            <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+        </button>
+    </div>
+
+    <!-- ==================== INTERACTIVE MOCKUP CONTROLLER SCRIPT ==================== -->
+    <script>
+        function sprintPlanningApp() {
+            return {
+                theme: localStorage.getItem('color-theme') || 'dark',
+                isManager: true, // Role preview toggle: Manager vs Contributor
+                selectedSprintId: 'sprint-4',
+                searchQuery: '',
+                priorityFilter: 'all',
+                assigneeFilter: 'all',
+                backlogTypeFilter: 'all',
+                selectedBacklogIds: [],
+                createSprintModalOpen: false,
+
+                // Create Sprint Form State
+                newSprintForm: {
+                    name: '',
+                    goal: '',
+                    startDate: '',
+                    endDate: ''
+                },
+                newSprintErrors: {
+                    name: '',
+                    startDate: '',
+                    endDate: '',
+                    general: ''
+                },
+
+                // Canonical People Hover Card State (Fixed Viewport Telemetry)
+                hoverCard: {
+                    visible: false,
+                    user: null,
+                    top: 0,
+                    left: 0,
+                    hideTimer: null
+                },
+
+                toast: {
+                    visible: false,
+                    message: '',
+                    timeout: null
+                },
+
+                // Realistic Sample Users with System Role, Tagging Role, and Designation
+                sampleUsers: {
+                    'Alice Architect': {
+                        fullName: 'Alice Architect',
+                        email: 'alice@aetherspace.dev',
+                        initials: 'AA',
+                        systemRole: 'ADMIN',
+                        taggingRole: 'Architecture & Lead',
+                        designation: 'Principal Systems Architect',
+                        status: 'available',
+                        avatarBg: 'bg-indigo-600'
+                    },
+                    'Bob Backend': {
+                        fullName: 'Bob Backend',
+                        email: 'bob@aetherspace.dev',
+                        initials: 'BB',
+                        systemRole: 'MANAGER',
+                        taggingRole: 'Backend',
+                        designation: 'Senior Backend Engineer',
+                        status: 'busy',
+                        avatarBg: 'bg-emerald-600'
+                    },
+                    'Charlie Frontend': {
+                        fullName: 'Charlie Frontend',
+                        email: 'charlie@aetherspace.dev',
+                        initials: 'CF',
+                        systemRole: 'CONTRIBUTOR',
+                        taggingRole: 'Frontend',
+                        designation: 'UI/UX & Frontend Engineer',
+                        status: 'available',
+                        avatarBg: 'bg-blue-600'
+                    },
+                    'David DevOps': {
+                        fullName: 'David DevOps',
+                        email: 'david@aetherspace.dev',
+                        initials: 'DD',
+                        systemRole: 'CONTRIBUTOR',
+                        taggingRole: 'DevOps',
+                        designation: 'Infrastructure & SRE Lead',
+                        status: 'away',
+                        avatarBg: 'bg-purple-600'
+                    }
+                },
+
+                // Sprints Registry
+                availableSprints: [
+                    {
+                        id: 'sprint-4',
+                        name: 'Sprint 04 · Real-time Signaling',
+                        goal: 'Harden WebRTC peer negotiation pipelines, finalize Markdown streaming in chat, and implement agile backlog sprint allocation.',
+                        startDate: '2026-10-20',
+                        endDate: '2026-11-03',
+                        status: 'ACTIVE'
+                    },
+                    {
+                        id: 'sprint-5',
+                        name: 'Sprint 05 · Storage & Files',
+                        goal: 'Implement Supabase storage presigned upload pipelines, asset previews, and file quarantine.',
+                        startDate: '2026-11-04',
+                        endDate: '2026-11-18',
+                        status: 'PLANNED'
+                    }
+                ],
+
+                // 1. Initial Sample Backlog Items (Option B Compliant)
+                backlogItems: [
+                    {
+                        id: 't-101',
+                        type: 'task',
+                        code: '619347',
+                        title: 'Implement WebSocket heartbeat & automatic reconnect logic',
+                        priority: 'URGENT',
+                        assignee: 'Alice Architect',
+                        estimate: 4.5,
+                        status: 'TODO'
+                    },
+                    {
+                        id: 'b-201',
+                        type: 'bug',
+                        code: 'B-882316',
+                        title: 'Memory leak in Channels consumer on tab close',
+                        priority: 'HIGH',
+                        severity: 'Sev 1',
+                        assignee: 'Alice Architect',
+                        estimate: null, // Bugs have NO hour estimates in database schema
+                        status: 'OPEN',
+                        sprintField: 'Backlog' // Option B compliant: sprint='Backlog'
+                    },
+                    {
+                        id: 't-102',
+                        type: 'task',
+                        code: '820491',
+                        title: 'Add database composite index on tasks_task(workspace_id, status)',
+                        priority: 'HIGH',
+                        assignee: 'Bob Backend',
+                        estimate: 2.0,
+                        status: 'TODO'
+                    },
+                    {
+                        id: 't-103',
+                        type: 'task',
+                        code: '156656',
+                        title: 'Design split-view responsive layout for Sprint Planning',
+                        priority: 'HIGH',
+                        assignee: 'Charlie Frontend',
+                        estimate: 6.0,
+                        status: 'TODO'
+                    },
+                    {
+                        id: 'b-202',
+                        type: 'bug',
+                        code: 'B-294711',
+                        title: 'Missing CSRF token on quick task creation modal',
+                        priority: 'URGENT',
+                        severity: 'Sev 2',
+                        assignee: 'Bob Backend',
+                        estimate: null,
+                        status: 'OPEN',
+                        sprintField: '' // Option B compliant: sprint=''
+                    },
+                    {
+                        id: 't-104',
+                        type: 'task',
+                        code: '728103',
+                        title: 'Supabase storage pre-signed upload URL generator service',
+                        priority: 'MEDIUM',
+                        assignee: 'Alice Architect',
+                        estimate: 3.5,
+                        status: 'TODO'
+                    },
+                    {
+                        id: 't-105',
+                        type: 'task',
+                        code: '904122',
+                        title: 'Fix Safari WebRTC audio autoplay restriction on join',
+                        priority: 'URGENT',
+                        assignee: 'David DevOps',
+                        estimate: 5.0,
+                        status: 'TODO'
+                    },
+                    {
+                        id: 'b-203',
+                        type: 'bug',
+                        code: 'B-551029',
+                        title: 'Date picker fails on leap year boundary calculations',
+                        priority: 'LOW',
+                        severity: 'Sev 3',
+                        assignee: null,
+                        estimate: null,
+                        status: 'OPEN',
+                        sprintField: 'Backlog'
+                    },
+                    {
+                        id: 't-106',
+                        type: 'task',
+                        code: '338901',
+                        title: 'Refactor user avatar fallback with contributor initials',
+                        priority: 'LOW',
+                        assignee: 'Bob Backend',
+                        estimate: 1.5,
+                        status: 'TODO'
+                    },
+                    {
+                        id: 't-107',
+                        type: 'task',
+                        code: '492011',
+                        title: 'Export sprint burndown data to CSV/JSON format',
+                        priority: 'MEDIUM',
+                        assignee: null,
+                        estimate: 4.0,
+                        status: 'TODO'
+                    },
+                    {
+                        id: 't-108',
+                        type: 'task',
+                        code: '881290',
+                        title: 'Add webhook notification retry with exponential backoff',
+                        priority: 'HIGH',
+                        assignee: 'Charlie Frontend',
+                        estimate: null, // Unestimated task demonstrates truthful metric
+                        status: 'TODO'
+                    },
+                    {
+                        id: 'b-204',
+                        type: 'bug',
+                        code: 'B-610992',
+                        title: 'Avatar hover card flickers on high-refresh rate displays',
+                        priority: 'LOW',
+                        severity: 'Sev 4',
+                        assignee: 'Charlie Frontend',
+                        estimate: null,
+                        status: 'OPEN',
+                        sprintField: null
+                    }
+                ],
+
+                // 2. Initial Sample Sprint Committed Items
+                sprintItems: [
+                    {
+                        id: 't-301',
+                        type: 'task',
+                        code: '412093',
+                        title: 'WebRTC SDP offer/answer peer negotiation pipeline',
+                        priority: 'HIGH',
+                        assignee: 'Alice Architect',
+                        estimate: 8.0,
+                        status: 'IN_PROGRESS'
+                    },
+                    {
+                        id: 't-302',
+                        type: 'task',
+                        code: '551204',
+                        title: 'Fast markdown parser with syntax highlighting',
+                        priority: 'HIGH',
+                        assignee: 'Bob Backend',
+                        estimate: 6.5,
+                        status: 'DONE'
+                    },
+                    {
+                        id: 't-303',
+                        type: 'task',
+                        code: '689102',
+                        title: 'Implement Task Activity categorization patch',
+                        priority: 'MEDIUM',
+                        assignee: 'Charlie Frontend',
+                        estimate: 4.5,
+                        status: 'DONE'
+                    },
+                    {
+                        id: 't-304',
+                        type: 'task',
+                        code: '773019',
+                        title: 'Add search filter index to task detail Activity tab',
+                        priority: 'MEDIUM',
+                        assignee: 'David DevOps',
+                        estimate: 3.0,
+                        status: 'CODE_REVIEW'
+                    },
+                    {
+                        id: 't-305',
+                        type: 'task',
+                        code: '839201',
+                        title: 'Mobile responsive layout audit for Meet Hub',
+                        priority: 'MEDIUM',
+                        assignee: 'Alice Architect',
+                        estimate: 5.5,
+                        status: 'TODO'
+                    },
+                    {
+                        id: 't-306',
+                        type: 'task',
+                        code: '912830',
+                        title: 'Add role-based permission checks on sprint mutations',
+                        priority: 'URGENT',
+                        assignee: 'Bob Backend',
+                        estimate: 4.0,
+                        status: 'TODO'
+                    },
+                    {
+                        id: 't-307',
+                        type: 'task',
+                        code: '204918',
+                        title: 'Integrate universal people hover card into Sprint view',
+                        priority: 'LOW',
+                        assignee: 'Charlie Frontend',
+                        estimate: null, // Unestimated task in sprint
+                        status: 'TESTING'
+                    },
+                    {
+                        id: 'b-401',
+                        type: 'bug',
+                        code: 'B-739102',
+                        title: 'WebRTC session terminates prematurely when network switches',
+                        priority: 'URGENT',
+                        severity: 'Sev 1',
+                        assignee: 'David DevOps',
+                        estimate: null, // Bug estimate is null
+                        status: 'IN_PROGRESS'
+                    }
+                ],
+
+                // Computed: Current Selected Sprint Object
+                get currentSprint() {
+                    return this.availableSprints.find(s => s.id === this.selectedSprintId) || this.availableSprints[0];
+                },
+
+                // Computed: Filtered Backlog items
+                get filteredBacklogItems() {
+                    const q = this.searchQuery.trim().toLowerCase();
+                    return this.backlogItems.filter(item => {
+                        // Type filter
+                        if (this.backlogTypeFilter !== 'all' && item.type !== this.backlogTypeFilter) return false;
+                        // Priority filter
+                        if (this.priorityFilter !== 'all' && item.priority !== this.priorityFilter) return false;
+                        // Assignee filter
+                        if (this.assigneeFilter !== 'all') {
+                            if (this.assigneeFilter === 'Unassigned') {
+                                if (item.assignee !== null) return false;
+                            } else {
+                                if (item.assignee !== this.assigneeFilter) return false;
+                            }
+                        }
+                        // Search query
+                        if (q) {
+                            const matchCode = item.code.toLowerCase().includes(q.replace('#', ''));
+                            const matchTitle = item.title.toLowerCase().includes(q);
+                            if (!matchCode && !matchTitle) return false;
+                        }
+                        return true;
+                    });
+                },
+
+                get isAllBacklogSelected() {
+                    const visible = this.filteredBacklogItems;
+                    return visible.length > 0 && visible.every(i => this.selectedBacklogIds.includes(i.id));
+                },
+
+                // Effort Metrics Computed Properties (Approved Option A — Truthful Hours)
+                get sprintCommittedHours() {
+                    const total = this.sprintItems.reduce((sum, item) => sum + (parseFloat(item.estimate) || 0), 0);
+                    return total.toFixed(1);
+                },
+
+                get sprintCompletedHours() {
+                    const total = this.sprintItems
+                        .filter(item => item.status === 'DONE')
+                        .reduce((sum, item) => sum + (parseFloat(item.estimate) || 0), 0);
+                    return total.toFixed(1);
+                },
+
+                get sprintRemainingHours() {
+                    const total = this.sprintItems
+                        .filter(item => item.status !== 'DONE')
+                        .reduce((sum, item) => sum + (parseFloat(item.estimate) || 0), 0);
+                    return total.toFixed(1);
+                },
+
+                get sprintUnestimatedCount() {
+                    return this.sprintItems.filter(item => item.estimate === null || item.estimate === undefined).length;
+                },
+
+                get sprintEstimatedCount() {
+                    return this.sprintItems.filter(item => item.estimate !== null && item.estimate !== undefined).length;
+                },
+
+                get sprintCompletedCount() {
+                    return this.sprintItems.filter(item => item.status === 'DONE').length;
+                },
+
+                get sprintTasksCount() {
+                    return this.sprintItems.filter(item => item.type === 'task').length;
+                },
+
+                get sprintBugsCount() {
+                    return this.sprintItems.filter(item => item.type === 'bug').length;
+                },
+
+                // Helpers
+                formatDateRange(start, end) {
+                    if (!start || !end) return '';
+                    const s = new Date(start + 'T00:00:00');
+                    const e = new Date(end + 'T00:00:00');
+                    const options = { month: 'short', day: 'numeric', year: 'numeric' };
+                    return `${s.toLocaleDateString('en-US', options)} – ${e.toLocaleDateString('en-US', options)}`;
+                },
+
+                // Non-Clipping People Hover Card Controller (Fixed Viewport Telemetry)
+                showUserCard(event, userName) {
+                    if (!userName || !this.sampleUsers[userName]) return;
+                    if (this.hoverCard.hideTimer) clearTimeout(this.hoverCard.hideTimer);
+
+                    const rect = event.currentTarget.getBoundingClientRect();
+                    const cardWidth = 320;
+                    const cardHeight = 175;
+
+                    let top = rect.bottom + 6;
+                    let left = rect.left;
+
+                    // If bottom overflows viewport, flip to top
+                    if (top + cardHeight > window.innerHeight - 10) {
+                        top = Math.max(10, rect.top - cardHeight - 6);
+                    }
+
+                    // If right overflows viewport, shift left
+                    if (left + cardWidth > window.innerWidth - 16) {
+                        left = Math.max(16, window.innerWidth - cardWidth - 16);
+                    }
+
+                    this.hoverCard.user = this.sampleUsers[userName];
+                    this.hoverCard.top = top;
+                    this.hoverCard.left = left;
+                    this.hoverCard.visible = true;
+                },
+
+                scheduleHideUserCard() {
+                    this.hoverCard.hideTimer = setTimeout(() => {
+                        this.hoverCard.visible = false;
+                    }, 140);
+                },
+
+                cancelHideUserCard() {
+                    if (this.hoverCard.hideTimer) {
+                        clearTimeout(this.hoverCard.hideTimer);
+                    }
+                },
+
+                hideUserCard() {
+                    this.hoverCard.visible = false;
+                },
+
+                // Create Sprint Workflow (Mockup-Only Local Submission)
+                openCreateSprintModal() {
+                    if (!this.isManager) {
+                        this.showToast('⚠️ Permission Denied: Only Admins and Managers can create sprints.');
+                        return;
+                    }
+                    this.resetNewSprintForm();
+                    this.createSprintModalOpen = true;
+                },
+
+                resetNewSprintForm() {
+                    const nextIndex = this.availableSprints.length + 4;
+                    this.newSprintForm = {
+                        name: `Sprint 0${nextIndex} · Storage & Asset Pipeline`,
+                        goal: 'Implement direct Supabase Storage uploads, MIME validation, and metadata quarantine.',
+                        startDate: '2026-11-19',
+                        endDate: '2026-12-03'
+                    };
+                    this.newSprintErrors = { name: '', startDate: '', endDate: '', general: '' };
+                },
+
+                submitCreateSprint() {
+                    this.newSprintErrors = { name: '', startDate: '', endDate: '', general: '' };
+                    let hasError = false;
+
+                    // 1. Required fields validation
+                    if (!this.newSprintForm.name || !this.newSprintForm.name.trim()) {
+                        this.newSprintErrors.name = 'Sprint name is required.';
+                        hasError = true;
+                    }
+                    if (!this.newSprintForm.startDate) {
+                        this.newSprintErrors.startDate = 'Start date is required.';
+                        hasError = true;
+                    }
+                    if (!this.newSprintForm.endDate) {
+                        this.newSprintErrors.endDate = 'End date is required.';
+                        hasError = true;
+                    }
+
+                    // 2. Date logical validation: End date must not be earlier than start date
+                    if (this.newSprintForm.startDate && this.newSprintForm.endDate) {
+                        const start = new Date(this.newSprintForm.startDate + 'T00:00:00');
+                        const end = new Date(this.newSprintForm.endDate + 'T00:00:00');
+                        if (end < start) {
+                            this.newSprintErrors.general = 'End date cannot be earlier than start date.';
+                            hasError = true;
+                        }
+                    }
+
+                    if (hasError) return;
+
+                    // 3. Add to local prototype registry
+                    const newId = 'sprint-' + (this.availableSprints.length + 4);
+                    const newSprint = {
+                        id: newId,
+                        name: this.newSprintForm.name.trim(),
+                        goal: this.newSprintForm.goal ? this.newSprintForm.goal.trim() : 'No sprint goal recorded.',
+                        startDate: this.newSprintForm.startDate,
+                        endDate: this.newSprintForm.endDate,
+                        status: 'PLANNED'
+                    };
+
+                    this.availableSprints.push(newSprint);
+                    this.selectedSprintId = newId;
+                    this.createSprintModalOpen = false;
+                    this.showToast(`✓ Sprint "${newSprint.name}" created successfully (Status: Planned)`);
+                },
+
+                startSprint(sprint) {
+                    if (!this.isManager) {
+                        this.showToast('⚠️ Permission Denied: Only Admins and Managers can start sprints.');
+                        return;
+                    }
+                    sprint.status = 'ACTIVE';
+                    this.showToast(`✓ Started ${sprint.name} — Status updated to Active.`);
+                },
+
+                // Actions & Local Interactive Mutations
+                toggleTheme() {
+                    this.theme = this.theme === 'dark' ? 'light' : 'dark';
+                    localStorage.setItem('color-theme', this.theme);
+                    if (this.theme === 'dark') {
+                        document.documentElement.classList.add('dark');
+                    } else {
+                        document.documentElement.classList.remove('dark');
+                    }
+                },
+
+                toggleSelectAllBacklog() {
+                    const visibleIds = this.filteredBacklogItems.map(i => i.id);
+                    if (this.isAllBacklogSelected) {
+                        this.selectedBacklogIds = this.selectedBacklogIds.filter(id => !visibleIds.includes(id));
+                    } else {
+                        visibleIds.forEach(id => {
+                            if (!this.selectedBacklogIds.includes(id)) {
+                                this.selectedBacklogIds.push(id);
+                            }
+                        });
+                    }
+                },
+
+                addItemToSprint(item) {
+                    if (!this.isManager) {
+                        this.showToast('⚠️ Permission Denied: Only Admins and Managers can allocate items.');
+                        return;
+                    }
+                    // Remove from backlog
+                    this.backlogItems = this.backlogItems.filter(i => i.id !== item.id);
+                    this.selectedBacklogIds = this.selectedBacklogIds.filter(id => id !== item.id);
+                    
+                    // Add to sprint items (status defaults to TODO or OPEN)
+                    const newItem = { ...item };
+                    if (newItem.type === 'bug') {
+                        newItem.sprintField = this.currentSprint.name; // Option B: string updated to Sprint name
+                    }
+                    this.sprintItems.push(newItem);
+
+                    this.showToast(`✓ Added ${item.type === 'bug' ? 'Bug ' + item.code : 'Task #' + item.code} to ${this.currentSprint.name}`);
+                },
+
+                addSelectedToSprint() {
+                    if (!this.isManager) {
+                        this.showToast('⚠️ Permission Denied: Only Admins and Managers can allocate items.');
+                        return;
+                    }
+                    const selectedItems = this.backlogItems.filter(i => this.selectedBacklogIds.includes(i.id));
+                    if (selectedItems.length === 0) return;
+
+                    // Remove from backlog
+                    this.backlogItems = this.backlogItems.filter(i => !this.selectedBacklogIds.includes(i.id));
+                    
+                    // Add all to sprint
+                    selectedItems.forEach(item => {
+                        const newItem = { ...item };
+                        if (newItem.type === 'bug') {
+                            newItem.sprintField = this.currentSprint.name;
+                        }
+                        this.sprintItems.push(newItem);
+                    });
+
+                    const count = selectedItems.length;
+                    this.selectedBacklogIds = [];
+                    this.showToast(`✓ Added ${count} item(s) from Backlog to ${this.currentSprint.name}`);
+                },
+
+                returnItemToBacklog(item) {
+                    if (!this.isManager) {
+                        this.showToast('⚠️ Permission Denied: Only Admins and Managers can return items to backlog.');
+                        return;
+                    }
+                    if (item.status === 'DONE') {
+                        this.showToast('⚠️ Completed tasks cannot be moved back to Product Backlog.');
+                        return;
+                    }
+
+                    // Remove from sprint
+                    this.sprintItems = this.sprintItems.filter(i => i.id !== item.id);
+
+                    // Return to backlog with sprint set to Backlog
+                    const returnedItem = { ...item };
+                    if (returnedItem.type === 'bug') {
+                        returnedItem.sprintField = 'Backlog'; // Option B: updated to Backlog
+                    }
+                    this.backlogItems.unshift(returnedItem);
+
+                    this.showToast(`← Returned ${item.type === 'bug' ? 'Bug ' + item.code : 'Task #' + item.code} to Product Backlog`);
+                },
+
+                seedDemoSprintItems() {
+                    this.sprintItems = [
+                        { id: 't-301', type: 'task', code: '412093', title: 'WebRTC SDP offer/answer peer negotiation pipeline', priority: 'HIGH', assignee: 'Alice Architect', estimate: 8.0, status: 'IN_PROGRESS' },
+                        { id: 't-302', type: 'task', code: '551204', title: 'Fast markdown parser with syntax highlighting', priority: 'HIGH', assignee: 'Bob Backend', estimate: 6.5, status: 'DONE' },
+                        { id: 't-303', type: 'task', code: '689102', title: 'Implement Task Activity categorization patch', priority: 'MEDIUM', assignee: 'Charlie Frontend', estimate: 4.5, status: 'DONE' },
+                        { id: 'b-401', type: 'bug', code: 'B-739102', title: 'WebRTC session terminates prematurely on network change', priority: 'URGENT', severity: 'Sev 1', assignee: 'David DevOps', estimate: null, status: 'IN_PROGRESS' }
+                    ];
+                    this.showToast('↺ Reset sample sprint items');
+                },
+
+                scrollToBacklog() {
+                    const el = document.getElementById('split-view-container');
+                    if (el) el.scrollIntoView({ behavior: 'smooth' });
+                },
+
+                showToast(msg) {
+                    this.toast.message = msg;
+                    this.toast.visible = true;
+                    if (this.toast.timeout) clearTimeout(this.toast.timeout);
+                    this.toast.timeout = setTimeout(() => {
+                        this.toast.visible = false;
+                    }, 3200);
+                },
+
+                init() {
+                    // Sync initial theme class
+                    if (this.theme === 'dark') {
+                        document.documentElement.classList.add('dark');
+                    } else {
+                        document.documentElement.classList.remove('dark');
+                    }
+                }
+            }
+        }
+    </script>
+</body>
+</html>

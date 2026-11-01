@@ -88,8 +88,10 @@ Defined in `workspaces/decorators.py`:
 | **Edit Workspace Settings / Quotas**| ✅ Yes | ✅ Yes | ❌ No | ❌ No |
 | **Invite Workspace Members** | ✅ Yes | ✅ Yes | ❌ No | ❌ No |
 | **Create Sprints & Reassign Work** | ✅ Yes | ✅ Yes | ✅ Yes | ❌ No |
-| **Create & Edit Tasks / Bugs** | ✅ Yes | ✅ Yes | ✅ Yes | ✅ Yes (Assigned/Created) |
-| **Delete Tasks / Bugs** | ✅ Yes | ✅ Yes | ✅ Yes | ❌ No (Request Needed) |
+| **Create Tasks (`task.create`)** | ✅ Yes | ✅ Yes | ✅ Yes | ❌ No (Request Needed) |
+| **Edit Tasks (`task.edit`)** | ✅ Yes | ✅ Yes | ✅ Yes | ✅ Yes (Assigned/Reported) |
+| **Create & Edit Bugs (`bug.create`/`edit`)** | ✅ Yes | ✅ Yes | ✅ Yes | ✅ Yes |
+| **Delete Tasks / Bugs (`delete`)** | ✅ Yes | ✅ Yes | ✅ Yes | ❌ No (Request Needed) |
 | **Log Work & Live Timer** | ✅ Yes | ✅ Yes | ✅ Yes | ✅ Yes |
 | **Send Messages & Upload Files** | ✅ Yes | ✅ Yes | ✅ Yes | ✅ Yes |
 | **End Meetings for All (Host)** | ✅ (If in room) | ✅ (If in room) | ✅ (If Host) | ❌ (Host Only) |
@@ -98,7 +100,7 @@ Defined in `workspaces/decorators.py`:
 
 ## 5. Temporary Access Grants (Dynamic RBAC)
 
-When a Contributor needs to perform a privileged action without permanent role escalation (e.g. deleting a task, uploading an emergency hotfix), AetherSpace utilizes `workspaces.GlobalAccessRequest` and `workspaces.TemporaryAccessGrant`:
+When a Contributor needs to perform a privileged action without permanent role escalation (e.g. creating or deleting a task, uploading an emergency hotfix), AetherSpace utilizes `workspaces.GlobalAccessRequest` and `workspaces.TemporaryAccessGrant`:
 
 1. Contributor submits request: action (`task.delete`), reason, urgency (`URGENT`), and duration (`1_HOUR`).
 2. Workspace Admin or Platform Admin approves the request.

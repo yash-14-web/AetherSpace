@@ -8,7 +8,7 @@ Props:
   workspace: Workspace object
   membership: WorkspaceMembership of the current user
 {% endcomment %}
-<div class="flex flex-col items-center px-3 sm:px-4 relative z-0">
+<div class="flex flex-col items-center px-3 sm:px-4 relative z-0 shrink-0">
     <!-- Horizontal Crossbar connecting sibling columns -->
     {% if siblings_count > 1 %}
         <div class="absolute top-0 h-0.5 bg-slate-300 dark:bg-zinc-700 z-0
@@ -29,7 +29,7 @@ Props:
         <div class="w-0.5 h-8 bg-slate-300 dark:bg-zinc-700 z-0"></div>
 
         <!-- Direct Reports Row Container -->
-        <div class="flex items-start justify-center relative z-0">
+        <div class="flex items-start justify-center relative z-0 shrink-0">
             {% for child in node.hierarchy_reports %}
                 {% include 'workspaces/includes/org_chart_branch.html' with node=child siblings_count=node.hierarchy_reports|length is_first=forloop.first is_last=forloop.last %}
             {% endfor %}

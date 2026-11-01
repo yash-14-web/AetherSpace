@@ -60,7 +60,7 @@ Create reusable components for:
 -   Modal
 -   Drawer
 -   Toast
--   Form controls
+-   Form controls (standard and underline variant)
 -   Empty states
 -   Error states
 -   Pagination
@@ -68,6 +68,16 @@ Create reusable components for:
 -   Activity timeline
 -   Avatar/group avatar
 -   Search/filter bar
+
+### Form Controls & Underline Input Specification
+
+Application forms (such as Task Creation/Edit and Request Code Review) adhere to the **plain horizontal underline fields** design system:
+- **No Card Enclosures**: Field inputs must not be wrapped inside card panels, boxed containers, or chunky border enclosures.
+- **Underline Input Tokens**: `border-0 border-b border-slate-200 dark:border-zinc-800 bg-transparent rounded-none px-0 py-2 text-sm focus:outline-none focus:ring-0 focus:border-blue-600 transition`.
+- **Section Dividers**: Logical sections are demarcated by subtle horizontal dividers (`border-t border-slate-200 dark:border-zinc-800 my-6`).
+- **Required Field Indicators**: Required fields feature a visible red asterisk (`<span class="text-rose-500">*</span>`).
+- **Inline Error Feedback**: Validation errors render directly below the corresponding input in red text (`text-rose-500 text-xs font-medium`), strictly avoiding intrusive boxed alert banners.
+- **Theme Parity**: Inputs render border-free in both Clean Slate Light Mode (`border-slate-200`) and Obsidian Dark Mode (`dark:border-zinc-800`).
 
 ## Status Semantics
 

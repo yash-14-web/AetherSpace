@@ -6,11 +6,12 @@ Props:
   membership: WorkspaceMembership of the current user
 {% endcomment %}
 <div class="relative z-10 group"
+     data-prevent-pan
      :class="{
          'ring-2 ring-blue-500 shadow-xl shadow-blue-500/25 scale-105 z-20': hierarchySearch && ('{{ node.user.full_name|escapejs }} {{ node.user.email|escapejs }} {{ node.functional_role|escapejs }} {{ node.user.contributor_id|escapejs }} {{ node.role }} {{ node.role_tag|escapejs }}'.toLowerCase().includes(hierarchySearch.toLowerCase())),
          'opacity-40': hierarchySearch && !('{{ node.user.full_name|escapejs }} {{ node.user.email|escapejs }} {{ node.functional_role|escapejs }} {{ node.user.contributor_id|escapejs }} {{ node.role }} {{ node.role_tag|escapejs }}'.toLowerCase().includes(hierarchySearch.toLowerCase()))
      }">
-    <div class="w-[280px] sm:w-[300px] shrink-0 rounded-2xl p-3.5 bg-white dark:bg-[#18181b] border {% if node.user == workspace.owner or node.role == 'ADMIN' %}border-purple-500/70 dark:border-purple-500/60 shadow-purple-500/5{% elif node.role == 'MANAGER' %}border-blue-500/70 dark:border-blue-500/60 shadow-blue-500/5{% else %}border-teal-500/70 dark:border-teal-500/60 shadow-teal-500/5{% endif %} shadow-md hover:shadow-xl transition-all duration-200">
+    <div class="w-[280px] sm:w-[300px] shrink-0 rounded-none p-3.5 bg-white dark:bg-[#18181b] border {% if node.user == workspace.owner or node.role == 'ADMIN' %}border-purple-500/70 dark:border-purple-500/60{% elif node.role == 'MANAGER' %}border-blue-500/70 dark:border-blue-500/60{% else %}border-teal-500/70 dark:border-teal-500/60{% endif %} shadow-xs hover:shadow-md transition-all duration-200">
         <div class="flex items-center gap-3.5">
             <!-- Avatar with Role-Themed Ring & Availability Indicator -->
             <div class="relative shrink-0">
@@ -33,11 +34,11 @@ Props:
                 <div class="flex items-center space-x-1.5 flex-wrap">
                     {% include 'components/people_hover_card.html' with target_user=node.user workspace_slug=workspace.slug target_member=node show_name=True avatar_size='hidden' name_classes='font-bold text-xs sm:text-sm text-slate-900 dark:text-zinc-50 max-w-[160px]' %}
                     {% if node.user == workspace.owner %}
-                        <span class="px-1.5 py-0.2 rounded text-[9px] font-black uppercase tracking-wider bg-amber-500 text-white shadow-2xs">
+                        <span class="px-1.5 py-0.2 rounded-none text-[9px] font-black uppercase tracking-wider bg-amber-500 text-white shadow-2xs">
                             Owner
                         </span>
                     {% elif node.role_tag %}
-                        <span class="px-1.5 py-0.2 rounded text-[9px] font-bold uppercase tracking-wider {% if node.role == 'ADMIN' %}bg-purple-500/10 text-purple-600 dark:text-purple-400 border border-purple-500/20{% elif node.role == 'MANAGER' %}bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20{% else %}bg-teal-500/10 text-teal-600 dark:text-teal-400 border border-teal-500/20{% endif %}">
+                        <span class="px-1.5 py-0.2 rounded-none text-[9px] font-bold uppercase tracking-wider {% if node.role == 'ADMIN' %}bg-purple-500/10 text-purple-600 dark:text-purple-400 border border-purple-500/20{% elif node.role == 'MANAGER' %}bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20{% else %}bg-teal-500/10 text-teal-600 dark:text-teal-400 border border-teal-500/20{% endif %}">
                             {{ node.role_tag }}
                         </span>
                     {% endif %}
@@ -48,10 +49,10 @@ Props:
                 </div>
 
                 <div class="flex items-center space-x-1.5 pt-0.5">
-                    <span class="px-1.5 py-0.2 rounded text-[10px] font-mono font-bold bg-slate-100 dark:bg-zinc-800 text-slate-600 dark:text-zinc-400 border border-slate-200/80 dark:border-zinc-700/80">
+                    <span class="px-1.5 py-0.2 rounded-none text-[10px] font-mono font-bold bg-slate-100 dark:bg-zinc-800 text-slate-600 dark:text-zinc-400 border border-slate-200/80 dark:border-zinc-700/80">
                         #{{ node.user.contributor_id|default:"MBR" }}
                     </span>
-                    <span class="px-1.5 py-0.2 rounded text-[9px] font-black uppercase tracking-wider
+                    <span class="px-1.5 py-0.2 rounded-none text-[9px] font-black uppercase tracking-wider
                         {% if node.user == workspace.owner or node.role == 'ADMIN' %}bg-purple-600 text-white
                         {% elif node.role == 'MANAGER' %}bg-blue-600 text-white
                         {% else %}bg-teal-600 text-white{% endif %}">

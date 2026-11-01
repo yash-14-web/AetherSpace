@@ -7,167 +7,323 @@
     
     <!-- Breadcrumbs & Header -->
     <div class="border-b border-slate-200 dark:border-zinc-800 pb-5">
-        <div class="flex items-center space-x-2 text-xs text-slate-500 dark:text-zinc-400 mb-1">
-            <a href="{% url 'workspaces:workspace_dashboard' slug=workspace.slug %}" class="hover:text-aether-blue transition-colors">{{ workspace.name }}</a>
-            <span>/</span>
-            <span class="text-slate-900 dark:text-zinc-200 font-medium">Settings</span>
+        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+            <div>
+                <div class="flex items-center space-x-2 text-xs font-medium text-slate-400 dark:text-zinc-400 mb-1">
+                    <a href="{% url 'workspaces:workspace_dashboard' slug=workspace.slug %}" class="hover:text-blue-500 transition-colors">{{ workspace.name }}</a>
+                    <span>/</span>
+                    <span class="text-slate-800 dark:text-zinc-200 font-semibold">Settings</span>
+                </div>
+                <h1 class="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
+                    Workspace Settings
+                </h1>
+                <p class="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
+                    Configure administrative controls, branding identity, member capacities, and source code repositories.
+                </p>
+            </div>
+            <div class="flex items-center space-x-2 shrink-0">
+                <a href="{% url 'workspaces:project_details' slug=workspace.slug %}" 
+                   class="inline-flex items-center space-x-1.5 px-3 py-1.5 text-xs font-semibold rounded-none border border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-slate-700 dark:text-zinc-300 hover:bg-slate-50 dark:hover:bg-zinc-800 transition">
+                    <svg class="w-3.5 h-3.5 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/>
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/>
+                    </svg>
+                    <span>View Project Details</span>
+                </a>
+            </div>
         </div>
-        <h1 class="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-zinc-50">
-            Workspace Settings
-        </h1>
-        <p class="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
-            Manage workspace configurations, appearance, and public profile.
-        </p>
     </div>
 
-    <!-- 2-Column Layout matching approved design reference -->
-    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+    <!-- 2-Column Responsive Layout -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         
-        <!-- Left Column: General Settings (7 cols) -->
+        <!-- Left Column: Primary Settings Form (7 cols on desktop) -->
         <div class="lg:col-span-7 space-y-6">
-            <div class="aether-card p-6 sm:p-7 space-y-6">
-                <div class="border-b border-slate-100 dark:border-zinc-800 pb-3">
-                    <h2 class="text-sm font-bold text-slate-900 dark:text-zinc-100">
-                        General Settings
+            <div class="rounded-none bg-white dark:bg-[#0c101d] border border-slate-200 dark:border-zinc-800 shadow-xs overflow-hidden">
+                
+                <div class="p-5 sm:p-6 border-b border-slate-200 dark:border-zinc-800">
+                    <h2 class="text-sm font-bold text-slate-900 dark:text-white uppercase tracking-wider">
+                        Workspace Configuration
                     </h2>
                     <p class="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
-                        Update basic information and branding for this workspace.
+                        Manage baseline attributes, team capacity limits, and external developer integrations.
                     </p>
                 </div>
 
-                <form method="post" action="{% url 'workspaces:settings' slug=workspace.slug %}" enctype="multipart/form-data" class="space-y-5">
+                <form method="post" action="{% url 'workspaces:settings' slug=workspace.slug %}" enctype="multipart/form-data" class="divide-y divide-slate-200 dark:divide-zinc-800">
                     {% csrf_token %}
 
-                    <!-- Workspace Name -->
-                    <div class="space-y-1.5">
-                        <label for="{{ form.name.id_for_label }}" class="block text-xs font-semibold text-slate-700 dark:text-zinc-300">
-                            Workspace Name <span class="text-rose-500">*</span>
-                        </label>
-                        <input type="text" name="name" id="{{ form.name.id_for_label }}"
-                               value="{{ form.name.value|default:workspace.name }}"
-                               class="w-full px-3.5 py-2.5 text-xs rounded-lg border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#0c1322] text-slate-900 dark:text-zinc-100 placeholder-slate-400 dark:placeholder-zinc-500 focus:outline-none focus:ring-1 focus:ring-aether-blue focus:border-aether-blue transition-all"
-                               required>
-                        {% if form.name.errors %}
-                            <p class="text-[11px] text-rose-500">{{ form.name.errors.0 }}</p>
-                        {% endif %}
-                    </div>
-
-                    <!-- Description -->
-                    <div class="space-y-1.5">
-                        <label for="{{ form.description.id_for_label }}" class="block text-xs font-semibold text-slate-700 dark:text-zinc-300">
-                            Description
-                        </label>
-                        <textarea name="description" id="{{ form.description.id_for_label }}"
-                                  class="w-full px-3.5 py-2.5 text-xs rounded-lg border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#0c1322] text-slate-900 dark:text-zinc-100 placeholder-slate-400 dark:placeholder-zinc-500 focus:outline-none focus:ring-1 focus:ring-aether-blue focus:border-aether-blue transition-all h-24 resize-none"
-                                  placeholder="Brief description of the workspace purpose and team focus...">{{ form.description.value|default:workspace.description|default:'' }}</textarea>
-                        {% if form.description.errors %}
-                            <p class="text-[11px] text-rose-500">{{ form.description.errors.0 }}</p>
-                        {% endif %}
-                    </div>
-
-                    <!-- Workspace URL with 1-click Copy -->
-                    <div class="space-y-1.5" x-data="{ copied: false, url: '{% if request %}{{ request.scheme }}://{{ request.get_host }}{% endif %}{% url 'workspaces:workspace_dashboard' slug=workspace.slug %}' }">
-                        <label class="block text-xs font-semibold text-slate-700 dark:text-zinc-300">
-                            Workspace URL
-                        </label>
+                    <!-- SECTION 1: General Information -->
+                    <div class="p-5 sm:p-6 space-y-4">
                         <div class="flex items-center space-x-2">
-                            <div class="flex-1 flex items-center rounded-lg border border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-[#0c1322] px-3.5 py-2 text-xs text-slate-600 dark:text-zinc-400 font-mono select-all">
-                                <span class="truncate" x-text="url">{% if request %}{{ request.scheme }}://{{ request.get_host }}{% endif %}{% url 'workspaces:workspace_dashboard' slug=workspace.slug %}</span>
-                            </div>
-                            <button type="button"
-                                    @click="navigator.clipboard.writeText(url); copied = true; setTimeout(() => copied = false, 2000)"
-                                    class="aether-button-secondary text-xs px-3.5 py-2 flex items-center space-x-1 shrink-0">
-                                <svg x-show="!copied" class="w-3.5 h-3.5 text-slate-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"/>
-                                </svg>
-                                <svg x-show="copied" class="w-3.5 h-3.5 text-emerald-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" style="display: none;">
-                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/>
-                                </svg>
-                                <span x-text="copied ? 'Copied!' : 'Copy'">Copy</span>
-                            </button>
+                            <span class="w-1.5 h-1.5 rounded-full bg-blue-600"></span>
+                            <h3 class="text-xs font-bold uppercase tracking-wider text-slate-800 dark:text-zinc-200">
+                                1. General Information
+                            </h3>
                         </div>
-                    </div>
 
-                    <!-- Workspace Visual Identity & Logo -->
-                    {% include 'components/identity_picker.html' with entity=workspace is_channel=False file_input_name="logo_file" file_input_id="workspace-logo-file-input" label="Workspace Visual Identity & Logo" %}
-
-                    <!-- Team Seats & Capacity -->
-                    <div class="space-y-2.5 p-4 rounded-xl border border-slate-200 dark:border-zinc-800 bg-slate-50/60 dark:bg-[#0c1322]/60">
-                        <div class="flex items-center justify-between">
-                            <label for="{{ form.max_seats.id_for_label }}" class="block text-xs font-semibold text-slate-700 dark:text-zinc-300">
-                                Member Seats Capacity <span class="text-rose-500">*</span>
+                        <!-- Workspace Name -->
+                        <div class="space-y-1.5">
+                            <label for="{{ form.name.id_for_label }}" class="block text-xs font-semibold text-slate-700 dark:text-zinc-300">
+                                Workspace Name <span class="text-rose-500">*</span>
                             </label>
-                            <span class="text-[11px] font-bold px-2 py-0.5 rounded {% if workspace.is_seats_full %}bg-rose-50 dark:bg-rose-950/60 text-rose-600 border border-rose-200 dark:border-rose-900/40{% else %}bg-blue-50 dark:bg-blue-950/60 text-aether-blue border border-blue-200 dark:border-blue-900/40{% endif %}">
-                                {{ workspace.seats_assigned }} / {{ workspace.max_seats }} Used
-                            </span>
+                            <input type="text" name="name" id="{{ form.name.id_for_label }}"
+                                   value="{{ form.name.value|default:workspace.name }}"
+                                   class="w-full px-3.5 py-2 text-xs rounded-none border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#0c1322] text-slate-900 dark:text-zinc-100 placeholder-slate-400 dark:placeholder-zinc-500 focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500 transition-all"
+                                   required>
+                            {% if form.name.errors %}
+                                <p class="text-[11px] text-rose-500">{{ form.name.errors.0 }}</p>
+                            {% endif %}
                         </div>
-                        <div class="flex items-center space-x-3">
-                            <div class="w-36">
-                                <input type="number" name="max_seats" id="{{ form.max_seats.id_for_label }}"
-                                       value="{{ form.max_seats.value|default:workspace.max_seats }}"
-                                       min="{{ workspace.seats_assigned|default:1 }}" max="500"
-                                       class="w-full px-3.5 py-2 text-xs rounded-lg border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#0c1322] text-slate-900 dark:text-zinc-100 font-bold focus:outline-none focus:ring-1 focus:ring-aether-blue">
-                            </div>
-                            <div class="flex-1 min-w-0">
-                                <p class="text-[11px] text-slate-500 dark:text-zinc-400">
-                                    Increase or adjust allocated seats. Teams scale from 5–15 seats, expandable up to 500 members.
-                                </p>
-                            </div>
-                        </div>
-                        <!-- Capacity Bar -->
-                        <div class="w-full bg-slate-200 dark:bg-zinc-800 rounded-full h-1.5 overflow-hidden">
-                            <div class="{% if workspace.is_seats_full %}bg-rose-500{% else %}bg-aether-blue{% endif %} h-1.5 rounded-full transition-all" style="width: {{ workspace.seats_percentage }}%"></div>
-                        </div>
-                        {% if form.max_seats.errors %}
-                            <p class="text-[11px] text-rose-500 mt-1">{{ form.max_seats.errors.0 }}</p>
-                        {% endif %}
-                    </div>
 
-                    <!-- Storage Quota Allocation (Supabase Free Tier / Admin Managed) -->
-                    <div class="space-y-2.5 p-4 rounded-xl border border-slate-200 dark:border-zinc-800 bg-slate-50/60 dark:bg-[#0c1322]/60">
-                        <div class="flex items-center justify-between">
-                            <label for="{{ form.storage_quota_mb.id_for_label }}" class="block text-xs font-semibold text-slate-700 dark:text-zinc-300">
-                                Allocated Storage Quota (MB) <span class="text-rose-500">*</span>
+                        <!-- Description -->
+                        <div class="space-y-1.5">
+                            <label for="{{ form.description.id_for_label }}" class="block text-xs font-semibold text-slate-700 dark:text-zinc-300">
+                                Tagline / Short Description
                             </label>
-                            <span class="text-[11px] font-bold px-2 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 border border-emerald-200 dark:border-emerald-900/40">
-                                {{ workspace.storage_quota_formatted }} Limit
-                            </span>
+                            <textarea name="description" id="{{ form.description.id_for_label }}"
+                                      rows="3"
+                                      class="w-full px-3.5 py-2 text-xs rounded-none border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#0c1322] text-slate-900 dark:text-zinc-100 placeholder-slate-400 dark:placeholder-zinc-500 focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500 transition-all resize-none"
+                                      placeholder="Brief description of the workspace purpose and team focus...">{{ form.description.value|default:workspace.description|default:'' }}</textarea>
+                            {% if form.description.errors %}
+                                <p class="text-[11px] text-rose-500">{{ form.description.errors.0 }}</p>
+                            {% endif %}
                         </div>
-                        <div class="flex items-center space-x-3">
-                            <div class="w-36">
-                                <input type="number" name="storage_quota_mb" id="{{ form.storage_quota_mb.id_for_label }}"
-                                       value="{{ form.storage_quota_mb.value|default:workspace.storage_quota_mb|default:50 }}"
-                                       min="5" max="102400"
-                                       class="w-full px-3.5 py-2 text-xs rounded-lg border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#0c1322] text-slate-900 dark:text-zinc-100 font-bold focus:outline-none focus:ring-1 focus:ring-aether-blue">
-                            </div>
-                            <div class="flex-1 min-w-0">
-                                <p class="text-[11px] text-slate-500 dark:text-zinc-400">
-                                    Supabase Free Tier default is <strong>50 MB</strong>. Administrators can allocate or adjust storage space per workspace.
-                                </p>
+
+                        <!-- Workspace URL with 1-click Copy -->
+                        <div class="space-y-1.5" x-data="{ copied: false, url: '{% if request %}{{ request.scheme }}://{{ request.get_host }}{% endif %}{% url 'workspaces:workspace_dashboard' slug=workspace.slug %}' }">
+                            <label class="block text-xs font-semibold text-slate-700 dark:text-zinc-300">
+                                Workspace URL
+                            </label>
+                            <div class="flex items-center space-x-2">
+                                <div class="flex-1 flex items-center rounded-none border border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-[#0c1322] px-3.5 py-2 text-xs text-slate-600 dark:text-zinc-400 font-mono select-all">
+                                    <span class="truncate" x-text="url">{% if request %}{{ request.scheme }}://{{ request.get_host }}{% endif %}{% url 'workspaces:workspace_dashboard' slug=workspace.slug %}</span>
+                                </div>
+                                <button type="button"
+                                        @click="navigator.clipboard.writeText(url); copied = true; setTimeout(() => copied = false, 2000)"
+                                        class="px-3.5 py-2 text-xs font-semibold rounded-none border border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 hover:bg-slate-50 dark:hover:bg-zinc-800 text-slate-700 dark:text-zinc-300 transition flex items-center space-x-1.5 shrink-0">
+                                    <svg x-show="!copied" class="w-3.5 h-3.5 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"/>
+                                    </svg>
+                                    <svg x-show="copied" class="w-3.5 h-3.5 text-emerald-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" style="display: none;">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/>
+                                    </svg>
+                                    <span x-text="copied ? 'Copied!' : 'Copy'">Copy</span>
+                                </button>
                             </div>
                         </div>
-                        {% if form.storage_quota_mb.errors %}
-                            <p class="text-[11px] text-rose-500 mt-1">{{ form.storage_quota_mb.errors.0 }}</p>
-                        {% endif %}
                     </div>
 
-                    <!-- Status -->
-                    <div class="space-y-1.5">
-                        <label for="{{ form.status.id_for_label }}" class="block text-xs font-semibold text-slate-700 dark:text-zinc-300">
-                            Workspace Status
-                        </label>
-                        <select name="status" id="{{ form.status.id_for_label }}" class="w-full px-3.5 py-2.5 text-xs rounded-lg border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#0c1322] text-slate-900 dark:text-zinc-100 focus:outline-none focus:ring-1 focus:ring-aether-blue">
-                            <option value="ACTIVE" {% if workspace.status == 'ACTIVE' %}selected{% endif %}>Active</option>
-                            <option value="ARCHIVED" {% if workspace.status == 'ARCHIVED' %}selected{% endif %}>Archived</option>
-                        </select>
+                    <!-- SECTION 2: Visual Identity & Branding -->
+                    <div class="p-5 sm:p-6 space-y-4">
+                        <div class="flex items-center space-x-2">
+                            <span class="w-1.5 h-1.5 rounded-full bg-blue-600"></span>
+                            <h3 class="text-xs font-bold uppercase tracking-wider text-slate-800 dark:text-zinc-200">
+                                2. Visual Identity &amp; Branding
+                            </h3>
+                        </div>
+                        {% include 'components/identity_picker.html' with entity=workspace is_channel=False file_input_name="logo_file" file_input_id="workspace-logo-file-input" label="Workspace Visual Identity & Logo" %}
                     </div>
 
-                    <!-- Action buttons -->
-                    <div class="pt-4 border-t border-slate-100 dark:border-zinc-800 flex items-center justify-between">
-                        <a href="{% url 'workspaces:workspace_dashboard' slug=workspace.slug %}" class="aether-button-secondary text-xs px-4 py-2">
+                    <!-- SECTION 3: Team Seats & Capacity -->
+                    <div class="p-5 sm:p-6 space-y-4">
+                        <div class="flex items-center space-x-2">
+                            <span class="w-1.5 h-1.5 rounded-full bg-blue-600"></span>
+                            <h3 class="text-xs font-bold uppercase tracking-wider text-slate-800 dark:text-zinc-200">
+                                3. Team Seats &amp; Capacity
+                            </h3>
+                        </div>
+                        
+                        <div class="p-4 rounded-none border border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-[#090d16] space-y-3">
+                            <div class="flex items-center justify-between">
+                                <label for="{{ form.max_seats.id_for_label }}" class="block text-xs font-semibold text-slate-700 dark:text-zinc-300">
+                                    Member Seats Capacity <span class="text-rose-500">*</span>
+                                </label>
+                                <span class="text-[11px] font-mono font-bold px-2 py-0.5 rounded-none {% if workspace.is_seats_full %}bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/30{% else %}bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/30{% endif %}">
+                                    {{ workspace.seats_assigned }} / {{ workspace.max_seats }} Used ({{ workspace.seats_remaining }} Open)
+                                </span>
+                            </div>
+
+                            <div class="flex items-center space-x-3">
+                                <div class="w-36">
+                                    <input type="number" name="max_seats" id="{{ form.max_seats.id_for_label }}"
+                                           value="{{ form.max_seats.value|default:workspace.max_seats }}"
+                                           min="{{ workspace.seats_assigned|default:1 }}" max="500"
+                                           class="w-full px-3.5 py-2 text-xs rounded-none border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#0c1322] text-slate-900 dark:text-zinc-100 font-bold focus:outline-none focus:ring-1 focus:ring-blue-500">
+                                </div>
+                                <div class="flex-1 min-w-0">
+                                    <p class="text-[11px] text-slate-500 dark:text-zinc-400">
+                                        Allocated member seats. Teams scale from 5–15 seats, expandable up to 500 members.
+                                    </p>
+                                </div>
+                            </div>
+
+                            <!-- Capacity Progress Bar (Square-cornered) -->
+                            <div class="w-full bg-slate-200 dark:bg-zinc-800 rounded-none h-2 overflow-hidden">
+                                <div class="{% if workspace.is_seats_full %}bg-rose-500 {% else %}bg-blue-600 {% endif %}h-2 rounded-none transition-all duration-300" style="width: {{ workspace.seats_percentage }}%"></div>
+                            </div>
+                            {% if form.max_seats.errors %}
+                                <p class="text-[11px] text-rose-500 mt-1">{{ form.max_seats.errors.0 }}</p>
+                            {% endif %}
+                        </div>
+                    </div>
+
+                    <!-- SECTION 4: Storage Quota Allocation -->
+                    <div class="p-5 sm:p-6 space-y-4">
+                        <div class="flex items-center space-x-2">
+                            <span class="w-1.5 h-1.5 rounded-full bg-blue-600"></span>
+                            <h3 class="text-xs font-bold uppercase tracking-wider text-slate-800 dark:text-zinc-200">
+                                4. Storage Quota Allocation
+                            </h3>
+                        </div>
+
+                        <div class="p-4 rounded-none border border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-[#090d16] space-y-3">
+                            <div class="flex items-center justify-between">
+                                <label for="{{ form.storage_quota_mb.id_for_label }}" class="block text-xs font-semibold text-slate-700 dark:text-zinc-300">
+                                    Allocated Storage Quota (MB) <span class="text-rose-500">*</span>
+                                </label>
+                                <span class="text-[11px] font-mono font-bold px-2 py-0.5 rounded-none bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30">
+                                    {{ workspace.storage_quota_formatted }} Limit
+                                </span>
+                            </div>
+
+                            <div class="flex items-center space-x-3">
+                                <div class="w-36">
+                                    <input type="number" name="storage_quota_mb" id="{{ form.storage_quota_mb.id_for_label }}"
+                                           value="{{ form.storage_quota_mb.value|default:workspace.storage_quota_mb|default:50 }}"
+                                           min="5" max="102400"
+                                           class="w-full px-3.5 py-2 text-xs rounded-none border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#0c1322] text-slate-900 dark:text-zinc-100 font-bold focus:outline-none focus:ring-1 focus:ring-blue-500">
+                                </div>
+                                <div class="flex-1 min-w-0">
+                                    <p class="text-[11px] text-slate-500 dark:text-zinc-400">
+                                        Supabase Free Tier baseline is <strong>50 MB</strong>. Administrators can adjust storage budgets per workspace.
+                                    </p>
+                                </div>
+                            </div>
+                            {% if form.storage_quota_mb.errors %}
+                                <p class="text-[11px] text-rose-500 mt-1">{{ form.storage_quota_mb.errors.0 }}</p>
+                            {% endif %}
+                        </div>
+                    </div>
+
+                    <!-- SECTION 5: GitHub Repository Integration -->
+                    <div class="p-5 sm:p-6 space-y-4">
+                        <div class="flex items-center justify-between">
+                            <div class="flex items-center space-x-2">
+                                <span class="w-1.5 h-1.5 rounded-full bg-blue-600"></span>
+                                <h3 class="text-xs font-bold uppercase tracking-wider text-slate-800 dark:text-zinc-200">
+                                    5. GitHub Repository Integration
+                                </h3>
+                            </div>
+                            {% if workspace.github_links.configured %}
+                                <span class="text-[10px] font-mono font-semibold px-2 py-0.5 rounded-none bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30">
+                                    Connected
+                                </span>
+                            {% else %}
+                                <span class="text-[10px] font-semibold px-2 py-0.5 rounded-none bg-slate-100 dark:bg-zinc-800 text-slate-500 dark:text-zinc-400 border border-slate-200 dark:border-zinc-700">
+                                    Unconfigured
+                                </span>
+                            {% endif %}
+                        </div>
+
+                        <!-- Primary Repository URL -->
+                        <div class="space-y-1.5">
+                            <label for="{{ form.github_repo_url.id_for_label }}" class="block text-xs font-semibold text-slate-700 dark:text-zinc-300">
+                                Primary Repository URL <span class="text-rose-500">*</span>
+                            </label>
+                            <input type="url" name="github_repo_url" id="{{ form.github_repo_url.id_for_label }}"
+                                   value="{{ form.github_repo_url.value|default:workspace.github_repo_url }}"
+                                   class="w-full px-3.5 py-2 text-xs rounded-none border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#0c1322] text-slate-900 dark:text-zinc-100 placeholder-slate-400 dark:placeholder-zinc-500 focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500 transition-all font-mono"
+                                   placeholder="https://github.com/organization/repository">
+                            <p class="text-[11px] text-slate-400 dark:text-zinc-500">
+                                Main repository destination. Sub-destinations automatically default to this repository if left empty.
+                            </p>
+                            {% if form.github_repo_url.errors %}
+                                <p class="text-[11px] text-rose-500 font-medium">{{ form.github_repo_url.errors.0 }}</p>
+                            {% endif %}
+                        </div>
+
+                        <!-- Sub-destinations Grid (3 columns on desktop) -->
+                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
+                            <!-- Code URL -->
+                            <div class="space-y-1.5">
+                                <label for="{{ form.github_code_url.id_for_label }}" class="block text-xs font-semibold text-slate-700 dark:text-zinc-300">
+                                    Code URL <span class="text-slate-400 font-normal">(Optional)</span>
+                                </label>
+                                <input type="url" name="github_code_url" id="{{ form.github_code_url.id_for_label }}"
+                                       value="{{ form.github_code_url.value|default:workspace.github_code_url }}"
+                                       class="w-full px-3.5 py-2 text-xs rounded-none border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#0c1322] text-slate-900 dark:text-zinc-100 placeholder-slate-400 dark:placeholder-zinc-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                                       placeholder="Defaults to repo">
+                                {% if form.github_code_url.errors %}
+                                    <p class="text-[11px] text-rose-500 font-medium">{{ form.github_code_url.errors.0 }}</p>
+                                {% endif %}
+                            </div>
+
+                            <!-- Issues URL -->
+                            <div class="space-y-1.5">
+                                <label for="{{ form.github_issues_url.id_for_label }}" class="block text-xs font-semibold text-slate-700 dark:text-zinc-300">
+                                    Issues URL <span class="text-slate-400 font-normal">(Optional)</span>
+                                </label>
+                                <input type="url" name="github_issues_url" id="{{ form.github_issues_url.id_for_label }}"
+                                       value="{{ form.github_issues_url.value|default:workspace.github_issues_url }}"
+                                       class="w-full px-3.5 py-2 text-xs rounded-none border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#0c1322] text-slate-900 dark:text-zinc-100 placeholder-slate-400 dark:placeholder-zinc-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                                       placeholder="Defaults to repo/issues">
+                                {% if form.github_issues_url.errors %}
+                                    <p class="text-[11px] text-rose-500 font-medium">{{ form.github_issues_url.errors.0 }}</p>
+                                {% endif %}
+                            </div>
+
+                            <!-- Contributions URL -->
+                            <div class="space-y-1.5">
+                                <label for="{{ form.github_contributions_url.id_for_label }}" class="block text-xs font-semibold text-slate-700 dark:text-zinc-300">
+                                    Contributions URL <span class="text-slate-400 font-normal">(Optional)</span>
+                                </label>
+                                <input type="url" name="github_contributions_url" id="{{ form.github_contributions_url.id_for_label }}"
+                                       value="{{ form.github_contributions_url.value|default:workspace.github_contributions_url }}"
+                                       class="w-full px-3.5 py-2 text-xs rounded-none border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#0c1322] text-slate-900 dark:text-zinc-100 placeholder-slate-400 dark:placeholder-zinc-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                                       placeholder="Defaults to CONTRIBUTING.md">
+                                {% if form.github_contributions_url.errors %}
+                                    <p class="text-[11px] text-rose-500 font-medium">{{ form.github_contributions_url.errors.0 }}</p>
+                                {% endif %}
+                            </div>
+                        </div>
+                        <p class="text-[11px] text-slate-400 dark:text-zinc-500 italic">
+                            If omitted, the Contribution guide automatically defaults to your repository's primary CONTRIBUTING.md.
+                        </p>
+                    </div>
+
+                    <!-- SECTION 6: Workspace Lifecycle & Status -->
+                    <div class="p-5 sm:p-6 space-y-4">
+                        <div class="flex items-center space-x-2">
+                            <span class="w-1.5 h-1.5 rounded-full bg-blue-600"></span>
+                            <h3 class="text-xs font-bold uppercase tracking-wider text-slate-800 dark:text-zinc-200">
+                                6. Lifecycle &amp; Operational Status
+                            </h3>
+                        </div>
+
+                        <div class="space-y-1.5">
+                            <label for="{{ form.status.id_for_label }}" class="block text-xs font-semibold text-slate-700 dark:text-zinc-300">
+                                Workspace Status
+                            </label>
+                            <select name="status" id="{{ form.status.id_for_label }}" class="w-full px-3.5 py-2 text-xs rounded-none border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#0c1322] text-slate-900 dark:text-zinc-100 focus:outline-none focus:ring-1 focus:ring-blue-500">
+                                <option value="ACTIVE" {% if workspace.status == 'ACTIVE' %}selected{% endif %}>Active — Normal operational status</option>
+                                <option value="ARCHIVED" {% if workspace.status == 'ARCHIVED' %}selected{% endif %}>Archived — Read-only state for all contributors</option>
+                            </select>
+                            <p class="text-[11px] text-slate-400 dark:text-zinc-500">
+                                Archived workspaces preserve all task history and assets while prohibiting new mutations.
+                            </p>
+                        </div>
+                    </div>
+
+                    <!-- Action Buttons Footer -->
+                    <div class="px-5 sm:px-6 py-4 bg-slate-50 dark:bg-[#090d16] border-t border-slate-200 dark:border-zinc-800 flex items-center justify-between">
+                        <a href="{% url 'workspaces:workspace_dashboard' slug=workspace.slug %}" class="px-4 py-2 text-xs font-semibold rounded-none border border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-slate-600 dark:text-zinc-300 hover:bg-slate-50 dark:hover:bg-zinc-800 transition">
                             Cancel
                         </a>
-                        <button type="submit" class="aether-button-primary text-xs px-5 py-2 shadow-md shadow-blue-500/20 flex items-center space-x-1.5">
+                        <button type="submit" class="px-5 py-2 text-xs font-bold rounded-none bg-blue-600 hover:bg-blue-500 text-white shadow-xs active:scale-95 transition-all flex items-center space-x-1.5">
+                            <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/>
+                            </svg>
                             <span>Save Changes</span>
                         </button>
                     </div>
@@ -175,75 +331,115 @@
             </div>
         </div>
 
-        <!-- Right Column: Workspace Info & Danger Zone (5 cols) -->
+        <!-- Right Column: Workspace Specifications, Modules & Danger Zone (5 cols on desktop) -->
         <div class="lg:col-span-5 space-y-6">
             
-            <!-- Workspace Info Card -->
-            <div class="aether-card p-6 space-y-4">
-                <div class="border-b border-slate-100 dark:border-zinc-800 pb-3">
-                    <h2 class="text-sm font-bold text-slate-900 dark:text-zinc-100">
-                        Workspace Info
-                    </h2>
-                    <p class="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
-                        Read-only metadata and system specifications.
-                    </p>
+            <!-- Panel 1: Workspace Specifications Card -->
+            <div class="rounded-none bg-white dark:bg-[#0c101d] border border-slate-200 dark:border-zinc-800 shadow-xs p-5 sm:p-6 space-y-4">
+                <div class="border-b border-slate-200 dark:border-zinc-800 pb-3 flex items-center justify-between">
+                    <div>
+                        <h2 class="text-xs font-bold uppercase tracking-wider text-slate-900 dark:text-white">
+                            Workspace Specifications
+                        </h2>
+                        <p class="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5">
+                            Read-only metadata and system specifications.
+                        </p>
+                    </div>
+                    <span class="px-2 py-0.5 rounded-none text-[10px] font-mono font-semibold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30">
+                        {{ workspace.get_status_display|default:"Active" }}
+                    </span>
                 </div>
 
-                <div class="divide-y divide-slate-100 dark:divide-zinc-800/80 text-xs">
-                    <div class="py-2.5 flex items-center justify-between">
+                <div class="divide-y divide-slate-100 dark:divide-zinc-800 text-xs">
+                    <!-- Workspace ID with copy -->
+                    <div class="py-2.5 flex items-center justify-between" x-data="{ copiedId: false }">
                         <span class="text-slate-500 dark:text-zinc-400">Workspace ID</span>
-                        <span class="font-mono font-medium text-slate-800 dark:text-zinc-200">WS-{{ workspace.id|stringformat:"04d" }}</span>
+                        <div class="flex items-center space-x-1.5">
+                            <span class="font-mono font-medium text-slate-800 dark:text-zinc-200 text-[11px] truncate max-w-[140px]" title="{{ workspace.id }}">
+                                {{ workspace.id }}
+                            </span>
+                            <button type="button" 
+                                     @click="navigator.clipboard.writeText('{{ workspace.id }}'); copiedId = true; setTimeout(() => copiedId = false, 1500)"
+                                     class="text-slate-400 hover:text-blue-500 transition p-0.5" 
+                                     title="Copy Workspace UUID">
+                                <svg x-show="!copiedId" class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"/>
+                                </svg>
+                                <svg x-show="copiedId" class="w-3.5 h-3.5 text-emerald-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" style="display: none;">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/>
+                                </svg>
+                            </button>
+                        </div>
                     </div>
+
+                    <!-- URL Slug -->
+                    <div class="py-2.5 flex items-center justify-between">
+                        <span class="text-slate-500 dark:text-zinc-400">URL Slug</span>
+                        <span class="font-mono font-medium text-slate-800 dark:text-zinc-200">{{ workspace.slug }}</span>
+                    </div>
+
+                    <!-- Created On -->
                     <div class="py-2.5 flex items-center justify-between">
                         <span class="text-slate-500 dark:text-zinc-400">Created On</span>
                         <span class="font-medium text-slate-800 dark:text-zinc-200">{{ workspace.created_at|date:"M d, Y" }}</span>
                     </div>
+
+                    <!-- Created By -->
                     <div class="py-2.5 flex items-center justify-between">
                         <span class="text-slate-500 dark:text-zinc-400">Created By</span>
                         <span class="font-medium text-slate-800 dark:text-zinc-200 truncate max-w-[180px]">{{ workspace.owner.full_name|default:workspace.owner.email }}</span>
                     </div>
+
+                    <!-- Timezone -->
                     <div class="py-2.5 flex items-center justify-between">
                         <span class="text-slate-500 dark:text-zinc-400">Timezone</span>
                         <span class="font-medium text-slate-800 dark:text-zinc-200">(GMT+05:30) Asia/Kolkata</span>
                     </div>
+
+                    <!-- Language -->
                     <div class="py-2.5 flex items-center justify-between">
                         <span class="text-slate-500 dark:text-zinc-400">Language</span>
                         <span class="font-medium text-slate-800 dark:text-zinc-200">English (US)</span>
                     </div>
+
+                    <!-- Team Seats -->
                     <div class="py-2.5 flex items-center justify-between">
                         <span class="text-slate-500 dark:text-zinc-400">Team Seats</span>
-                        <span class="font-medium text-slate-800 dark:text-zinc-200 font-mono text-xs">{{ workspace.seats_assigned }} / {{ workspace.max_seats }} ({{ workspace.seats_remaining }} open)</span>
+                        <span class="font-mono font-medium text-slate-800 dark:text-zinc-200 text-[11px]">{{ workspace.seats_assigned }} / {{ workspace.max_seats }} ({{ workspace.seats_remaining }} open)</span>
                     </div>
+
+                    <!-- Current Plan -->
                     <div class="py-2.5 flex items-center justify-between">
                         <span class="text-slate-500 dark:text-zinc-400">Current Plan</span>
-                        <span class="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-900/50">
+                        <span class="inline-flex items-center px-2 py-0.5 rounded-none text-[10px] font-bold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30">
                             Professional
                         </span>
                     </div>
                 </div>
             </div>
 
-            <!-- Workspace Modules Card -->
-            <div class="aether-card p-6 space-y-4">
-                <div class="border-b border-slate-100 dark:border-zinc-800 pb-3 flex items-center justify-between">
+            <!-- Panel 2: Workspace Modules Card -->
+            <div class="rounded-none bg-white dark:bg-[#0c101d] border border-slate-200 dark:border-zinc-800 shadow-xs p-5 sm:p-6 space-y-3.5">
+                <div class="border-b border-slate-200 dark:border-zinc-800 pb-3 flex items-center justify-between">
                     <div>
-                        <h2 class="text-sm font-bold text-slate-900 dark:text-zinc-100">
+                        <h2 class="text-xs font-bold uppercase tracking-wider text-slate-900 dark:text-white">
                             Workspace Modules
                         </h2>
-                        <p class="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
-                            Subsystems & defect categorization.
+                        <p class="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5">
+                            Subsystems &amp; defect categorization.
                         </p>
                     </div>
-                    <span class="px-2 py-0.5 rounded text-[11px] font-semibold bg-blue-50 dark:bg-blue-950/50 text-aether-blue border border-blue-200 dark:border-blue-900/40">
+                    <span class="px-2 py-0.5 rounded-none text-[10px] font-mono font-semibold bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/30">
                         {{ workspace.modules.count }} Configured
                     </span>
                 </div>
-                <p class="text-xs text-slate-600 dark:text-zinc-300">
+                <p class="text-xs text-slate-600 dark:text-zinc-300 leading-relaxed">
                     Define components specific to {{ workspace.name }} (e.g. Authentication, Billing, Search) to categorize defects and bug reports.
                 </p>
-                <div class="pt-2">
-                    <a href="{% url 'workspaces:modules' slug=workspace.slug %}" class="aether-button-secondary w-full text-xs py-2 flex items-center justify-center space-x-2 text-center">
-                        <svg class="w-4 h-4 text-slate-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <div class="pt-1">
+                    <a href="{% url 'workspaces:modules' slug=workspace.slug %}" 
+                       class="w-full text-xs py-2 px-3 rounded-none border border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-zinc-900 hover:bg-slate-100 dark:hover:bg-zinc-800 text-slate-800 dark:text-zinc-200 transition font-semibold flex items-center justify-center space-x-2 text-center">
+                        <svg class="w-3.5 h-3.5 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"/>
                         </svg>
                         <span>Manage Modules</span>
@@ -251,26 +447,31 @@
                 </div>
             </div>
 
-            <!-- Danger Zone Card -->
-            <div class="aether-card p-6 border-rose-200 dark:border-rose-900/40 space-y-4" x-data="{ showDeleteModal: false, deleteConfirmInput: '' }">
-                <div>
-                    <h3 class="text-sm font-bold text-rose-600 dark:text-rose-400">
-                        Danger Zone
-                    </h3>
-                    <p class="text-xs text-slate-500 dark:text-zinc-400 mt-1">
-                        Irreversible actions and workspace decommissioning.
-                    </p>
+            <!-- Panel 3: Danger Zone Card -->
+            <div class="rounded-none bg-white dark:bg-[#0c101d] border border-rose-200 dark:border-rose-900/40 shadow-xs p-5 sm:p-6 space-y-4" x-data="{ showDeleteModal: false, deleteConfirmInput: '' }">
+                <div class="border-b border-rose-100 dark:border-rose-950/60 pb-3 flex items-center space-x-2">
+                    <svg class="w-4 h-4 text-rose-500 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/>
+                    </svg>
+                    <div>
+                        <h3 class="text-xs font-bold uppercase tracking-wider text-rose-600 dark:text-rose-400">
+                            Danger Zone
+                        </h3>
+                        <p class="text-[11px] text-slate-500 dark:text-zinc-400">
+                            Irreversible actions and workspace decommissioning.
+                        </p>
+                    </div>
                 </div>
                 
                 <!-- Archive Action -->
-                <div class="pt-2 flex items-center justify-between border-t border-rose-100 dark:border-rose-950/40">
+                <div class="pt-1 flex items-center justify-between">
                     <div>
                         <span class="text-xs font-semibold text-slate-800 dark:text-zinc-200 block">Archive Workspace</span>
                         <span class="text-[11px] text-slate-400 dark:text-zinc-500">Makes workspace read-only for all members.</span>
                     </div>
                     <button type="button"
                             onclick="if(confirm('Are you sure you want to archive this workspace? You can reactivate it later from workspace settings.')) { document.getElementById('{{ form.status.id_for_label }}').value = 'ARCHIVED'; document.querySelector('form').submit(); }"
-                            class="px-3 py-1.5 rounded-lg border border-slate-300 dark:border-zinc-700 text-slate-700 dark:text-zinc-300 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-zinc-800 transition-colors shrink-0">
+                            class="px-3 py-1.5 rounded-none border border-slate-300 dark:border-zinc-700 text-slate-700 dark:text-zinc-300 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-zinc-800 transition-colors shrink-0">
                         Archive
                     </button>
                 </div>
@@ -279,44 +480,45 @@
                 <div class="pt-3 flex items-center justify-between border-t border-rose-100 dark:border-rose-950/40">
                     <div>
                         <span class="text-xs font-semibold text-rose-600 dark:text-rose-400 block">Delete Workspace</span>
-                        <span class="text-[11px] text-slate-400 dark:text-zinc-500">Permanently delete this workspace, tasks, bugs, and chat.</span>
+                        <span class="text-[11px] text-slate-400 dark:text-zinc-500">Permanently delete this workspace and all associated artifacts.</span>
                     </div>
                     {% if workspace.owner == user or user.is_superuser %}
                         <button type="button"
                                 @click="showDeleteModal = true; deleteConfirmInput = ''"
-                                class="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold shadow-sm transition-colors shrink-0">
-                            Delete Workspace
+                                class="px-3 py-1.5 rounded-none bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold shadow-xs transition-colors shrink-0">
+                            Delete
                         </button>
                     {% else %}
                         <span class="text-[11px] text-slate-400 italic shrink-0">Owner only</span>
                     {% endif %}
                 </div>
 
-                <!-- Delete Workspace Modal -->
+                <!-- Delete Workspace Confirmation Modal -->
                 <div x-show="showDeleteModal"
                      x-cloak
-                     class="fixed inset-0 z-50 overflow-y-auto bg-slate-900/70 dark:bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+                     class="fixed inset-0 z-50 overflow-y-auto bg-black/75 backdrop-blur-xs flex items-center justify-center p-4"
+                     @keydown.escape.window="showDeleteModal = false">
                     <div @click.away="showDeleteModal = false"
-                         class="bg-white dark:bg-[#121826] border border-rose-200 dark:border-rose-900/60 rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-4">
+                         class="bg-white dark:bg-[#0c101d] border border-rose-200 dark:border-rose-900/60 rounded-none max-w-md w-full p-6 shadow-2xl space-y-4">
                         <div class="flex items-center space-x-3 text-rose-600 dark:text-rose-400">
-                            <div class="w-10 h-10 rounded-xl bg-rose-100 dark:bg-rose-950/80 flex items-center justify-center shrink-0">
-                                <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <div class="w-10 h-10 rounded-none bg-rose-500/10 border border-rose-500/30 flex items-center justify-center shrink-0">
+                                <svg class="w-5 h-5 text-rose-600 dark:text-rose-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/>
                                 </svg>
                             </div>
                             <div>
-                                <h3 class="text-base font-bold text-slate-900 dark:text-zinc-100">Delete {{ workspace.name }}</h3>
-                                <p class="text-xs text-slate-500 dark:text-zinc-400">This action cannot be undone.</p>
+                                <h3 class="text-base font-bold text-slate-900 dark:text-white">Delete {{ workspace.name }}</h3>
+                                <p class="text-xs text-slate-500 dark:text-zinc-400">This action is permanent and cannot be undone.</p>
                             </div>
                         </div>
 
-                        <div class="p-3 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200/60 dark:border-rose-900/40 text-xs text-rose-700 dark:text-rose-300 space-y-1 leading-relaxed">
-                            <p class="font-semibold">You are about to delete the entire workspace:</p>
+                        <div class="p-3.5 rounded-none bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900/50 text-xs text-rose-700 dark:text-rose-300 space-y-1.5 leading-relaxed">
+                            <p class="font-semibold">The following workspace artifacts will be deleted permanently:</p>
                             <ul class="list-disc list-inside space-y-0.5 text-[11px]">
-                                <li>All tasks, Kanban boards, and comments</li>
-                                <li>All defect tickets, bug activity, and modules</li>
-                                <li>All channels, messages, and direct chats</li>
-                                <li>All team memberships and invitations</li>
+                                <li>All tasks, subtasks, sprints, and code reviews</li>
+                                <li>All bugs, triage logs, and module definitions</li>
+                                <li>All channels, messages, and direct conversations</li>
+                                <li>All team memberships and invitation grants</li>
                             </ul>
                         </div>
 
@@ -331,19 +533,19 @@
                                        x-model="deleteConfirmInput"
                                        placeholder="Type workspace name exactly"
                                        autocomplete="off"
-                                       class="w-full px-3.5 py-2 text-xs rounded-lg border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#0c1322] text-slate-900 dark:text-zinc-100 focus:outline-none focus:ring-1 focus:ring-rose-500 font-medium">
+                                       class="w-full px-3.5 py-2 text-xs rounded-none border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#0c1322] text-slate-900 dark:text-zinc-100 focus:outline-none focus:ring-1 focus:ring-rose-500 font-medium">
                             </div>
 
-                            <div class="flex items-center justify-end space-x-2.5 pt-2">
+                            <div class="flex items-center justify-end space-x-2.5 pt-2 border-t border-slate-200 dark:border-zinc-800">
                                 <button type="button"
                                         @click="showDeleteModal = false"
-                                        class="aether-button-secondary text-xs px-4 py-2">
+                                        class="px-4 py-2 text-xs font-semibold rounded-none border border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-slate-600 dark:text-zinc-300 hover:bg-slate-50 dark:hover:bg-zinc-800 transition">
                                     Cancel
                                 </button>
                                 <button type="submit"
                                         :disabled="deleteConfirmInput !== '{{ workspace.name|escapejs }}'"
-                                        :class="deleteConfirmInput === '{{ workspace.name|escapejs }}' ? 'bg-rose-600 hover:bg-rose-700 cursor-pointer text-white' : 'bg-rose-300 dark:bg-rose-950/50 text-rose-100/50 cursor-not-allowed'"
-                                        class="px-4 py-2 rounded-lg text-xs font-semibold transition-all">
+                                        :class="deleteConfirmInput === '{{ workspace.name|escapejs }}' ? 'bg-rose-600 hover:bg-rose-700 cursor-pointer text-white' : 'bg-rose-300 dark:bg-rose-950/50 text-rose-100 dark:text-rose-400/50 cursor-not-allowed'"
+                                        class="px-4 py-2 rounded-none text-xs font-bold transition-all">
                                     I understand, delete this workspace
                                 </button>
                             </div>

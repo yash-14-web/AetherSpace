@@ -3,10 +3,74 @@
 {% block title %}Team Members & Hierarchy — {{ workspace.name }} — AetherSpace{% endblock %}
 
 {% block content %}
-<div class="space-y-6 max-w-7xl mx-auto py-4 sm:py-6 px-4 sm:px-6" 
+<div class="space-y-6 max-w-7xl mx-auto py-4 sm:py-6 px-4 sm:px-6"  x-init="$nextTick(() => { if (currentTab === 'hierarchy') centerChart(); })"
      x-data="{ 
          currentTab: new URLSearchParams(window.location.search).get('view') === 'list' ? 'directory' : 'hierarchy',
          organogramZoom: 100,
+         panX: 0,
+         panY: 20,
+         isDragging: false,
+         startX: 0,
+         startY: 0,
+         showLegend: false,
+         hierarchySearch: '',
+         startPan(e) {
+             if (e.target.closest('button, a, input, select, [data-prevent-pan]')) return;
+             this.isDragging = true;
+             const clientX = e.clientX || (e.touches && e.touches[0].clientX);
+             const clientY = e.clientY || (e.touches && e.touches[0].clientY);
+             this.startX = clientX - this.panX;
+             this.startY = clientY - this.panY;
+         },
+         doPan(e) {
+             if (!this.isDragging) return;
+             const clientX = e.clientX || (e.touches && e.touches[0].clientX);
+             const clientY = e.clientY || (e.touches && e.touches[0].clientY);
+             this.panX = clientX - this.startX;
+             this.panY = clientY - this.startY;
+         },
+         endPan() {
+             this.isDragging = false;
+         },
+         zoomIn() {
+             if (this.organogramZoom < 150) this.organogramZoom += 10;
+         },
+         zoomOut() {
+             if (this.organogramZoom > 40) this.organogramZoom -= 10;
+         },
+         centerChart() {
+             const viewport = this.$refs.chartViewport;
+             const canvas = this.$refs.chartCanvas;
+             if (viewport && canvas) {
+                 const scale = this.organogramZoom / 100;
+                 const scaledWidth = canvas.scrollWidth * scale;
+                 this.panX = Math.max(20, Math.round((viewport.clientWidth - scaledWidth) / 2));
+                 this.panY = 24;
+             } else {
+                 this.panX = 20;
+                 this.panY = 20;
+             }
+         },
+         fitToView() {
+             const viewport = this.$refs.chartViewport;
+             const canvas = this.$refs.chartCanvas;
+             if (viewport && canvas && canvas.scrollWidth > 0) {
+                 const pad = 48;
+                 const availW = Math.max(300, viewport.clientWidth - pad);
+                 const availH = Math.max(300, viewport.clientHeight - pad);
+                 const scaleX = availW / canvas.scrollWidth;
+                 const scaleY = availH / Math.max(canvas.scrollHeight, 400);
+                 const fitScale = Math.min(1.0, Math.max(0.4, Math.min(scaleX, scaleY)));
+                 this.organogramZoom = Math.round(fitScale * 100);
+                 this.$nextTick(() => {
+                     this.centerChart();
+                 });
+             }
+         },
+         resetView() {
+             this.organogramZoom = 100;
+             this.centerChart();
+         },
          inviteModalOpen: false, 
          editModalOpen: false,
          directAddModalOpen: false,
@@ -80,7 +144,7 @@
     <!-- Header & Breadcrumbs (V2 Design) -->
     <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 border-b border-slate-200 dark:border-zinc-800 pb-5">
         <div class="flex items-center space-x-3.5">
-            <div class="w-10 h-10 rounded-xl bg-purple-500/10 text-purple-600 dark:text-purple-400 border border-purple-500/20 flex items-center justify-center shrink-0">
+            <div class="w-10 h-10 rounded-none bg-purple-500/10 text-purple-600 dark:text-purple-400 border border-purple-500/20 flex items-center justify-center shrink-0">
                 <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"/>
                 </svg>
@@ -123,19 +187,36 @@
                 </button>
             </div>
 
-            <!-- Zoom Controls (Responsive for Org Chart) -->
-            <div x-show="currentTab === 'hierarchy'" class="flex items-center space-x-1 bg-slate-100 dark:bg-zinc-800/80 p-1 rounded-xl border border-slate-200 dark:border-zinc-700 text-xs">
-                <button type="button" @click="if (organogramZoom > 50) organogramZoom -= 10" title="Zoom Out" class="px-2 py-1 rounded-lg hover:bg-white dark:hover:bg-zinc-900 text-slate-600 dark:text-zinc-400 font-bold">
+            <!-- Zoom & Pan Controls (Org Chart Tab) -->
+            <div x-show="currentTab === 'hierarchy'" class="flex items-center space-x-1 bg-slate-100 dark:bg-zinc-800/80 p-1 rounded-none border border-slate-200 dark:border-zinc-700 text-xs">
+                <button type="button" @click="zoomOut()" title="Zoom Out" class="px-2 py-1 rounded-none hover:bg-white dark:hover:bg-zinc-900 text-slate-600 dark:text-zinc-400 font-bold">
                     &minus;
                 </button>
                 <span class="px-1.5 text-[11px] font-mono font-bold text-slate-700 dark:text-zinc-300" x-text="`${organogramZoom}%`">100%</span>
-                <button type="button" @click="if (organogramZoom < 150) organogramZoom += 10" title="Zoom In" class="px-2 py-1 rounded-lg hover:bg-white dark:hover:bg-zinc-900 text-slate-600 dark:text-zinc-400 font-bold">
+                <button type="button" @click="zoomIn()" title="Zoom In" class="px-2 py-1 rounded-none hover:bg-white dark:hover:bg-zinc-900 text-slate-600 dark:text-zinc-400 font-bold">
                     +
                 </button>
-                <button type="button" @click="organogramZoom = 100" title="Reset to 100%" class="p-1 rounded-lg hover:bg-white dark:hover:bg-zinc-900 text-slate-400 hover:text-slate-700 dark:hover:text-zinc-200">
+                <button type="button" @click="fitToView()" title="Fit to View" class="px-2 py-1 rounded-none hover:bg-white dark:hover:bg-zinc-900 text-slate-600 dark:text-zinc-400 font-medium flex items-center space-x-1">
                     <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 8V4m0 0h4M4 4l5 5m11-1V4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5v-4m0 4h-4m4 0l-5-5"/>
                     </svg>
+                    <span class="hidden sm:inline">Fit</span>
+                </button>
+                <button type="button" @click="resetView()" title="Reset to 100%" class="px-2 py-1 rounded-none hover:bg-white dark:hover:bg-zinc-900 text-slate-600 dark:text-zinc-400 font-medium flex items-center space-x-1">
+                    <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/>
+                    </svg>
+                    <span class="hidden sm:inline">Reset</span>
+                </button>
+                <button type="button" 
+                        @click="showLegend = !showLegend" 
+                        :class="showLegend ? 'bg-blue-600 text-white font-bold' : 'hover:bg-white dark:hover:bg-zinc-900 text-slate-600 dark:text-zinc-400 font-medium'"
+                        class="px-2.5 py-1 rounded-none transition flex items-center space-x-1.5"
+                        title="Toggle Detailed Legend & Metrics">
+                    <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
+                    </svg>
+                    <span>Legend</span>
                 </button>
             </div>
 
@@ -161,8 +242,8 @@
     <!-- 5 Top Metric Cards (Version 2 Design Direction) -->
     <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3.5">
         <!-- 1. Total Members -->
-        <div class="rounded-2xl p-4 bg-white dark:bg-[#18181b] border border-slate-200/80 dark:border-zinc-800/80 shadow-xs flex items-center space-x-3.5">
-            <div class="w-11 h-11 rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 flex items-center justify-center shrink-0">
+        <div class="rounded-none p-4 bg-white dark:bg-[#18181b] border border-slate-200/80 dark:border-zinc-800/80 shadow-xs flex items-center space-x-3.5">
+            <div class="w-11 h-11 rounded-none bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 flex items-center justify-center shrink-0">
                 <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z"/>
                 </svg>
@@ -177,8 +258,8 @@
         </div>
 
         <!-- 2. Leadership / Leads -->
-        <div class="rounded-2xl p-4 bg-white dark:bg-[#18181b] border border-slate-200/80 dark:border-zinc-800/80 shadow-xs flex items-center space-x-3.5">
-            <div class="w-11 h-11 rounded-xl bg-purple-500/10 text-purple-600 dark:text-purple-400 border border-purple-500/20 flex items-center justify-center shrink-0">
+        <div class="rounded-none p-4 bg-white dark:bg-[#18181b] border border-slate-200/80 dark:border-zinc-800/80 shadow-xs flex items-center space-x-3.5">
+            <div class="w-11 h-11 rounded-none bg-purple-500/10 text-purple-600 dark:text-purple-400 border border-purple-500/20 flex items-center justify-center shrink-0">
                 <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 3v4M3 5h4M6 17v4m-2-2h4m5-16l2.286 6.857L21 12l-5.714 2.143L13 21l-2.286-6.857L5 12l5.714-2.143L13 3z"/>
                 </svg>
@@ -193,8 +274,8 @@
         </div>
 
         <!-- 3. Managers -->
-        <div class="rounded-2xl p-4 bg-white dark:bg-[#18181b] border border-slate-200/80 dark:border-zinc-800/80 shadow-xs flex items-center space-x-3.5">
-            <div class="w-11 h-11 rounded-xl bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20 flex items-center justify-center shrink-0">
+        <div class="rounded-none p-4 bg-white dark:bg-[#18181b] border border-slate-200/80 dark:border-zinc-800/80 shadow-xs flex items-center space-x-3.5">
+            <div class="w-11 h-11 rounded-none bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20 flex items-center justify-center shrink-0">
                 <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z"/>
                 </svg>
@@ -209,8 +290,8 @@
         </div>
 
         <!-- 4. Contributors -->
-        <div class="rounded-2xl p-4 bg-white dark:bg-[#18181b] border border-slate-200/80 dark:border-zinc-800/80 shadow-xs flex items-center space-x-3.5">
-            <div class="w-11 h-11 rounded-xl bg-teal-500/10 text-teal-600 dark:text-teal-400 border border-teal-500/20 flex items-center justify-center shrink-0">
+        <div class="rounded-none p-4 bg-white dark:bg-[#18181b] border border-slate-200/80 dark:border-zinc-800/80 shadow-xs flex items-center space-x-3.5">
+            <div class="w-11 h-11 rounded-none bg-teal-500/10 text-teal-600 dark:text-teal-400 border border-teal-500/20 flex items-center justify-center shrink-0">
                 <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"/>
                 </svg>
@@ -225,8 +306,8 @@
         </div>
 
         <!-- 5. Pending Invites -->
-        <div class="rounded-2xl p-4 bg-white dark:bg-[#18181b] border border-slate-200/80 dark:border-zinc-800/80 shadow-xs flex items-center space-x-3.5">
-            <div class="w-11 h-11 rounded-xl bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20 flex items-center justify-center shrink-0">
+        <div class="rounded-none p-4 bg-white dark:bg-[#18181b] border border-slate-200/80 dark:border-zinc-800/80 shadow-xs flex items-center space-x-3.5">
+            <div class="w-11 h-11 rounded-none bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20 flex items-center justify-center shrink-0">
                 <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"/>
                 </svg>
@@ -485,73 +566,88 @@
         </div>
     </div>
 
-    <!-- TAB 2: Version 2 Visual Organizational Chart -->
-    <div x-show="currentTab === 'hierarchy'" class="space-y-6">
-        <!-- Main Canvas Area -->
-        <div class="rounded-3xl border border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-obsidian-950 min-h-[640px] p-6 sm:p-12 relative overflow-auto shadow-inner select-none transition-colors"
-             style="background-image: radial-gradient(rgba(148, 163, 184, 0.15) 1px, transparent 1px); background-size: 24px 24px;">
-
-            <!-- Floating Hierarchy Navigator / Minimap (Bottom-Left) -->
-            <div class="hidden lg:block absolute bottom-6 left-6 z-20 w-52 rounded-2xl bg-white/95 dark:bg-zinc-900/95 backdrop-blur-md border border-slate-200/90 dark:border-zinc-800 shadow-2xl p-3 select-none pointer-events-auto">
-                <div class="flex items-center justify-between pb-2 mb-2 border-b border-slate-100 dark:border-zinc-800/80 text-[10px] font-bold text-slate-500 dark:text-zinc-400 uppercase tracking-wider">
-                    <span class="flex items-center space-x-1.5">
-                        <svg class="w-3.5 h-3.5 text-blue-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7"/>
-                        </svg>
-                        <span>Navigator</span>
-                    </span>
-                    <span class="text-[9px] font-mono text-slate-400" x-text="`${organogramZoom}%`"></span>
+    <!-- TAB 2: Visual Organizational Chart -->
+    <div x-show="currentTab === 'hierarchy'" class="space-y-4">
+        
+        <!-- Quick Tier Reference Header Bar (Always visible, 0 overlap with cards) -->
+        <div class="flex flex-wrap items-center justify-between gap-3 p-3 bg-white dark:bg-[#18181b] border border-slate-200 dark:border-zinc-800 rounded-none text-xs">
+            <div class="flex items-center space-x-4 flex-wrap">
+                <span class="text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-zinc-500">Tiers:</span>
+                <div class="flex items-center space-x-1.5">
+                    <span class="w-2.5 h-2.5 rounded-none bg-purple-500 ring-1 ring-purple-500/50"></span>
+                    <span class="font-medium text-slate-700 dark:text-zinc-300 text-[11px]">Owner / Leadership</span>
                 </div>
-                <!-- Mini Tree Representation -->
-                <div class="relative h-24 w-full rounded-xl bg-slate-100/70 dark:bg-zinc-950 border border-slate-200/60 dark:border-zinc-800/60 flex flex-col items-center justify-center p-2 overflow-hidden">
-                    <!-- Mini Root Node -->
-                    <div class="w-8 h-2.5 rounded bg-purple-500 shadow-xs mb-1"></div>
-                    <div class="w-0.5 h-2 bg-purple-500/70"></div>
-                    <!-- Mini Level 2 -->
-                    <div class="flex items-center space-x-3 relative">
-                        <div class="absolute -top-1 left-2 right-2 h-0.5 bg-blue-500/70"></div>
-                        <div class="flex flex-col items-center">
-                            <div class="w-7 h-2 rounded bg-blue-500 mb-1"></div>
-                            <div class="w-0.5 h-1.5 bg-teal-500/70"></div>
-                            <!-- Mini Level 3 -->
-                            <div class="flex items-center space-x-1.5 relative">
-                                <div class="absolute -top-0.5 left-1 right-1 h-0.5 bg-teal-500/70"></div>
-                                <div class="w-4 h-1.5 rounded bg-teal-500"></div>
-                                <div class="w-4 h-1.5 rounded bg-teal-500"></div>
-                            </div>
-                        </div>
-                        <div class="flex flex-col items-center">
-                            <div class="w-7 h-2 rounded bg-blue-500"></div>
-                        </div>
-                    </div>
-                    <!-- Viewport Focus Frame -->
-                    <div class="absolute inset-2 border border-blue-500/50 rounded bg-blue-500/5 pointer-events-none"></div>
+                <div class="flex items-center space-x-1.5">
+                    <span class="w-2.5 h-2.5 rounded-none bg-blue-500 ring-1 ring-blue-500/50"></span>
+                    <span class="font-medium text-slate-700 dark:text-zinc-300 text-[11px]">Managers / Leads</span>
+                </div>
+                <div class="flex items-center space-x-1.5">
+                    <span class="w-2.5 h-2.5 rounded-none bg-teal-500 ring-1 ring-teal-500/50"></span>
+                    <span class="font-medium text-slate-700 dark:text-zinc-300 text-[11px]">Contributors</span>
                 </div>
             </div>
 
-            <!-- Floating Hierarchy Legend (Right Side) -->
-            <div class="hidden xl:block absolute top-6 right-6 z-20 w-60 rounded-2xl bg-white/95 dark:bg-zinc-900/95 backdrop-blur-md border border-slate-200/90 dark:border-zinc-800 shadow-2xl p-4 space-y-4 select-none pointer-events-auto">
-                <div class="space-y-1">
-                    <h3 class="text-xs font-black text-slate-900 dark:text-zinc-100 tracking-tight">Hierarchy Legend</h3>
-                    <p class="text-[10px] text-slate-400 dark:text-zinc-500">Tier definitions &amp; structure metrics</p>
+            <!-- Quick Interaction Hint -->
+            <div class="text-[11px] text-slate-400 dark:text-zinc-500 hidden sm:flex items-center space-x-1.5">
+                <svg class="w-3.5 h-3.5 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 11.5V14m0-2.5v-6a1.5 1.5 0 113 0m-3 6a1.5 1.5 0 00-3 0v2a7.5 7.5 0 0015 0v-5a1.5 1.5 0 00-3 0m-6-3V11m0-5.5v-1a1.5 1.5 0 013 0v1m0 0V11m0-5.5a1.5 1.5 0 013 0v3m0 0V11"/>
+                </svg>
+                <span>Click &amp; drag canvas to pan · Use Fit to View for complete tree</span>
+            </div>
+        </div>
+
+        <!-- Main Chart Viewport (Smooth Panning & Bound-protected Scaling) -->
+        <div x-ref="chartViewport"
+             @mousedown="startPan($event)"
+             @mousemove="doPan($event)"
+             @mouseup="endPan()"
+             @mouseleave="endPan()"
+             @touchstart.passive="startPan($event)"
+             @touchmove.passive="doPan($event)"
+             @touchend="endPan()"
+             class="rounded-none border border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-obsidian-950 min-h-[640px] relative overflow-hidden select-none transition-colors cursor-grab"
+             :class="{ 'cursor-grabbing': isDragging }"
+             style="background-image: radial-gradient(rgba(148, 163, 184, 0.15) 1px, transparent 1px); background-size: 24px 24px;">
+
+            <!-- Floating Hierarchy Legend (Toggleable & Dismissable so it NEVER obscures member cards) -->
+            <div x-show="showLegend" 
+                 x-cloak
+                 x-transition:enter="transition ease-out duration-150"
+                 x-transition:enter-start="opacity-0 scale-95"
+                 x-transition:enter-end="opacity-100 scale-100"
+                 x-transition:leave="transition ease-in duration-100"
+                 x-transition:leave-start="opacity-100 scale-100"
+                 x-transition:leave-end="opacity-0 scale-95"
+                 data-prevent-pan
+                 class="absolute top-4 right-4 z-30 w-64 rounded-none bg-white/95 dark:bg-zinc-900/95 backdrop-blur-md border border-slate-200 dark:border-zinc-800 shadow-2xl p-4 space-y-4 select-none pointer-events-auto">
+                <div class="flex items-center justify-between border-b border-slate-100 dark:border-zinc-800/80 pb-2">
+                    <div class="space-y-0.5">
+                        <h3 class="text-xs font-bold text-slate-900 dark:text-zinc-100 tracking-tight">Hierarchy Legend</h3>
+                        <p class="text-[10px] text-slate-400 dark:text-zinc-500">Tier definitions &amp; structure metrics</p>
+                    </div>
+                    <button type="button" @click="showLegend = false" class="p-1 rounded-none text-slate-400 hover:text-slate-600 dark:hover:text-zinc-200" title="Close Legend">
+                        <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
+                        </svg>
+                    </button>
                 </div>
 
                 <!-- Tiers -->
                 <div class="space-y-2 text-xs">
                     <div class="flex items-center space-x-2.5">
-                        <span class="w-2.5 h-2.5 rounded-full bg-purple-500 ring-2 ring-purple-500/30 shrink-0"></span>
+                        <span class="w-2.5 h-2.5 rounded-none bg-purple-500 ring-2 ring-purple-500/30 shrink-0"></span>
                         <span class="font-medium text-slate-700 dark:text-zinc-300">Owner / Leadership</span>
                     </div>
                     <div class="flex items-center space-x-2.5">
-                        <span class="w-2.5 h-2.5 rounded-full bg-blue-500 ring-2 ring-blue-500/30 shrink-0"></span>
+                        <span class="w-2.5 h-2.5 rounded-none bg-blue-500 ring-2 ring-blue-500/30 shrink-0"></span>
                         <span class="font-medium text-slate-700 dark:text-zinc-300">Managers / Leads</span>
                     </div>
                     <div class="flex items-center space-x-2.5">
-                        <span class="w-2.5 h-2.5 rounded-full bg-teal-500 ring-2 ring-teal-500/30 shrink-0"></span>
+                        <span class="w-2.5 h-2.5 rounded-none bg-teal-500 ring-2 ring-teal-500/30 shrink-0"></span>
                         <span class="font-medium text-slate-700 dark:text-zinc-300">Contributors</span>
                     </div>
                     <div class="flex items-center space-x-2.5">
-                        <span class="w-2.5 h-2.5 rounded-full bg-slate-400 ring-2 ring-slate-400/30 shrink-0"></span>
+                        <span class="w-2.5 h-2.5 rounded-none bg-slate-400 ring-2 ring-slate-400/30 shrink-0"></span>
                         <span class="font-medium text-slate-500 dark:text-zinc-400">Pending / Inactive</span>
                     </div>
                 </div>
@@ -600,14 +696,15 @@
                 </div>
             </div>
 
-            <!-- Scaled Interactive Organizational Tree Canvas -->
-            <div :style="`transform: scale(${organogramZoom / 100}); transform-origin: top center; transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1);`"
-                 class="inline-flex flex-col items-center min-w-full pb-16 pt-4">
+            <!-- Scaled Interactive Organizational Tree Canvas (origin 0 0 + pan translation prevents clipping) -->
+            <div x-ref="chartCanvas"
+                 :style="`transform: translate(${panX}px, ${panY}px) scale(${organogramZoom / 100}); transform-origin: 0 0; transition: ${isDragging ? 'none' : 'transform 0.12s cubic-bezier(0.16, 1, 0.3, 1)'};`"
+                 class="inline-flex flex-col items-center w-max min-w-max pb-16 pt-4 shrink-0">
 
                 {% if root_members %}
-                    <div class="flex items-start justify-center space-x-12 sm:space-x-16">
+                    <div class="flex items-start justify-center space-x-12 sm:space-x-16 shrink-0">
                         {% for root in root_members %}
-                            <div class="flex flex-col items-center">
+                            <div class="flex flex-col items-center shrink-0">
                                 <!-- Level 1: Root / Leadership Node Card -->
                                 {% include 'workspaces/includes/org_chart_card.html' with node=root %}
 
@@ -616,8 +713,8 @@
                                     <!-- Vertical Stem Down from Root -->
                                     <div class="w-0.5 h-8 bg-slate-300 dark:bg-zinc-700 z-0"></div>
 
-                                    <!-- Children Row Container -->
-                                    <div class="flex items-start justify-center relative z-0">
+                                    <!-- Children Row Container (shrink-0 preserves exact center alignment) -->
+                                    <div class="flex items-start justify-center relative z-0 shrink-0">
                                         {% for sub in root.hierarchy_reports %}
                                             {% include 'workspaces/includes/org_chart_branch.html' with node=sub siblings_count=root.hierarchy_reports|length is_first=forloop.first is_last=forloop.last %}
                                         {% endfor %}
@@ -629,7 +726,7 @@
                 {% else %}
                     <!-- Empty State -->
                     <div class="py-16 flex flex-col items-center justify-center text-center space-y-3">
-                        <div class="w-14 h-14 rounded-2xl bg-purple-500/10 text-purple-600 dark:text-purple-400 flex items-center justify-center">
+                        <div class="w-14 h-14 rounded-none bg-purple-500/10 text-purple-600 dark:text-purple-400 border border-purple-500/20 flex items-center justify-center">
                             <svg class="w-7 h-7" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z"/>
                             </svg>
@@ -644,8 +741,7 @@
             </div>
         </div>
     </div>
-
-    <!-- Pending Invitations (Admins only) -->
+<!-- Pending Invitations (Admins only) -->
     {% if membership.can_manage_workspace and invitations %}
         <div class="aether-card overflow-hidden space-y-0">
             <div class="px-5 py-3.5 border-b border-slate-100 dark:border-zinc-800 flex items-center justify-between">

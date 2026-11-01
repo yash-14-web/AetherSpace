@@ -558,6 +558,159 @@ class ProjectDetailsEditTests(TestCase):
         self.assertContains(response, 'Kanban Board')
         self.assertEqual(response.context['total_members_count'], 2)
 
+    def test_github_repo_links_derivation_and_unconfigured_handling(self):
+        """Validates safe derivation of GitHub endpoints and unconfigured limitation reporting."""
+        from workspaces.views import _get_github_links
+        from django.test import override_settings
+
+        # 1. Valid GitHub repo URL with .git
+        with override_settings(PROJECT_REPOSITORY_URL='https://github.com/aetherspace/aetherspace.git'):
+            links = _get_github_links(self.workspace)
+            self.assertTrue(links['configured'])
+            self.assertEqual(links['owner_repo'], 'aetherspace/aetherspace')
+            self.assertEqual(links['repo_url'], 'https://github.com/aetherspace/aetherspace')
+            self.assertEqual(links['code_url'], 'https://github.com/aetherspace/aetherspace')
+            self.assertEqual(links['issues_url'], 'https://github.com/aetherspace/aetherspace/issues')
+            self.assertEqual(links['contributions_url'], 'https://github.com/aetherspace/aetherspace/blob/main/CONTRIBUTING.md')
+
+        # 2. Valid GitHub repo URL without .git
+        with override_settings(PROJECT_REPOSITORY_URL='https://github.com/org-name/repo-name'):
+            links = _get_github_links(self.workspace)
+            self.assertTrue(links['configured'])
+            self.assertEqual(links['owner_repo'], 'org-name/repo-name')
+
+        # 3. Non-GitHub / malicious URL
+        with override_settings(PROJECT_REPOSITORY_URL='http://phishing.com/evil'):
+            links = _get_github_links(self.workspace)
+            self.assertFalse(links['configured'])
+
+        # 4. Unconfigured / None URL
+        with override_settings(PROJECT_REPOSITORY_URL=None, GITHUB_REPOSITORY_URL=None):
+            import os
+            old_env = os.environ.pop('GITHUB_REPOSITORY_URL', None)
+            try:
+                links = _get_github_links(self.workspace)
+                self.assertFalse(links['configured'])
+                self.assertIn('No repository URL is configured', links['reason'])
+            finally:
+                if old_env is not None:
+                    os.environ['GITHUB_REPOSITORY_URL'] = old_env
+
+    def test_per_workspace_github_urls_persistence_and_rendering(self):
+        """Validates that custom GitHub URLs saved per workspace persist in DB and render in template."""
+        self.client.login(email="admin.pd@aetherspace.dev", password=self.password)
+        url = reverse('workspaces:project_details', kwargs={'slug': self.workspace.slug})
+
+        post_data = {
+            'name': 'Original Project',
+            'description': 'Updated description',
+            'github_repo_url': 'https://github.com/aetherspace/custom-repo',
+            'github_code_url': 'https://github.com/aetherspace/custom-repo/tree/staging',
+            'github_issues_url': 'https://github.com/aetherspace/custom-repo/issues',
+            'github_contributions_url': 'https://github.com/aetherspace/custom-repo/blob/staging/CONTRIBUTING.md',
+        }
+        resp = self.client.post(url, post_data)
+        self.assertEqual(resp.status_code, 302)
+
+        self.workspace.refresh_from_db()
+        self.assertEqual(self.workspace.github_repo_url, 'https://github.com/aetherspace/custom-repo')
+        self.assertEqual(self.workspace.github_code_url, 'https://github.com/aetherspace/custom-repo/tree/staging')
+        self.assertEqual(self.workspace.github_issues_url, 'https://github.com/aetherspace/custom-repo/issues')
+        self.assertEqual(self.workspace.github_contributions_url, 'https://github.com/aetherspace/custom-repo/blob/staging/CONTRIBUTING.md')
+
+        # Verify GET renders the per-workspace links
+        get_resp = self.client.get(url)
+        self.assertEqual(get_resp.status_code, 200)
+        self.assertContains(get_resp, 'aetherspace/custom-repo')
+        self.assertContains(get_resp, 'https://github.com/aetherspace/custom-repo/tree/staging')
+        self.assertContains(get_resp, 'Connected')
+
+    def test_workspace_settings_form_persists_github_urls(self):
+        """Validates that WorkspaceUpdateForm in workspace_settings persists GitHub URLs."""
+        self.client.login(email="admin.pd@aetherspace.dev", password=self.password)
+        settings_url = reverse('workspaces:settings', kwargs={'slug': self.workspace.slug})
+
+        post_data = {
+            'name': self.workspace.name,
+            'description': self.workspace.description,
+            'status': 'ACTIVE',
+            'max_seats': 15,
+            'storage_quota_mb': 50,
+            'github_repo_url': 'https://github.com/my-org/my-workspace-repo',
+            'github_code_url': '',
+            'github_issues_url': '',
+            'github_contributions_url': '',
+        }
+        resp = self.client.post(settings_url, post_data)
+        self.assertEqual(resp.status_code, 302)
+
+        self.workspace.refresh_from_db()
+        self.assertEqual(self.workspace.github_repo_url, 'https://github.com/my-org/my-workspace-repo')
+        # Check auto-derivation
+        links = self.workspace.github_links
+        self.assertTrue(links['configured'])
+        self.assertEqual(links['issues_url'], 'https://github.com/my-org/my-workspace-repo/issues')
+
+    def test_project_scope_rich_text_sanitization_and_center_alignment(self):
+        """Sanitizes malicious script tags while preserving center alignment div and markdown."""
+        self.client.login(email="admin.pd@aetherspace.dev", password=self.password)
+        url = reverse('workspaces:project_details', kwargs={'slug': self.workspace.slug})
+
+        dirty_scope = '<script>alert("xss")</script><div class="text-center">**Core Objective**</div>'
+        dirty_arch = '<img src=x onerror=alert(1)><p class="text-left">PostgreSQL on Supabase</p>'
+
+        response = self.client.post(url, {
+            'name': 'Original Project',
+            'description': 'Description',
+            'project_scope': dirty_scope,
+            'architecture_notes': dirty_arch,
+        })
+        self.assertEqual(response.status_code, 302)
+
+        self.workspace.refresh_from_db()
+        # Script tags must be stripped
+        self.assertNotIn('<script>', self.workspace.project_scope)
+        self.assertNotIn('onerror', self.workspace.architecture_notes)
+        # Center-aligned div and markdown must be preserved
+        self.assertIn('<div class="text-center">', self.workspace.project_scope)
+        self.assertIn('**Core Objective**', self.workspace.project_scope)
+
+        # In GET request, render_rich_text filter converts markdown and renders safe HTML
+        get_resp = self.client.get(url)
+        self.assertEqual(get_resp.status_code, 200)
+        self.assertContains(get_resp, 'text-center')
+        self.assertContains(get_resp, '<strong>Core Objective</strong>')
+
+    def test_project_details_github_section_rendered_in_template(self):
+        """GitHub repository section renders correctly in template when configured and unconfigured."""
+        from django.test import override_settings
+        self.client.login(email="admin.pd@aetherspace.dev", password=self.password)
+        url = reverse('workspaces:project_details', kwargs={'slug': self.workspace.slug})
+
+        # Test configured state
+        with override_settings(PROJECT_REPOSITORY_URL='https://github.com/aetherspace/aetherspace'):
+            resp = self.client.get(url)
+            self.assertEqual(resp.status_code, 200)
+            self.assertContains(resp, 'GitHub Repository')
+            self.assertContains(resp, 'Connected')
+            self.assertContains(resp, 'Repository')
+            self.assertContains(resp, 'Code')
+            self.assertContains(resp, 'Issues')
+            self.assertContains(resp, 'Contributions')
+
+        # Test unconfigured state
+        with override_settings(PROJECT_REPOSITORY_URL=None, GITHUB_REPOSITORY_URL=None):
+            import os
+            old_env = os.environ.pop('GITHUB_REPOSITORY_URL', None)
+            try:
+                resp = self.client.get(url)
+                self.assertEqual(resp.status_code, 200)
+                self.assertContains(resp, 'Unconfigured')
+                self.assertContains(resp, 'No GitHub repository URL is linked to this workspace.')
+            finally:
+                if old_env is not None:
+                    os.environ['GITHUB_REPOSITORY_URL'] = old_env
+
 
 import io
 from PIL import Image

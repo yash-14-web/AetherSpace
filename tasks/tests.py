@@ -192,7 +192,11 @@ class TaskManagementTests(TestCase):
             'status': TaskStatus.TODO,
             'priority': TaskPriority.HIGH,
             'assignee': self.bob.id,
-            'due_date': str(timezone.now().date() + timedelta(days=3))
+            'due_date': str(timezone.now().date() + timedelta(days=3)),
+            'estimated_hours': 4.0,
+            'tags': 'UI/UX, Frontend',
+            'sprint_ref': 'backlog',
+            'subtasks_json': json.dumps([{'title': 'Subtask 1'}])
         })
         self.assertEqual(denied_response.status_code, 403)
 
@@ -204,7 +208,11 @@ class TaskManagementTests(TestCase):
             'status': TaskStatus.TODO,
             'priority': TaskPriority.HIGH,
             'assignee': self.bob.id,
-            'due_date': str(timezone.now().date() + timedelta(days=3))
+            'due_date': str(timezone.now().date() + timedelta(days=3)),
+            'estimated_hours': 4.0,
+            'tags': 'UI/UX, Frontend',
+            'sprint_ref': 'backlog',
+            'subtasks_json': json.dumps([{'title': 'Initial mock'}])
         })
         self.assertEqual(admin_response.status_code, 302)
         created_task = Task.objects.filter(title='Build Tailwind Navigation Bar').first()
@@ -228,7 +236,11 @@ class TaskManagementTests(TestCase):
             'status': TaskStatus.TODO,
             'priority': TaskPriority.MEDIUM,
             'assignee': self.bob.id,
-            'due_date': str(timezone.now().date() + timedelta(days=1))
+            'due_date': str(timezone.now().date() + timedelta(days=1)),
+            'estimated_hours': 2.0,
+            'tags': 'Feature',
+            'sprint_ref': 'backlog',
+            'subtasks_json': json.dumps([{'title': 'Grant subtask'}])
         })
         self.assertEqual(grant_response.status_code, 302)
         granted_task = Task.objects.filter(title='Contributor Task With Grant').first()
@@ -377,9 +389,15 @@ class TaskManagementTests(TestCase):
         form = TaskForm(
             data={
                 'title': 'Invalid Assignee Task',
+                'description': 'Valid task description',
                 'status': TaskStatus.TODO,
                 'priority': TaskPriority.MEDIUM,
-                'assignee': self.charlie.id  # Charlie is in other_workspace
+                'assignee': self.charlie.id,  # Charlie is in other_workspace
+                'sprint_ref': 'backlog',
+                'due_date': str(timezone.now().date() + timedelta(days=2)),
+                'estimated_hours': 3.0,
+                'tags': 'Security',
+                'subtasks_json': json.dumps([{'title': 'Subtask 1'}])
             },
             workspace=self.workspace
         )
@@ -524,6 +542,11 @@ class TaskManagementTests(TestCase):
             'description': 'Peer to peer video and audio sharing',
             'status': TaskStatus.TODO,
             'priority': TaskPriority.HIGH,
+            'assignee': self.alice.id,
+            'due_date': str(timezone.now().date() + timedelta(days=5)),
+            'estimated_hours': 6.0,
+            'tags': 'WebRTC, Video',
+            'sprint_ref': 'backlog',
             'subtasks_json': subtasks_json
         }
 
@@ -1027,9 +1050,15 @@ class SprintTaskAlignmentPhase2Tests(TestCase):
         form = TaskForm(
             data={
                 'title': 'Hacked Task',
+                'description': 'Valid description',
                 'status': TaskStatus.TODO,
                 'priority': TaskPriority.MEDIUM,
-                'sprint_ref': str(self.other_sprint.id)
+                'assignee': self.alice.id,
+                'due_date': str(timezone.now().date() + timedelta(days=1)),
+                'estimated_hours': 1.0,
+                'tags': 'Security',
+                'sprint_ref': str(self.other_sprint.id),
+                'subtasks_json': json.dumps([{'title': 'Subtask'}])
             },
             workspace=self.workspace
         )
@@ -1060,9 +1089,15 @@ class SprintTaskAlignmentPhase2Tests(TestCase):
         create_url = reverse('tasks:task_create', kwargs={'slug': self.workspace.slug})
         resp = self.client.post(create_url, {
             'title': 'New Feature in Beta',
+            'description': 'Feature in sprint beta',
             'status': TaskStatus.TODO,
             'priority': TaskPriority.MEDIUM,
-            'sprint_ref': str(self.sprint_beta.id)
+            'assignee': self.alice.id,
+            'due_date': str(timezone.now().date() + timedelta(days=7)),
+            'estimated_hours': 3.5,
+            'tags': 'SprintBeta',
+            'sprint_ref': str(self.sprint_beta.id),
+            'subtasks_json': json.dumps([{'title': 'Beta step 1'}])
         })
         self.assertEqual(resp.status_code, 302)
 
@@ -1076,9 +1111,15 @@ class SprintTaskAlignmentPhase2Tests(TestCase):
         create_url = reverse('tasks:task_create', kwargs={'slug': self.workspace.slug})
         resp = self.client.post(create_url, {
             'title': 'Unassigned Future Idea',
+            'description': 'Backlog task idea',
             'status': TaskStatus.TODO,
             'priority': TaskPriority.LOW,
-            'sprint_ref': ''
+            'assignee': self.alice.id,
+            'due_date': str(timezone.now().date() + timedelta(days=14)),
+            'estimated_hours': 1.0,
+            'tags': 'Idea',
+            'sprint_ref': 'backlog',
+            'subtasks_json': json.dumps([{'title': 'Backlog subtask'}])
         })
         self.assertEqual(resp.status_code, 302)
 
@@ -1094,9 +1135,15 @@ class SprintTaskAlignmentPhase2Tests(TestCase):
         # 1. Move from sprint_alpha to sprint_beta
         resp = self.client.post(edit_url, {
             'title': self.task_alpha.title,
+            'description': self.task_alpha.description or 'Task description',
             'status': self.task_alpha.status,
             'priority': self.task_alpha.priority,
-            'sprint_ref': str(self.sprint_beta.id)
+            'assignee': self.alice.id,
+            'due_date': str(timezone.now().date() + timedelta(days=7)),
+            'estimated_hours': 5.0,
+            'tags': 'SprintMove',
+            'sprint_ref': str(self.sprint_beta.id),
+            'subtasks_json': json.dumps([{'title': 'Subtask 1'}])
         })
         self.assertEqual(resp.status_code, 302)
         self.task_alpha.refresh_from_db()
@@ -1106,9 +1153,15 @@ class SprintTaskAlignmentPhase2Tests(TestCase):
         # 2. Clear sprint to Backlog
         resp_clear = self.client.post(edit_url, {
             'title': self.task_alpha.title,
+            'description': self.task_alpha.description or 'Task description',
             'status': self.task_alpha.status,
             'priority': self.task_alpha.priority,
-            'sprint_ref': ''
+            'assignee': self.alice.id,
+            'due_date': str(timezone.now().date() + timedelta(days=7)),
+            'estimated_hours': 5.0,
+            'tags': 'SprintMove',
+            'sprint_ref': 'backlog',
+            'subtasks_json': json.dumps([{'title': 'Subtask 1'}])
         })
         self.assertEqual(resp_clear.status_code, 302)
         self.task_alpha.refresh_from_db()
@@ -1495,6 +1548,7 @@ class TaskHubEnhancementTests(TestCase):
         resp = self.client.post(create_url, {
             'title': f"Review for #{self.task.task_code}",
             'github_pr_url': "https://github.com/aetherspace/aetherspace/pull/101",
+            'reviewer': str(self.bob.id),
             'description': "Automated review submission via Task Hub"
         })
         self.assertEqual(resp.status_code, 302)
@@ -1503,6 +1557,7 @@ class TaskHubEnhancementTests(TestCase):
         self.assertIsNotNone(cr)
         self.assertEqual(cr.task, self.task)
         self.assertEqual(cr.requester, self.alice)
+        self.assertEqual(cr.reviewer, self.bob)
         self.assertEqual(cr.status, CodeReviewStatus.REQUESTED)
 
     def test_code_review_status_update_view(self):
@@ -2794,10 +2849,20 @@ class TaskThreadedCommentsAndReactionsTests(TestCase):
         })
         self.assertEqual(resp.status_code, 302)
 
+        # Strictly verify no comment was created for cross-task parent
         comment = TaskComment.objects.filter(task=self.task, author=self.dev).first()
-        self.assertIsNotNone(comment)
-        # Foreign parent must NOT be attached
-        self.assertIsNone(comment.parent_id)
+        self.assertIsNone(comment)
+
+        # Verify AJAX request returns HTTP 400 error status
+        ajax_resp = self.client.post(
+            url,
+            {
+                'content': 'Trying to reply to foreign comment via ajax',
+                'parent_id': str(foreign_comment.id)
+            },
+            HTTP_X_REQUESTED_WITH='XMLHttpRequest'
+        )
+        self.assertEqual(ajax_resp.status_code, 400)
 
     def test_comment_reaction_toggle(self):
         comment = TaskComment.objects.create(
@@ -2831,6 +2896,1425 @@ class TaskThreadedCommentsAndReactionsTests(TestCase):
 
         comment.refresh_from_db()
         self.assertEqual(comment.thumbs_up_count, 0)
+
+    def test_reviewer_fallback_neutral(self):
+        """Fix B: Ensure TaskComment.event_reviewer returns neutral 'Unassigned' fallback."""
+        sys_comment = TaskComment.objects.create(
+            task=self.task,
+            author=self.owner,
+            comment_type=TaskComment.CommentType.SYSTEM,
+            system_event_type=TaskComment.SystemEventType.CODE_REVIEW_REQUESTED,
+            content="Code review requested without explicit reviewer",
+            metadata={'review_code': 'CR-101010'}
+        )
+        self.assertEqual(sys_comment.event_reviewer, "Unassigned")
+
+    def test_comment_and_activity_atomic_rollback(self):
+        """Fix A: Verify atomic rollback if TaskActivity creation fails during comment addition."""
+        from unittest.mock import patch
+        url = reverse('tasks:task_comment_add', kwargs={'slug': self.workspace.slug, 'task_code': self.task.task_code})
+        initial_comment_count = TaskComment.objects.filter(task=self.task).count()
+
+        with patch('tasks.models.TaskActivity.objects.create', side_effect=RuntimeError("Simulated Activity failure")):
+            resp = self.client.post(url, {'content': 'This comment should rollback'})
+            self.assertEqual(resp.status_code, 500)
+
+        # Verify comment was rolled back and not persisted
+        self.assertEqual(TaskComment.objects.filter(task=self.task).count(), initial_comment_count)
+
+    def test_single_backlog_activity(self):
+        """Fix C: Moving task to Backlog produces exactly one STATUS_CHANGED activity."""
+        self.task.status = TaskStatus.IN_PROGRESS
+        self.task.sprint = 'Sprint 01'
+        self.task.save()
+        initial_activity_count = self.task.activities.count()
+
+        status_url = reverse('tasks:task_status_update', kwargs={'slug': self.workspace.slug, 'task_code': self.task.task_code})
+        resp = self.client.post(status_url, {'status': 'BACKLOG'}, HTTP_X_REQUESTED_WITH='XMLHttpRequest')
+        self.assertEqual(resp.status_code, 200)
+
+        # Confirm exactly 1 status-change activity was generated by the transition
+        new_activities = self.task.activities.count() - initial_activity_count
+        self.assertEqual(new_activities, 1)
+
+    def test_task_field_change_auditing(self):
+        """Phase 2: update_task audits title, description, estimated_hours, and tags changes."""
+        from tasks.services import update_task
+        from tasks.models import TaskActivity
+        initial_activity_count = self.task.activities.count()
+
+        # Update all 4 fields
+        update_task(
+            task=self.task,
+            actor=self.owner,
+            title="Refined Task Title",
+            description="Detailed specifications for implementation",
+            estimated_hours=6.5,
+            tags="Backend, Security"
+        )
+        activities = list(self.task.activities.order_by('-created_at')[:4])
+        self.assertEqual(len(activities), 4)
+
+        # Check messages and deltas
+        messages = [a.message for a in activities]
+        self.assertTrue(any("Updated task title to 'Refined Task Title'" in m for m in messages))
+        self.assertTrue(any("Updated task description" in m for m in messages))
+        self.assertTrue(any("Updated estimated hours" in m for m in messages))
+        self.assertTrue(any("Updated tags to 'Backend, Security'" in m for m in messages))
+
+        # Re-save with same values: no new activity created
+        count_before = self.task.activities.count()
+        update_task(
+            task=self.task,
+            actor=self.owner,
+            title="Refined Task Title",
+            description="Detailed specifications for implementation",
+            estimated_hours=6.5,
+            tags="Backend, Security"
+        )
+        self.assertEqual(self.task.activities.count(), count_before)
+
+    def test_batch_subtask_sync_auditing(self):
+        """Phase 2: sync_subtasks audits creation, title edit, toggle, and deletion."""
+        from tasks.services import sync_subtasks
+        from tasks.models import Subtask
+
+        # 1. Batch creation
+        subtasks_data = [
+            {'id': 'temp_1', 'title': 'Subtask Alpha', 'is_completed': False},
+            {'id': 'temp_2', 'title': 'Subtask Beta', 'is_completed': False},
+        ]
+        created = sync_subtasks(self.task, subtasks_data, actor=self.owner)
+        self.assertEqual(len(created), 2)
+        add_acts = self.task.activities.filter(message__startswith="Added subtask:")
+        self.assertEqual(add_acts.count(), 2)
+
+        # 2. Batch update (rename Alpha, complete Beta, add Gamma, delete none)
+        st1_id = str(created[0].id)
+        st2_id = str(created[1].id)
+        sync_subtasks(self.task, [
+            {'id': st1_id, 'title': 'Subtask Alpha (Renamed)', 'is_completed': False},
+            {'id': st2_id, 'title': 'Subtask Beta', 'is_completed': True},
+            {'id': 'temp_3', 'title': 'Subtask Gamma', 'is_completed': False},
+        ], actor=self.owner)
+
+        rename_act = self.task.activities.filter(message="Updated subtask: 'Subtask Alpha (Renamed)'").first()
+        self.assertIsNotNone(rename_act)
+        self.assertEqual(rename_act.old_value, "Subtask Alpha")
+        self.assertEqual(rename_act.new_value, "Subtask Alpha (Renamed)")
+
+        toggle_act = self.task.activities.filter(message="Marked subtask 'Subtask Beta' as completed.").first()
+        self.assertIsNotNone(toggle_act)
+        self.assertEqual(toggle_act.old_value, "False")
+        self.assertEqual(toggle_act.new_value, "True")
+
+        # 3. Batch deletion (drop Gamma)
+        sync_subtasks(self.task, [
+            {'id': st1_id, 'title': 'Subtask Alpha (Renamed)', 'is_completed': False},
+            {'id': st2_id, 'title': 'Subtask Beta', 'is_completed': True},
+        ], actor=self.owner)
+        del_act = self.task.activities.filter(message="Deleted subtask: 'Subtask Gamma'").first()
+        self.assertIsNotNone(del_act)
+        self.assertEqual(del_act.old_value, "Subtask Gamma")
+
+    def test_inline_subtask_title_edit_auditing(self):
+        """Phase 2: subtask_update_view captures old and new title, skips logging if unchanged."""
+        from tasks.models import Subtask
+        st = Subtask.objects.create(task=self.task, title="Initial Title", order=0)
+        url = reverse('tasks:subtask_update', kwargs={
+            'slug': self.workspace.slug,
+            'task_code': self.task.task_code,
+            'subtask_id': st.id
+        })
+
+        # Edit title
+        resp = self.client.post(url, {'title': 'Updated Title'}, HTTP_X_REQUESTED_WITH='XMLHttpRequest')
+        self.assertEqual(resp.status_code, 200)
+        st.refresh_from_db()
+        self.assertEqual(st.title, 'Updated Title')
+
+        act = self.task.activities.filter(message="Updated subtask: 'Updated Title'").first()
+        self.assertIsNotNone(act)
+        self.assertEqual(act.old_value, "Initial Title")
+        self.assertEqual(act.new_value, "Updated Title")
+
+        # Post same title: no new activity
+        count_before = self.task.activities.count()
+        resp2 = self.client.post(url, {'title': 'Updated Title'}, HTTP_X_REQUESTED_WITH='XMLHttpRequest')
+        self.assertEqual(resp2.status_code, 200)
+        self.assertEqual(self.task.activities.count(), count_before)
+
+    def test_comment_edit_auditing(self):
+        """Phase 3: Comment edit tracks metadata edit_history, audits TaskActivity, and skips identical content."""
+        from tasks.models import TaskActivity
+        comment = TaskComment.objects.create(
+            task=self.task,
+            author=self.dev,
+            content="Original draft content"
+        )
+        url = reverse('tasks:task_comment_edit', kwargs={
+            'slug': self.workspace.slug,
+            'task_code': self.task.task_code,
+            'comment_id': comment.id
+        })
+
+        # 1. Edit content
+        resp = self.client.post(url, {'content': 'Revised polished content'})
+        self.assertEqual(resp.status_code, 302)
+
+        comment.refresh_from_db()
+        self.assertEqual(comment.content, 'Revised polished content')
+        self.assertTrue(comment.is_edited)
+        history = comment.metadata.get('edit_history', [])
+        self.assertEqual(len(history), 1)
+        self.assertEqual(history[0]['previous_content'], 'Original draft content')
+        self.assertEqual(history[0]['edited_by'], str(self.dev.id))
+
+        act = self.task.activities.filter(action=TaskActivity.Action.COMMENTED, new_value__contains="Revised").first()
+        self.assertIsNotNone(act)
+        self.assertIn("Edited comment", act.message)
+
+        # 2. Resubmit identical content: no new activity and no edit_history growth
+        act_count_before = self.task.activities.count()
+        resp2 = self.client.post(url, {'content': 'Revised polished content'})
+        self.assertEqual(resp2.status_code, 302)
+        comment.refresh_from_db()
+        self.assertEqual(len(comment.metadata.get('edit_history', [])), 1)
+        self.assertEqual(self.task.activities.count(), act_count_before)
+
+        # 3. System comments cannot be edited
+        sys_comment = TaskComment.objects.create(
+            task=self.task,
+            author=self.owner,
+            comment_type=TaskComment.CommentType.SYSTEM,
+            content="System audit note"
+        )
+        sys_url = reverse('tasks:task_comment_edit', kwargs={
+            'slug': self.workspace.slug,
+            'task_code': self.task.task_code,
+            'comment_id': sys_comment.id
+        })
+        sys_resp = self.client.post(sys_url, {'content': 'Hacked content'})
+        self.assertEqual(sys_resp.status_code, 403)
+
+    def test_leaf_comment_delete_auditing(self):
+        """Phase 3: Leaf comment deletion hard-deletes the row while auditing in TaskActivity."""
+        from tasks.models import TaskActivity
+        comment = TaskComment.objects.create(
+            task=self.task,
+            author=self.dev,
+            content="Spam comment to be removed"
+        )
+        url = reverse('tasks:task_comment_delete', kwargs={
+            'slug': self.workspace.slug,
+            'task_code': self.task.task_code,
+            'comment_id': comment.id
+        })
+
+        resp = self.client.post(url)
+        self.assertEqual(resp.status_code, 302)
+
+        # Row hard-deleted because no replies
+        self.assertFalse(TaskComment.objects.filter(id=comment.id).exists())
+
+        # TaskActivity recorded
+        act = self.task.activities.filter(action=TaskActivity.Action.COMMENTED, new_value="[Deleted]").first()
+        self.assertIsNotNone(act)
+        self.assertIn('Deleted comment', act.message)
+
+    def test_parent_comment_delete_soft_tombstone(self):
+        """Phase 3: Parent comment with replies is soft-tombstoned to preserve thread hierarchy."""
+        from tasks.models import TaskActivity
+        parent = TaskComment.objects.create(
+            task=self.task,
+            author=self.owner,
+            content="Foundational architecture proposal"
+        )
+        reply = TaskComment.objects.create(
+            task=self.task,
+            author=self.dev,
+            content="I agree with this proposal.",
+            metadata={'parent_id': str(parent.id)}
+        )
+
+        delete_url = reverse('tasks:task_comment_delete', kwargs={
+            'slug': self.workspace.slug,
+            'task_code': self.task.task_code,
+            'comment_id': parent.id
+        })
+
+        # Owner deletes parent comment
+        self.client.force_login(self.owner)
+        resp = self.client.post(delete_url)
+        self.assertEqual(resp.status_code, 302)
+
+        # Parent comment row is preserved (tombstone)
+        parent.refresh_from_db()
+        self.assertEqual(parent.content, "[This comment has been deleted]")
+        self.assertTrue(parent.metadata.get('is_deleted'))
+        self.assertEqual(parent.metadata.get('deleted_by'), str(self.owner.id))
+
+        # Reply remains linked and intact
+        reply.refresh_from_db()
+        self.assertEqual(reply.metadata.get('parent_id'), str(parent.id))
+        self.assertEqual(reply.content, "I agree with this proposal.")
+
+        # TaskActivity recorded
+        act = self.task.activities.filter(action=TaskActivity.Action.COMMENTED, new_value="[Deleted]").first()
+        self.assertIsNotNone(act)
+
+        # Attempting to reply to tombstoned parent is rejected
+        add_url = reverse('tasks:task_comment_add', kwargs={
+            'slug': self.workspace.slug,
+            'task_code': self.task.task_code
+        })
+        resp_reply = self.client.post(add_url, {
+            'content': 'Replying to deleted comment',
+            'parent_id': str(parent.id)
+        })
+        self.assertEqual(resp_reply.status_code, 302)
+        # Verify no new reply created
+        self.assertEqual(TaskComment.objects.filter(task=self.task, content='Replying to deleted comment').count(), 0)
+
+        # Attempting to edit tombstoned comment is rejected (403)
+        edit_url = reverse('tasks:task_comment_edit', kwargs={
+            'slug': self.workspace.slug,
+            'task_code': self.task.task_code,
+            'comment_id': parent.id
+        })
+        resp_edit = self.client.post(edit_url, {'content': 'Reviving comment'})
+        self.assertEqual(resp_edit.status_code, 403)
+
+        # Attempting to react to tombstoned comment is rejected (403)
+        react_url = reverse('tasks:task_comment_react', kwargs={
+            'slug': self.workspace.slug,
+            'task_code': self.task.task_code,
+            'comment_id': parent.id
+        })
+        resp_react = self.client.post(react_url, {'reaction': 'thumbs_up'})
+        self.assertEqual(resp_react.status_code, 403)
+
+    def test_task_status_change_system_comment(self):
+        """Phase 4: Meaningful task status changes create paired TaskActivity and TaskComment(SYSTEM)."""
+        from tasks.services import change_task_status
+        from tasks.models import TaskActivity
+        
+        # 1. Change from TODO to IN_PROGRESS
+        change_task_status(self.task, self.owner, TaskStatus.IN_PROGRESS)
+        
+        act = self.task.activities.filter(action=TaskActivity.Action.STATUS_CHANGED).last()
+        self.assertIsNotNone(act)
+        self.assertEqual(act.old_value, "To Do")
+        self.assertEqual(act.new_value, "In Progress")
+        
+        comment = self.task.comments.filter(system_event_type='TASK_STATUS_CHANGED').last()
+        self.assertIsNotNone(comment)
+        self.assertTrue(comment.is_system)
+        self.assertEqual(comment.content, "Threaded Owner changed the task status from To Do to In Progress.")
+        self.assertEqual(comment.metadata.get('old_status'), "To Do")
+        self.assertEqual(comment.metadata.get('new_status'), "In Progress")
+        self.assertEqual(comment.metadata.get('actor'), "Threaded Owner")
+        
+        # 2. Change from IN_PROGRESS to DONE
+        change_task_status(self.task, self.owner, TaskStatus.DONE)
+        comment_done = self.task.comments.filter(system_event_type='TASK_STATUS_CHANGED').last()
+        self.assertEqual(comment_done.content, "Threaded Owner changed the task status from In Progress to Done.")
+        self.assertEqual(comment_done.metadata.get('old_status'), "In Progress")
+        self.assertEqual(comment_done.metadata.get('new_status'), "Done")
+
+    def test_task_status_unchanged_skips_comment(self):
+        """Phase 4: Status update with unchanged value generates 0 activities and 0 comments."""
+        from tasks.services import update_task
+        comments_before = self.task.comments.count()
+        activities_before = self.task.activities.count()
+        
+        update_task(self.task, self.owner, status=self.task.status)
+        
+        self.assertEqual(self.task.comments.count(), comments_before)
+        self.assertEqual(self.task.activities.count(), activities_before)
+
+    def test_backlog_transition_system_comment(self):
+        """Phase 4: Moving task to Backlog creates single activity and single system comment."""
+        self.task.status = TaskStatus.IN_PROGRESS
+        self.task.sprint = 'Sprint 01'
+        self.task.save()
+        
+        initial_activity_count = self.task.activities.count()
+        initial_comment_count = self.task.comments.count()
+        
+        status_url = reverse('tasks:task_status_update', kwargs={'slug': self.workspace.slug, 'task_code': self.task.task_code})
+        resp = self.client.post(status_url, {'status': 'BACKLOG'}, HTTP_X_REQUESTED_WITH='XMLHttpRequest')
+        self.assertEqual(resp.status_code, 200)
+        
+        # Verify single activity and single comment created
+        self.assertEqual(self.task.activities.count() - initial_activity_count, 1)
+        self.assertEqual(self.task.comments.count() - initial_comment_count, 1)
+        
+        act = self.task.activities.filter(action=TaskActivity.Action.STATUS_CHANGED).last()
+        self.assertEqual(act.message, "Moved task to Backlog.")
+        
+        comment = self.task.comments.filter(system_event_type='TASK_STATUS_CHANGED').last()
+        self.assertIsNotNone(comment)
+        self.assertTrue(comment.is_system)
+        self.assertIn("moved the task to Backlog.", comment.content)
+        self.assertEqual(comment.metadata.get('new_status'), "Backlog")
+        
+        # Resubmitting BACKLOG on task already in Backlog generates no new event
+        act_count2 = self.task.activities.count()
+        comment_count2 = self.task.comments.count()
+        resp2 = self.client.post(status_url, {'status': 'BACKLOG'}, HTTP_X_REQUESTED_WITH='XMLHttpRequest')
+        self.assertEqual(resp2.status_code, 200)
+        self.assertEqual(self.task.activities.count(), act_count2)
+        self.assertEqual(self.task.comments.count(), comment_count2)
+
+
+
+class TaskHubDefectsAndActivityTests(TestCase):
+    """
+    Focused tests for Task Hub: Defects & Bugs and Activity & History Tabs.
+    Covers:
+      1. TaskActivity category classification, icon types, headlines, and snippets.
+      2. Task detail view context enrichment (activity_counts, activity_hidden_count, date grouping).
+      3. Defects tab rendering (Link bug form, compact row layout, bug badges, Open Bug, Detach).
+      4. Activity tab rendering (category pills, search, chronological timeline stream, hover card attributes, progressive disclosure).
+      5. Workspace isolation and permission enforcement on bug attachment and detachment.
+    """
+    def setUp(self):
+        self.client = Client()
+        self.password = "StrongPassword123!"
+
+        self.user = User.objects.create_user(
+            email="tester.lead@aetherspace.dev",
+            password=self.password,
+            full_name="Tester Lead"
+        )
+        self.workspace = Workspace.objects.create(
+            name="Testing Workspace",
+            slug="testing-workspace",
+            owner=self.user
+        )
+        self.membership = WorkspaceMembership.objects.create(
+            workspace=self.workspace,
+            user=self.user,
+            role=WorkspaceRole.ADMIN,
+            status=MembershipStatus.ACTIVE
+        )
+        self.task = create_task(
+            workspace=self.workspace,
+            reporter=self.user,
+            title="Defects and Activity Test Task",
+            description="Testing compact layout and timeline stream"
+        )
+        self.client.login(email=self.user.email, password=self.password)
+
+    def test_task_activity_properties_and_parsing(self):
+        """Verify TaskActivity properties parse categories, headlines, and snippets correctly."""
+        # Status change
+        act_status = TaskActivity.objects.create(
+            task=self.task,
+            actor=self.user,
+            action=TaskActivity.Action.STATUS_CHANGED,
+            message="Changed status from 'Testing' to 'To Do'"
+        )
+        self.assertEqual(act_status.event_category, 'status')
+        self.assertEqual(act_status.icon_type, 'status')
+        self.assertEqual(act_status.event_headline, 'Changed status')
+        self.assertEqual(act_status.event_snippet, 'Testing → To Do')
+
+        # Subtask completed
+        act_sub_c = TaskActivity.objects.create(
+            task=self.task,
+            actor=self.user,
+            action=TaskActivity.Action.UPDATED,
+            message="Marked subtask 'Design header component' as completed."
+        )
+        self.assertEqual(act_sub_c.event_category, 'subtask')
+        self.assertEqual(act_sub_c.icon_type, 'subtask_completed')
+        self.assertEqual(act_sub_c.event_headline, 'Marked subtask as completed')
+        self.assertEqual(act_sub_c.event_snippet, 'Design header component')
+
+        # Subtask reopened
+        act_sub_r = TaskActivity.objects.create(
+            task=self.task,
+            actor=self.user,
+            action=TaskActivity.Action.UPDATED,
+            message="Marked subtask 'Design header component' as reopened."
+        )
+        self.assertEqual(act_sub_r.event_category, 'subtask')
+        self.assertEqual(act_sub_r.icon_type, 'subtask_reopened')
+        self.assertEqual(act_sub_r.event_headline, 'Marked subtask as reopened')
+        self.assertEqual(act_sub_r.event_snippet, 'Design header component')
+
+        # Bug linked
+        act_bug = TaskActivity.objects.create(
+            task=self.task,
+            actor=self.user,
+            action=TaskActivity.Action.BUG_LINKED,
+            message="🐛 B-363855 attached to task by Tester Lead"
+        )
+        self.assertEqual(act_bug.event_category, 'bug')
+        self.assertEqual(act_bug.icon_type, 'bug')
+        self.assertEqual(act_bug.event_headline, 'Added a linked bug')
+        self.assertEqual(act_bug.event_snippet, 'B-363855')
+
+    def test_defects_and_activity_tabs_render_success(self):
+        """Verify ?tab=defects and ?tab=activity return 200 with enriched context and correct markup."""
+        from bugs.services import create_bug
+
+        # Create an available bug and a linked bug
+        bug_linked = create_bug(
+            workspace=self.workspace,
+            reporter=self.user,
+            title="UI layout issues in dashboard",
+            description="Cards overlapping on smaller screens",
+            severity=BugSeverity.SEV3,
+            status=BugStatus.RESOLVED,
+            linked_task=self.task
+        )
+        bug_unlinked = create_bug(
+            workspace=self.workspace,
+            reporter=self.user,
+            title="Another bug in workspace",
+            severity=BugSeverity.SEV2,
+            status=BugStatus.OPEN
+        )
+
+        detail_url = reverse('tasks:task_detail', kwargs={
+            'slug': self.workspace.slug,
+            'task_code': self.task.task_code
+        })
+
+        # 1. Defects tab
+        resp_defects = self.client.get(f"{detail_url}?tab=defects")
+        self.assertEqual(resp_defects.status_code, 200)
+        self.assertIn('related_bugs', resp_defects.context)
+        self.assertIn('available_bugs', resp_defects.context)
+        self.assertContains(resp_defects, bug_linked.bug_code)
+        self.assertContains(resp_defects, "Link an existing bug")
+        self.assertContains(resp_defects, "Open Bug")
+        self.assertContains(resp_defects, "Detach")
+        self.assertContains(resp_defects, "No other linked bugs")
+        self.assertContains(resp_defects, "Search bugs by code or title...")
+        self.assertContains(resp_defects, "Copy Bug ID")
+        self.assertContains(resp_defects, "Copy Bug Link")
+
+        # 2. Activity tab
+        resp_activity = self.client.get(f"{detail_url}?tab=activity")
+        self.assertEqual(resp_activity.status_code, 200)
+        self.assertIn('activity_counts', resp_activity.context)
+        self.assertIn('activity_hidden_count', resp_activity.context)
+        self.assertContains(resp_activity, "All events")
+        self.assertContains(resp_activity, "Status changes")
+        self.assertContains(resp_activity, "data-user-hover")
+        self.assertContains(resp_activity, "pl-12")
+
+    def test_bug_attach_with_normalized_code_variations(self):
+        """Verify bug attach works with uppercase B-XXXXXX, lowercase b-XXXXXX, and digits-only XXXXXX."""
+        from bugs.services import create_bug
+        bug_to_attach = create_bug(
+            workspace=self.workspace,
+            reporter=self.user,
+            title="Searchable Bug Candidate",
+            severity=BugSeverity.SEV3,
+            status=BugStatus.OPEN
+        )
+        attach_url = reverse('tasks:task_bug_attach', kwargs={
+            'slug': self.workspace.slug,
+            'task_code': self.task.task_code
+        })
+
+        # 1. Attach with digits only (e.g. "363855" instead of "B-363855")
+        digits_only = bug_to_attach.bug_code.replace('B-', '')
+        resp = self.client.post(attach_url, {'bug_code': digits_only})
+        self.assertEqual(resp.status_code, 302)
+        bug_to_attach.refresh_from_db()
+        self.assertEqual(bug_to_attach.linked_task_id, self.task.id)
+
+        # Detach for next test
+        detach_url = reverse('tasks:task_bug_detach', kwargs={
+            'slug': self.workspace.slug,
+            'task_code': self.task.task_code,
+            'bug_code': bug_to_attach.bug_code
+        })
+        self.client.post(detach_url)
+        bug_to_attach.refresh_from_db()
+        self.assertIsNone(bug_to_attach.linked_task)
+
+        # 2. Attach with lowercase code (e.g. "b-363855")
+        resp2 = self.client.post(attach_url, {'bug_code': bug_to_attach.bug_code.lower()})
+        self.assertEqual(resp2.status_code, 302)
+        bug_to_attach.refresh_from_db()
+        self.assertEqual(bug_to_attach.linked_task_id, self.task.id)
+
+        # Detach for next test
+        self.client.post(detach_url)
+        bug_to_attach.refresh_from_db()
+        self.assertIsNone(bug_to_attach.linked_task)
+
+        # 3. Attach with composite string "B-XXXXXX — Title"
+        composite_input = f"{bug_to_attach.bug_code} — {bug_to_attach.title}"
+        resp3 = self.client.post(attach_url, {'bug_code': composite_input})
+        self.assertEqual(resp3.status_code, 302)
+        bug_to_attach.refresh_from_db()
+        self.assertEqual(bug_to_attach.linked_task_id, self.task.id)
+
+    def test_activity_tab_avatar_canonical_component_rendering(self):
+        """Verify avatars in timeline use canonical component and do not render broken img src."""
+        # Create user with preset avatar
+        self.user.avatar = "preset:teal"
+        self.user.save(update_fields=['avatar'])
+
+        # Create activity
+        TaskActivity.objects.create(
+            task=self.task,
+            actor=self.user,
+            action=TaskActivity.Action.COMMENTED,
+            message="Test comment with preset avatar"
+        )
+
+        detail_url = reverse('tasks:task_detail', kwargs={
+            'slug': self.workspace.slug,
+            'task_code': self.task.task_code
+        })
+        resp = self.client.get(f"{detail_url}?tab=activity")
+        self.assertEqual(resp.status_code, 200)
+        # Should not contain broken empty img src
+        self.assertNotContains(resp, '<img src=""')
+        # Should contain user initials
+        initials = (self.user.full_name or self.user.username)[:2].upper()
+        self.assertContains(resp, initials)
+
+    def test_activity_filter_categorization_and_counts(self):
+        """Verify all activity categories are accurately classified and counted without cross-contamination."""
+        # 1. Code review activities (request, status change, decision)
+        act_cr_req = TaskActivity.objects.create(
+            task=self.task, actor=self.user, action=TaskActivity.Action.UPDATED,
+            message="Created Code Review Request CR-619347 with reviewer Alice (PR: https://github.com/org/repo/pull/1)"
+        )
+        act_cr_status = TaskActivity.objects.create(
+            task=self.task, actor=self.user, action=TaskActivity.Action.STATUS_CHANGED,
+            message="🔵 Code Review CR-619347 status changed: In Review → Approved by Bob"
+        )
+        act_cr_dec = TaskActivity.objects.create(
+            task=self.task, actor=self.user, action=TaskActivity.Action.STATUS_CHANGED,
+            message="Code review CR-619347 decided as 'Approved' by Bob. Message: Looks good! (Review: /cr/...)"
+        )
+        self.assertEqual(act_cr_req.event_category, 'review')
+        self.assertEqual(act_cr_status.event_category, 'review')
+        self.assertEqual(act_cr_dec.event_category, 'review')
+
+        # 2. Tag update containing 'bug' must NOT be classified as bug
+        act_tag = TaskActivity.objects.create(
+            task=self.task, actor=self.user, action=TaskActivity.Action.UPDATED,
+            message="Updated tags to 'backend, bug'"
+        )
+        self.assertEqual(act_tag.event_category, 'update')
+        self.assertNotEqual(act_tag.event_category, 'bug')
+
+        # 3. Bug linking must be classified as bug
+        act_bug = TaskActivity.objects.create(
+            task=self.task, actor=self.user, action=TaskActivity.Action.BUG_LINKED,
+            message="🐛 B-882316 attached to task by Alice"
+        )
+        self.assertEqual(act_bug.event_category, 'bug')
+
+        # 4. Status change
+        act_status = TaskActivity.objects.create(
+            task=self.task, actor=self.user, action=TaskActivity.Action.STATUS_CHANGED,
+            message="Changed status from 'To Do' to 'In Progress'"
+        )
+        self.assertEqual(act_status.event_category, 'status')
+
+        # 5. Sprint moves
+        act_sprint = TaskActivity.objects.create(
+            task=self.task, actor=self.user, action=TaskActivity.Action.UPDATED,
+            message="Moved task to sprint 'Sprint 2'"
+        )
+        self.assertEqual(act_sprint.event_category, 'sprint')
+
+        # 6. Attachment
+        act_att = TaskActivity.objects.create(
+            task=self.task, actor=self.user, action=TaskActivity.Action.UPDATED,
+            message="Attached file 'spec.pdf' (2.1 MB)"
+        )
+        self.assertEqual(act_att.event_category, 'attachment')
+
+        # 7. Verify counts in view response
+        detail_url = reverse('tasks:task_detail', kwargs={
+            'slug': self.workspace.slug,
+            'task_code': self.task.task_code
+        })
+        resp = self.client.get(f"{detail_url}?tab=activity")
+        self.assertEqual(resp.status_code, 200)
+        counts = resp.context['activity_counts']
+
+        # Code review count must include all 3 CR events
+        self.assertGreaterEqual(counts['review'], 3)
+        # Status count must not include CR status events
+        self.assertEqual(counts['status'], 1)
+        # Bug count must not include tag update
+        self.assertEqual(counts['bug'], 1)
+        self.assertGreaterEqual(counts['sprint'], 1)
+        self.assertGreaterEqual(counts['attachment'], 1)
+        self.assertGreaterEqual(counts['update'], 1)
+
+        # Template must render all filters and More dropdown options
+        self.assertContains(resp, "All events")
+        self.assertContains(resp, "Status changes")
+        self.assertContains(resp, "Comments")
+        self.assertContains(resp, "Assignments")
+        self.assertContains(resp, "Subtasks")
+        self.assertContains(resp, "Code Reviews")
+        self.assertContains(resp, "Sprint Moves")
+        self.assertContains(resp, "Field Updates")
+        self.assertContains(resp, "visibleCount")
+
+
+class TaskFormsAndCodeReviewRefinementTests(TestCase):
+    def setUp(self):
+        self.client = Client()
+        self.password = "StrongPassword123!"
+
+        self.alice = User.objects.create_user(
+            email="alice.refine@aetherspace.dev",
+            password=self.password,
+            full_name="Alice Architect"
+        )
+        self.workspace = Workspace.objects.create(
+            name="Refine Workspace",
+            slug="refine-workspace",
+            owner=self.alice
+        )
+        self.alice_membership = WorkspaceMembership.objects.create(
+            workspace=self.workspace,
+            user=self.alice,
+            role=WorkspaceRole.ADMIN,
+            status=MembershipStatus.ACTIVE
+        )
+
+        self.bob = User.objects.create_user(
+            email="bob.refine@aetherspace.dev",
+            password=self.password,
+            full_name="Bob Reviewer"
+        )
+        self.bob_membership = WorkspaceMembership.objects.create(
+            workspace=self.workspace,
+            user=self.bob,
+            role=WorkspaceRole.CONTRIBUTOR,
+            status=MembershipStatus.ACTIVE
+        )
+
+        self.outsider = User.objects.create_user(
+            email="outsider.refine@aetherspace.dev",
+            password=self.password,
+            full_name="Outsider User"
+        )
+
+        self.sprint_1 = Sprint.objects.create(
+            workspace=self.workspace,
+            name="Sprint 01",
+            status=SprintStatus.ACTIVE,
+            start_date=timezone.now().date(),
+            end_date=timezone.now().date() + timedelta(days=14)
+        )
+
+        self.task = create_task(
+            workspace=self.workspace,
+            reporter=self.alice,
+            assignee=self.bob,
+            title="Refinement Base Task",
+            description="Initial task description for code review tests.",
+            status=TaskStatus.IN_PROGRESS,
+            priority=TaskPriority.HIGH,
+            due_date=timezone.now().date() + timedelta(days=7),
+            estimated_hours=5.0,
+            tags="frontend, auth",
+            sprint=self.sprint_1.name,
+            sprint_ref=self.sprint_1
+        )
+
+    def test_task_form_all_ten_required_fields_validation(self):
+        """Verify all 10 fields on TaskForm are required and produce field-specific errors."""
+        form = TaskForm(data={}, workspace=self.workspace)
+        self.assertFalse(form.is_valid())
+        required_fields = [
+            'title', 'description', 'assignee', 'status', 'sprint_ref',
+            'priority', 'due_date', 'estimated_hours', 'tags', 'subtasks_json'
+        ]
+        for field in required_fields:
+            self.assertIn(field, form.errors, f"Expected '{field}' to be in form errors")
+
+    def test_task_form_sprint_ref_backlog_choice_accepted(self):
+        """Verify choosing 'backlog' for sprint_ref is valid and maps to 'Backlog' sprint with sprint_ref=None."""
+        payload = {
+            'title': 'Backlog Task',
+            'description': 'A task in backlog',
+            'assignee': str(self.bob.id),
+            'status': TaskStatus.TODO,
+            'sprint_ref': 'backlog',
+            'priority': TaskPriority.MEDIUM,
+            'due_date': str(timezone.now().date() + timedelta(days=5)),
+            'estimated_hours': '4.0',
+            'tags': 'core, backlog',
+            'subtasks_json': json.dumps([{'title': 'Subtask 1', 'done': False}])
+        }
+        form = TaskForm(data=payload, workspace=self.workspace)
+        self.assertTrue(form.is_valid(), f"Form errors: {form.errors}")
+        self.assertEqual(form.cleaned_data['sprint'], 'Backlog')
+        self.assertIsNone(form.cleaned_data['sprint_ref'])
+
+    def test_task_form_sprint_ref_active_sprint_accepted(self):
+        """Verify choosing an active sprint UUID maps to Sprint instance and sprint name."""
+        payload = {
+            'title': 'Active Sprint Task',
+            'description': 'A task in sprint 1',
+            'assignee': str(self.bob.id),
+            'status': TaskStatus.IN_PROGRESS,
+            'sprint_ref': str(self.sprint_1.id),
+            'priority': TaskPriority.HIGH,
+            'due_date': str(timezone.now().date() + timedelta(days=5)),
+            'estimated_hours': '6.5',
+            'tags': 'sprint, urgent',
+            'subtasks_json': json.dumps([{'title': 'Sprint Subtask', 'done': False}])
+        }
+        form = TaskForm(data=payload, workspace=self.workspace)
+        self.assertTrue(form.is_valid(), f"Form errors: {form.errors}")
+        self.assertEqual(form.cleaned_data['sprint'], self.sprint_1.name)
+        self.assertEqual(form.cleaned_data['sprint_ref'], self.sprint_1)
+
+    def test_task_form_negative_estimated_hours_rejected(self):
+        """Verify negative estimated_hours values are rejected."""
+        payload = {
+            'title': 'Negative Hours Task',
+            'description': 'Testing negative hours',
+            'assignee': str(self.bob.id),
+            'status': TaskStatus.TODO,
+            'sprint_ref': 'backlog',
+            'priority': TaskPriority.LOW,
+            'due_date': str(timezone.now().date() + timedelta(days=3)),
+            'estimated_hours': '-2.5',
+            'tags': 'bug',
+            'subtasks_json': json.dumps([{'title': 'Valid Subtask', 'done': False}])
+        }
+        form = TaskForm(data=payload, workspace=self.workspace)
+        self.assertFalse(form.is_valid())
+        self.assertIn('estimated_hours', form.errors)
+
+    def test_task_form_subtasks_validation_empty_or_whitespace_rejected(self):
+        """Verify empty subtasks or subtasks with empty titles are rejected."""
+        payload = {
+            'title': 'Empty Subtask Task',
+            'description': 'Testing empty subtasks',
+            'assignee': str(self.bob.id),
+            'status': TaskStatus.TODO,
+            'sprint_ref': 'backlog',
+            'priority': TaskPriority.LOW,
+            'due_date': str(timezone.now().date() + timedelta(days=3)),
+            'estimated_hours': '2.0',
+            'tags': 'subtasks',
+            'subtasks_json': json.dumps([{'title': '   ', 'done': False}])
+        }
+        form = TaskForm(data=payload, workspace=self.workspace)
+        self.assertFalse(form.is_valid())
+        self.assertIn('subtasks_json', form.errors)
+
+    def test_task_form_assignee_must_be_workspace_member(self):
+        """Verify non-workspace user cannot be set as assignee."""
+        payload = {
+            'title': 'Invalid Assignee Task',
+            'description': 'Testing non-member assignee',
+            'assignee': str(self.outsider.id),
+            'status': TaskStatus.TODO,
+            'sprint_ref': 'backlog',
+            'priority': TaskPriority.LOW,
+            'due_date': str(timezone.now().date() + timedelta(days=3)),
+            'estimated_hours': '2.0',
+            'tags': 'security',
+            'subtasks_json': json.dumps([{'title': 'Valid Subtask', 'done': False}])
+        }
+        form = TaskForm(data=payload, workspace=self.workspace)
+        self.assertFalse(form.is_valid())
+        self.assertIn('assignee', form.errors)
+
+    def test_task_create_view_validation_failure_preserves_input_and_subtasks(self):
+        """Verify task_create_view on invalid POST preserves user input, assignee, and subtasks."""
+        self.client.login(email="alice.refine@aetherspace.dev", password=self.password)
+        create_url = reverse('tasks:task_create', kwargs={'slug': self.workspace.slug})
+        submitted_subtasks = json.dumps([
+            {'title': 'Preserved Subtask 1', 'done': True},
+            {'title': 'Preserved Subtask 2', 'done': False}
+        ])
+
+        initial_count = Task.objects.filter(workspace=self.workspace).count()
+        resp = self.client.post(create_url, {
+            'title': '',  # missing required title
+            'description': 'Detailed specifications that should not be wiped.',
+            'assignee': str(self.bob.id),
+            'status': TaskStatus.IN_PROGRESS,
+            'sprint_ref': 'backlog',
+            'priority': TaskPriority.URGENT,
+            'due_date': str(timezone.now().date() + timedelta(days=10)),
+            'estimated_hours': '12.0',
+            'tags': 'preserved, critical',
+            'subtasks_json': submitted_subtasks
+        })
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(Task.objects.filter(workspace=self.workspace).count(), initial_count)
+
+        form = resp.context['form']
+        self.assertIn('title', form.errors)
+        self.assertEqual(form['description'].value(), 'Detailed specifications that should not be wiped.')
+        self.assertEqual(form['tags'].value(), 'preserved, critical')
+        self.assertEqual(resp.context['assignee_user'], self.bob)
+        self.assertEqual(resp.context['existing_subtasks_json'], submitted_subtasks)
+
+    def test_task_edit_view_validation_failure_preserves_input(self):
+        """Verify task_edit_view on invalid POST preserves user input and does not alter DB record."""
+        self.client.login(email="alice.refine@aetherspace.dev", password=self.password)
+        edit_url = reverse('tasks:task_edit', kwargs={'slug': self.workspace.slug, 'task_code': self.task.task_code})
+        submitted_subtasks = json.dumps([{'title': 'Edited Subtask', 'done': False}])
+
+        resp = self.client.post(edit_url, {
+            'title': '',  # blank title fails
+            'description': 'Newly typed description that must be preserved.',
+            'assignee': str(self.alice.id),
+            'status': TaskStatus.DONE,
+            'sprint_ref': 'backlog',
+            'priority': TaskPriority.LOW,
+            'due_date': str(timezone.now().date() + timedelta(days=1)),
+            'estimated_hours': '1.0',
+            'tags': 'edit-preserve',
+            'subtasks_json': submitted_subtasks
+        })
+        self.assertEqual(resp.status_code, 200)
+
+        self.task.refresh_from_db()
+        self.assertNotEqual(self.task.title, '')
+        self.assertEqual(self.task.title, "Refinement Base Task")
+
+        form = resp.context['form']
+        self.assertIn('title', form.errors)
+        self.assertEqual(form['description'].value(), 'Newly typed description that must be preserved.')
+        self.assertEqual(resp.context['assignee_user'], self.alice)
+        self.assertEqual(resp.context['existing_subtasks_json'], submitted_subtasks)
+
+    def test_code_review_form_all_required_fields_validation(self):
+        """Verify all fields on CodeReviewRequestForm are required and auto-populated display fields."""
+        form = CodeReviewRequestForm(task=self.task, requester=self.alice, workspace=self.workspace)
+        self.assertEqual(form.fields['task_code_display'].initial, self.task.display_code)
+        self.assertEqual(form.fields['task_title_display'].initial, self.task.title)
+        self.assertEqual(form.fields['title'].initial, f"Code Review: {self.task.title}")
+
+        # Empty submit
+        invalid_form = CodeReviewRequestForm(
+            data={},
+            task=self.task,
+            requester=self.alice,
+            workspace=self.workspace
+        )
+        self.assertFalse(invalid_form.is_valid())
+        for field in ['title', 'github_pr_url', 'reviewer', 'description']:
+            self.assertIn(field, invalid_form.errors, f"Expected '{field}' in CodeReviewRequestForm errors")
+
+    def test_code_review_form_github_pr_url_validation(self):
+        """Verify valid and invalid GitHub PR URLs in CodeReviewRequestForm."""
+        invalid_urls = [
+            'not-a-url',
+            'ftp://github.com/org/repo/pull/1',
+            'https://gitlab.com/org/repo/-/merge_requests/1',
+            'https://github.com/org/repo/issues/42'
+        ]
+        for url in invalid_urls:
+            form = CodeReviewRequestForm(
+                data={
+                    'title': 'PR Review',
+                    'github_pr_url': url,
+                    'reviewer': str(self.bob.id),
+                    'description': 'Valid notes'
+                },
+                task=self.task,
+                requester=self.alice,
+                workspace=self.workspace
+            )
+            self.assertFalse(form.is_valid(), f"Expected url '{url}' to be rejected")
+            self.assertIn('github_pr_url', form.errors)
+
+        valid_url = "https://github.com/aetherspace/aetherspace/pull/42"
+        valid_form = CodeReviewRequestForm(
+            data={
+                'title': 'PR Review',
+                'github_pr_url': valid_url,
+                'reviewer': str(self.bob.id),
+                'description': 'Valid notes'
+            },
+            task=self.task,
+            requester=self.alice,
+            workspace=self.workspace
+        )
+        self.assertTrue(valid_form.is_valid(), f"Form errors: {valid_form.errors}")
+
+    def test_code_review_form_duplicate_active_pr_url_rejected(self):
+        """Verify duplicate active code review requests on the same PR URL are rejected."""
+        pr_url = "https://github.com/aetherspace/aetherspace/pull/88"
+        create_code_review_request(
+            task=self.task,
+            requester=self.alice,
+            title="Initial PR",
+            github_pr_url=pr_url,
+            reviewer=self.bob,
+            description="First review notes"
+        )
+
+        dup_form = CodeReviewRequestForm(
+            data={
+                'title': 'Duplicate PR',
+                'github_pr_url': pr_url,
+                'reviewer': str(self.bob.id),
+                'description': 'Second review notes'
+            },
+            task=self.task,
+            requester=self.alice,
+            workspace=self.workspace
+        )
+        self.assertFalse(dup_form.is_valid())
+        self.assertIn('github_pr_url', dup_form.errors)
+
+    def test_code_review_form_reviewer_eligibility_and_isolation(self):
+        """Verify non-workspace member is rejected as reviewer."""
+        form = CodeReviewRequestForm(
+            data={
+                'title': 'Review for outsider',
+                'github_pr_url': 'https://github.com/aetherspace/aetherspace/pull/99',
+                'reviewer': str(self.outsider.id),
+                'description': 'Review instructions'
+            },
+            task=self.task,
+            requester=self.alice,
+            workspace=self.workspace
+        )
+        self.assertFalse(form.is_valid())
+        self.assertIn('reviewer', form.errors)
+
+    def test_code_review_create_view_validation_failure_preserves_modal_and_data(self):
+        """Verify code_review_create_view on failure re-renders task_detail with modal open and preserved input."""
+        self.client.login(email="alice.refine@aetherspace.dev", password=self.password)
+        create_url = reverse('tasks:code_review_create', kwargs={'slug': self.workspace.slug, 'task_code': self.task.task_code})
+
+        initial_count = CodeReviewRequest.objects.filter(task=self.task).count()
+        resp = self.client.post(create_url, {
+            'title': 'Preserved Review Title',
+            'github_pr_url': 'invalid-not-github-pr',
+            'reviewer': str(self.bob.id),
+            'description': 'Important reviewer instructions to preserve.'
+        })
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(CodeReviewRequest.objects.filter(task=self.task).count(), initial_count)
+
+        self.assertTrue(resp.context.get('show_cr_modal_initial'))
+        cr_form = resp.context.get('code_review_form')
+        self.assertIsNotNone(cr_form)
+        self.assertIn('github_pr_url', cr_form.errors)
+        self.assertEqual(cr_form['title'].value(), 'Preserved Review Title')
+        self.assertEqual(cr_form['description'].value(), 'Important reviewer instructions to preserve.')
+        self.assertEqual(resp.context.get('cr_reviewer_user'), self.bob)
+
+
+class SprintPlanningImplementationVerificationTests(TestCase):
+    def setUp(self):
+        from bugs.models import Bug, BugActivity, BugStatus, BugPriority, BugSeverity
+        self.password = "AetherSecret123!"
+        self.admin = User.objects.create_user(
+            email="admin.impl@aetherspace.dev",
+            password=self.password,
+            full_name="Admin Implementation"
+        )
+        self.contrib = User.objects.create_user(
+            email="contrib.impl@aetherspace.dev",
+            password=self.password,
+            full_name="Contrib Implementation"
+        )
+        self.workspace = Workspace.objects.create(
+            name="Agile Sprint Workspace",
+            slug="agile-sprint-ws",
+            owner=self.admin
+        )
+        WorkspaceMembership.objects.create(
+            workspace=self.workspace,
+            user=self.admin,
+            role=WorkspaceRole.ADMIN,
+            status=MembershipStatus.ACTIVE
+        )
+        WorkspaceMembership.objects.create(
+            workspace=self.workspace,
+            user=self.contrib,
+            role=WorkspaceRole.CONTRIBUTOR,
+            status=MembershipStatus.ACTIVE
+        )
+        self.sprint = Sprint.objects.create(
+            workspace=self.workspace,
+            name="Sprint 04 - Production Readiness",
+            status=SprintStatus.ACTIVE,
+            start_date=timezone.now().date(),
+            end_date=timezone.now().date() + timedelta(days=14),
+            created_by=self.admin
+        )
+
+    def test_option_b_bug_backlog_inclusion_and_sprint_01_exclusion(self):
+        """Bugs with sprint='Backlog' or blank appear in backlog; 'Sprint 01' bugs are strictly excluded."""
+        from bugs.models import Bug
+        bug_backlog = Bug.objects.create(
+            workspace=self.workspace,
+            bug_code="B-100001",
+            title="Backlog Bug Explicit",
+            sprint="Backlog"
+        )
+        bug_blank = Bug.objects.create(
+            workspace=self.workspace,
+            bug_code="B-100002",
+            title="Backlog Bug Blank",
+            sprint=""
+        )
+        bug_sprint1 = Bug.objects.create(
+            workspace=self.workspace,
+            bug_code="B-100003",
+            title="Legacy Sprint 1 Bug",
+            sprint="Sprint 01"
+        )
+
+        self.client.login(email="admin.impl@aetherspace.dev", password=self.password)
+        resp = self.client.get(reverse('tasks:sprint_planning', kwargs={'slug': self.workspace.slug}))
+        self.assertEqual(resp.status_code, 200)
+
+        backlog_bugs = resp.context['backlog_bugs']
+        backlog_bug_codes = [b.bug_code for b in backlog_bugs]
+        self.assertIn("B-100001", backlog_bug_codes)
+        self.assertIn("B-100002", backlog_bug_codes)
+        self.assertNotIn("B-100003", backlog_bug_codes)
+
+    def test_option_a_effort_summaries(self):
+        """Truthful effort calculations: committed, completed, remaining, unestimated count."""
+        t1 = create_task(self.workspace, self.admin, "Task 1", status=TaskStatus.DONE, sprint=self.sprint.name, sprint_ref=self.sprint, estimated_hours=4.0)
+        t2 = create_task(self.workspace, self.admin, "Task 2", status=TaskStatus.IN_PROGRESS, sprint=self.sprint.name, sprint_ref=self.sprint, estimated_hours=6.5)
+        t3 = create_task(self.workspace, self.admin, "Task 3 Unestimated", status=TaskStatus.TODO, sprint=self.sprint.name, sprint_ref=self.sprint, estimated_hours=None)
+
+        self.client.login(email="admin.impl@aetherspace.dev", password=self.password)
+        resp = self.client.get(reverse('tasks:sprint_planning', kwargs={'slug': self.workspace.slug}) + f"?sprint={self.sprint.id}")
+        self.assertEqual(resp.status_code, 200)
+
+        self.assertEqual(resp.context['committed_hours'], 10.5)
+        self.assertEqual(resp.context['completed_hours'], 4.0)
+        self.assertEqual(resp.context['remaining_hours'], 6.5)
+        self.assertEqual(resp.context['unestimated_task_count'], 1)
+        self.assertEqual(resp.context['total_task_count'], 3)
+        self.assertEqual(resp.context['completed_task_count'], 1)
+
+    def test_sprint_move_server_side_authorization_contributor_rejected(self):
+        """Contributors cannot move tasks or bugs between backlog and sprint (returns 403)."""
+        t = create_task(self.workspace, self.admin, "Task Backlog", status=TaskStatus.TODO, sprint="Backlog", sprint_ref=None)
+        self.client.login(email="contrib.impl@aetherspace.dev", password=self.password)
+        move_url = reverse('tasks:sprint_move_task', kwargs={'slug': self.workspace.slug})
+
+        # AJAX request
+        resp = self.client.post(move_url, {'task_id': str(t.id), 'target_sprint_id': str(self.sprint.id)}, HTTP_X_REQUESTED_WITH='XMLHttpRequest')
+        self.assertEqual(resp.status_code, 403)
+
+    def test_sprint_move_task_records_task_activity(self):
+        """Moving task to sprint and returning to backlog creates TaskActivity records."""
+        t = create_task(self.workspace, self.admin, "Task Moving", status=TaskStatus.TODO, sprint="Backlog", sprint_ref=None)
+        self.client.login(email="admin.impl@aetherspace.dev", password=self.password)
+        move_url = reverse('tasks:sprint_move_task', kwargs={'slug': self.workspace.slug})
+
+        # Move to sprint
+        resp = self.client.post(move_url, {'task_id': str(t.id), 'target_sprint_id': str(self.sprint.id)})
+        self.assertEqual(resp.status_code, 302)
+        t.refresh_from_db()
+        self.assertEqual(t.sprint_ref, self.sprint)
+        self.assertEqual(t.sprint, self.sprint.name)
+
+        act = TaskActivity.objects.filter(task=t, action=TaskActivity.Action.UPDATED).order_by('-created_at').first()
+        self.assertIsNotNone(act)
+        self.assertEqual(act.actor, self.admin)
+        self.assertEqual(act.new_value, self.sprint.name)
+
+        # Move back to backlog
+        resp2 = self.client.post(move_url, {'task_id': str(t.id), 'target_sprint_id': 'backlog'})
+        self.assertEqual(resp2.status_code, 302)
+        t.refresh_from_db()
+        self.assertIsNone(t.sprint_ref)
+        self.assertEqual(t.sprint, 'Backlog')
+
+        act2 = TaskActivity.objects.filter(task=t, action=TaskActivity.Action.UPDATED).order_by('-created_at').first()
+        self.assertEqual(act2.new_value, 'Backlog')
+
+    def test_sprint_move_bug_option_b_and_activity(self):
+        """Moving bug to sprint updates sprint text and records BugActivity."""
+        from bugs.models import Bug, BugActivity
+        bug = Bug.objects.create(
+            workspace=self.workspace,
+            bug_code="B-100099",
+            title="Bug to Move",
+            sprint="Backlog"
+        )
+        self.client.login(email="admin.impl@aetherspace.dev", password=self.password)
+        move_url = reverse('tasks:sprint_move_task', kwargs={'slug': self.workspace.slug})
+
+        # Move bug to sprint
+        resp = self.client.post(move_url, {'bug_id': str(bug.id), 'target_sprint_id': str(self.sprint.id)})
+        self.assertEqual(resp.status_code, 302)
+        bug.refresh_from_db()
+        self.assertEqual(bug.sprint, self.sprint.name)
+
+        bug_act = BugActivity.objects.filter(bug=bug, action=BugActivity.Action.UPDATED).first()
+        self.assertIsNotNone(bug_act)
+        self.assertEqual(bug_act.actor, self.admin)
+        self.assertEqual(bug_act.new_value, self.sprint.name)
+
+        # Move bug back to backlog
+        resp2 = self.client.post(move_url, {'bug_id': str(bug.id), 'target_sprint_id': 'backlog'})
+        self.assertEqual(resp2.status_code, 302)
+        bug.refresh_from_db()
+        self.assertEqual(bug.sprint, 'Backlog')
+
+    def test_done_tasks_cannot_be_moved_back_to_backlog(self):
+        """Tasks with status=DONE cannot be returned to Product Backlog."""
+        t_done = create_task(self.workspace, self.admin, "Completed Task", status=TaskStatus.DONE, sprint=self.sprint.name, sprint_ref=self.sprint)
+        self.client.login(email="admin.impl@aetherspace.dev", password=self.password)
+        move_url = reverse('tasks:sprint_move_task', kwargs={'slug': self.workspace.slug})
+
+        resp = self.client.post(move_url, {'task_id': str(t_done.id), 'target_sprint_id': 'backlog'})
+        self.assertEqual(resp.status_code, 302)
+        t_done.refresh_from_db()
+        self.assertEqual(t_done.sprint_ref, self.sprint)
+
+    def test_assignee_initials_rendering_and_no_question_marks(self):
+        """Assigned items calculate real initials (e.g. 'AI'); unassigned items render clean state without '??"."""
+        t_assigned = create_task(self.workspace, self.admin, "Assigned Task", status=TaskStatus.TODO, sprint=self.sprint.name, sprint_ref=self.sprint, assignee=self.admin)
+        t_unassigned = create_task(self.workspace, self.admin, "Unassigned Task", status=TaskStatus.TODO, sprint=self.sprint.name, sprint_ref=self.sprint, assignee=None)
+
+        self.client.login(email="admin.impl@aetherspace.dev", password=self.password)
+        resp = self.client.get(reverse('tasks:sprint_planning', kwargs={'slug': self.workspace.slug}) + f"?sprint={self.sprint.id}")
+        self.assertEqual(resp.status_code, 200)
+
+        # Check that assigned task has computed initials 'AI'
+        sprint_tasks = resp.context['sprint_tasks']
+        assigned_in_ctx = next(t for t in sprint_tasks if t.id == t_assigned.id)
+        self.assertEqual(assigned_in_ctx.assignee_initials, "AI")
+
+        # Check rendered HTML
+        content = resp.content.decode('utf-8')
+        self.assertIn("AI", content)
+        self.assertNotIn("??", content)
+        self.assertIn("Unassigned", content)
+
+    def test_sprint_create_and_edit_date_validation_and_redirects(self):
+        """Sprint create/edit validates dates and preserves sprint query parameters."""
+        self.client.login(email="admin.impl@aetherspace.dev", password=self.password)
+        create_url = reverse('tasks:sprint_create', kwargs={'slug': self.workspace.slug})
+
+        # 1. Invalid dates: end_date earlier than start_date
+        now = timezone.now().date()
+        resp_invalid = self.client.post(create_url, {
+            'name': 'Invalid Date Sprint',
+            'goal': 'Testing dates',
+            'start_date': str(now),
+            'end_date': str(now - timedelta(days=5))
+        })
+        self.assertEqual(resp_invalid.status_code, 302)
+        self.assertFalse(Sprint.objects.filter(name='Invalid Date Sprint').exists())
+
+        # 2. Valid create: redirects with ?sprint=<new_sprint_id>
+        resp_valid = self.client.post(create_url, {
+            'name': 'Sprint 05 Valid',
+            'goal': 'Valid cycle',
+            'start_date': str(now),
+            'end_date': str(now + timedelta(days=14))
+        })
+        self.assertEqual(resp_valid.status_code, 302)
+        new_sprint = Sprint.objects.get(name='Sprint 05 Valid')
+        self.assertIn(f"?sprint={new_sprint.id}", resp_valid.url)
+
+        # 3. Edit sprint preserves ?sprint=<sprint_id>
+        edit_url = reverse('tasks:sprint_edit', kwargs={'slug': self.workspace.slug, 'sprint_id': new_sprint.id})
+        resp_edit = self.client.post(edit_url, {
+            'name': 'Sprint 05 Renamed',
+            'goal': 'Updated goal',
+            'start_date': str(now),
+            'end_date': str(now + timedelta(days=21))
+        })
+        self.assertEqual(resp_edit.status_code, 302)
+        self.assertIn(f"?sprint={new_sprint.id}", resp_edit.url)
+        new_sprint.refresh_from_db()
+        self.assertEqual(new_sprint.name, 'Sprint 05 Renamed')
+
+        # 4. Move to backlog with current_sprint_id preserves ?sprint=<current_sprint_id>
+        t = create_task(self.workspace, self.admin, "Task in Sprint 5", status=TaskStatus.TODO, sprint=new_sprint.name, sprint_ref=new_sprint)
+        move_url = reverse('tasks:sprint_move_task', kwargs={'slug': self.workspace.slug})
+        resp_move = self.client.post(move_url, {
+            'task_id': str(t.id),
+            'target_sprint_id': 'backlog',
+            'current_sprint_id': str(new_sprint.id)
+        })
+        self.assertEqual(resp_move.status_code, 302)
+        self.assertIn(f"?sprint={new_sprint.id}", resp_move.url)
+
+
+class SprintPlanningEmergencyFixTests(TestCase):
+    def setUp(self):
+        from bugs.models import Bug, BugStatus, BugPriority
+        self.password = "AetherSecret123!"
+        self.admin = User.objects.create_user(
+            email="admin.emergency@aetherspace.dev",
+            password=self.password,
+            full_name="Emergency Admin"
+        )
+        self.workspace = Workspace.objects.create(
+            name="Emergency Sprint Workspace",
+            slug="emergency-sprint-ws",
+            owner=self.admin
+        )
+        WorkspaceMembership.objects.create(
+            workspace=self.workspace,
+            user=self.admin,
+            role=WorkspaceRole.ADMIN,
+            status=MembershipStatus.ACTIVE
+        )
+        self.active_sprint = Sprint.objects.create(
+            workspace=self.workspace,
+            name="Sprint Active 01",
+            status=SprintStatus.ACTIVE,
+            start_date=timezone.now().date(),
+            end_date=timezone.now().date() + timedelta(days=14),
+            created_by=self.admin
+        )
+        self.client.login(email=self.admin.email, password=self.password)
+
+    def test_move_task_from_active_sprint_to_backlog_shows_in_backlog(self):
+        """Moving task from active sprint to backlog sets status=TODO and displays in backlog list."""
+        task = create_task(
+            self.workspace,
+            self.admin,
+            "Critical Sprint Task",
+            status=TaskStatus.IN_PROGRESS,
+            sprint=self.active_sprint.name,
+            sprint_ref=self.active_sprint
+        )
+
+        move_url = reverse('tasks:sprint_move_task', kwargs={'slug': self.workspace.slug})
+        resp = self.client.post(move_url, {
+            'task_id': str(task.id),
+            'target_sprint_id': 'backlog',
+            'current_sprint_id': str(self.active_sprint.id)
+        })
+        self.assertEqual(resp.status_code, 302)
+
+        task.refresh_from_db()
+        self.assertIsNone(task.sprint_ref)
+        self.assertEqual(task.sprint, 'Backlog')
+
+        # Check sprint planning page renders the task in backlog_tasks
+        plan_url = reverse('tasks:sprint_planning', kwargs={'slug': self.workspace.slug}) + f"?sprint={self.active_sprint.id}"
+        plan_resp = self.client.get(plan_url)
+        self.assertEqual(plan_resp.status_code, 200)
+
+        backlog_tasks = plan_resp.context['backlog_tasks']
+        self.assertTrue(any(t.id == task.id for t in backlog_tasks))
+        self.assertContains(plan_resp, f"#{task.task_code}")
+        self.assertContains(plan_resp, "Critical Sprint Task")
+
+    def test_move_task_by_task_code_to_backlog(self):
+        """Moving a task using task_code instead of UUID works gracefully."""
+        task = create_task(
+            self.workspace,
+            self.admin,
+            "Task by Code",
+            status=TaskStatus.TODO,
+            sprint=self.active_sprint.name,
+            sprint_ref=self.active_sprint
+        )
+
+        move_url = reverse('tasks:sprint_move_task', kwargs={'slug': self.workspace.slug})
+        resp = self.client.post(move_url, {
+            'task_id': task.task_code,
+            'target_sprint_id': 'backlog'
+        })
+        self.assertEqual(resp.status_code, 302)
+        task.refresh_from_db()
+        self.assertIsNone(task.sprint_ref)
+        self.assertEqual(task.sprint, 'Backlog')
+
+    def test_backlog_search_all_code_formats_and_title(self):
+        """Search correctly matches numeric codes, prefixed codes (#, T-), bug codes (B-), and titles."""
+        from bugs.models import Bug
+        t1 = create_task(self.workspace, self.admin, "Alpha Pipeline Architecture", status=TaskStatus.TODO)
+        t1.sprint_ref = None
+        t1.sprint = 'Backlog'
+        t1.save()
+
+        b1 = Bug.objects.create(
+            workspace=self.workspace,
+            bug_code="B-771122",
+            title="Database Connection Pool Exhaustion",
+            sprint="Backlog"
+        )
+
+        plan_url = reverse('tasks:sprint_planning', kwargs={'slug': self.workspace.slug})
+
+        # 1. Search with exact task_code
+        r1 = self.client.get(f"{plan_url}?q={t1.task_code}")
+        self.assertIn(t1, r1.context['backlog_tasks'])
+
+        # 2. Search with # prefix
+        r2 = self.client.get(f"{plan_url}?q=%23{t1.task_code}")
+        self.assertIn(t1, r2.context['backlog_tasks'])
+
+        # 3. Search with T- prefix
+        r3 = self.client.get(f"{plan_url}?q=T-{t1.task_code}")
+        self.assertIn(t1, r3.context['backlog_tasks'])
+
+        # 4. Search with lowercase t- prefix
+        r4 = self.client.get(f"{plan_url}?q=t-{t1.task_code}")
+        self.assertIn(t1, r4.context['backlog_tasks'])
+
+        # 5. Search with title keyword
+        r5 = self.client.get(f"{plan_url}?q=Pipeline")
+        self.assertIn(t1, r5.context['backlog_tasks'])
+
+        # 6. Bug search with full code
+        r6 = self.client.get(f"{plan_url}?q=B-771122")
+        self.assertIn(b1, r6.context['backlog_bugs'])
+
+        # 7. Bug search with numeric only
+        r7 = self.client.get(f"{plan_url}?q=771122")
+        self.assertIn(b1, r7.context['backlog_bugs'])
+
+    def test_sprint_planning_template_renders_clean_script_and_controls(self):
+        """Template renders safe JSON script tag, Alpine controller, Search button, and controls."""
+        plan_url = reverse('tasks:sprint_planning', kwargs={'slug': self.workspace.slug})
+        resp = self.client.get(plan_url)
+        self.assertEqual(resp.status_code, 200)
+
+        html = resp.content.decode('utf-8')
+        # Check safe script tag for members data
+        self.assertIn('id="sprint-members-data"', html)
+        self.assertIn('type="application/json"', html)
+
+        # Check clean x-data call without broken quotes
+        self.assertIn('x-data="sprintPlanningPage(', html)
+        self.assertNotIn('membersData: {', html)
+
+        # Check action buttons and methods
+        self.assertIn('openCreateSprintModal()', html)
+        self.assertIn('openAddFromBacklogModal()', html)
+        self.assertIn('Create Sprint', html)
+        self.assertIn('Add from Backlog', html)
+
+        # Check search button
+        self.assertIn('type="submit"', html)
+        self.assertIn('Search', html)
+
+
+
+
 
 
 

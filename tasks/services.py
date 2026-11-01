@@ -154,6 +154,24 @@ def update_task(task: Task, actor, **kwargs) -> Task:
                 new_value=new_status,
                 message=f"Changed status from '{old_status}' to '{new_status}'"
             )
+            # Create system comment for status change
+            actor_name = (actor.full_name or actor.username or actor.email) if actor else "System"
+            TaskComment.objects.create(
+                task=task,
+                author=actor,
+                comment_type=TaskComment.CommentType.SYSTEM,
+                system_event_type=getattr(TaskComment.SystemEventType, 'TASK_STATUS_CHANGED', 'TASK_STATUS_CHANGED'),
+                content=f"{actor_name} changed the task status from {old_status} to {new_status}.",
+                metadata={
+                    'task_code': task.task_code,
+                    'title': task.title,
+                    'old_status': old_status,
+                    'new_status': new_status,
+                    'actor': actor_name,
+                    'changed_by': actor_name,
+                    'actor_id': str(actor.id) if actor else None,
+                }
+            )
             # Notify reporter of status update
             try:
                 from notifications.services import create_notification
@@ -313,16 +331,89 @@ def update_task(task: Task, actor, **kwargs) -> Task:
             task.sprint = target_sprint_name or task.sprint
             updated_fields.extend(['sprint_ref', 'sprint'])
 
-    # Direct attribute updates
-    for field in ['title', 'description', 'estimated_hours', 'tags']:
-        if field in kwargs:
-            target_val = kwargs[field]
-            current_val = getattr(db_task, field) if db_task else getattr(task, field)
-            if target_val != current_val:
-                setattr(task, field, target_val)
-            else:
-                setattr(task, field, target_val)
-            updated_fields.append(field)
+    # Check title change
+    if 'title' in kwargs:
+        target_title = (kwargs['title'] or '').strip()
+        current_title = (db_task.title if db_task else task.title) or ''
+        if target_title != current_title:
+            task.title = target_title
+            if actor:
+                TaskActivity.objects.create(
+                    task=task,
+                    actor=actor,
+                    action=TaskActivity.Action.UPDATED,
+                    old_value=current_title[:255],
+                    new_value=target_title[:255],
+                    message=f"Updated task title to '{target_title[:100]}'"
+                )
+        else:
+            task.title = target_title
+        updated_fields.append('title')
+
+    # Check description change
+    if 'description' in kwargs:
+        target_desc = (kwargs['description'] or '').strip()
+        current_desc = ((db_task.description or '').strip() if db_task else (task.description or '').strip())
+        if target_desc != current_desc:
+            task.description = target_desc
+            old_snippet = (current_desc[:100] + '...') if len(current_desc) > 100 else (current_desc or 'Empty')
+            new_snippet = (target_desc[:100] + '...') if len(target_desc) > 100 else (target_desc or 'Empty')
+            if actor:
+                TaskActivity.objects.create(
+                    task=task,
+                    actor=actor,
+                    action=TaskActivity.Action.UPDATED,
+                    old_value=old_snippet[:255],
+                    new_value=new_snippet[:255],
+                    message="Updated task description"
+                )
+        else:
+            task.description = target_desc
+        updated_fields.append('description')
+
+    # Check estimated hours change
+    if 'estimated_hours' in kwargs:
+        target_hours = kwargs['estimated_hours']
+        current_hours = db_task.estimated_hours if db_task else task.estimated_hours
+        target_val = float(target_hours) if target_hours is not None else None
+        current_val = float(current_hours) if current_hours is not None else None
+        if target_val != current_val:
+            task.estimated_hours = target_hours
+            old_hours_str = f"{current_hours}h" if current_hours is not None else "None"
+            new_hours_str = f"{target_hours}h" if target_hours is not None else "None"
+            if actor:
+                TaskActivity.objects.create(
+                    task=task,
+                    actor=actor,
+                    action=TaskActivity.Action.UPDATED,
+                    old_value=old_hours_str,
+                    new_value=new_hours_str,
+                    message=f"Updated estimated hours from {old_hours_str} to {new_hours_str}"
+                )
+        else:
+            task.estimated_hours = target_hours
+        updated_fields.append('estimated_hours')
+
+    # Check tags change
+    if 'tags' in kwargs:
+        target_tags = (kwargs['tags'] or '').strip()
+        current_tags = ((db_task.tags or '').strip() if db_task else (task.tags or '').strip())
+        if target_tags != current_tags:
+            task.tags = target_tags
+            old_tags_str = current_tags or "None"
+            new_tags_str = target_tags or "None"
+            if actor:
+                TaskActivity.objects.create(
+                    task=task,
+                    actor=actor,
+                    action=TaskActivity.Action.UPDATED,
+                    old_value=old_tags_str[:255],
+                    new_value=new_tags_str[:255],
+                    message=f"Updated tags to '{new_tags_str[:100]}'"
+                )
+        else:
+            task.tags = target_tags
+        updated_fields.append('tags')
 
     if updated_fields:
         updated_fields.append('updated_at')
@@ -344,6 +435,7 @@ def sync_subtasks(task: Task, subtasks_data: list, actor=None) -> list:
     Synchronize subtasks for a task from an ordered list of dicts:
     [{ 'id': '...', 'title': '...', 'is_completed': False }, ...]
     Creates new subtasks, updates existing ones, and removes unreferenced ones.
+    Audits creations, title edits, status changes, and deletions in TaskActivity when actor is provided.
     """
     from .models import Subtask
     existing_subtasks = {str(st.id): st for st in task.subtasks.all()}
@@ -361,12 +453,36 @@ def sync_subtasks(task: Task, subtasks_data: list, actor=None) -> list:
         if raw_id in existing_subtasks:
             # Update existing
             st = existing_subtasks[raw_id]
+            old_title = st.title
+            old_completed = st.is_completed
+
             st.title = title
             st.is_completed = is_completed
             st.order = index
             st.save(update_fields=['title', 'is_completed', 'order', 'updated_at'])
             kept_ids.add(raw_id)
             result.append(st)
+
+            if actor:
+                if title != old_title:
+                    TaskActivity.objects.create(
+                        task=task,
+                        actor=actor,
+                        action=TaskActivity.Action.UPDATED,
+                        old_value=old_title,
+                        new_value=title,
+                        message=f"Updated subtask: '{title}'"
+                    )
+                if is_completed != old_completed:
+                    status_text = "completed" if is_completed else "reopened"
+                    TaskActivity.objects.create(
+                        task=task,
+                        actor=actor,
+                        action=TaskActivity.Action.UPDATED,
+                        old_value=str(old_completed),
+                        new_value=str(is_completed),
+                        message=f"Marked subtask '{title}' as {status_text}."
+                    )
         else:
             # Create new
             st = Subtask.objects.create(
@@ -378,10 +494,30 @@ def sync_subtasks(task: Task, subtasks_data: list, actor=None) -> list:
             kept_ids.add(str(st.id))
             result.append(st)
 
+            if actor:
+                TaskActivity.objects.create(
+                    task=task,
+                    actor=actor,
+                    action=TaskActivity.Action.UPDATED,
+                    old_value="",
+                    new_value=title,
+                    message=f"Added subtask: '{title}'"
+                )
+
     # Delete removed subtasks
     to_delete = [st for st_id, st in existing_subtasks.items() if st_id not in kept_ids]
     if to_delete:
         Subtask.objects.filter(id__in=[st.id for st in to_delete]).delete()
+        if actor:
+            for deleted_st in to_delete:
+                TaskActivity.objects.create(
+                    task=task,
+                    actor=actor,
+                    action=TaskActivity.Action.UPDATED,
+                    old_value=deleted_st.title,
+                    new_value="",
+                    message=f"Deleted subtask: '{deleted_st.title}'"
+                )
 
     return result
 

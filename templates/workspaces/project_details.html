@@ -1,9 +1,10 @@
 {% extends 'base.html' %}
+{% load rich_text %}
 
 {% block title %}Project Details — {{ workspace.name }} — AetherSpace{% endblock %}
 
 {% block content %}
-<div class="space-y-6 max-w-7xl mx-auto py-4 sm:py-6 px-4 sm:px-6" x-data="{ editModalOpen: false, copiedSlug: false, copiedHeaderSlug: false }">
+<div class="space-y-6 max-w-7xl mx-auto py-4 sm:py-6 px-4 sm:px-6" x-data="projectDetailsPage()">
     
     <!-- Breadcrumbs -->
     <div class="flex items-center space-x-2 text-xs font-medium text-slate-400 dark:text-zinc-400">
@@ -12,31 +13,31 @@
         <span class="text-slate-800 dark:text-zinc-200 font-semibold">Project Details</span>
     </div>
 
-    <!-- SECTION A: Project Header Card -->
-    <div class="rounded-2xl p-5 sm:p-6 bg-white dark:bg-[#0c101d] border border-slate-200/80 dark:border-[#1a2338] shadow-xs relative overflow-hidden space-y-5">
+    <!-- SECTION A: Project Header Card (Square corners, clean 1px border) -->
+    <div class="rounded-none p-5 sm:p-6 bg-white dark:bg-[#0c101d] border border-slate-200 dark:border-zinc-800 shadow-xs relative overflow-hidden space-y-5">
         <div class="flex flex-col lg:flex-row lg:items-start lg:justify-between gap-5 relative z-10">
             <!-- Left: Icon & Project Metadata -->
             <div class="flex items-start space-x-4 min-w-0">
-                {% include 'components/identity_badge.html' with entity=workspace size='w-12 h-12' radius='rounded-xl' text_size='text-lg' extra_class='shadow-md shrink-0' %}
+                {% include 'components/identity_badge.html' with entity=workspace size='w-12 h-12' radius='rounded-none' text_size='text-lg' extra_class='shrink-0 border border-slate-200 dark:border-zinc-800' %}
                 <div class="space-y-1 min-w-0">
                     <div class="flex flex-wrap items-center gap-2.5">
                         <h1 class="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
                             {{ workspace.name }}
                         </h1>
-                        <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 shadow-2xs">
+                        <span class="inline-flex items-center px-2 py-0.5 rounded-none text-xs font-semibold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30">
                             <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse mr-1.5"></span>
                             {{ workspace.get_status_display|default:"Active Project" }}
                         </span>
                         {% if membership.is_admin %}
-                            <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-purple-500/10 text-purple-600 dark:text-purple-400 border border-purple-500/20">
+                            <span class="inline-flex items-center px-2 py-0.5 rounded-none text-xs font-semibold bg-purple-500/10 text-purple-600 dark:text-purple-400 border border-purple-500/30">
                                 Admin
                             </span>
                         {% elif membership.is_manager %}
-                            <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20">
+                            <span class="inline-flex items-center px-2 py-0.5 rounded-none text-xs font-semibold bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/30">
                                 Manager
                             </span>
                         {% else %}
-                            <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-slate-500/10 text-slate-600 dark:text-slate-400 border border-slate-500/20">
+                            <span class="inline-flex items-center px-2 py-0.5 rounded-none text-xs font-semibold bg-slate-500/10 text-slate-600 dark:text-slate-400 border border-slate-500/30">
                                 Contributor
                             </span>
                         {% endif %}
@@ -55,8 +56,8 @@
                 <div class="flex items-center space-x-2.5 self-start sm:self-auto">
                     {% if can_edit %}
                         <button type="button" 
-                                @click="editModalOpen = true" 
-                                class="px-3.5 py-1.5 text-xs font-medium rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-[#131b2e] dark:hover:bg-[#1a243d] text-slate-700 dark:text-zinc-200 border border-slate-200 dark:border-[#222e49] transition flex items-center space-x-1.5 shadow-2xs active:scale-95">
+                                @click="editModalOpen = true; scopeMode = 'write'; archMode = 'write';" 
+                                class="px-3.5 py-1.5 text-xs font-medium rounded-none bg-slate-100 hover:bg-slate-200 dark:bg-[#131b2e] dark:hover:bg-[#1a243d] text-slate-700 dark:text-zinc-200 border border-slate-200 dark:border-zinc-800 transition flex items-center space-x-1.5">
                             <svg class="w-3.5 h-3.5 text-slate-500 dark:text-zinc-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/>
                             </svg>
@@ -64,7 +65,7 @@
                         </button>
                     {% endif %}
                     <a href="{% url 'workspaces:workspace_dashboard' slug=workspace.slug %}" 
-                       class="px-4 py-1.5 text-xs font-semibold rounded-lg bg-blue-600 hover:bg-blue-500 text-white flex items-center space-x-1.5 shadow-sm active:scale-95 transition">
+                       class="px-4 py-1.5 text-xs font-semibold rounded-none bg-blue-600 hover:bg-blue-500 text-white flex items-center space-x-1.5 shadow-xs transition">
                         <span>Open Dashboard</span>
                         <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14 5l7 7m0 0l-7 7m7-7H3"/>
@@ -101,14 +102,11 @@
             </div>
         </div>
 
-        <!-- Subtle decorative ambient glow behind right side -->
-        <div class="absolute -right-10 -bottom-10 w-72 h-36 bg-gradient-to-l from-blue-600/10 via-purple-600/10 to-transparent pointer-events-none rounded-full blur-2xl"></div>
-
         <!-- Tech Stack Labels (Separated by subtle divider) -->
-        <div class="pt-3.5 border-t border-slate-100 dark:border-[#1a2337] flex flex-wrap items-center gap-2 relative z-10">
+        <div class="pt-3.5 border-t border-slate-100 dark:border-zinc-800 flex flex-wrap items-center gap-2 relative z-10">
             <span class="text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-zinc-500 mr-2">TECH STACK:</span>
             {% for tech in tech_stack %}
-                <span class="px-2.5 py-1 rounded-md text-xs font-medium bg-slate-100 dark:bg-[#111728] text-slate-700 dark:text-zinc-300 border border-slate-200/80 dark:border-[#1e2a44] transition shadow-2xs">
+                <span class="px-2.5 py-1 rounded-none text-xs font-medium bg-slate-100 dark:bg-[#111728] text-slate-700 dark:text-zinc-300 border border-slate-200 dark:border-zinc-800 transition">
                     {{ tech }}
                 </span>
             {% empty %}
@@ -117,14 +115,14 @@
         </div>
     </div>
 
-    <!-- SECTION B: Four Consistently Sized Metric Cards -->
+    <!-- SECTION B: Four Consistently Sized Metric Cards (Square corners, subtle 1px border) -->
     <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         
         <!-- 1. Current Sprint Card -->
         <a href="{% url 'tasks:sprint_planning' slug=workspace.slug %}" 
-           class="rounded-2xl p-4 sm:p-5 bg-white dark:bg-[#0c101d] border border-slate-200/80 dark:border-[#1a2338] shadow-xs flex flex-col justify-between hover:border-violet-500/50 transition-all group block">
+           class="rounded-none p-4 sm:p-5 bg-white dark:bg-[#0c101d] border border-slate-200 dark:border-zinc-800 shadow-xs flex flex-col justify-between hover:border-violet-500/50 transition-all group block">
             <div class="flex items-start space-x-3.5">
-                <div class="w-11 h-11 rounded-xl bg-violet-500/10 text-violet-600 dark:text-violet-400 border border-violet-500/20 flex items-center justify-center shrink-0">
+                <div class="w-11 h-11 rounded-none bg-violet-500/10 text-violet-600 dark:text-violet-400 border border-violet-500/30 flex items-center justify-center shrink-0">
                     <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/>
                     </svg>
@@ -146,16 +144,16 @@
                 </div>
             </div>
             <!-- Accent progress bar at bottom -->
-            <div class="w-full bg-slate-100 dark:bg-[#182136] h-1.5 rounded-full overflow-hidden mt-3.5">
-                <div class="h-full rounded-full transition-all duration-500 bg-violet-500" style="width: {{ sprint_progress_pct|default:75 }}%;"></div>
+            <div class="w-full bg-slate-100 dark:bg-zinc-800 h-1.5 rounded-none overflow-hidden mt-3.5">
+                <div class="h-full rounded-none transition-all duration-500 bg-violet-500" style="width: {{ sprint_progress_pct|default:75 }}%;"></div>
             </div>
         </a>
 
         <!-- 2. Active Tasks Card -->
         <a href="{% url 'tasks:task_list' slug=workspace.slug %}" 
-           class="rounded-2xl p-4 sm:p-5 bg-white dark:bg-[#0c101d] border border-slate-200/80 dark:border-[#1a2338] shadow-xs flex flex-col justify-between hover:border-blue-500/50 transition-all group block">
+           class="rounded-none p-4 sm:p-5 bg-white dark:bg-[#0c101d] border border-slate-200 dark:border-zinc-800 shadow-xs flex flex-col justify-between hover:border-blue-500/50 transition-all group block">
             <div class="flex items-start space-x-3.5">
-                <div class="w-11 h-11 rounded-xl bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20 flex items-center justify-center shrink-0">
+                <div class="w-11 h-11 rounded-none bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/30 flex items-center justify-center shrink-0">
                     <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/>
                     </svg>
@@ -171,16 +169,16 @@
                 </div>
             </div>
             <!-- Accent progress bar at bottom -->
-            <div class="w-full bg-slate-100 dark:bg-[#182136] h-1.5 rounded-full overflow-hidden mt-3.5">
-                <div class="h-full rounded-full transition-all duration-500 bg-blue-500" style="width: {{ task_schedule_pct|default:25 }}%;"></div>
+            <div class="w-full bg-slate-100 dark:bg-zinc-800 h-1.5 rounded-none overflow-hidden mt-3.5">
+                <div class="h-full rounded-none transition-all duration-500 bg-blue-500" style="width: {{ task_schedule_pct|default:25 }}%;"></div>
             </div>
         </a>
 
         <!-- 3. Reported Bugs Card -->
         <a href="{% url 'bugs:bug_list' slug=workspace.slug %}" 
-           class="rounded-2xl p-4 sm:p-5 bg-white dark:bg-[#0c101d] border border-slate-200/80 dark:border-[#1a2338] shadow-xs flex flex-col justify-between hover:border-rose-500/50 transition-all group block">
+           class="rounded-none p-4 sm:p-5 bg-white dark:bg-[#0c101d] border border-slate-200 dark:border-zinc-800 shadow-xs flex flex-col justify-between hover:border-rose-500/50 transition-all group block">
             <div class="flex items-start space-x-3.5">
-                <div class="w-11 h-11 rounded-xl bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20 flex items-center justify-center shrink-0">
+                <div class="w-11 h-11 rounded-none bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/30 flex items-center justify-center shrink-0">
                     <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/>
                     </svg>
@@ -200,22 +198,22 @@
                 </div>
             </div>
             <!-- Accent progress bar at bottom -->
-            <div class="w-full bg-slate-100 dark:bg-[#182136] h-1.5 rounded-full overflow-hidden mt-3.5">
-                <div class="h-full rounded-full transition-all duration-500 bg-rose-500" style="width: {% if open_bugs_count > 0 %}100{% else %}0{% endif %}%;"></div>
+            <div class="w-full bg-slate-100 dark:bg-zinc-800 h-1.5 rounded-none overflow-hidden mt-3.5">
+                <div class="h-full rounded-none transition-all duration-500 bg-rose-500" style="width: {% if open_bugs_count > 0 %}100{% else %}0{% endif %}%;"></div>
             </div>
         </a>
 
         <!-- 4. Team Contributors Card -->
         <a href="{% url 'workspaces:team' slug=workspace.slug %}" 
-           class="rounded-2xl p-4 sm:p-5 bg-white dark:bg-[#0c101d] border border-slate-200/80 dark:border-[#1a2338] shadow-xs flex flex-col justify-between hover:border-purple-500/50 transition-all group block">
+           class="rounded-none p-4 sm:p-5 bg-white dark:bg-[#0c101d] border border-slate-200 dark:border-zinc-800 shadow-xs flex flex-col justify-between hover:border-purple-500/50 transition-all group block">
             <div class="flex items-start space-x-3.5">
-                <div class="w-11 h-11 rounded-xl bg-purple-500/10 text-purple-600 dark:text-purple-400 border border-purple-500/20 flex items-center justify-center shrink-0">
+                <div class="w-11 h-11 rounded-none bg-purple-500/10 text-purple-600 dark:text-purple-400 border border-purple-500/30 flex items-center justify-center shrink-0">
                     <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z"/>
                     </svg>
                 </div>
                 <div class="min-w-0 flex-1">
-                    <span class="text-xs text-slate-500 dark:text-zinc-400 font-medium block truncate">Team Members</span>
+                    <span class="text-xs text-slate-500 dark:text-zinc-400 font-medium block truncate">Team Contributors</span>
                     <div class="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white truncate mt-0.5">
                         {{ total_members_count }}
                     </div>
@@ -225,8 +223,8 @@
                 </div>
             </div>
             <!-- Accent progress bar at bottom -->
-            <div class="w-full bg-slate-100 dark:bg-[#182136] h-1.5 rounded-full overflow-hidden mt-3.5">
-                <div class="h-full rounded-full transition-all duration-500 bg-purple-500" style="width: {{ member_pct|default:33 }}%;"></div>
+            <div class="w-full bg-slate-100 dark:bg-zinc-800 h-1.5 rounded-none overflow-hidden mt-3.5">
+                <div class="h-full rounded-none transition-all duration-500 bg-purple-500" style="width: {{ member_pct|default:33 }}%;"></div>
             </div>
         </a>
 
@@ -237,10 +235,10 @@
         
         <!-- Larger Left Column: Project Scope & Architecture (8 cols) -->
         <div class="lg:col-span-8 space-y-6">
-            <div class="rounded-2xl p-5 sm:p-6 bg-white dark:bg-[#0c101d] border border-slate-200/80 dark:border-[#1a2338] shadow-xs space-y-4">
+            <div class="rounded-none p-5 sm:p-6 bg-white dark:bg-[#0c101d] border border-slate-200 dark:border-zinc-800 shadow-xs space-y-4">
                 
                 <!-- Panel Heading -->
-                <div class="flex items-center justify-between border-b border-slate-100 dark:border-[#1a2337] pb-3.5">
+                <div class="flex items-center justify-between border-b border-slate-100 dark:border-zinc-800 pb-3.5">
                     <div class="flex items-center space-x-2.5">
                         <svg class="w-5 h-5 text-blue-500 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
@@ -251,7 +249,7 @@
                     </div>
                     {% if can_edit %}
                         <button type="button" 
-                                @click="editModalOpen = true" 
+                                @click="editModalOpen = true; scopeMode = 'write'; archMode = 'write';" 
                                 class="text-xs font-semibold text-blue-600 dark:text-blue-400 hover:text-blue-500 hover:underline flex items-center space-x-1 transition">
                             <span>Edit Scope &amp; Architecture</span>
                             <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -261,24 +259,34 @@
                     {% endif %}
                 </div>
                 
-                <!-- Plain Content (No nested boxes) -->
-                <div class="space-y-3 py-1">
-                    <div class="text-xs sm:text-sm text-slate-700 dark:text-zinc-300 leading-relaxed whitespace-pre-line">
-                        {{ workspace.effective_scope }}
+                <!-- Rich-Text Rendered Content (Central Markdown API) -->
+                <div class="space-y-4 py-1">
+                    <div>
+                        <h3 class="text-xs font-bold uppercase tracking-wider text-slate-400 dark:text-zinc-500 mb-2">
+                            Project Scope Overview
+                        </h3>
+                        <div class="prose dark:prose-invert max-w-none text-xs sm:text-sm text-slate-800 dark:text-zinc-200 leading-relaxed font-sans">
+                            {{ workspace.effective_scope|render_rich_text }}
+                        </div>
                     </div>
                     
-                    <div class="border-t border-slate-100 dark:border-[#1a2337]/70 my-2"></div>
+                    <div class="border-t border-slate-100 dark:border-zinc-800/80 my-3"></div>
 
-                    <div class="text-xs sm:text-sm text-slate-500 dark:text-zinc-400 leading-relaxed whitespace-pre-line">
-                        {{ workspace.effective_architecture }}
+                    <div>
+                        <h3 class="text-xs font-bold uppercase tracking-wider text-slate-400 dark:text-zinc-500 mb-2">
+                            Architecture &amp; Engineering Notes
+                        </h3>
+                        <div class="prose dark:prose-invert max-w-none text-xs sm:text-sm text-slate-700 dark:text-zinc-300 leading-relaxed font-sans">
+                            {{ workspace.effective_architecture|render_rich_text }}
+                        </div>
                     </div>
                 </div>
 
-                <!-- Compact Metadata Row at Bottom -->
-                <div class="pt-4 border-t border-slate-100 dark:border-[#1a2337] flex flex-wrap items-center gap-3">
+                <!-- Compact Metadata Row at Bottom (Square corners, subtle borders) -->
+                <div class="pt-4 border-t border-slate-100 dark:border-zinc-800 flex flex-wrap items-center gap-3">
                     
                     <!-- Workspace Slug -->
-                    <div class="px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-[#0b0f1a] border border-slate-200/80 dark:border-[#1a2338] flex items-center space-x-3">
+                    <div class="px-3.5 py-2.5 rounded-none bg-slate-50 dark:bg-[#0b0f1a] border border-slate-200 dark:border-zinc-800 flex items-center space-x-3">
                         <svg class="w-4 h-4 text-slate-400 dark:text-zinc-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/>
                         </svg>
@@ -300,7 +308,7 @@
                     </div>
 
                     <!-- Storage Provider -->
-                    <div class="px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-[#0b0f1a] border border-slate-200/80 dark:border-[#1a2338] flex items-center space-x-3">
+                    <div class="px-3.5 py-2.5 rounded-none bg-slate-50 dark:bg-[#0b0f1a] border border-slate-200 dark:border-zinc-800 flex items-center space-x-3">
                         <svg class="w-4 h-4 text-emerald-500 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4m0 5c0 2.21-3.582 4-8 4s-8-1.79-8-4"/>
                         </svg>
@@ -311,7 +319,7 @@
                     </div>
 
                     <!-- Security Mode -->
-                    <div class="px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-[#0b0f1a] border border-slate-200/80 dark:border-[#1a2338] flex items-center space-x-3">
+                    <div class="px-3.5 py-2.5 rounded-none bg-slate-50 dark:bg-[#0b0f1a] border border-slate-200 dark:border-zinc-800 flex items-center space-x-3">
                         <svg class="w-4 h-4 text-blue-500 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/>
                         </svg>
@@ -326,10 +334,97 @@
             </div>
         </div>
 
-        <!-- Smaller Right Column: Workspace Navigation (4 cols) -->
+        <!-- Smaller Right Column: GitHub Links & Workspace Navigation (4 cols) -->
         <div class="lg:col-span-4 space-y-6">
-            <div class="rounded-2xl p-5 bg-white dark:bg-[#0c101d] border border-slate-200/80 dark:border-[#1a2338] shadow-xs space-y-3">
-                <div class="border-b border-slate-100 dark:border-[#1a2337] pb-3">
+            
+            <!-- GitHub Repository Links Section (Square-corner system, verified endpoints) -->
+            <div class="rounded-none p-5 bg-white dark:bg-[#0c101d] border border-slate-200 dark:border-zinc-800 shadow-xs space-y-3">
+                <div class="border-b border-slate-100 dark:border-zinc-800 pb-3 flex items-center justify-between">
+                    <div class="flex items-center space-x-2">
+                        <svg class="w-4 h-4 text-slate-800 dark:text-zinc-200 shrink-0" fill="currentColor" viewBox="0 0 24 24">
+                            <path fill-rule="evenodd" clip-rule="evenodd" d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0112 6.844c.85.004 1.705.115 2.504.337 1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0022 12.017C22 6.484 17.522 2 12 2z"/>
+                        </svg>
+                        <h3 class="font-bold text-slate-800 dark:text-zinc-200 text-xs uppercase tracking-wider">
+                            GitHub Repository
+                        </h3>
+                    </div>
+                    {% if github_links.configured %}
+                        <span class="px-1.5 py-0.5 rounded-none text-[10px] font-mono font-semibold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30">
+                            Connected
+                        </span>
+                    {% else %}
+                        <span class="px-1.5 py-0.5 rounded-none text-[10px] font-semibold bg-slate-100 text-slate-500 dark:bg-zinc-800 dark:text-zinc-400 border border-slate-200 dark:border-zinc-700">
+                            Unconfigured
+                        </span>
+                    {% endif %}
+                </div>
+
+                {% if github_links.configured %}
+                    <!-- Connected repository actions -->
+                    <div class="space-y-2.5">
+                        <div class="text-xs font-mono font-medium text-slate-700 dark:text-zinc-300 truncate bg-slate-50 dark:bg-zinc-900 p-2 border border-slate-200 dark:border-zinc-800">
+                            {{ github_links.owner_repo }}
+                        </div>
+
+                        <!-- 4 Supported Destination Links -->
+                        <div class="grid grid-cols-2 gap-2 pt-1 text-xs">
+                            <!-- 1. Repository -->
+                            <a href="{{ github_links.repo_url }}" target="_blank" rel="noopener noreferrer" 
+                               class="flex items-center justify-between p-2 rounded-none border border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900/60 hover:bg-slate-50 dark:hover:bg-zinc-800 text-slate-700 dark:text-zinc-300 hover:text-blue-600 dark:hover:text-blue-400 transition font-medium">
+                                <span>Repository</span>
+                                <svg class="w-3 h-3 text-slate-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"/>
+                                </svg>
+                            </a>
+                            <!-- 2. Code -->
+                            <a href="{{ github_links.code_url }}" target="_blank" rel="noopener noreferrer" 
+                               class="flex items-center justify-between p-2 rounded-none border border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900/60 hover:bg-slate-50 dark:hover:bg-zinc-800 text-slate-700 dark:text-zinc-300 hover:text-blue-600 dark:hover:text-blue-400 transition font-medium">
+                                <span>Code</span>
+                                <svg class="w-3 h-3 text-slate-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 20l4-16m4 4l4 4-4 4M6 16l-4-4 4-4"/>
+                                </svg>
+                            </a>
+                            <!-- 3. Issues -->
+                            <a href="{{ github_links.issues_url }}" target="_blank" rel="noopener noreferrer" 
+                               class="flex items-center justify-between p-2 rounded-none border border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900/60 hover:bg-slate-50 dark:hover:bg-zinc-800 text-slate-700 dark:text-zinc-300 hover:text-blue-600 dark:hover:text-blue-400 transition font-medium">
+                                <span>Issues</span>
+                                <svg class="w-3 h-3 text-slate-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
+                                </svg>
+                            </a>
+                            <!-- 4. Contributions / Guide -->
+                            <a href="{{ github_links.contributions_url }}" target="_blank" rel="noopener noreferrer" 
+                               class="flex items-center justify-between p-2 rounded-none border border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900/60 hover:bg-slate-50 dark:hover:bg-zinc-800 text-slate-700 dark:text-zinc-300 hover:text-blue-600 dark:hover:text-blue-400 transition font-medium">
+                                <span>Contributions</span>
+                                <svg class="w-3 h-3 text-slate-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253"/>
+                                </svg>
+                            </a>
+                        </div>
+                    </div>
+                {% else %}
+                    <!-- Clean empty state -->
+                    <div class="space-y-3 py-1 text-xs">
+                        <p class="text-slate-500 dark:text-zinc-400 leading-relaxed">
+                            No GitHub repository URL is linked to this workspace. Configure repository links to provide 1-click access to code, issues, and contributions.
+                        </p>
+                        {% if can_edit %}
+                        <button type="button" 
+                                @click="editModalOpen = true"
+                                class="inline-flex items-center space-x-1.5 px-3 py-1.5 text-xs font-semibold rounded-none bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400 border border-blue-200 dark:border-blue-900/50 hover:bg-blue-100 dark:hover:bg-blue-900/60 transition">
+                            <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/>
+                            </svg>
+                            <span>Link Repository</span>
+                        </button>
+                        {% endif %}
+                    </div>
+                {% endif %}
+            </div>
+
+            <!-- Workspace Navigation Card (Square corners) -->
+            <div class="rounded-none p-5 bg-white dark:bg-[#0c101d] border border-slate-200 dark:border-zinc-800 shadow-xs space-y-3">
+                <div class="border-b border-slate-100 dark:border-zinc-800 pb-3">
                     <h3 class="font-bold text-slate-400 dark:text-zinc-400 text-xs uppercase tracking-wider">
                         Workspace Navigation
                     </h3>
@@ -338,7 +433,7 @@
                 <div class="space-y-1">
                     <!-- Workspace Dashboard -->
                     <a href="{% url 'workspaces:workspace_dashboard' slug=workspace.slug %}" 
-                       class="group flex items-center justify-between px-3 py-2 rounded-lg text-slate-700 dark:text-zinc-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#141b2e] transition text-xs font-medium">
+                       class="group flex items-center justify-between px-3 py-2 rounded-none text-slate-700 dark:text-zinc-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#141b2e] transition text-xs font-medium">
                         <div class="flex items-center space-x-2.5">
                             <svg class="w-4 h-4 text-slate-400 dark:text-zinc-400 group-hover:text-blue-500 transition-colors" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6"/>
@@ -352,7 +447,7 @@
 
                     <!-- Agile Sprint Planning -->
                     <a href="{% url 'tasks:sprint_planning' slug=workspace.slug %}" 
-                       class="group flex items-center justify-between px-3 py-2 rounded-lg text-slate-700 dark:text-zinc-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#141b2e] transition text-xs font-medium">
+                       class="group flex items-center justify-between px-3 py-2 rounded-none text-slate-700 dark:text-zinc-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#141b2e] transition text-xs font-medium">
                         <div class="flex items-center space-x-2.5">
                             <svg class="w-4 h-4 text-slate-400 dark:text-zinc-400 group-hover:text-blue-500 transition-colors" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/>
@@ -366,7 +461,7 @@
 
                     <!-- Task List -->
                     <a href="{% url 'tasks:task_list' slug=workspace.slug %}" 
-                       class="group flex items-center justify-between px-3 py-2 rounded-lg text-slate-700 dark:text-zinc-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#141b2e] transition text-xs font-medium">
+                       class="group flex items-center justify-between px-3 py-2 rounded-none text-slate-700 dark:text-zinc-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#141b2e] transition text-xs font-medium">
                         <div class="flex items-center space-x-2.5">
                             <svg class="w-4 h-4 text-slate-400 dark:text-zinc-400 group-hover:text-blue-500 transition-colors" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4"/>
@@ -380,7 +475,7 @@
 
                     <!-- Kanban Board -->
                     <a href="{% url 'tasks:task_board' slug=workspace.slug %}" 
-                       class="group flex items-center justify-between px-3 py-2 rounded-lg text-slate-700 dark:text-zinc-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#141b2e] transition text-xs font-medium">
+                       class="group flex items-center justify-between px-3 py-2 rounded-none text-slate-700 dark:text-zinc-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#141b2e] transition text-xs font-medium">
                         <div class="flex items-center space-x-2.5">
                             <svg class="w-4 h-4 text-slate-400 dark:text-zinc-400 group-hover:text-blue-500 transition-colors" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 17V7m0 10a2 2 0 01-2 2H5a2 2 0 01-2-2V7a2 2 0 012-2h2a2 2 0 012 2m0 10a2 2 0 002 2h2a2 2 0 002-2M9 7a2 2 0 012-2h2a2 2 0 012 2m0 10V7m0 10a2 2 0 002 2h2a2 2 0 002-2V7a2 2 0 00-2-2h-2a2 2 0 00-2 2"/>
@@ -394,7 +489,7 @@
 
                     <!-- Bug Tracking -->
                     <a href="{% url 'bugs:bug_list' slug=workspace.slug %}" 
-                       class="group flex items-center justify-between px-3 py-2 rounded-lg text-slate-700 dark:text-zinc-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#141b2e] transition text-xs font-medium">
+                       class="group flex items-center justify-between px-3 py-2 rounded-none text-slate-700 dark:text-zinc-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#141b2e] transition text-xs font-medium">
                         <div class="flex items-center space-x-2.5">
                             <svg class="w-4 h-4 text-slate-400 dark:text-zinc-400 group-hover:text-blue-500 transition-colors" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/>
@@ -408,7 +503,7 @@
 
                     <!-- Team Directory -->
                     <a href="{% url 'workspaces:team' slug=workspace.slug %}" 
-                       class="group flex items-center justify-between px-3 py-2 rounded-lg text-slate-700 dark:text-zinc-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#141b2e] transition text-xs font-medium">
+                       class="group flex items-center justify-between px-3 py-2 rounded-none text-slate-700 dark:text-zinc-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#141b2e] transition text-xs font-medium">
                         <div class="flex items-center space-x-2.5">
                             <svg class="w-4 h-4 text-slate-400 dark:text-zinc-400 group-hover:text-blue-500 transition-colors" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z"/>
@@ -422,7 +517,7 @@
 
                     <!-- Team Chat Hub -->
                     <a href="{% url 'workspaces:workspace_chat' slug=workspace.slug %}" 
-                       class="group flex items-center justify-between px-3 py-2 rounded-lg text-slate-700 dark:text-zinc-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#141b2e] transition text-xs font-medium">
+                       class="group flex items-center justify-between px-3 py-2 rounded-none text-slate-700 dark:text-zinc-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#141b2e] transition text-xs font-medium">
                         <div class="flex items-center space-x-2.5">
                             <svg class="w-4 h-4 text-slate-400 dark:text-zinc-400 group-hover:text-blue-500 transition-colors" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"/>
@@ -437,7 +532,7 @@
                     <!-- Workspace Settings -->
                     {% if membership.can_manage_workspace %}
                     <a href="{% url 'workspaces:settings' slug=workspace.slug %}" 
-                       class="group flex items-center justify-between px-3 py-2 rounded-lg text-slate-700 dark:text-zinc-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#141b2e] transition text-xs font-medium">
+                       class="group flex items-center justify-between px-3 py-2 rounded-none text-slate-700 dark:text-zinc-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#141b2e] transition text-xs font-medium">
                         <div class="flex items-center space-x-2.5">
                             <svg class="w-4 h-4 text-slate-400 dark:text-zinc-400 group-hover:text-blue-500 transition-colors" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/>
@@ -456,42 +551,40 @@
 
     </div>
 
-    <!-- SECTION D: Edit Project Details Modal (Admins & Managers) -->
+    <!-- SECTION D: Edit Project Details Modal with Central Rich-Text Editors -->
     {% if can_edit %}
     <div x-show="editModalOpen" 
          x-cloak 
-         class="fixed inset-0 z-50 overflow-y-auto" 
+         class="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 overflow-y-auto" 
          aria-labelledby="modal-title" 
          role="dialog" 
          aria-modal="true"
          @keydown.escape.window="editModalOpen = false">
-        <div class="flex items-end justify-center min-h-screen pt-4 px-4 pb-20 text-center sm:block sm:p-0">
-            <!-- Modal Backdrop -->
-            <div x-show="editModalOpen" 
-                 x-transition:enter="ease-out duration-200" 
-                 x-transition:enter-start="opacity-0" 
-                 x-transition:enter-end="opacity-100" 
-                 x-transition:leave="ease-in duration-150" 
-                 x-transition:leave-start="opacity-100" 
-                 x-transition:leave-end="opacity-0" 
-                 class="fixed inset-0 bg-black/75 backdrop-blur-xs transition-opacity" 
-                 @click="editModalOpen = false"></div>
+        
+        <!-- Modal Backdrop -->
+        <div x-show="editModalOpen" 
+             x-transition:enter="ease-out duration-200" 
+             x-transition:enter-start="opacity-0" 
+             x-transition:enter-end="opacity-100" 
+             x-transition:leave="ease-in duration-150" 
+             x-transition:leave-start="opacity-100" 
+             x-transition:leave-end="opacity-0" 
+             class="fixed inset-0 bg-black/75 backdrop-blur-xs transition-opacity" 
+             @click="editModalOpen = false"></div>
 
-            <span class="hidden sm:inline-block sm:align-middle sm:h-screen">&#8203;</span>
-
-            <!-- Modal Dialog -->
-            <div x-show="editModalOpen" 
-                 x-transition:enter="ease-out duration-200" 
-                 x-transition:enter-start="opacity-0 translate-y-4 sm:translate-y-0 sm:scale-95" 
-                 x-transition:enter-end="opacity-100 translate-y-0 sm:scale-100" 
-                 x-transition:leave="ease-in duration-150" 
-                 x-transition:leave-start="opacity-100 translate-y-0 sm:scale-100" 
-                 x-transition:leave-end="opacity-0 translate-y-4 sm:translate-y-0 sm:scale-95" 
-                 class="inline-block align-bottom bg-white dark:bg-[#0c101d] rounded-2xl text-left overflow-hidden shadow-2xl transform transition-all sm:my-8 sm:align-middle sm:max-w-2xl sm:w-full border border-slate-200 dark:border-[#1a2338]">
-                
-                <form method="POST" action="{% url 'workspaces:project_details' slug=workspace.slug %}">
+        <!-- Modal Dialog (Centered Desktop & Mobile Responsive, Square corners, 1px border) -->
+        <div x-show="editModalOpen" 
+             x-transition:enter="ease-out duration-200" 
+             x-transition:enter-start="opacity-0 scale-95" 
+             x-transition:enter-end="opacity-100 scale-100" 
+             x-transition:leave="ease-in duration-150" 
+             x-transition:leave-start="opacity-100 scale-100" 
+             x-transition:leave-end="opacity-0 scale-95" 
+             class="relative w-full max-w-5xl my-auto bg-white dark:bg-[#0c101d] rounded-none text-left shadow-2xl border border-slate-200 dark:border-zinc-800 transition-all z-10 flex flex-col h-[88vh] max-h-[88vh] overflow-hidden">
+            
+            <form method="POST" action="{% url 'workspaces:project_details' slug=workspace.slug %}" class="flex flex-col h-full min-h-0 flex-1 overflow-hidden">
                     {% csrf_token %}
-                    <div class="px-6 py-5 border-b border-slate-100 dark:border-[#1a2337] flex items-center justify-between">
+                    <div class="px-6 py-5 border-b border-slate-100 dark:border-zinc-800 flex items-center justify-between">
                         <div>
                             <h3 class="text-base font-bold text-slate-900 dark:text-white" id="modal-title">
                                 Edit Project Details
@@ -500,73 +593,210 @@
                                 Update workspace scope, architecture overview, and technology stack.
                             </p>
                         </div>
-                        <button type="button" 
-                                @click="editModalOpen = false" 
-                                class="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-zinc-200 hover:bg-slate-100 dark:hover:bg-[#141b2e] transition">
+                        <div class="flex items-center space-x-3">
+                            <a href="{% url 'workspaces:settings' slug=workspace.slug %}" class="hidden sm:inline-flex items-center text-xs text-blue-600 dark:text-blue-400 hover:underline">
+                                <span>Full Settings</span>
+                                <svg class="w-3.5 h-3.5 ml-1" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"/>
+                                </svg>
+                            </a>
+                            <button type="button" 
+                                    @click="editModalOpen = false" 
+                                    class="p-1.5 rounded-none text-slate-400 hover:text-slate-600 dark:hover:text-zinc-200 hover:bg-slate-100 dark:hover:bg-[#141b2e] transition">
                             <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
                             </svg>
                         </button>
+                        </div>
                     </div>
 
-                    <div class="p-6 space-y-4 max-h-[75vh] overflow-y-auto">
-                        <!-- Project Name -->
-                        <div class="space-y-1.5">
-                            <label class="block text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400">
-                                Project / Workspace Name <span class="text-rose-500">*</span>
-                            </label>
-                            <input type="text" 
-                                   name="name" 
-                                   required 
-                                   value="{{ workspace.name }}" 
-                                   class="w-full px-3.5 py-2 text-xs bg-slate-50 dark:bg-[#0a0e19] border border-slate-200 dark:border-[#1e2942] rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-hidden text-slate-900 dark:text-zinc-100 placeholder-slate-400 dark:placeholder-zinc-500">
+                    <div class="p-6 space-y-5 overflow-y-auto flex-1 min-h-0 bg-white dark:bg-[#0c101d]">
+                        <!-- SECTION 1: Workspace Metadata (Desktop 2-Column Grid) -->
+                        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                            <!-- Left: Project Name & Tagline -->
+                            <div class="space-y-3">
+                                <!-- Project Name -->
+                                <div class="space-y-1">
+                                    <label class="block text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400">
+                                        Project / Workspace Name <span class="text-rose-500">*</span>
+                                    </label>
+                                    <input type="text" 
+                                           name="name" 
+                                           required 
+                                           value="{{ workspace.name }}" 
+                                           class="w-full px-3.5 py-2 text-xs bg-slate-50 dark:bg-[#0a0e19] border border-slate-200 dark:border-zinc-800 rounded-none focus:ring-1 focus:ring-blue-500 focus:outline-hidden text-slate-900 dark:text-zinc-100 placeholder-slate-400 dark:placeholder-zinc-500">
+                                </div>
+
+                                <!-- Tagline / Short Description -->
+                                <div class="space-y-1">
+                                    <label class="block text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400">
+                                        Tagline / Short Description
+                                    </label>
+                                    <input type="text" 
+                                           name="description" 
+                                           value="{{ workspace.description }}" 
+                                           placeholder="Primary workspace for agile team development" 
+                                           class="w-full px-3.5 py-2 text-xs bg-slate-50 dark:bg-[#0a0e19] border border-slate-200 dark:border-zinc-800 rounded-none focus:ring-1 focus:ring-blue-500 focus:outline-hidden text-slate-900 dark:text-zinc-100 placeholder-slate-400 dark:placeholder-zinc-500">
+                                </div>
+                            </div>
+
+                            <!-- Right: Tech Stack Badges -->
+                            <div class="space-y-3">
+                                <div class="space-y-1">
+                                    <label class="block text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400">
+                                        Tech Stack Badges (Comma-separated)
+                                    </label>
+                                    <textarea name="tech_stack" 
+                                              rows="3" 
+                                              placeholder="Python 3.12, Django 5.x, PostgreSQL, Supabase Storage, Tailwind CSS, Alpine.js, WebRTC" 
+                                              class="w-full px-3.5 py-2 text-xs bg-slate-50 dark:bg-[#0a0e19] border border-slate-200 dark:border-zinc-800 rounded-none focus:ring-1 focus:ring-blue-500 focus:outline-hidden text-slate-900 dark:text-zinc-100 placeholder-slate-400 dark:placeholder-zinc-500 resize-none">{{ workspace.tech_stack }}</textarea>
+                                    <p class="text-[10px] text-slate-400 dark:text-zinc-500">Separated by commas to generate individual tech badges.</p>
+                                </div>
+                            </div>
                         </div>
 
-                        <!-- Tagline / Short Description -->
+                        <!-- 1. Rich-Text Editor: Project Scope -->
                         <div class="space-y-1.5">
-                            <label class="block text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400">
-                                Tagline / Short Description
-                            </label>
-                            <input type="text" 
-                                   name="description" 
-                                   value="{{ workspace.description }}" 
-                                   placeholder="Primary workspace for agile team development"
-                                   class="w-full px-3.5 py-2 text-xs bg-slate-50 dark:bg-[#0a0e19] border border-slate-200 dark:border-[#1e2942] rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-hidden text-slate-900 dark:text-zinc-100 placeholder-slate-400 dark:placeholder-zinc-500">
+                            <div class="flex items-center justify-between pb-1">
+                                <label class="block text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400">
+                                    Project Scope (Rich-Text &amp; Markdown)
+                                </label>
+                                <!-- Mode Switcher Tabs -->
+                                <div class="inline-flex items-center p-0.5 rounded-none bg-slate-100 dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 text-xs">
+                                    <button type="button" 
+                                            @click="scopeMode = 'write'" 
+                                            :class="scopeMode === 'write' ? 'bg-white dark:bg-zinc-700 text-slate-900 dark:text-zinc-100 font-bold shadow-xs' : 'text-slate-500 dark:text-zinc-400 hover:text-slate-700 dark:hover:text-zinc-200'"
+                                            class="px-2.5 py-1 rounded-none transition text-[11px] flex items-center space-x-1">
+                                        <span>Write</span>
+                                    </button>
+                                    <button type="button" 
+                                            @click="scopeMode = 'preview'; renderPreview('scope');" 
+                                            :class="scopeMode === 'preview' ? 'bg-white dark:bg-zinc-700 text-slate-900 dark:text-zinc-100 font-bold shadow-xs' : 'text-slate-500 dark:text-zinc-400 hover:text-slate-700 dark:hover:text-zinc-200'"
+                                            class="px-2.5 py-1 rounded-none transition text-[11px] flex items-center space-x-1">
+                                        <span>Preview</span>
+                                    </button>
+                                </div>
+                            </div>
+
+                            <!-- Scope Editor Container -->
+                            <div class="rounded-none border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#0c1322] focus-within:ring-1 focus-within:ring-blue-500 transition overflow-hidden">
+                                <!-- Formatting Toolbar -->
+                                <div x-show="scopeMode === 'write'" class="flex items-center flex-wrap gap-0.5 px-2 py-1.5 bg-slate-50 dark:bg-zinc-900 border-b border-slate-200 dark:border-zinc-800 text-slate-600 dark:text-zinc-400 select-none">
+                                    <button type="button" @click="insertHeading('scope', 1)" title="Heading 1" class="p-1 px-1.5 text-xs font-black rounded-none hover:bg-slate-200 dark:hover:bg-zinc-800 hover:text-slate-900 dark:hover:text-zinc-100 transition">H1</button>
+                                    <button type="button" @click="insertHeading('scope', 2)" title="Heading 2" class="p-1 px-1.5 text-xs font-bold rounded-none hover:bg-slate-200 dark:hover:bg-zinc-800 hover:text-slate-900 dark:hover:text-zinc-100 transition">H2</button>
+                                    <button type="button" @click="insertHeading('scope', 3)" title="Heading 3" class="p-1 px-1.5 text-xs font-semibold rounded-none hover:bg-slate-200 dark:hover:bg-zinc-800 hover:text-slate-900 dark:hover:text-zinc-100 transition">H3</button>
+                                    <div class="h-3.5 w-[1px] bg-slate-200 dark:bg-zinc-700 mx-1"></div>
+                                    <button type="button" @click="applyFormat('scope', '**', '**', 'bold text')" title="Bold" class="p-1 px-2 text-xs font-bold rounded-none hover:bg-slate-200 dark:hover:bg-zinc-800 hover:text-slate-900 dark:hover:text-zinc-100 transition">B</button>
+                                    <button type="button" @click="applyFormat('scope', '*', '*', 'italic text')" title="Italic" class="p-1 px-2 text-xs italic font-serif rounded-none hover:bg-slate-200 dark:hover:bg-zinc-800 hover:text-slate-900 dark:hover:text-zinc-100 transition">I</button>
+                                    <div class="h-3.5 w-[1px] bg-slate-200 dark:bg-zinc-700 mx-1"></div>
+                                    <!-- Text Alignment -->
+                                    <button type="button" @click="applyAlignment('scope', 'left')" title="Align Left" class="p-1 px-1.5 text-xs rounded-none hover:bg-slate-200 dark:hover:bg-zinc-800 hover:text-slate-900 dark:hover:text-zinc-100 transition">Left</button>
+                                    <button type="button" @click="applyAlignment('scope', 'center')" title="Center Alignment" class="p-1 px-1.5 text-xs font-bold rounded-none hover:bg-slate-200 dark:hover:bg-zinc-800 hover:text-slate-900 dark:hover:text-zinc-100 transition">Center</button>
+                                    <button type="button" @click="applyAlignment('scope', 'right')" title="Align Right" class="p-1 px-1.5 text-xs rounded-none hover:bg-slate-200 dark:hover:bg-zinc-800 hover:text-slate-900 dark:hover:text-zinc-100 transition">Right</button>
+                                    <div class="h-3.5 w-[1px] bg-slate-200 dark:bg-zinc-700 mx-1"></div>
+                                    <button type="button" @click="applyFormat('scope', '\n- ', '', 'List item')" title="Bullet List" class="p-1 px-1.5 text-xs rounded-none hover:bg-slate-200 dark:hover:bg-zinc-800 hover:text-slate-900 dark:hover:text-zinc-100 transition">• List</button>
+                                    <button type="button" @click="applyFormat('scope', '\n1. ', '', 'Step item')" title="Numbered List" class="p-1 px-1.5 text-xs rounded-none hover:bg-slate-200 dark:hover:bg-zinc-800 hover:text-slate-900 dark:hover:text-zinc-100 transition">1. List</button>
+                                    <button type="button" @click="applyFormat('scope', '[', '](https://)', 'link title')" title="Link" class="p-1 px-1.5 text-xs rounded-none hover:bg-slate-200 dark:hover:bg-zinc-800 hover:text-slate-900 dark:hover:text-zinc-100 transition">🔗 Link</button>
+                                    <div class="h-3.5 w-[1px] bg-slate-200 dark:bg-zinc-700 mx-1"></div>
+                                    <button type="button" @click="clearFormatting('scope')" title="Clear Formatting" class="p-1 px-1.5 text-xs rounded-none hover:bg-slate-200 dark:hover:bg-zinc-800 hover:text-slate-900 dark:hover:text-zinc-100 transition">Clear</button>
+                                    <button type="button" @click="undoAction('scope')" :disabled="scopeUndoStack.length === 0" title="Undo" class="p-1 px-1.5 text-xs rounded-none hover:bg-slate-200 dark:hover:bg-zinc-800 hover:text-slate-900 dark:hover:text-zinc-100 transition disabled:opacity-30">↶ Undo</button>
+                                    <button type="button" @click="redoAction('scope')" :disabled="scopeRedoStack.length === 0" title="Redo" class="p-1 px-1.5 text-xs rounded-none hover:bg-slate-200 dark:hover:bg-zinc-800 hover:text-slate-900 dark:hover:text-zinc-100 transition disabled:opacity-30">↷ Redo</button>
+                                </div>
+
+                                <!-- Textarea for Write Mode -->
+                                <div x-show="scopeMode === 'write'">
+                                    <textarea x-ref="scopeTextarea"
+                                              x-model="scopeContent"
+                                              name="project_scope" 
+                                              rows="4" 
+                                              placeholder="Describe project objectives, scope boundaries, deliverables, and roadmap targets..." 
+                                              class="w-full p-3 text-xs sm:text-sm bg-transparent border-0 text-slate-900 dark:text-zinc-100 placeholder-slate-400 dark:placeholder-zinc-500 focus:outline-none focus:ring-0 resize-y leading-relaxed font-sans">{{ workspace.project_scope }}</textarea>
+                                </div>
+
+                                <!-- Sanitized Live Preview Mode -->
+                                <div x-show="scopeMode === 'preview'" style="display: none;" class="p-4 min-h-[110px] bg-transparent">
+                                    <div x-show="scopeLoading" class="flex items-center space-x-2 text-xs text-slate-400 dark:text-zinc-500 py-4 justify-center">
+                                        <svg class="animate-spin w-4 h-4 text-blue-500" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"></path></svg>
+                                        <span>Rendering preview...</span>
+                                    </div>
+                                    <div x-show="!scopeLoading" 
+                                         x-html="scopePreview" 
+                                         class="prose dark:prose-invert max-w-none text-xs sm:text-sm text-slate-800 dark:text-zinc-200 leading-relaxed font-sans overflow-x-auto">
+                                    </div>
+                                </div>
+                            </div>
                         </div>
 
-                        <!-- Tech Stack Tags -->
+                        <!-- 2. Rich-Text Editor: Architecture & Engineering Notes -->
                         <div class="space-y-1.5">
-                            <label class="block text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400">
-                                Tech Stack Badges (Comma-separated)
-                            </label>
-                            <input type="text" 
-                                   name="tech_stack" 
-                                   value="{{ workspace.tech_stack }}" 
-                                   placeholder="Python 3.12, Django 5.x, PostgreSQL, Supabase Storage, Tailwind CSS, Alpine.js, WebRTC"
-                                   class="w-full px-3.5 py-2 text-xs bg-slate-50 dark:bg-[#0a0e19] border border-slate-200 dark:border-[#1e2942] rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-hidden text-slate-900 dark:text-zinc-100 placeholder-slate-400 dark:placeholder-zinc-500">
-                            <p class="text-[11px] text-slate-400 dark:text-zinc-500">Separated by commas to generate individual tech badges.</p>
-                        </div>
+                            <div class="flex items-center justify-between pb-1">
+                                <label class="block text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400">
+                                    Architecture &amp; Engineering Notes (Rich-Text &amp; Markdown)
+                                </label>
+                                <!-- Mode Switcher Tabs -->
+                                <div class="inline-flex items-center p-0.5 rounded-none bg-slate-100 dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 text-xs">
+                                    <button type="button" 
+                                            @click="archMode = 'write'" 
+                                            :class="archMode === 'write' ? 'bg-white dark:bg-zinc-700 text-slate-900 dark:text-zinc-100 font-bold shadow-xs' : 'text-slate-500 dark:text-zinc-400 hover:text-slate-700 dark:hover:text-zinc-200'"
+                                            class="px-2.5 py-1 rounded-none transition text-[11px] flex items-center space-x-1">
+                                        <span>Write</span>
+                                    </button>
+                                    <button type="button" 
+                                            @click="archMode = 'preview'; renderPreview('arch');" 
+                                            :class="archMode === 'preview' ? 'bg-white dark:bg-zinc-700 text-slate-900 dark:text-zinc-100 font-bold shadow-xs' : 'text-slate-500 dark:text-zinc-400 hover:text-slate-700 dark:hover:text-zinc-200'"
+                                            class="px-2.5 py-1 rounded-none transition text-[11px] flex items-center space-x-1">
+                                        <span>Preview</span>
+                                    </button>
+                                </div>
+                            </div>
 
-                        <!-- Project Scope -->
-                        <div class="space-y-1.5">
-                            <label class="block text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400">
-                                Project Scope
-                            </label>
-                            <textarea name="project_scope" 
-                                      rows="3" 
-                                      placeholder="Describe the overall scope, deliverables, and targets for this initiative..." 
-                                      class="w-full px-3.5 py-2 text-xs bg-slate-50 dark:bg-[#0a0e19] border border-slate-200 dark:border-[#1e2942] rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-hidden text-slate-900 dark:text-zinc-100 placeholder-slate-400 dark:placeholder-zinc-500">{{ workspace.project_scope }}</textarea>
-                        </div>
+                            <!-- Architecture Editor Container -->
+                            <div class="rounded-none border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#0c1322] focus-within:ring-1 focus-within:ring-blue-500 transition overflow-hidden">
+                                <!-- Formatting Toolbar -->
+                                <div x-show="archMode === 'write'" class="flex items-center flex-wrap gap-0.5 px-2 py-1.5 bg-slate-50 dark:bg-zinc-900 border-b border-slate-200 dark:border-zinc-800 text-slate-600 dark:text-zinc-400 select-none">
+                                    <button type="button" @click="insertHeading('arch', 1)" title="Heading 1" class="p-1 px-1.5 text-xs font-black rounded-none hover:bg-slate-200 dark:hover:bg-zinc-800 hover:text-slate-900 dark:hover:text-zinc-100 transition">H1</button>
+                                    <button type="button" @click="insertHeading('arch', 2)" title="Heading 2" class="p-1 px-1.5 text-xs font-bold rounded-none hover:bg-slate-200 dark:hover:bg-zinc-800 hover:text-slate-900 dark:hover:text-zinc-100 transition">H2</button>
+                                    <button type="button" @click="insertHeading('arch', 3)" title="Heading 3" class="p-1 px-1.5 text-xs font-semibold rounded-none hover:bg-slate-200 dark:hover:bg-zinc-800 hover:text-slate-900 dark:hover:text-zinc-100 transition">H3</button>
+                                    <div class="h-3.5 w-[1px] bg-slate-200 dark:bg-zinc-700 mx-1"></div>
+                                    <button type="button" @click="applyFormat('arch', '**', '**', 'bold text')" title="Bold" class="p-1 px-2 text-xs font-bold rounded-none hover:bg-slate-200 dark:hover:bg-zinc-800 hover:text-slate-900 dark:hover:text-zinc-100 transition">B</button>
+                                    <button type="button" @click="applyFormat('arch', '*', '*', 'italic text')" title="Italic" class="p-1 px-2 text-xs italic font-serif rounded-none hover:bg-slate-200 dark:hover:bg-zinc-800 hover:text-slate-900 dark:hover:text-zinc-100 transition">I</button>
+                                    <div class="h-3.5 w-[1px] bg-slate-200 dark:bg-zinc-700 mx-1"></div>
+                                    <!-- Text Alignment -->
+                                    <button type="button" @click="applyAlignment('arch', 'left')" title="Align Left" class="p-1 px-1.5 text-xs rounded-none hover:bg-slate-200 dark:hover:bg-zinc-800 hover:text-slate-900 dark:hover:text-zinc-100 transition">Left</button>
+                                    <button type="button" @click="applyAlignment('arch', 'center')" title="Center Alignment" class="p-1 px-1.5 text-xs font-bold rounded-none hover:bg-slate-200 dark:hover:bg-zinc-800 hover:text-slate-900 dark:hover:text-zinc-100 transition">Center</button>
+                                    <button type="button" @click="applyAlignment('arch', 'right')" title="Align Right" class="p-1 px-1.5 text-xs rounded-none hover:bg-slate-200 dark:hover:bg-zinc-800 hover:text-slate-900 dark:hover:text-zinc-100 transition">Right</button>
+                                    <div class="h-3.5 w-[1px] bg-slate-200 dark:bg-zinc-700 mx-1"></div>
+                                    <button type="button" @click="applyFormat('arch', '\n- ', '', 'List item')" title="Bullet List" class="p-1 px-1.5 text-xs rounded-none hover:bg-slate-200 dark:hover:bg-zinc-800 hover:text-slate-900 dark:hover:text-zinc-100 transition">• List</button>
+                                    <button type="button" @click="applyFormat('arch', '\n1. ', '', 'Step item')" title="Numbered List" class="p-1 px-1.5 text-xs rounded-none hover:bg-slate-200 dark:hover:bg-zinc-800 hover:text-slate-900 dark:hover:text-zinc-100 transition">1. List</button>
+                                    <button type="button" @click="applyFormat('arch', '[', '](https://)', 'link title')" title="Link" class="p-1 px-1.5 text-xs rounded-none hover:bg-slate-200 dark:hover:bg-zinc-800 hover:text-slate-900 dark:hover:text-zinc-100 transition">🔗 Link</button>
+                                    <div class="h-3.5 w-[1px] bg-slate-200 dark:bg-zinc-700 mx-1"></div>
+                                    <button type="button" @click="clearFormatting('arch')" title="Clear Formatting" class="p-1 px-1.5 text-xs rounded-none hover:bg-slate-200 dark:hover:bg-zinc-800 hover:text-slate-900 dark:hover:text-zinc-100 transition">Clear</button>
+                                    <button type="button" @click="undoAction('arch')" :disabled="archUndoStack.length === 0" title="Undo" class="p-1 px-1.5 text-xs rounded-none hover:bg-slate-200 dark:hover:bg-zinc-800 hover:text-slate-900 dark:hover:text-zinc-100 transition disabled:opacity-30">↶ Undo</button>
+                                    <button type="button" @click="redoAction('arch')" :disabled="archRedoStack.length === 0" title="Redo" class="p-1 px-1.5 text-xs rounded-none hover:bg-slate-200 dark:hover:bg-zinc-800 hover:text-slate-900 dark:hover:text-zinc-100 transition disabled:opacity-30">↷ Redo</button>
+                                </div>
 
-                        <!-- Architecture Notes -->
-                        <div class="space-y-1.5">
-                            <label class="block text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400">
-                                Architecture &amp; Engineering Notes
-                            </label>
-                            <textarea name="architecture_notes" 
-                                      rows="3" 
-                                      placeholder="Data isolation, role security, deployment target, infrastructure boundaries..." 
-                                      class="w-full px-3.5 py-2 text-xs bg-slate-50 dark:bg-[#0a0e19] border border-slate-200 dark:border-[#1e2942] rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-hidden text-slate-900 dark:text-zinc-100 placeholder-slate-400 dark:placeholder-zinc-500">{{ workspace.architecture_notes }}</textarea>
+                                <!-- Textarea for Write Mode -->
+                                <div x-show="archMode === 'write'">
+                                    <textarea x-ref="archTextarea"
+                                              x-model="archContent"
+                                              name="architecture_notes" 
+                                              rows="4" 
+                                              placeholder="Data isolation, role security, deployment target, infrastructure boundaries..." 
+                                              class="w-full p-3 text-xs sm:text-sm bg-transparent border-0 text-slate-900 dark:text-zinc-100 placeholder-slate-400 dark:placeholder-zinc-500 focus:outline-none focus:ring-0 resize-y leading-relaxed font-sans">{{ workspace.architecture_notes }}</textarea>
+                                </div>
+
+                                <!-- Sanitized Live Preview Mode -->
+                                <div x-show="archMode === 'preview'" style="display: none;" class="p-4 min-h-[110px] bg-transparent">
+                                    <div x-show="archLoading" class="flex items-center space-x-2 text-xs text-slate-400 dark:text-zinc-500 py-4 justify-center">
+                                        <svg class="animate-spin w-4 h-4 text-blue-500" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"></path></svg>
+                                        <span>Rendering preview...</span>
+                                    </div>
+                                    <div x-show="!archLoading" 
+                                         x-html="archPreview" 
+                                         class="prose dark:prose-invert max-w-none text-xs sm:text-sm text-slate-800 dark:text-zinc-200 leading-relaxed font-sans overflow-x-auto">
+                                    </div>
+                                </div>
+                            </div>
                         </div>
 
                         <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
@@ -578,8 +808,8 @@
                                 <input type="text" 
                                        name="storage_provider" 
                                        value="{{ workspace.storage_provider }}" 
-                                       placeholder="Supabase Storage"
-                                       class="w-full px-3.5 py-2 text-xs bg-slate-50 dark:bg-[#0a0e19] border border-slate-200 dark:border-[#1e2942] rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-hidden text-slate-900 dark:text-zinc-100 placeholder-slate-400 dark:placeholder-zinc-500">
+                                       placeholder="Supabase Storage" 
+                                       class="w-full px-3.5 py-2 text-xs bg-slate-50 dark:bg-[#0a0e19] border border-slate-200 dark:border-zinc-800 rounded-none focus:ring-1 focus:ring-blue-500 focus:outline-hidden text-slate-900 dark:text-zinc-100 placeholder-slate-400 dark:placeholder-zinc-500">
                             </div>
 
                             <!-- Security Mode -->
@@ -590,28 +820,273 @@
                                 <input type="text" 
                                        name="security_mode" 
                                        value="{{ workspace.security_mode }}" 
-                                       placeholder="Strict RBAC"
-                                       class="w-full px-3.5 py-2 text-xs bg-slate-50 dark:bg-[#0a0e19] border border-slate-200 dark:border-[#1e2942] rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-hidden text-slate-900 dark:text-zinc-100 placeholder-slate-400 dark:placeholder-zinc-500">
+                                       placeholder="Strict RBAC" 
+                                       class="w-full px-3.5 py-2 text-xs bg-slate-50 dark:bg-[#0a0e19] border border-slate-200 dark:border-zinc-800 rounded-none focus:ring-1 focus:ring-blue-500 focus:outline-hidden text-slate-900 dark:text-zinc-100 placeholder-slate-400 dark:placeholder-zinc-500">
+                            </div>
+                        </div>
+
+                        <!-- GitHub Repository Configuration -->
+                        <div class="space-y-3 pt-3 border-t border-slate-100 dark:border-zinc-800">
+                            <div class="flex items-center space-x-2">
+                                <svg class="w-4 h-4 text-slate-800 dark:text-zinc-200" viewBox="0 0 24 24" fill="currentColor">
+                                    <path fill-rule="evenodd" clip-rule="evenodd" d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0112 6.844c.85.004 1.705.115 2.504.337 1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0022 12.017C22 6.484 17.522 2 12 2z"/>
+                                </svg>
+                                <label class="block text-xs font-bold uppercase tracking-wider text-slate-800 dark:text-zinc-200">
+                                    GitHub Repository Integration
+                                </label>
+                            </div>
+
+                            <!-- Primary Repo URL -->
+                            <div class="space-y-1">
+                                <label class="block text-[11px] font-semibold text-slate-500 dark:text-zinc-400">
+                                    Primary Repository URL
+                                </label>
+                                <input type="url" 
+                                       name="github_repo_url" 
+                                       value="{{ workspace.github_repo_url }}" 
+                                       placeholder="https://github.com/organization/repository" 
+                                       class="w-full px-3.5 py-2 text-xs bg-slate-50 dark:bg-[#0a0e19] border border-slate-200 dark:border-zinc-800 rounded-none focus:ring-1 focus:ring-blue-500 focus:outline-hidden text-slate-900 dark:text-zinc-100 placeholder-slate-400 dark:placeholder-zinc-500">
+                                <p class="text-[10px] text-slate-400 dark:text-zinc-500">Sub-destinations automatically default to this repository if left empty.</p>
+                            </div>
+
+                            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                                <div class="space-y-1">
+                                    <label class="block text-[11px] font-semibold text-slate-500 dark:text-zinc-400">
+                                        Code URL (Optional)
+                                    </label>
+                                    <input type="url" 
+                                           name="github_code_url" 
+                                           value="{{ workspace.github_code_url }}" 
+                                           placeholder="Defaults to repo" 
+                                           class="w-full px-3 py-1.5 text-xs bg-slate-50 dark:bg-[#0a0e19] border border-slate-200 dark:border-zinc-800 rounded-none focus:ring-1 focus:ring-blue-500 focus:outline-hidden text-slate-900 dark:text-zinc-100 placeholder-slate-400 dark:placeholder-zinc-500">
+                                </div>
+                                <div class="space-y-1">
+                                    <label class="block text-[11px] font-semibold text-slate-500 dark:text-zinc-400">
+                                        Issues URL (Optional)
+                                    </label>
+                                    <input type="url" 
+                                           name="github_issues_url" 
+                                           value="{{ workspace.github_issues_url }}" 
+                                           placeholder="Defaults to repo/issues" 
+                                           class="w-full px-3 py-1.5 text-xs bg-slate-50 dark:bg-[#0a0e19] border border-slate-200 dark:border-zinc-800 rounded-none focus:ring-1 focus:ring-blue-500 focus:outline-hidden text-slate-900 dark:text-zinc-100 placeholder-slate-400 dark:placeholder-zinc-500">
+                                </div>
+                                <div class="space-y-1">
+                                    <label class="block text-[11px] font-semibold text-slate-500 dark:text-zinc-400">
+                                        Contributions URL (Optional)
+                                    </label>
+                                    <input type="url" 
+                                           name="github_contributions_url" 
+                                           value="{{ workspace.github_contributions_url }}" 
+                                           placeholder="Defaults to CONTRIBUTING.md" 
+                                           class="w-full px-3 py-1.5 text-xs bg-slate-50 dark:bg-[#0a0e19] border border-slate-200 dark:border-zinc-800 rounded-none focus:ring-1 focus:ring-blue-500 focus:outline-hidden text-slate-900 dark:text-zinc-100 placeholder-slate-400 dark:placeholder-zinc-500">
+                                </div>
                             </div>
                         </div>
                     </div>
 
-                    <div class="px-6 py-4 bg-slate-50/70 dark:bg-[#090d16] border-t border-slate-100 dark:border-[#1a2337] flex items-center justify-end space-x-2.5">
+                    <div class="px-6 py-3.5 bg-slate-50 dark:bg-[#0c101d] border-t border-slate-200 dark:border-zinc-800 flex items-center justify-end space-x-2.5 shrink-0 z-10 shadow-xs">
                         <button type="button" 
                                 @click="editModalOpen = false" 
-                                class="px-4 py-2 text-xs font-semibold text-slate-600 dark:text-zinc-300 hover:bg-slate-200 dark:hover:bg-[#141b2e] rounded-xl transition">
+                                class="px-4 py-2 text-xs font-semibold text-slate-600 dark:text-zinc-300 hover:bg-slate-200 dark:hover:bg-[#141b2e] rounded-none transition">
                             Cancel
                         </button>
                         <button type="submit" 
-                                class="px-5 py-2 text-xs font-bold rounded-xl bg-blue-600 hover:bg-blue-500 text-white shadow-lg shadow-blue-600/25 active:scale-95 transition-all">
+                                class="px-5 py-2 text-xs font-bold rounded-none bg-blue-600 hover:bg-blue-500 text-white shadow-sm active:scale-95 transition-all">
                             Save Changes
                         </button>
                     </div>
                 </form>
-            </div>
         </div>
     </div>
     {% endif %}
 
 </div>
+{% endblock %}
+
+
+{% block extra_js %}
+<script>
+function projectDetailsPage() {
+    return {
+        editModalOpen: {{ auto_open_edit|default:'false'|yesno:'true,false' }}, 
+        copiedSlug: false, 
+        copiedHeaderSlug: false,
+
+        // Scope Editor State
+        scopeMode: 'write',
+        scopeContent: '{{ workspace.project_scope|default:''|escapejs }}',
+        scopePreview: '',
+        scopeLoading: false,
+        scopeUndoStack: [],
+        scopeRedoStack: [],
+
+        // Architecture Editor State
+        archMode: 'write',
+        archContent: '{{ workspace.architecture_notes|default:''|escapejs }}',
+        archPreview: '',
+        archLoading: false,
+        archUndoStack: [],
+        archRedoStack: [],
+
+        applyFormat(field, prefix, suffix, placeholder) {
+            const textarea = field === 'scope' ? this.$refs.scopeTextarea : this.$refs.archTextarea;
+            if (!textarea) return;
+            textarea.focus();
+            
+            // Save undo state
+            if (field === 'scope') {
+                this.scopeUndoStack.push(this.scopeContent);
+                this.scopeRedoStack = [];
+            } else {
+                this.archUndoStack.push(this.archContent);
+                this.archRedoStack = [];
+            }
+
+            const start = textarea.selectionStart || 0;
+            const end = textarea.selectionEnd || 0;
+            const val = textarea.value || '';
+            const selected = val.substring(start, end);
+            const insertText = selected || (placeholder || '');
+            const replacement = prefix + insertText + suffix;
+            textarea.value = val.substring(0, start) + replacement + val.substring(end);
+            
+            if (field === 'scope') {
+                this.scopeContent = textarea.value;
+            } else {
+                this.archContent = textarea.value;
+            }
+
+            if (!selected && placeholder) {
+                textarea.setSelectionRange(start + prefix.length, start + prefix.length + placeholder.length);
+            } else {
+                textarea.setSelectionRange(start + replacement.length, start + replacement.length);
+            }
+            textarea.dispatchEvent(new Event('input', { bubbles: true }));
+        },
+
+        insertHeading(field, level) {
+            const prefix = '\n' + '#'.repeat(level) + ' ';
+            this.applyFormat(field, prefix, '', 'Heading ' + level);
+        },
+
+        applyAlignment(field, align) {
+            const prefix = '\n<div class="text-' + align + '">\n';
+            const suffix = '\n</div>\n';
+            this.applyFormat(field, prefix, suffix, 'Aligned text content');
+        },
+
+        clearFormatting(field) {
+            const textarea = field === 'scope' ? this.$refs.scopeTextarea : this.$refs.archTextarea;
+            if (!textarea) return;
+            const start = textarea.selectionStart || 0;
+            const end = textarea.selectionEnd || 0;
+            const val = textarea.value || '';
+            if (start === end) return;
+
+            if (field === 'scope') {
+                this.scopeUndoStack.push(this.scopeContent);
+                this.scopeRedoStack = [];
+            } else {
+                this.archUndoStack.push(this.archContent);
+                this.archRedoStack = [];
+            }
+
+            let selected = val.substring(start, end);
+            // Strip markdown delimiters and html tags
+            selected = selected
+                .replace(/<[^>]*>/g, '')
+                .replace(/^#+\s+/gm, '')
+                .replace(/\*\*(.*?)\*\*/g, '$1')
+                .replace(/\*(.*?)\*/g, '$1')
+                .replace(/~~(.*?)~~/g, '$1')
+                .replace(/`([^`]+)`/g, '$1')
+                .replace(/\[([^\]]+)\]\([^\)]+\)/g, '$1')
+                .replace(/^[-*+]\s+/gm, '')
+                .replace(/^\d+\.\s+/gm, '')
+                .replace(/^>\s+/gm, '');
+
+            textarea.value = val.substring(0, start) + selected + val.substring(end);
+            if (field === 'scope') {
+                this.scopeContent = textarea.value;
+            } else {
+                this.archContent = textarea.value;
+            }
+            textarea.setSelectionRange(start, start + selected.length);
+            textarea.dispatchEvent(new Event('input', { bubbles: true }));
+        },
+
+        undoAction(field) {
+            if (field === 'scope') {
+                if (this.scopeUndoStack.length === 0) return;
+                this.scopeRedoStack.push(this.scopeContent);
+                this.scopeContent = this.scopeUndoStack.pop();
+                if (this.$refs.scopeTextarea) this.$refs.scopeTextarea.value = this.scopeContent;
+            } else {
+                if (this.archUndoStack.length === 0) return;
+                this.archRedoStack.push(this.archContent);
+                this.archContent = this.archUndoStack.pop();
+                if (this.$refs.archTextarea) this.$refs.archTextarea.value = this.archContent;
+            }
+        },
+
+        redoAction(field) {
+            if (field === 'scope') {
+                if (this.scopeRedoStack.length === 0) return;
+                this.scopeUndoStack.push(this.scopeContent);
+                this.scopeContent = this.scopeRedoStack.pop();
+                if (this.$refs.scopeTextarea) this.$refs.scopeTextarea.value = this.scopeContent;
+            } else {
+                if (this.archRedoStack.length === 0) return;
+                this.archUndoStack.push(this.archContent);
+                this.archContent = this.archRedoStack.pop();
+                if (this.$refs.archTextarea) this.$refs.archTextarea.value = this.archContent;
+            }
+        },
+
+        renderPreview(field) {
+            const text = field === 'scope' ? this.scopeContent : this.archContent;
+            if (!text || !text.trim()) {
+                const emptyNotice = '<p class="text-xs text-slate-400 dark:text-zinc-500 italic">No content to preview.</p>';
+                if (field === 'scope') this.scopePreview = emptyNotice;
+                else this.archPreview = emptyNotice;
+                return;
+            }
+
+            if (field === 'scope') this.scopeLoading = true;
+            else this.archLoading = true;
+
+            if (window.AetherMarkdown && window.AetherMarkdown.render) {
+                window.AetherMarkdown.render(text, (html) => {
+                    if (field === 'scope') {
+                        this.scopePreview = html;
+                        this.scopeLoading = false;
+                    } else {
+                        this.archPreview = html;
+                        this.archLoading = false;
+                    }
+                });
+            } else {
+                // Fallback rendering
+                let escaped = text
+                    .replace(/&/g, '&amp;')
+                    .replace(/</g, '&lt;')
+                    .replace(/>/g, '&gt;')
+                    .replace(/^### (.*$)/gim, '<h3 class="text-sm font-bold text-slate-900 dark:text-zinc-100 my-2">$1</h3>')
+                    .replace(/^## (.*$)/gim, '<h2 class="text-base font-bold text-slate-900 dark:text-zinc-100 my-2.5">$1</h2>')
+                    .replace(/^# (.*$)/gim, '<h1 class="text-lg font-black text-slate-900 dark:text-zinc-50 my-3">$1</h1>')
+                    .replace(/\*\*(.*?)\*\*/gim, '<strong class="font-bold">$1</strong>')
+                    .replace(/\*(.*?)\*/gim, '<em class="italic">$1</em>')
+                    .replace(/\n/gim, '<br>');
+                if (field === 'scope') {
+                    this.scopePreview = escaped;
+                    this.scopeLoading = false;
+                } else {
+                    this.archPreview = escaped;
+                    this.archLoading = false;
+                }
+            }
+        }
+    };
+}
+</script>
 {% endblock %}

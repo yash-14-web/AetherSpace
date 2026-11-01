@@ -1,4 +1,9 @@
+import os
+import urllib.parse
+import bleach
 import logging
+from django.conf import settings
+from core.templatetags.rich_text import ALLOWED_TAGS, ALLOWED_ATTRIBUTES, ALLOWED_PROTOCOLS
 from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib.auth.decorators import login_required
 from django.contrib import messages
@@ -1232,6 +1237,59 @@ def submit_access_request(request):
         return safe_redirect(request, request.META.get('HTTP_REFERER'), fallback='workspaces:dashboard')
 
 
+def _get_github_links(workspace):
+    """
+    Safely derive GitHub repository destinations from configured workspace fields.
+    Falls back to settings.PROJECT_REPOSITORY_URL or settings.GITHUB_REPOSITORY_URL if present.
+    Hides unavailable links rather than inventing URLs.
+    """
+    # 1. First priority: Check per-workspace fields
+    if hasattr(workspace, 'github_links') and workspace.github_links.get('configured'):
+        links = workspace.github_links
+        return {
+            'configured': True,
+            'owner_repo': links.get('repo_name', 'GitHub Repository'),
+            'repo_url': links.get('repo_url', ''),
+            'code_url': links.get('code_url', ''),
+            'issues_url': links.get('issues_url', ''),
+            'contributions_url': links.get('contributions_url', ''),
+        }
+
+    # 2. Fallback: Check environment/settings fallback if configured
+    repo_url = (
+        getattr(settings, 'PROJECT_REPOSITORY_URL', None) or
+        getattr(settings, 'GITHUB_REPOSITORY_URL', None) or
+        os.environ.get('GITHUB_REPOSITORY_URL', '')
+    )
+    if repo_url and isinstance(repo_url, str) and repo_url.strip():
+        repo_url = repo_url.strip()
+        try:
+            parsed = urllib.parse.urlparse(repo_url)
+            if parsed.scheme in ('http', 'https') and 'github.com' in parsed.netloc.lower():
+                path_parts = [p for p in parsed.path.strip('/').split('/') if p]
+                if len(path_parts) >= 2:
+                    owner = path_parts[0]
+                    repo = path_parts[1]
+                    if repo.endswith('.git'):
+                        repo = repo[:-4]
+                    base_clean = f"https://github.com/{owner}/{repo}"
+                    return {
+                        'configured': True,
+                        'owner_repo': f"{owner}/{repo}",
+                        'repo_url': base_clean,
+                        'code_url': base_clean,
+                        'issues_url': f"{base_clean}/issues",
+                        'contributions_url': f"{base_clean}/blob/main/CONTRIBUTING.md",
+                    }
+        except Exception as e:
+            logger.warning(f"Error parsing GitHub repository URL: {e}")
+
+    return {
+        'configured': False,
+        'reason': 'No repository URL is configured for this workspace.'
+    }
+
+
 @workspace_member_required
 def workspace_project_details(request, slug):
     """
@@ -1263,13 +1321,54 @@ def workspace_project_details(request, slug):
         if not name:
             messages.error(request, "Project name cannot be blank.")
         else:
+            # Sanitize rich-text content using central established allowlist
+            if project_scope:
+                project_scope = bleach.clean(
+                    project_scope,
+                    tags=ALLOWED_TAGS,
+                    attributes=ALLOWED_ATTRIBUTES,
+                    protocols=ALLOWED_PROTOCOLS,
+                    strip=True
+                )
+            if architecture_notes:
+                architecture_notes = bleach.clean(
+                    architecture_notes,
+                    tags=ALLOWED_TAGS,
+                    attributes=ALLOWED_ATTRIBUTES,
+                    protocols=ALLOWED_PROTOCOLS,
+                    strip=True
+                )
+
             workspace.name = name
             workspace.description = description
             workspace.tech_stack = tech_stack
             workspace.project_scope = project_scope
             workspace.architecture_notes = architecture_notes
+            github_repo_url = request.POST.get('github_repo_url', '').strip()
+            github_code_url = request.POST.get('github_code_url', '').strip()
+            github_issues_url = request.POST.get('github_issues_url', '').strip()
+            github_contributions_url = request.POST.get('github_contributions_url', '').strip()
+
+            from core.utils import is_safe_external_url
+            if github_repo_url and not is_safe_external_url(github_repo_url):
+                messages.error(request, "Invalid GitHub repository URL provided.")
+                return redirect('workspaces:project_details', slug=workspace.slug)
+            if github_code_url and not is_safe_external_url(github_code_url):
+                messages.error(request, "Invalid Code URL provided.")
+                return redirect('workspaces:project_details', slug=workspace.slug)
+            if github_issues_url and not is_safe_external_url(github_issues_url):
+                messages.error(request, "Invalid Issues URL provided.")
+                return redirect('workspaces:project_details', slug=workspace.slug)
+            if github_contributions_url and not is_safe_external_url(github_contributions_url):
+                messages.error(request, "Invalid Contributions URL provided.")
+                return redirect('workspaces:project_details', slug=workspace.slug)
+
             workspace.security_mode = security_mode
             workspace.storage_provider = storage_provider
+            workspace.github_repo_url = github_repo_url
+            workspace.github_code_url = github_code_url
+            workspace.github_issues_url = github_issues_url
+            workspace.github_contributions_url = github_contributions_url
             workspace.save()
             messages.success(request, "Project details updated successfully!")
 
@@ -1346,6 +1445,8 @@ def workspace_project_details(request, slug):
         'sprint_progress_pct': sprint_progress_pct,
         'member_pct': member_pct,
         'long_description': long_description,
+        'github_links': _get_github_links(workspace),
+        'auto_open_edit': request.GET.get('edit') in ['1', 'true'],
     }
     return render(request, 'workspaces/project_details.html', context)
 
