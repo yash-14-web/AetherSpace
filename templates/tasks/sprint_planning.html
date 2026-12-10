@@ -752,7 +752,7 @@
                     <div x-show="backlogTypeFilter === 'all' || backlogTypeFilter === 'task'"
                          class="p-3 border border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-obsidian-900 hover:bg-white dark:hover:bg-zinc-900 hover:border-slate-300 dark:hover:border-zinc-700 transition flex items-center justify-between gap-3 group">
                         
-                        <!-- Left: Checkbox + Code + Priority + Title -->
+                        <!-- Left: Checkbox + Code + Priority + Tags + Title -->
                         <div class="flex items-center space-x-2.5 min-w-0 flex-1">
                             <input type="checkbox" 
                                    value="{{ task.id }}" 
@@ -771,6 +771,12 @@
                                 {{ task.priority }}
                             </span>
 
+                            {% if task.tags %}
+                                <span class="hidden md:inline-block px-1.5 py-0.5 text-[10px] font-mono text-slate-500 dark:text-zinc-400 border border-slate-200 dark:border-zinc-800 bg-slate-100 dark:bg-obsidian-800 truncate max-w-[120px]" title="{{ task.tags }}">
+                                    {{ task.tags }}
+                                </span>
+                            {% endif %}
+
                             <a href="{% url 'tasks:task_detail' slug=workspace.slug task_code=task.task_code %}" 
                                class="text-xs font-semibold text-slate-800 dark:text-zinc-200 truncate group-hover:text-blue-600 dark:group-hover:text-blue-400 transition"
                                title="{{ task.title }}">
@@ -779,7 +785,7 @@
                         </div>
 
                         <!-- Right: Assignee Avatar + Estimate + Move Button -->
-                        <div class="flex items-center space-x-2.5 shrink-0">
+                        <div class="flex items-center space-x-3 shrink-0">
                             <!-- Assignee Avatar with Interactive Hover Profile -->
                             {% if task.assignee %}
                                 <div @mouseenter="showUserCard($event, '{{ task.assignee.id }}')"
@@ -871,7 +877,7 @@
                         </div>
 
                         <!-- Right: Assignee Avatar + Estimate (--) + Move Button -->
-                        <div class="flex items-center space-x-2.5 shrink-0">
+                        <div class="flex items-center space-x-3 shrink-0">
                             <!-- Assignee Avatar -->
                             {% if bug.assignee %}
                                 <div @mouseenter="showUserCard($event, '{{ bug.assignee.id }}')"
@@ -927,18 +933,35 @@
                     </div>
                 {% endfor %}
 
-                <!-- Filter Empty State (Sharp) -->
+                <!-- Backlog Empty State (Sharp) -->
                 {% if backlog_count == 0 %}
-                    <div class="text-center py-6 border border-dashed border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-obsidian-900 p-4 space-y-1.5">
-                        <div class="w-8 h-8 bg-slate-100 dark:bg-zinc-800 text-slate-400 dark:text-zinc-500 flex items-center justify-center mx-auto border border-slate-200 dark:border-zinc-700">
-                            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+                    <div class="text-center py-4 px-3 border border-dashed border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-obsidian-900 space-y-2">
+                        <div class="w-7 h-7 bg-slate-100 dark:bg-zinc-800 text-slate-400 dark:text-zinc-500 flex items-center justify-center mx-auto border border-slate-200 dark:border-zinc-700">
+                            <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
                         </div>
-                        <h4 class="text-xs font-bold text-slate-800 dark:text-zinc-200">No backlog items match your filters</h4>
-                        <p class="text-[11px] text-slate-400 dark:text-zinc-500">Try adjusting your search terms or clearing the priority/assignee filters.</p>
-                        <a href="{% url 'tasks:sprint_planning' slug=workspace.slug %}?sprint={{ selected_sprint.id }}" 
-                           class="inline-block text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline pt-1">
-                            Clear all filters
-                        </a>
+                        {% if q or priority_filter or assignee_filter %}
+                            <h4 class="text-xs font-bold text-slate-800 dark:text-zinc-200">No backlog items match your filters</h4>
+                            <p class="text-[11px] text-slate-400 dark:text-zinc-500">Try adjusting keywords or resetting filters to reveal backlog items.</p>
+                            <a href="{% url 'tasks:sprint_planning' slug=workspace.slug %}?sprint={{ selected_sprint.id }}" 
+                               class="inline-block text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline">
+                                Clear all filters
+                            </a>
+                        {% else %}
+                            <h4 class="text-xs font-bold text-slate-800 dark:text-zinc-200">Product Backlog is fully allocated</h4>
+                            <p class="text-[11px] text-slate-400 dark:text-zinc-500">All eligible tasks and defects are currently committed to active or planned iterations.</p>
+                            <div class="flex items-center justify-center gap-2 pt-1">
+                                {% if can_create_task %}
+                                    <a href="{% url 'tasks:task_create' slug=workspace.slug %}" 
+                                       class="inline-flex items-center space-x-1 px-2.5 py-1 text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white border border-blue-600 shadow-2xs transition">
+                                        <span>+ New Task</span>
+                                    </a>
+                                {% endif %}
+                                <a href="{% url 'bugs:bug_create' slug=workspace.slug %}" 
+                                   class="inline-flex items-center space-x-1 px-2.5 py-1 text-xs font-semibold border border-slate-300 dark:border-zinc-700 bg-slate-100 hover:bg-slate-200 dark:bg-obsidian-900 dark:hover:bg-zinc-800 text-slate-700 dark:text-zinc-300 transition">
+                                    <span>+ Report Bug</span>
+                                </a>
+                            </div>
+                        {% endif %}
                     </div>
                 {% endif %}
             </div>
@@ -979,7 +1002,7 @@
                 {% for task in sprint_tasks %}
                     <div class="p-3 border border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-obsidian-900 hover:bg-white dark:hover:bg-zinc-900 hover:border-slate-300 dark:hover:border-zinc-700 transition flex items-center justify-between gap-3 group">
                         
-                        <!-- Left: Code + Status + Priority + Title -->
+                        <!-- Left: Code + Status + Priority + Tags + Title -->
                         <div class="flex items-center space-x-2.5 min-w-0 flex-1">
                             <span class="px-2 py-0.5 text-[11px] font-mono font-bold shrink-0 tracking-tight border bg-slate-200 text-slate-700 dark:bg-zinc-800 dark:text-zinc-300 border-slate-300 dark:border-zinc-700">
                                 #{{ task.task_code }}
@@ -1002,6 +1025,12 @@
                                 {{ task.priority }}
                             </span>
 
+                            {% if task.tags %}
+                                <span class="hidden md:inline-block px-1.5 py-0.5 text-[10px] font-mono text-slate-500 dark:text-zinc-400 border border-slate-200 dark:border-zinc-800 bg-slate-100 dark:bg-obsidian-800 truncate max-w-[120px]" title="{{ task.tags }}">
+                                    {{ task.tags }}
+                                </span>
+                            {% endif %}
+
                             <a href="{% url 'tasks:task_detail' slug=workspace.slug task_code=task.task_code %}" 
                                class="text-xs font-semibold text-slate-800 dark:text-zinc-200 truncate group-hover:text-blue-600 dark:group-hover:text-blue-400 transition {% if task.status == 'DONE' %}line-through opacity-70{% endif %}"
                                title="{{ task.title }}">
@@ -1010,7 +1039,7 @@
                         </div>
 
                         <!-- Right: Assignee Avatar + Estimate + Return to Backlog Action -->
-                        <div class="flex items-center space-x-2.5 shrink-0">
+                        <div class="flex items-center space-x-3 shrink-0">
                             <!-- Assignee Avatar -->
                             {% if task.assignee %}
                                 <div @mouseenter="showUserCard($event, '{{ task.assignee.id }}')"
@@ -1109,7 +1138,7 @@
                         </div>
 
                         <!-- Right: Assignee Avatar + Estimate (--) + Return to Backlog Action -->
-                        <div class="flex items-center space-x-2.5 shrink-0">
+                        <div class="flex items-center space-x-3 shrink-0">
                             <!-- Assignee Avatar -->
                             {% if bug.assignee %}
                                 <div @mouseenter="showUserCard($event, '{{ bug.assignee.id }}')"
@@ -1168,21 +1197,35 @@
 
                 <!-- Empty Sprint State (Sharp) -->
                 {% if sprint_items_count == 0 %}
-                    <div class="text-center py-8 border border-dashed border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-obsidian-900 p-6 space-y-2.5">
-                        <div class="w-10 h-10 bg-blue-50 dark:bg-blue-950 text-blue-600 dark:text-blue-400 flex items-center justify-center mx-auto border border-blue-200 dark:border-blue-900">
-                            <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <div class="text-center py-4 px-3 border border-dashed border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-obsidian-900 space-y-2">
+                        <div class="w-7 h-7 bg-blue-50 dark:bg-blue-950 text-blue-600 dark:text-blue-400 flex items-center justify-center mx-auto border border-blue-200 dark:border-blue-900">
+                            <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"/>
                             </svg>
                         </div>
-                        <h4 class="text-xs font-bold text-slate-800 dark:text-zinc-200">No items committed to {{ selected_sprint.name|default:"Sprint" }}</h4>
-                        <p class="text-[11px] text-slate-400 dark:text-zinc-500 max-w-sm mx-auto">Click "Add from Backlog" or select items from the left panel to commit tasks and bugs for this iteration.</p>
-                        {% if can_manage_sprint %}
-                            <button type="button" 
-                                    @click="openAddFromBacklogModal()"
-                                    class="inline-flex items-center space-x-1.5 px-3.5 py-1.5 text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white transition cursor-pointer border border-blue-600 shadow-sm">
-                                <span>+ Add from Backlog</span>
-                            </button>
-                        {% endif %}
+                        <h4 class="text-xs font-bold text-slate-800 dark:text-zinc-200">No deliverables committed to {{ selected_sprint.name|default:"Sprint" }}</h4>
+                        <p class="text-[11px] text-slate-400 dark:text-zinc-500 max-w-sm mx-auto">
+                            {% if selected_sprint.status == 'PLANNING' %}
+                                This planned iteration has zero committed deliverables. Add backlog items or create tasks to begin iteration planning.
+                            {% else %}
+                                Commit tasks and defects from the Product Backlog or add new tasks directly to this sprint iteration.
+                            {% endif %}
+                        </p>
+                        <div class="flex items-center justify-center gap-2 pt-1">
+                            {% if can_manage_sprint and backlog_count > 0 %}
+                                <button type="button" 
+                                        @click="openAddFromBacklogModal()"
+                                        class="inline-flex items-center space-x-1 px-3 py-1 text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white transition cursor-pointer border border-blue-600 shadow-2xs">
+                                    <span>+ Add from Backlog</span>
+                                </button>
+                            {% endif %}
+                            {% if can_create_task %}
+                                <a href="{% url 'tasks:task_create' slug=workspace.slug %}" 
+                                   class="inline-flex items-center space-x-1 px-2.5 py-1 text-xs font-semibold border border-slate-300 dark:border-zinc-700 bg-slate-100 hover:bg-slate-200 dark:bg-obsidian-900 dark:hover:bg-zinc-800 text-slate-700 dark:text-zinc-300 transition">
+                                    <span>+ New Task</span>
+                                </a>
+                            {% endif %}
+                        </div>
                     </div>
                 {% endif %}
             </div>

@@ -42,7 +42,7 @@ Adheres strictly to the AetherSpace Global People-Search Rule:
 
     async fetchUsers(q) {
         try {
-            const resp = await fetch(`${this.searchUrl}?q=${encodeURIComponent(q)}`, {
+            const resp = await fetch(`${this.searchUrl}?q=${encodeURIComponent(q)}&allow_empty=true`, {
                 headers: { 'X-Requested-With': 'XMLHttpRequest' }
             });
             const data = await resp.json();
@@ -105,10 +105,10 @@ Adheres strictly to the AetherSpace Global People-Search Rule:
     <input type="hidden" name="{{ field_name|default:'assignee' }}" :value="selectedId">
 
     <!-- Selected Member State (After Selection) -->
-    <div x-show="selectedId" class="flex items-center justify-between p-2.5 rounded-xl border border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-[#0c1322] transition">
+    <div x-show="selectedId" class="{% if variant == 'underline' %}flex items-center justify-between py-2 border-b border-slate-200 dark:border-zinc-800 bg-transparent transition{% else %}flex items-center justify-between p-2.5 rounded-xl border border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-[#0c1322] transition{% endif %}">
         <div class="flex items-center space-x-3 min-w-0">
             <!-- Profile Avatar with Real Photo or Theme Gradient Initials -->
-            <div class="relative w-8 h-8 rounded-full overflow-hidden shrink-0 ring-1 ring-slate-200 dark:ring-zinc-700 flex items-center justify-center bg-slate-200 dark:bg-zinc-700">
+            <div class="relative w-7 h-7 sm:w-8 sm:h-8 rounded-full overflow-hidden shrink-0 ring-1 ring-slate-200 dark:ring-zinc-700 flex items-center justify-center bg-slate-200 dark:bg-zinc-700">
                 <template x-if="selectedAvatar">
                     <img :src="selectedAvatar" 
                          :alt="selectedName" 
@@ -133,7 +133,7 @@ Adheres strictly to the AetherSpace Global People-Search Rule:
 
             <div class="min-w-0">
                 <div class="flex items-center space-x-2">
-                    <span class="text-xs font-bold text-slate-900 dark:text-zinc-100 truncate" x-text="selectedName"></span>
+                    <span class="text-xs sm:text-sm font-semibold text-slate-900 dark:text-zinc-100 truncate" x-text="selectedName"></span>
                     <span x-show="selectedContributorId" class="px-1.5 py-0.5 rounded text-[10px] font-mono font-bold bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20" x-text="selectedContributorId"></span>
                 </div>
                 <span class="text-[11px] text-slate-500 dark:text-zinc-400" x-text="selectedRole || 'Workspace Member'"></span>
@@ -142,7 +142,7 @@ Adheres strictly to the AetherSpace Global People-Search Rule:
         <button type="button" 
                 @click="clearSelection()"
                 title="Change or unassign member"
-                class="px-2.5 py-1 text-xs font-semibold rounded-lg text-slate-500 dark:text-zinc-400 hover:bg-slate-200 dark:hover:bg-zinc-800 hover:text-slate-800 dark:hover:text-zinc-200 transition">
+                class="px-2.5 py-1 text-xs font-semibold rounded-lg text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/40 transition">
             Change
         </button>
     </div>
@@ -163,11 +163,16 @@ Adheres strictly to the AetherSpace Global People-Search Rule:
                    @keydown.escape="isOpen = false"
                    placeholder="{{ placeholder|default:'Search by Contributor ID, name, or email...' }}"
                    autocomplete="off"
-                   class="w-full pl-9 pr-8 py-2.5 rounded-xl border border-slate-300 dark:border-zinc-700 bg-white dark:bg-[#0c1322] text-slate-900 dark:text-zinc-100 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-aether-blue text-xs transition">
-            <svg class="w-4 h-4 text-slate-400 absolute left-3 pointer-events-none" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                   class="w-full {% if variant == 'underline' %}pl-7 pr-8 py-2 bg-transparent border-0 border-b border-slate-200 dark:border-zinc-800 text-slate-900 dark:text-zinc-100 placeholder-slate-400 dark:placeholder-zinc-500 focus:outline-none focus:ring-0 focus:border-blue-600 text-sm transition{% else %}pl-9 pr-8 py-2.5 rounded-xl border border-slate-300 dark:border-zinc-700 bg-white dark:bg-[#0c1322] text-slate-900 dark:text-zinc-100 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-aether-blue text-xs transition{% endif %}">
+            <svg class="w-4 h-4 text-slate-400 absolute {% if variant == 'underline' %}left-0{% else %}left-3{% endif %} pointer-events-none" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
             </svg>
-            <div x-show="isLoading" class="absolute right-3">
+            {% if variant == 'underline' %}
+                <div x-show="!isLoading" class="absolute right-0 pointer-events-none text-slate-400 dark:text-zinc-500">
+                    <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
+                </div>
+            {% endif %}
+            <div x-show="isLoading" class="absolute {% if variant == 'underline' %}right-0{% else %}right-3{% endif %}">
                 <svg class="w-3.5 h-3.5 animate-spin text-aether-blue" fill="none" viewBox="0 0 24 24">
                     <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
                     <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>

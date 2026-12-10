@@ -140,8 +140,9 @@
             s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^\)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer" class="text-aether-blue dark:text-sky-400 underline font-medium hover:text-blue-600">$1</a>');
 
             // 8. Mentions in prose
-            s = s.replace(/@\[([^\]]+)\]\(([a-zA-Z0-9_-]+)\)/g, '<span class="aether-mention inline-flex items-center space-x-1 px-2 py-0.5 rounded-full text-xs font-semibold bg-blue-500/15 text-blue-600 dark:text-blue-400 border border-blue-500/25">@$1</span>');
-            s = s.replace(/@(\d{5}[A-Za-z])\b/g, '<span class="aether-mention inline-flex items-center space-x-1 px-1.5 py-0.5 rounded-full text-xs font-mono font-bold bg-blue-500/15 text-blue-600 dark:text-blue-400 border border-blue-500/25">@$1</span>');
+            s = s.replace(/@\[([^\]]+)\]\(([^\)]+)\)/g, '<span class="aether-mention inline-flex items-center space-x-1 px-2 py-0.5 rounded-full text-xs font-semibold bg-rose-500/15 text-rose-600 dark:text-rose-400 border border-rose-500/25">@$1</span>');
+            s = s.replace(/@(\d{5}[A-Za-z])\b/g, '<span class="aether-mention inline-flex items-center space-x-1 px-1.5 py-0.5 rounded-full text-xs font-mono font-bold bg-rose-500/15 text-rose-600 dark:text-rose-400 border border-rose-500/25">@$1</span>');
+            s = s.replace(/(^|[^a-zA-Z0-9_])@([a-zA-Z0-9_]+(?:\s+[a-zA-Z0-9_]+)?)(?=[,\s\n\r]|$)/g, '$1<span class="aether-mention inline-flex items-center space-x-1 px-2 py-0.5 rounded-full text-xs font-semibold bg-rose-500/15 text-rose-600 dark:text-rose-400 border border-rose-500/25">@$2</span>');
 
             // 9. Lists & Task Checkboxes (Properly wrapped in <ul> and <ol>)
             // First normalize standalone bracket checkboxes [ ] or [x] to - [ ] or - [x]
@@ -195,7 +196,7 @@
             // 11. Tables (Markdown tables)
             s = s.replace(/((?:^\|.+?\|(?:\n|$))+)/gm, (match) => {
                 const lines = match.trim().split('\n').map(l => l.trim()).filter(Boolean);
-                if (lines.length < 2) retur  n match;
+                if (lines.length < 2) return match;
                 // Header line
                 const headers = lines[0].split('|').slice(1, -1).map(h => `<th class="px-3 py-1.5 text-left text-xs font-bold border border-slate-200 dark:border-zinc-700 bg-slate-100 dark:bg-zinc-800">${h.trim()}</th>`).join('');
                 // Data rows (skip line 1 which is separator |---|---|)

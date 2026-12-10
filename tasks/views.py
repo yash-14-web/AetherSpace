@@ -981,7 +981,16 @@ def code_review_list_view(request, slug):
         filtered_qs = filtered_qs.filter(requester=user)
         panel_counts = None
     elif active_nav_filter == 'pending':
-        filtered_qs = filtered_qs.filter(status__in=[CodeReviewStatus.REQUESTED, CodeReviewStatus.IN_REVIEW])
+        filtered_qs = filtered_qs.filter(status=CodeReviewStatus.REQUESTED)
+        panel_counts = None
+    elif active_nav_filter == 'in_review':
+        filtered_qs = filtered_qs.filter(status=CodeReviewStatus.IN_REVIEW)
+        panel_counts = None
+    elif active_nav_filter == 'changes_requested':
+        filtered_qs = filtered_qs.filter(status=CodeReviewStatus.CHANGES_REQUESTED)
+        panel_counts = None
+    elif active_nav_filter == 'approved':
+        filtered_qs = filtered_qs.filter(status=CodeReviewStatus.APPROVED)
         panel_counts = None
     elif active_nav_filter == 'completed':
         filtered_qs = filtered_qs.filter(
@@ -1047,6 +1056,36 @@ def code_review_list_view(request, slug):
     except (EmptyPage, PageNotAnInteger):
         page_obj = paginator.get_page(1)
 
+    # Pre-fetch memberships for reviewers and requesters to power people_hover_card without N+1 queries
+    user_ids = set()
+    for cr in page_obj.object_list:
+        if cr.reviewer_id:
+            user_ids.add(cr.reviewer_id)
+        if cr.requester_id:
+            user_ids.add(cr.requester_id)
+
+    memberships_map = {}
+    if user_ids:
+        memberships = WorkspaceMembership.objects.filter(
+            workspace=workspace,
+            user_id__in=user_ids
+        ).select_related('user')
+        memberships_map = {m.user_id: m for m in memberships}
+
+    for cr in page_obj.object_list:
+        cr.reviewer_member = memberships_map.get(cr.reviewer_id)
+        cr.reviewer_role = (
+            cr.reviewer_member.functional_role
+            if cr.reviewer_member and cr.reviewer_member.functional_role
+            else (cr.reviewer_member.get_role_display() if cr.reviewer_member else '')
+        )
+        cr.requester_member = memberships_map.get(cr.requester_id)
+        cr.requester_role = (
+            cr.requester_member.functional_role
+            if cr.requester_member and cr.requester_member.functional_role
+            else (cr.requester_member.get_role_display() if cr.requester_member else '')
+        )
+
     # Members for filter dropdowns (strictly workspace-scoped)
     workspace_members = WorkspaceMembership.objects.filter(
         workspace=workspace,
@@ -1055,6 +1094,7 @@ def code_review_list_view(request, slug):
 
     # Workspace-level request form for the modal on the list page
     request_form = WorkspaceCodeReviewRequestForm(workspace=workspace, requester=user)
+    eligible_tasks = Task.objects.filter(workspace=workspace).select_related('assignee').order_by('-created_at')[:100]
 
     context = {
         'workspace': workspace,
@@ -1082,6 +1122,7 @@ def code_review_list_view(request, slug):
         'panel_counts': panel_counts,
         # Dropdown options
         'workspace_members': workspace_members,
+        'eligible_tasks': eligible_tasks,
         'status_choices': CodeReviewStatus.choices,
         'priority_choices': TaskPriority.choices,
         'request_form': request_form,
@@ -1098,6 +1139,19 @@ def code_review_request_workspace_view(request, slug):
     """
     workspace = request.workspace
     user = request.user
+
+    tasks_qs = Task.objects.filter(workspace=workspace).select_related('assignee').order_by('-created_at')
+
+    # Preselected task from GET query ?task=...
+    preselected_task = None
+    preselected_task_code = request.GET.get('task')
+    if preselected_task_code:
+        clean_code = preselected_task_code.lstrip('#')
+        preselected_task = tasks_qs.filter(task_code=clean_code).first()
+    if not preselected_task:
+        preselected_task = tasks_qs.first()
+
+    reviewer_user = None
 
     if request.method == 'POST':
         form = WorkspaceCodeReviewRequestForm(
@@ -1125,6 +1179,10 @@ def code_review_request_workspace_view(request, slug):
         else:
             first_err = next(iter(form.errors.values()))[0] if form.errors else "Please check form fields."
             messages.error(request, f"Failed to create code review request: {first_err}")
+            if form.data.get('reviewer'):
+                reviewer_user = User.objects.filter(id=form.data.get('reviewer')).first()
+            if form.data.get('task'):
+                preselected_task = tasks_qs.filter(id=form.data.get('task')).first() or preselected_task
     else:
         form = WorkspaceCodeReviewRequestForm(workspace=workspace, requester=user)
 
@@ -1132,6 +1190,9 @@ def code_review_request_workspace_view(request, slug):
         'workspace': workspace,
         'current_workspace': workspace,
         'form': form,
+        'tasks': tasks_qs[:100],
+        'preselected_task': preselected_task,
+        'reviewer_user': reviewer_user,
     }
     return render(request, 'tasks/code_review_request_form.html', context)
 
@@ -1149,75 +1210,11 @@ def code_review_detail_view(request, slug, review_code):
 
     cr = get_object_or_404(
         CodeReviewRequest.objects.select_related(
-            'task', 'task__workspace', 'requester', 'reviewer'
+            'task', 'task__workspace', 'task__assignee', 'requester', 'reviewer'
         ).prefetch_related('task__subtasks'),
         review_code=review_code,
         task__workspace=workspace
     )
-
-    # Active Tab (default to 'overview')
-    active_tab = request.GET.get('tab', 'overview')
-    if active_tab not in ['overview', 'comments', 'history']:
-        active_tab = 'overview'
-
-    # Discussion comments for Tab 2
-    user_comments = TaskComment.objects.filter(
-        code_review=cr,
-        comment_type=TaskComment.CommentType.USER
-    ).select_related('author').order_by('created_at')
-
-    # All timeline events for Tab 3 (system events + review creation + comments)
-    system_events = TaskComment.objects.filter(
-        code_review=cr,
-        comment_type=TaskComment.CommentType.SYSTEM
-    ).select_related('author').order_by('-created_at')
-
-    # Build chronological timeline
-    timeline_events = []
-    # 1. Review creation
-    timeline_events.append({
-        'type': 'CREATION',
-        'title': 'Code Review Requested',
-        'actor': cr.requester,
-        'timestamp': cr.created_at,
-        'details': f"Created review request #{cr.review_code} for linked task #{cr.task.task_code}.",
-        'badge_class': 'bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border-blue-200 dark:border-blue-800'
-    })
-
-    # 2. System events
-    for se in system_events:
-        timeline_events.append({
-            'type': 'SYSTEM',
-            'title': se.get_system_event_type_display() if hasattr(se, 'get_system_event_type_display') else 'Status Update',
-            'actor': se.author,
-            'timestamp': se.created_at,
-            'details': se.content,
-            'badge_class': 'bg-purple-50 dark:bg-purple-950/60 text-purple-700 dark:text-purple-300 border-purple-200 dark:border-purple-800'
-        })
-
-    # 3. User comments
-    for uc in user_comments:
-        timeline_events.append({
-            'type': 'COMMENT',
-            'title': 'Comment Posted',
-            'actor': uc.author,
-            'timestamp': uc.created_at,
-            'details': uc.content[:120] + ('...' if len(uc.content) > 120 else ''),
-            'badge_class': 'bg-slate-100 dark:bg-zinc-800 text-slate-700 dark:text-zinc-300 border-slate-200 dark:border-zinc-700'
-        })
-
-    # Sort timeline newest first
-    timeline_events.sort(key=lambda x: x['timestamp'], reverse=True)
-
-    # Subtasks / Acceptance checklist from linked task
-    task_subtasks = list(cr.task.subtasks.all())
-    standard_checklist = [
-        "Code follows project architectural standards",
-        "UI/UX matches design and theme specifications",
-        "Proper error handling and validation implemented",
-        "No security vulnerabilities or unescaped outputs",
-        "Automated tests cover all modified behavior",
-    ]
 
     # Permissions
     is_assigned_reviewer = (user == cr.reviewer)
@@ -1234,21 +1231,356 @@ def code_review_detail_view(request, slug, review_code):
         cr.status in [CodeReviewStatus.REQUESTED, CodeReviewStatus.IN_REVIEW, CodeReviewStatus.CHANGES_REQUESTED]
     )
 
+    # Handle Edit Review POST submission
+    if request.method == 'POST' and request.POST.get('action') == 'edit_review':
+        if not can_manage_review:
+            messages.error(request, "You do not have permission to edit this code review.")
+            return redirect('tasks:code_review_detail', slug=workspace.slug, review_code=cr.review_code)
+
+        new_title = request.POST.get('title', '').strip()
+        new_pr_url = request.POST.get('github_pr_url', '').strip()
+        new_description = request.POST.get('description', '').strip()
+        reviewer_id = request.POST.get('reviewer', '').strip()
+
+        if new_title:
+            cr.title = new_title
+        cr.description = new_description
+        if new_pr_url:
+            cr.github_pr_url = new_pr_url
+
+        if reviewer_id:
+            try:
+                new_rev = User.objects.get(id=reviewer_id)
+                if WorkspaceMembership.objects.filter(workspace=workspace, user=new_rev, status=MembershipStatus.ACTIVE).exists():
+                    cr.reviewer = new_rev
+            except Exception:
+                pass
+        elif 'reviewer' in request.POST:
+            cr.reviewer = None
+
+        cr.save(update_fields=['title', 'description', 'github_pr_url', 'reviewer', 'updated_at'])
+        messages.success(request, "Code review updated successfully.")
+        return redirect('tasks:code_review_detail', slug=workspace.slug, review_code=cr.review_code)
+
+    # Active Tab (default to 'overview')
+    active_tab = request.GET.get('tab', 'overview')
+    if active_tab not in ['overview', 'comments', 'history']:
+        active_tab = 'overview'
+
+    # Discussion comments for Tab 2 & Activity for Tab 3
+    all_comments = list(
+        TaskComment.objects.filter(code_review=cr)
+        .select_related('author')
+        .order_by('created_at')
+    )
+
+    # Pre-fetch membership map for comment authors
+    comment_author_ids = {c.author_id for c in all_comments if c.author_id}
+    if comment_author_ids:
+        comment_memberships = {
+            m.user_id: m for m in WorkspaceMembership.objects.filter(
+                workspace=workspace,
+                user_id__in=comment_author_ids,
+                status=MembershipStatus.ACTIVE
+            ).select_related('user')
+        }
+    else:
+        comment_memberships = {}
+
+    current_user_id_str = str(user.id)
+    for c in all_comments:
+        c.author_member = comment_memberships.get(c.author_id)
+        if c.author_member:
+            c.author_role = c.author_member.functional_role or c.author_member.get_role_display()
+            if c.author_member.role == WorkspaceRole.ADMIN:
+                c.author_role_badge = "bg-purple-500/10 text-purple-600 dark:text-purple-400 border border-purple-500/20"
+            elif c.author_member.role == WorkspaceRole.MANAGER:
+                c.author_role_badge = "bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20"
+            else:
+                c.author_role_badge = "bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20"
+        else:
+            c.author_role = "Admin" if c.author and c.author.is_staff else "Contributor"
+            c.author_role_badge = "bg-slate-500/10 text-slate-600 dark:text-zinc-400 border border-slate-500/20"
+
+        c.has_user_reacted = current_user_id_str in c.reactions_dict.get('thumbs_up', [])
+        c.is_deleted = bool(c.metadata.get('is_deleted', False)) if isinstance(c.metadata, dict) else False
+
+    # Group into root comments and threaded replies (zero-migration)
+    comments_by_id = {str(c.id): c for c in all_comments}
+    for c in all_comments:
+        c.replies_list = []
+
+    root_comments = []
+    for c in all_comments:
+        if c.parent_id and str(c.parent_id) in comments_by_id:
+            parent = comments_by_id[str(c.parent_id)]
+            parent.replies_list.append(c)
+        else:
+            root_comments.append(c)
+
+    # Separate counts
+    root_user_comments = [c for c in root_comments if not c.is_system and not c.is_decision_record]
+    root_decisions = [c for c in root_comments if c.is_decision_record]
+    root_system_events = [c for c in root_comments if c.is_system]
+    comments_count = len(root_comments)
+
+    # All timeline events for Tab 3 (system events + review creation + comments)
+    system_events = [c for c in all_comments if c.is_system]
+
+    # Build chronological timeline matching Task Activity conventions
+    timeline_events = []
+    
+    # 1. Review creation
+    timeline_events.append({
+        'id': f"cr-created-{cr.id}",
+        'event_category': 'request',
+        'icon_type': 'review',
+        'title': 'Code Review Requested',
+        'actor': cr.requester,
+        'created_at': cr.created_at,
+        'timestamp': cr.created_at,
+        'event_headline': 'created this code review request',
+        'event_snippet': f"Created review request #{cr.review_code} for linked task #{cr.task.task_code}.",
+        'details': f"Created review request #{cr.review_code} for linked task #{cr.task.task_code}.",
+        'clean_message': f"created review request #{cr.review_code} for linked task #{cr.task.task_code} {cr.requester.full_name or cr.requester.username}",
+        'badge_class': 'bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border-blue-200 dark:border-blue-800',
+        'verified_gates': [],
+        'rationale': '',
+        'decision_type': '',
+    })
+
+    # 2. System events & discussion comments from TaskComment
+    for c in all_comments:
+        author = c.author or cr.requester
+        if c.is_decision_record:
+            decision_type = c.decision_type or 'APPROVED'
+            rationale = c.decision_rationale
+            verified_gates = c.verified_quality_gates
+            decision_display = c.metadata.get('decision_display', decision_type.replace('_', ' ').title()) if isinstance(c.metadata, dict) else decision_type.replace('_', ' ').title()
+            headline = f"recorded review decision: {decision_display}"
+            timeline_events.append({
+                'id': f"comment-{c.id}",
+                'event_category': 'decision',
+                'icon_type': 'decision',
+                'title': 'Review Decision',
+                'actor': author,
+                'created_at': c.created_at,
+                'timestamp': c.created_at,
+                'event_headline': headline,
+                'event_snippet': rationale,
+                'details': rationale,
+                'clean_message': f"{headline} {rationale} {' '.join(verified_gates)} {author.full_name or author.username}",
+                'badge_class': 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800',
+                'verified_gates': verified_gates,
+                'rationale': rationale,
+                'decision_type': decision_type,
+            })
+        elif c.is_system:
+            content = c.content or ''
+            meta = c.metadata or {}
+            
+            if 'status' in content.lower() or meta.get('old_status'):
+                old_st = meta.get('old_status', '')
+                new_st = meta.get('new_status', '')
+                snippet = f"{old_st} → {new_st}" if (old_st and new_st) else content
+                headline = "changed review status"
+                cat = 'status'
+                icon = 'status'
+            elif 'reviewer' in content.lower() or meta.get('reviewer'):
+                headline = "assigned reviewer"
+                snippet = content
+                cat = 'status'
+                icon = 'assignment'
+            elif 'merged' in content.lower() or meta.get('event') == 'merged':
+                headline = "marked code review as Merged"
+                snippet = content
+                cat = 'status'
+                icon = 'status'
+            elif 'closed' in content.lower() or meta.get('event') == 'closed':
+                headline = "closed code review"
+                snippet = content
+                cat = 'status'
+                icon = 'status'
+            elif 'reopened' in content.lower() or meta.get('event') == 'reopened':
+                headline = "reopened code review"
+                snippet = content
+                cat = 'status'
+                icon = 'status'
+            elif 'requested for pr' in content.lower():
+                headline = "requested code review for PR"
+                snippet = content
+                cat = 'request'
+                icon = 'review'
+            else:
+                headline = c.get_system_event_type_display() if hasattr(c, 'get_system_event_type_display') else "system event logged"
+                snippet = content
+                cat = 'status'
+                icon = 'status'
+
+            timeline_events.append({
+                'id': f"comment-{c.id}",
+                'event_category': cat,
+                'icon_type': icon,
+                'title': c.get_system_event_type_display() if hasattr(c, 'get_system_event_type_display') else 'Status Update',
+                'actor': author,
+                'created_at': c.created_at,
+                'timestamp': c.created_at,
+                'event_headline': headline,
+                'event_snippet': snippet,
+                'details': snippet,
+                'clean_message': f"{headline} {snippet} {author.full_name or author.username}",
+                'badge_class': 'bg-purple-50 dark:bg-purple-950/60 text-purple-700 dark:text-purple-300 border-purple-200 dark:border-purple-800',
+                'verified_gates': [],
+                'rationale': '',
+                'decision_type': '',
+            })
+        else:
+            headline = "replied to discussion" if c.parent_id else "added a feedback comment"
+            snippet = c.content[:140] + ('...' if len(c.content) > 140 else '')
+            timeline_events.append({
+                'id': f"comment-{c.id}",
+                'event_category': 'comment',
+                'icon_type': 'comment',
+                'title': 'Comment Posted',
+                'actor': author,
+                'created_at': c.created_at,
+                'timestamp': c.created_at,
+                'event_headline': headline,
+                'event_snippet': snippet,
+                'details': snippet,
+                'clean_message': f"{headline} {c.content} {author.full_name or author.username}",
+                'badge_class': 'bg-slate-100 dark:bg-zinc-800 text-slate-700 dark:text-zinc-300 border-slate-200 dark:border-zinc-700',
+                'verified_gates': [],
+                'rationale': '',
+                'decision_type': '',
+            })
+
+    # Sort timeline newest first
+    timeline_events.sort(key=lambda x: x['created_at'], reverse=True)
+
+    # Date headers and time display calculation (exactly matching task_detail_view)
+    import datetime
+    now_local = timezone.localtime(timezone.now())
+    today_date = now_local.date()
+    yesterday_date = today_date - datetime.timedelta(days=1)
+
+    prev_date_label = None
+    for a in timeline_events:
+        local_dt = timezone.localtime(a['created_at'])
+        act_date = local_dt.date()
+        if act_date == today_date:
+            date_label = "Today"
+        elif act_date == yesterday_date:
+            date_label = "Yesterday"
+        else:
+            date_label = local_dt.strftime("%b %d, %Y")
+
+        a['date_group_label'] = date_label
+        a['show_date_header'] = (date_label != prev_date_label)
+        prev_date_label = date_label
+        a['time_display'] = local_dt.strftime("%I:%M %p")
+
+    activity_counts = {
+        'all': len(timeline_events),
+        'decision': sum(1 for e in timeline_events if e['event_category'] == 'decision'),
+        'status': sum(1 for e in timeline_events if e['event_category'] == 'status'),
+        'comment': sum(1 for e in timeline_events if e['event_category'] == 'comment'),
+        'request': sum(1 for e in timeline_events if e['event_category'] == 'request'),
+    }
+
+    # Subtasks / Acceptance checklist from linked task
+    task_subtasks = list(cr.task.subtasks.all())
+    quality_gates = [
+        {
+            'title': "Architectural & Modular Standards",
+            'description': "Code conforms to modular Django apps, separation of concerns, and server-side RBAC.",
+        },
+        {
+            'title': "Design & Theme Specifications",
+            'description': "UI matches Obsidian Dark & Clean Slate Light tokens without cramped card-in-card enclosures.",
+        },
+        {
+            'title': "Validation & Error Handling",
+            'description': "Server-side and client-side form validation enforced with CSRF tokens and error presentations.",
+        },
+        {
+            'title': "Security & Sanitization",
+            'description': "Outputs escaped, bleach rich-text sanitation in effect, and external URLs validated against safe schemes.",
+        },
+        {
+            'title': "Automated Test Coverage",
+            'description': "Automated tests pass without regressions and cover modified workflows.",
+        },
+    ]
+
+    workspace_members = WorkspaceMembership.objects.filter(
+        workspace=workspace,
+        status=MembershipStatus.ACTIVE
+    ).select_related('user').order_by('user__full_name', 'user__email')
+
+    # Serialized active members for @mention autocomplete
+    import json
+    members_data = []
+    for m in workspace_members:
+        u = m.user
+        avatar_val = getattr(u, 'avatar', '') or ''
+        if isinstance(avatar_val, str) and avatar_val:
+            if avatar_val.startswith('preset:'):
+                avatar_url = ''
+            elif avatar_val.startswith('http') or avatar_val.startswith('/'):
+                avatar_url = avatar_val
+            else:
+                avatar_url = f"/media/{avatar_val}"
+        elif hasattr(avatar_val, 'url'):
+            try:
+                avatar_url = avatar_val.url
+            except Exception:
+                avatar_url = ''
+        else:
+            avatar_url = ''
+
+        members_data.append({
+            'id': str(u.id),
+            'name': u.full_name or u.email,
+            'handle': f"@{u.username or u.email.split('@')[0]}",
+            'contributor_id': getattr(u, 'contributor_id', '') or str(u.id)[:6].upper(),
+            'email': u.email,
+            'role': m.get_role_display(),
+            'avatar': avatar_url,
+            'role_badge': 'bg-purple-500/10 text-purple-600' if m.role == WorkspaceRole.ADMIN else ('bg-amber-500/10 text-amber-600' if m.role == WorkspaceRole.MANAGER else 'bg-blue-500/10 text-blue-600')
+        })
+    workspace_members_json = json.dumps(members_data)
+
+    can_manage_lifecycle = (
+        user == cr.requester or
+        is_assigned_reviewer or
+        request.membership.role in [WorkspaceRole.ADMIN, WorkspaceRole.MANAGER]
+    )
+
     context = {
         'workspace': workspace,
         'current_workspace': workspace,
         'cr': cr,
         'active_tab': active_tab,
-        'user_comments': user_comments,
-        'comments_count': user_comments.count(),
+        'root_comments': root_comments,
+        'all_comments': all_comments,
+        'comments_count': comments_count,
+        'user_comments_count': len(root_user_comments),
+        'decisions_count': len(root_decisions),
+        'system_events_count': len(root_system_events),
         'timeline_events': timeline_events,
         'history_count': len(timeline_events),
+        'activity_counts': activity_counts,
         'task_subtasks': task_subtasks,
-        'standard_checklist': standard_checklist,
+        'standard_checklist': [g['title'] for g in quality_gates],
+        'quality_gates': quality_gates,
+        'workspace_members': workspace_members,
+        'workspace_members_json': workspace_members_json,
         'is_assigned_reviewer': is_assigned_reviewer,
         'can_manage_review': can_manage_review,
         'can_start_review': can_start_review,
         'can_submit_decision': can_submit_decision,
+        'can_manage_lifecycle': can_manage_lifecycle,
     }
     return render(request, 'tasks/code_review_detail.html', context)
 
@@ -1256,34 +1588,425 @@ def code_review_detail_view(request, slug, review_code):
 @workspace_member_required
 def code_review_comment_add_view(request, slug, review_code):
     """
-    Submits a discussion comment on a dedicated Code Review.
+    Submits a discussion comment or threaded reply on a dedicated Code Review.
+    Supports parent_id in metadata, mentions extraction, and notifications.
     """
     workspace = request.workspace
     if request.method != 'POST':
         return HttpResponseBadRequest("POST required")
 
     cr = get_object_or_404(
-        CodeReviewRequest.objects.select_related('task', 'task__workspace'),
+        CodeReviewRequest.objects.select_related('task', 'task__workspace', 'requester', 'reviewer'),
         review_code=review_code,
         task__workspace=workspace
     )
 
     content = request.POST.get('content', '').strip()
+    parent_id = request.POST.get('parent_id', '').strip()
+
     if not content:
+        if request.headers.get('x-requested-with') == 'XMLHttpRequest' or 'application/json' in request.headers.get('accept', ''):
+            return JsonResponse({'status': 'error', 'message': 'Comment content cannot be empty.'}, status=400)
         messages.error(request, "Comment cannot be empty.")
-    else:
+        return redirect(f"{reverse('tasks:code_review_detail', kwargs={'slug': workspace.slug, 'review_code': cr.review_code})}?tab=comments")
+
+    parent_comment = None
+    comment_metadata = {}
+
+    if parent_id:
         try:
-            TaskComment.objects.create(
-                task=cr.task,
-                author=request.user,
-                comment_type=TaskComment.CommentType.USER,
-                code_review=cr,
-                content=content
+            parent_comment = TaskComment.objects.filter(id=parent_id, code_review=cr).first()
+            if parent_comment and not parent_comment.is_system:
+                comment_metadata['parent_id'] = str(parent_comment.id)
+            else:
+                if request.headers.get('x-requested-with') == 'XMLHttpRequest' or 'application/json' in request.headers.get('accept', ''):
+                    return JsonResponse({'status': 'error', 'message': 'Parent comment not found or ineligible for reply.'}, status=400)
+                messages.error(request, "Parent comment not found or ineligible for reply.")
+                return redirect(f"{reverse('tasks:code_review_detail', kwargs={'slug': workspace.slug, 'review_code': cr.review_code})}?tab=comments")
+        except Exception:
+            if request.headers.get('x-requested-with') == 'XMLHttpRequest' or 'application/json' in request.headers.get('accept', ''):
+                return JsonResponse({'status': 'error', 'message': 'Invalid parent comment identifier.'}, status=400)
+            messages.error(request, "Invalid parent comment identifier.")
+            return redirect(f"{reverse('tasks:code_review_detail', kwargs={'slug': workspace.slug, 'review_code': cr.review_code})}?tab=comments")
+
+    with transaction.atomic():
+        comment = TaskComment.objects.create(
+            task=cr.task,
+            author=request.user,
+            comment_type=TaskComment.CommentType.USER,
+            code_review=cr,
+            content=content,
+            metadata=comment_metadata
+        )
+        snippet = content[:60] + ('...' if len(content) > 60 else '')
+        if parent_comment:
+            parent_author = parent_comment.author.full_name if parent_comment.author else "team member"
+            activity_msg = f'Replied to {parent_author} on code review {cr.review_code}: "{snippet}"'
+        else:
+            activity_msg = f'Added feedback on code review {cr.review_code}: "{snippet}"'
+
+        TaskActivity.objects.create(
+            task=cr.task,
+            actor=request.user,
+            action=TaskActivity.Action.COMMENTED,
+            message=activity_msg
+        )
+
+    # Scans for mentions and dispatches notifications
+    from notifications.services import create_notification
+    from notifications.models import NotificationCategory, NotificationType
+    from notifications.email_service import send_mention_email
+    from core.templatetags.rich_text import extract_mention_cids
+
+    active_members = [
+        m.user for m in WorkspaceMembership.objects.filter(
+            workspace=workspace,
+            status=MembershipStatus.ACTIVE
+        ).select_related('user').exclude(user=request.user)
+    ]
+
+    active_members_by_cid = {u.contributor_id: u for u in active_members if getattr(u, 'contributor_id', None)}
+    mentioned_users = set()
+
+    for cid in extract_mention_cids(content):
+        if cid in active_members_by_cid:
+            mentioned_users.add(active_members_by_cid[cid])
+
+    for u in active_members:
+        if u.full_name and f"@{u.full_name}" in content:
+            mentioned_users.add(u)
+        elif u.username and f"@{u.username}" in content:
+            mentioned_users.add(u)
+        elif getattr(u, 'contributor_id', None) and f"@{u.contributor_id}" in content:
+            mentioned_users.add(u)
+
+    actor_name = request.user.full_name or request.user.email
+    review_url = f"/tasks/w/{workspace.slug}/reviews/{cr.review_code}/?tab=comments"
+
+    for u in mentioned_users:
+        try:
+            create_notification(
+                recipient=u,
+                category=NotificationCategory.TASK,
+                notification_type=NotificationType.TASK_ASSIGNED,
+                title=f"{actor_name} mentioned you in Code Review {cr.review_code}",
+                body=f"{actor_name} mentioned you on '{cr.title}': '{snippet}'",
+                workspace=workspace,
+                actor=request.user,
+                action_url=review_url
             )
-            messages.success(request, "Comment posted successfully.")
-        except Exception as e:
-            logger.exception("Failed to post code review comment: %s", e)
-            messages.error(request, f"Failed to post comment: {e}")
+        except Exception as notif_err:
+            logger.warning("Failed to create mention notification on review %s: %s", cr.review_code, notif_err)
+
+        try:
+            send_mention_email(
+                user=u,
+                actor=request.user,
+                context_type="Code Review",
+                context_title=f"{cr.review_code} - {cr.title}",
+                snippet=snippet,
+                action_url=review_url
+            )
+        except Exception as email_err:
+            logger.warning("Failed to send mention email on review %s: %s", cr.review_code, email_err)
+
+    if parent_comment and parent_comment.author and parent_comment.author != request.user and parent_comment.author not in mentioned_users:
+        try:
+            create_notification(
+                recipient=parent_comment.author,
+                category=NotificationCategory.TASK,
+                notification_type=NotificationType.TASK_ASSIGNED,
+                title=f"{actor_name} replied to your comment on Code Review {cr.review_code}",
+                body=f"{actor_name} replied: '{snippet}'",
+                workspace=workspace,
+                actor=request.user,
+                action_url=review_url
+            )
+        except Exception as reply_err:
+            logger.warning("Failed to create reply notification on review %s: %s", cr.review_code, reply_err)
+
+    if request.headers.get('x-requested-with') == 'XMLHttpRequest' or 'application/json' in request.headers.get('accept', ''):
+        return JsonResponse({
+            'status': 'success',
+            'comment_id': str(comment.id),
+            'is_reply': comment.is_reply,
+            'parent_id': comment.parent_id
+        })
+
+    messages.success(request, "Reply posted." if parent_comment else "Comment posted successfully.")
+    return redirect(f"{reverse('tasks:code_review_detail', kwargs={'slug': workspace.slug, 'review_code': cr.review_code})}?tab=comments")
+
+
+@workspace_member_required
+def code_review_comment_edit_view(request, slug, review_code, comment_id):
+    """
+    Edits a discussion comment on a code review.
+    Authorized for the comment author or workspace Admin/Manager.
+    """
+    workspace = request.workspace
+    if request.method != 'POST':
+        return HttpResponseBadRequest("POST required")
+
+    cr = get_object_or_404(CodeReviewRequest, review_code=review_code, task__workspace=workspace)
+    comment = get_object_or_404(TaskComment, id=comment_id, code_review=cr)
+
+    if comment.is_system:
+        raise PermissionDenied("System audit records cannot be edited.")
+
+    is_author = (request.user == comment.author)
+    is_admin_or_manager = request.membership.role in [WorkspaceRole.ADMIN, WorkspaceRole.MANAGER]
+    if not (is_author or is_admin_or_manager):
+        raise PermissionDenied("You do not have permission to edit this comment.")
+
+    new_content = request.POST.get('content', '').strip()
+    if not new_content:
+        if request.headers.get('x-requested-with') == 'XMLHttpRequest':
+            return JsonResponse({'status': 'error', 'message': 'Content cannot be empty.'}, status=400)
+        messages.error(request, "Comment content cannot be empty.")
+        return redirect(f"{reverse('tasks:code_review_detail', kwargs={'slug': workspace.slug, 'review_code': cr.review_code})}?tab=comments")
+
+    if not isinstance(comment.metadata, dict):
+        comment.metadata = {}
+
+    comment.content = new_content
+    comment.metadata['is_edited'] = True
+    comment.metadata['edited_at'] = timezone.now().isoformat()
+    comment.metadata['edited_by'] = str(request.user.id)
+    comment.save(update_fields=['content', 'metadata', 'updated_at'])
+
+    TaskActivity.objects.create(
+        task=cr.task,
+        actor=request.user,
+        action=TaskActivity.Action.COMMENTED,
+        message=f'Edited a comment on code review {cr.review_code}'
+    )
+
+    if request.headers.get('x-requested-with') == 'XMLHttpRequest':
+        return JsonResponse({'status': 'success', 'content': new_content})
+
+    messages.success(request, "Comment updated successfully.")
+    return redirect(f"{reverse('tasks:code_review_detail', kwargs={'slug': workspace.slug, 'review_code': cr.review_code})}?tab=comments")
+
+
+@workspace_member_required
+def code_review_comment_delete_view(request, slug, review_code, comment_id):
+    """
+    Deletes a discussion comment on a code review.
+    If comment has replies, soft-tombstones it. If leaf comment, permanently removes it.
+    Authorized for the comment author or workspace Admin/Manager.
+    """
+    workspace = request.workspace
+    if request.method != 'POST':
+        return HttpResponseBadRequest("POST required")
+
+    cr = get_object_or_404(CodeReviewRequest, review_code=review_code, task__workspace=workspace)
+    comment = get_object_or_404(TaskComment, id=comment_id, code_review=cr)
+
+    if comment.is_system:
+        raise PermissionDenied("System audit records cannot be deleted.")
+
+    is_author = (request.user == comment.author)
+    is_admin_or_manager = request.membership.role in [WorkspaceRole.ADMIN, WorkspaceRole.MANAGER]
+    if not (is_author or is_admin_or_manager):
+        raise PermissionDenied("You do not have permission to delete this comment.")
+
+    # Check for threaded replies
+    has_replies = False
+    sibling_comments = TaskComment.objects.filter(code_review=cr).exclude(id=comment.id)
+    for sc in sibling_comments:
+        if isinstance(sc.metadata, dict) and sc.metadata.get('parent_id') == str(comment.id):
+            has_replies = True
+            break
+
+    if has_replies:
+        if not isinstance(comment.metadata, dict):
+            comment.metadata = {}
+        comment.metadata['is_deleted'] = True
+        comment.metadata['deleted_at'] = timezone.now().isoformat()
+        comment.content = "_This comment was deleted._"
+        comment.save(update_fields=['content', 'metadata', 'updated_at'])
+    else:
+        comment.delete()
+
+    TaskActivity.objects.create(
+        task=cr.task,
+        actor=request.user,
+        action=TaskActivity.Action.COMMENTED,
+        message=f'Deleted a comment on code review {cr.review_code}'
+    )
+
+    if request.headers.get('x-requested-with') == 'XMLHttpRequest':
+        return JsonResponse({'status': 'success'})
+
+    messages.success(request, "Comment deleted.")
+    return redirect(f"{reverse('tasks:code_review_detail', kwargs={'slug': workspace.slug, 'review_code': cr.review_code})}?tab=comments")
+
+
+@workspace_member_required
+def code_review_comment_react_view(request, slug, review_code, comment_id):
+    """
+    Toggles reaction (thumbs_up) on a code review comment.
+    """
+    workspace = request.workspace
+    if request.method != 'POST':
+        return HttpResponseBadRequest("POST required")
+
+    cr = get_object_or_404(CodeReviewRequest, review_code=review_code, task__workspace=workspace)
+    comment = get_object_or_404(TaskComment, id=comment_id, code_review=cr)
+
+    if not isinstance(comment.metadata, dict):
+        comment.metadata = {}
+
+    reactions = comment.metadata.setdefault('reactions', {})
+    thumbs_up = reactions.setdefault('thumbs_up', [])
+    user_id_str = str(request.user.id)
+
+    if user_id_str in thumbs_up:
+        thumbs_up.remove(user_id_str)
+        reacted = False
+    else:
+        thumbs_up.append(user_id_str)
+        reacted = True
+
+    comment.save(update_fields=['metadata', 'updated_at'])
+    return JsonResponse({'status': 'ok', 'reacted': reacted, 'count': len(thumbs_up)})
+
+
+@workspace_member_required
+def code_review_lifecycle_view(request, slug, review_code):
+    """
+    Handles independent Code Review Lifecycle state transitions:
+    - mark_merged: transitions review to MERGED when PR is merged.
+    - close_review: closes review without merge.
+    - reopen_review: reopens a closed/merged review back to IN_REVIEW.
+    """
+    workspace = request.workspace
+    if request.method != 'POST':
+        return HttpResponseBadRequest("POST required")
+
+    cr = get_object_or_404(
+        CodeReviewRequest.objects.select_related('task', 'task__workspace', 'requester', 'reviewer'),
+        review_code=review_code,
+        task__workspace=workspace
+    )
+
+    action = request.POST.get('action', '').strip()
+    is_requester = (request.user == cr.requester)
+    is_reviewer = (request.user == cr.reviewer)
+    is_admin_or_manager = request.membership.role in [WorkspaceRole.ADMIN, WorkspaceRole.MANAGER]
+
+    actor_name = request.user.full_name or request.user.email
+
+    if action == 'mark_merged':
+        if not (is_requester or is_admin_or_manager or is_reviewer):
+            raise PermissionDenied("You do not have permission to mark this review as merged.")
+
+        if cr.status == CodeReviewStatus.MERGED:
+            messages.info(request, f"Review {cr.review_code} is already marked as Merged.")
+            return redirect(f"{reverse('tasks:code_review_detail', kwargs={'slug': workspace.slug, 'review_code': cr.review_code})}?tab=comments")
+
+        old_status_display = cr.get_status_display()
+        cr.status = CodeReviewStatus.MERGED
+        cr.save(update_fields=['status', 'updated_at'])
+
+        # System comment on review timeline
+        TaskComment.objects.create(
+            task=cr.task,
+            author=request.user,
+            comment_type=TaskComment.CommentType.SYSTEM,
+            system_event_type=TaskComment.SystemEventType.CODE_REVIEW_STATUS_CHANGED,
+            code_review=cr,
+            content=f"Code review {cr.review_code} marked as Merged into main by {actor_name}.",
+            metadata={
+                'event': 'merged',
+                'old_status': old_status_display,
+                'new_status': 'Merged',
+                'actor': actor_name,
+            }
+        )
+
+        # Task activity
+        TaskActivity.objects.create(
+            task=cr.task,
+            actor=request.user,
+            action=TaskActivity.Action.STATUS_CHANGED,
+            old_value=old_status_display,
+            new_value='Merged',
+            message=f"Code review {cr.review_code} marked as Merged into main by {actor_name}."
+        )
+
+        messages.success(request, f"Code review {cr.review_code} has been marked as Merged.")
+
+    elif action == 'close_review':
+        if not (is_requester or is_admin_or_manager or is_reviewer):
+            raise PermissionDenied("You do not have permission to close this review.")
+
+        old_status_display = cr.get_status_display()
+        cr.status = CodeReviewStatus.CLOSED
+        cr.save(update_fields=['status', 'updated_at'])
+
+        TaskComment.objects.create(
+            task=cr.task,
+            author=request.user,
+            comment_type=TaskComment.CommentType.SYSTEM,
+            system_event_type=TaskComment.SystemEventType.CODE_REVIEW_STATUS_CHANGED,
+            code_review=cr,
+            content=f"Code review {cr.review_code} closed without merge by {actor_name}.",
+            metadata={
+                'event': 'closed',
+                'old_status': old_status_display,
+                'new_status': 'Closed',
+                'actor': actor_name,
+            }
+        )
+
+        TaskActivity.objects.create(
+            task=cr.task,
+            actor=request.user,
+            action=TaskActivity.Action.STATUS_CHANGED,
+            old_value=old_status_display,
+            new_value='Closed',
+            message=f"Code review {cr.review_code} closed by {actor_name}."
+        )
+
+        messages.info(request, f"Code review {cr.review_code} has been closed.")
+
+    elif action == 'reopen_review':
+        if not (is_requester or is_admin_or_manager or is_reviewer):
+            raise PermissionDenied("You do not have permission to reopen this review.")
+
+        old_status_display = cr.get_status_display()
+        cr.status = CodeReviewStatus.IN_REVIEW
+        cr.save(update_fields=['status', 'updated_at'])
+
+        TaskComment.objects.create(
+            task=cr.task,
+            author=request.user,
+            comment_type=TaskComment.CommentType.SYSTEM,
+            system_event_type=TaskComment.SystemEventType.CODE_REVIEW_STATUS_CHANGED,
+            code_review=cr,
+            content=f"Code review {cr.review_code} reopened as In Review by {actor_name}.",
+            metadata={
+                'event': 'reopened',
+                'old_status': old_status_display,
+                'new_status': 'In Review',
+                'actor': actor_name,
+            }
+        )
+
+        TaskActivity.objects.create(
+            task=cr.task,
+            actor=request.user,
+            action=TaskActivity.Action.STATUS_CHANGED,
+            old_value=old_status_display,
+            new_value='In Review',
+            message=f"Code review {cr.review_code} reopened as In Review by {actor_name}."
+        )
+
+        messages.success(request, f"Code review {cr.review_code} reopened as In Review.")
+
+    else:
+        messages.error(request, f"Unrecognized lifecycle action: '{action}'")
 
     return redirect(f"{reverse('tasks:code_review_detail', kwargs={'slug': workspace.slug, 'review_code': cr.review_code})}?tab=comments")
 
@@ -1340,13 +2063,24 @@ def code_review_decision_view(request, slug, review_code):
 
     decision = request.POST.get('decision', '').strip()
     message = request.POST.get('message', '').strip()
+    verified_gates_raw = request.POST.get('verified_gates', '')
+    verified_gates = []
+    if verified_gates_raw:
+        import json
+        try:
+            parsed = json.loads(verified_gates_raw)
+            if isinstance(parsed, list):
+                verified_gates = [str(g).strip() for g in parsed if str(g).strip()]
+        except Exception:
+            pass
 
     try:
         updated_cr = submit_code_review_decision(
             code_review_id=cr.id,
             actor=request.user,
             decision=decision,
-            message=message
+            message=message,
+            verified_gates=verified_gates
         )
         messages.success(request, f"Review decision '{updated_cr.get_status_display()}' recorded successfully.")
     except (ValidationError, PermissionDenied) as e:

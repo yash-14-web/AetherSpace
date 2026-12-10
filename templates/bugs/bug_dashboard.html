@@ -5,19 +5,19 @@
 {% block content %}
 <div class="space-y-6 max-w-7xl mx-auto">
     
-    <!-- Top Action & Search Header (Panel 1 Reference) -->
+    <!-- Top Action & Search Header -->
     <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-200 dark:border-zinc-800 pb-4">
         <div>
-            <div class="flex items-center space-x-2 text-xs text-slate-500 dark:text-zinc-400 mb-1">
+            <div class="flex items-center space-x-2 text-xs font-mono text-slate-400 dark:text-zinc-500 mb-1">
                 <span>{{ workspace.name }}</span>
                 <span>/</span>
-                <span class="text-rose-500 font-bold">Bug Tracking</span>
+                <span class="text-rose-500 font-semibold">Health Dashboard</span>
             </div>
-            <h1 class="text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-zinc-50 tracking-tight">
+            <h1 class="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-zinc-50">
                 Bug Dashboard
             </h1>
-            <p class="text-xs sm:text-sm text-slate-500 dark:text-zinc-400 mt-0.5">
-                Track, manage and resolve issues in your project.
+            <p class="text-xs text-slate-500 dark:text-zinc-400 mt-1 max-w-2xl">
+                Continuous engineering defect register, root-cause triage, and subsystem health metrics.
             </p>
         </div>
 
@@ -25,127 +25,108 @@
             <!-- Search bar -->
             <form method="get" action="{% url 'bugs:bug_list' slug=workspace.slug %}" class="relative">
                 <input type="text" name="q" placeholder="Search bugs..." 
-                       class="w-48 sm:w-64 pl-9 pr-3.5 py-2 text-xs rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#0c1322] text-slate-900 dark:text-zinc-100 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-rose-500 transition shadow-sm">
-                <div class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
-                    <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                       class="w-44 sm:w-56 pl-8 pr-3 py-1.5 text-xs border border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-slate-900 dark:text-zinc-100 placeholder-slate-400 focus:outline-none focus:border-rose-500 transition">
+                <div class="absolute inset-y-0 left-0 pl-2.5 flex items-center pointer-events-none text-slate-400">
+                    <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
                     </svg>
                 </div>
             </form>
 
-            <!-- Bug List Switcher -->
-            <a href="{% url 'bugs:bug_list' slug=workspace.slug %}" 
-               class="p-2 text-slate-600 dark:text-zinc-400 hover:text-rose-500 rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#0c1322] hover:bg-slate-50 dark:hover:bg-zinc-800 transition shadow-sm"
-               title="View Bug List">
-                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 10h16M4 14h16M4 18h16"/>
+            <!-- 3-Way View Switcher: Dashboard (Active) | List | Board -->
+            <div class="inline-flex border border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-zinc-900 p-0.5 text-xs font-medium shrink-0">
+                <a href="{% url 'bugs:bug_dashboard' slug=workspace.slug %}" 
+                   class="flex items-center space-x-1.5 px-3 py-1.5 bg-white dark:bg-zinc-800 text-slate-900 dark:text-zinc-100 font-bold shadow-xs">
+                    <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/>
+                    </svg>
+                    <span>Dashboard</span>
+                </a>
+                <a href="{% url 'bugs:bug_list' slug=workspace.slug %}" 
+                   class="flex items-center space-x-1.5 px-3 py-1.5 text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-200 transition">
+                    <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"/>
+                    </svg>
+                    <span>List</span>
+                </a>
+                <a href="{% url 'bugs:bug_board' slug=workspace.slug %}" 
+                   class="flex items-center space-x-1.5 px-3 py-1.5 text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-200 transition">
+                    <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 17V7m0 10a2 2 0 01-2 2H5a2 2 0 01-2-2V7a2 2 0 012-2h2a2 2 0 012 2m0 10a2 2 0 002 2h2a2 2 0 002-2M9 7a2 2 0 012-2h2a2 2 0 012 2m0 10V7m0 10a2 2 0 002 2h2a2 2 0 002-2V7a2 2 0 00-2-2h-2a2 2 0 00-2 2"/>
+                    </svg>
+                    <span>Board</span>
+                </a>
+            </div>
+
+            <!-- Modules Manager Button -->
+            <a href="{% url 'workspaces:modules' slug=workspace.slug %}" 
+               data-testid="workspace-modules-btn"
+               class="inline-flex items-center space-x-1.5 px-3 py-1.5 text-xs font-medium border border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-slate-700 dark:text-zinc-300 hover:text-rose-500 transition shadow-xs">
+                <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"/>
                 </svg>
+                <span>Modules</span>
             </a>
 
-            <!-- + Raise Bug Button -->
+            <!-- + Raise Bug CTA -->
             <a href="{% url 'bugs:bug_create' slug=workspace.slug %}" 
                data-testid="raise-bug-btn"
-               class="inline-flex items-center space-x-1.5 px-4 py-2 text-xs font-bold rounded-xl bg-rose-600 text-white hover:bg-rose-700 shadow-md shadow-rose-600/20 transition shrink-0">
-                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+               class="inline-flex items-center space-x-1.5 px-3.5 py-1.5 text-xs font-semibold bg-rose-600 hover:bg-rose-700 text-white transition shadow-xs">
+                <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/>
                 </svg>
-                <span>Raise Bug</span>
+                <span>Report Bug</span>
             </a>
         </div>
     </div>
 
-    <!-- 5 Metric Cards (Panel 1 Reference: Total, Open, In Progress, Resolved, Closed) -->
-    <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-4">
-        <!-- Total Bugs -->
-        <div class="aether-card p-4 space-y-1.5 relative overflow-hidden group hover:border-rose-500/40 transition">
-            <div class="flex items-center justify-between">
-                <span class="text-xs font-semibold text-slate-500 dark:text-zinc-400">Total Bugs</span>
-                <span class="p-1.5 rounded-lg bg-rose-50 dark:bg-rose-950/50 text-rose-600 dark:text-rose-400">
-                    <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
-                    </svg>
-                </span>
-            </div>
-            <div class="text-2xl font-black text-slate-900 dark:text-zinc-100 tracking-tight">
-                {{ total_bugs }}
-            </div>
-            <div class="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 flex items-center space-x-1">
-                <span>&uarr; Active project scope</span>
-            </div>
-        </div>
-
-        <!-- Open -->
-        <div class="aether-card p-4 space-y-1.5 relative overflow-hidden group hover:border-red-500/40 transition">
-            <div class="flex items-center justify-between">
-                <span class="text-xs font-semibold text-slate-500 dark:text-zinc-400">Open</span>
-                <span class="w-2.5 h-2.5 rounded-full bg-red-500 ring-4 ring-red-500/20"></span>
-            </div>
-            <div class="text-2xl font-black text-slate-900 dark:text-zinc-100 tracking-tight">
-                {{ open_count }}
-            </div>
-            <div class="text-[11px] font-semibold text-rose-500 flex items-center space-x-1">
-                <span>Awaiting triage</span>
-            </div>
-        </div>
-
-        <!-- In Progress -->
-        <div class="aether-card p-4 space-y-1.5 relative overflow-hidden group hover:border-blue-500/40 transition">
-            <div class="flex items-center justify-between">
-                <span class="text-xs font-semibold text-slate-500 dark:text-zinc-400">In Progress</span>
-                <span class="w-2.5 h-2.5 rounded-full bg-blue-500 ring-4 ring-blue-500/20"></span>
-            </div>
-            <div class="text-2xl font-black text-slate-900 dark:text-zinc-100 tracking-tight">
-                {{ in_progress_count }}
-            </div>
-            <div class="text-[11px] font-semibold text-blue-500 flex items-center space-x-1">
-                <span>Being investigated</span>
-            </div>
-        </div>
-
-        <!-- Resolved -->
-        <div class="aether-card p-4 space-y-1.5 relative overflow-hidden group hover:border-emerald-500/40 transition">
-            <div class="flex items-center justify-between">
-                <span class="text-xs font-semibold text-slate-500 dark:text-zinc-400">Resolved</span>
-                <span class="w-2.5 h-2.5 rounded-full bg-emerald-500 ring-4 ring-emerald-500/20"></span>
-            </div>
-            <div class="text-2xl font-black text-slate-900 dark:text-zinc-100 tracking-tight">
-                {{ resolved_count }}
-            </div>
-            <div class="text-[11px] font-semibold text-emerald-500 flex items-center space-x-1">
-                <span>Fixed & verified</span>
-            </div>
-        </div>
-
-        <!-- Closed -->
-        <div class="aether-card p-4 space-y-1.5 relative overflow-hidden group hover:border-purple-500/40 transition">
-            <div class="flex items-center justify-between">
-                <span class="text-xs font-semibold text-slate-500 dark:text-zinc-400">Closed</span>
-                <span class="w-2.5 h-2.5 rounded-full bg-purple-500 ring-4 ring-purple-500/20"></span>
-            </div>
-            <div class="text-2xl font-black text-slate-900 dark:text-zinc-100 tracking-tight">
-                {{ closed_count }}
-            </div>
-            <div class="text-[11px] font-semibold text-purple-500 flex items-center space-x-1">
-                <span>Completed</span>
-            </div>
-        </div>
+    <!-- Inline Continuous Metrics Bar (Mockup Parity: Total, Open, In Progress, Resolved, Sev 1) -->
+    <div class="flex flex-wrap items-center gap-6 sm:gap-8 text-xs pb-3 border-b border-slate-200 dark:border-zinc-800">
+        <a href="{% url 'bugs:bug_list' slug=workspace.slug %}" class="flex items-center space-x-2 group cursor-pointer">
+            <span class="text-slate-400 dark:text-zinc-500 font-mono text-[11px] uppercase group-hover:text-slate-700 dark:group-hover:text-zinc-300">Total Defects:</span>
+            <span class="font-mono font-bold text-sm text-slate-900 dark:text-zinc-100 group-hover:underline">{{ total_bugs }}</span>
+        </a>
+        <span class="h-3 w-px bg-slate-200 dark:border-zinc-800"></span>
+        <a href="{% url 'bugs:bug_list' slug=workspace.slug %}?status=OPEN" class="flex items-center space-x-2 group cursor-pointer">
+            <span class="w-2 h-2 bg-rose-500 inline-block"></span>
+            <span class="text-slate-500 dark:text-zinc-400 group-hover:text-slate-700 dark:group-hover:text-zinc-300">Open:</span>
+            <span class="font-mono font-bold text-rose-600 dark:text-rose-400 group-hover:underline">{{ open_count }}</span>
+        </a>
+        <span class="h-3 w-px bg-slate-200 dark:border-zinc-800"></span>
+        <a href="{% url 'bugs:bug_list' slug=workspace.slug %}?status=IN_PROGRESS" class="flex items-center space-x-2 group cursor-pointer">
+            <span class="w-2 h-2 bg-blue-500 inline-block"></span>
+            <span class="text-slate-500 dark:text-zinc-400 group-hover:text-slate-700 dark:group-hover:text-zinc-300">In Progress:</span>
+            <span class="font-mono font-bold text-blue-600 dark:text-blue-400 group-hover:underline">{{ in_progress_count }}</span>
+        </a>
+        <span class="h-3 w-px bg-slate-200 dark:border-zinc-800"></span>
+        <a href="{% url 'bugs:bug_list' slug=workspace.slug %}?status=RESOLVED" class="flex items-center space-x-2 group cursor-pointer">
+            <span class="w-2 h-2 bg-emerald-500 inline-block"></span>
+            <span class="text-slate-500 dark:text-zinc-400 group-hover:text-slate-700 dark:group-hover:text-zinc-300">Resolved:</span>
+            <span class="font-mono font-bold text-emerald-600 dark:text-emerald-400 group-hover:underline">{{ resolved_count }}</span>
+        </a>
+        <span class="h-3 w-px bg-slate-200 dark:border-zinc-800"></span>
+        <a href="{% url 'bugs:bug_list' slug=workspace.slug %}?priority=CRITICAL" class="flex items-center space-x-2 group cursor-pointer">
+            <span class="px-1 py-0.2 text-[10px] font-mono bg-red-500/10 text-red-500 font-bold uppercase">Sev 1</span>
+            <span class="text-slate-500 dark:text-zinc-400 group-hover:text-slate-700 dark:group-hover:text-zinc-300">Critical / Blocker:</span>
+            <span class="font-mono font-bold text-red-600 dark:text-red-400 group-hover:underline">{{ priority_counts.critical }}</span>
+        </a>
     </div>
 
-    <!-- Analytics & Breakdown Section (Panel 1: Status Donut + Priority Progress + Top Modules) -->
+    <!-- Analytics & Breakdown Section (Status Donut + Priority Progress + Top Modules) -->
     <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
         
-        <!-- Left: Bugs by Status Donut (5 cols) -->
-        <div class="lg:col-span-4 aether-card p-6 space-y-4">
-            <div class="flex items-center justify-between border-b border-slate-100 dark:border-zinc-800 pb-3">
+        <!-- Left: Bugs by Status Donut (4 cols) -->
+        <div class="lg:col-span-4 border border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-6 space-y-4 shadow-xs">
+            <div class="flex items-center justify-between border-b border-slate-200 dark:border-zinc-800 pb-3">
                 <h3 class="text-sm font-bold text-slate-900 dark:text-zinc-100">Bugs by Status</h3>
-                <span class="text-xs text-slate-400 dark:text-zinc-500">{{ total_bugs }} total</span>
+                <span class="text-xs font-mono text-slate-400 dark:text-zinc-500">{{ total_bugs }} total</span>
             </div>
 
             <!-- Donut Visual -->
             <div class="flex items-center justify-center py-2">
                 <div class="relative w-36 h-36 flex items-center justify-center">
                     <svg class="w-full h-full transform -rotate-90" viewBox="0 0 36 36">
-                        <circle cx="18" cy="18" r="15.915" fill="none" stroke="currentColor" stroke-width="3" class="text-slate-100 dark:text-zinc-800/60"/>
+                        <circle cx="18" cy="18" r="15.915" fill="none" stroke="currentColor" stroke-width="3" class="text-slate-100 dark:text-zinc-800"/>
                         <!-- Dynamic status segments (Open, In Progress, Resolved, Closed) -->
                         {% for segment in chart_segments %}
                             <circle cx="18" cy="18" r="15.915" fill="none" stroke="{{ segment.color }}" stroke-width="3.5"
@@ -153,100 +134,104 @@
                         {% endfor %}
                     </svg>
                     <div class="absolute flex flex-col items-center justify-center text-center">
-                        <span class="text-2xl font-black text-slate-900 dark:text-zinc-100">{{ total_bugs }}</span>
-                        <span class="text-[10px] uppercase font-bold text-slate-400 dark:text-zinc-500 tracking-wider">Total</span>
+                        <span class="text-2xl font-black text-slate-900 dark:text-zinc-100 font-mono">{{ total_bugs }}</span>
+                        <span class="text-[10px] uppercase font-bold text-slate-400 dark:text-zinc-500 tracking-wider">Defects</span>
                     </div>
                 </div>
             </div>
 
-            <!-- Donut Legend Breakdown -->
+            <!-- Donut Legend Breakdown with direct click-through to filtered list -->
             <div class="space-y-2 pt-2 text-xs">
-                <div class="flex items-center justify-between">
+                <a href="{% url 'bugs:bug_list' slug=workspace.slug %}?status=OPEN" 
+                   class="flex items-center justify-between p-1.5 hover:bg-slate-50 dark:hover:bg-zinc-800/60 transition group">
                     <div class="flex items-center space-x-2">
-                        <span class="w-2.5 h-2.5 rounded-full bg-red-500"></span>
-                        <span class="text-slate-700 dark:text-zinc-300 font-medium">Open</span>
+                        <span class="w-2.5 h-2.5 bg-red-500 inline-block"></span>
+                        <span class="text-slate-700 dark:text-zinc-300 font-medium group-hover:text-rose-500">Open</span>
                     </div>
-                    <span class="font-bold text-slate-900 dark:text-zinc-100">{{ open_count }} ({{ status_breakdown.open.pct }}%)</span>
-                </div>
-                <div class="flex items-center justify-between">
+                    <span class="font-mono font-bold text-slate-900 dark:text-zinc-100">{{ open_count }} ({{ status_breakdown.open.pct }}%)</span>
+                </a>
+                <a href="{% url 'bugs:bug_list' slug=workspace.slug %}?status=IN_PROGRESS" 
+                   class="flex items-center justify-between p-1.5 hover:bg-slate-50 dark:hover:bg-zinc-800/60 transition group">
                     <div class="flex items-center space-x-2">
-                        <span class="w-2.5 h-2.5 rounded-full bg-blue-500"></span>
-                        <span class="text-slate-700 dark:text-zinc-300 font-medium">In Progress</span>
+                        <span class="w-2.5 h-2.5 bg-blue-500 inline-block"></span>
+                        <span class="text-slate-700 dark:text-zinc-300 font-medium group-hover:text-blue-500">In Progress</span>
                     </div>
-                    <span class="font-bold text-slate-900 dark:text-zinc-100">{{ in_progress_count }} ({{ status_breakdown.in_progress.pct }}%)</span>
-                </div>
-                <div class="flex items-center justify-between">
+                    <span class="font-mono font-bold text-slate-900 dark:text-zinc-100">{{ in_progress_count }} ({{ status_breakdown.in_progress.pct }}%)</span>
+                </a>
+                <a href="{% url 'bugs:bug_list' slug=workspace.slug %}?status=RESOLVED" 
+                   class="flex items-center justify-between p-1.5 hover:bg-slate-50 dark:hover:bg-zinc-800/60 transition group">
                     <div class="flex items-center space-x-2">
-                        <span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>
-                        <span class="text-slate-700 dark:text-zinc-300 font-medium">Resolved</span>
+                        <span class="w-2.5 h-2.5 bg-emerald-500 inline-block"></span>
+                        <span class="text-slate-700 dark:text-zinc-300 font-medium group-hover:text-emerald-500">Resolved</span>
                     </div>
-                    <span class="font-bold text-slate-900 dark:text-zinc-100">{{ resolved_count }} ({{ status_breakdown.resolved.pct }}%)</span>
-                </div>
-                <div class="flex items-center justify-between">
+                    <span class="font-mono font-bold text-slate-900 dark:text-zinc-100">{{ resolved_count }} ({{ status_breakdown.resolved.pct }}%)</span>
+                </a>
+                <a href="{% url 'bugs:bug_list' slug=workspace.slug %}?status=CLOSED" 
+                   class="flex items-center justify-between p-1.5 hover:bg-slate-50 dark:hover:bg-zinc-800/60 transition group">
                     <div class="flex items-center space-x-2">
-                        <span class="w-2.5 h-2.5 rounded-full bg-purple-500"></span>
-                        <span class="text-slate-700 dark:text-zinc-300 font-medium">Closed</span>
+                        <span class="w-2.5 h-2.5 bg-purple-500 inline-block"></span>
+                        <span class="text-slate-700 dark:text-zinc-300 font-medium group-hover:text-purple-500">Closed</span>
                     </div>
-                    <span class="font-bold text-slate-900 dark:text-zinc-100">{{ closed_count }} ({{ status_breakdown.closed.pct }}%)</span>
-                </div>
+                    <span class="font-mono font-bold text-slate-900 dark:text-zinc-100">{{ closed_count }} ({{ status_breakdown.closed.pct }}%)</span>
+                </a>
             </div>
         </div>
 
         <!-- Middle: Bugs by Priority (4 cols) -->
-        <div class="lg:col-span-4 aether-card p-6 space-y-4">
-            <div class="flex items-center justify-between border-b border-slate-100 dark:border-zinc-800 pb-3">
+        <div class="lg:col-span-4 border border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-6 space-y-4 shadow-xs">
+            <div class="flex items-center justify-between border-b border-slate-200 dark:border-zinc-800 pb-3">
                 <h3 class="text-sm font-bold text-slate-900 dark:text-zinc-100">Bugs by Priority</h3>
-                <span class="text-xs text-slate-400 dark:text-zinc-500">Severity split</span>
+                <span class="text-xs font-mono text-slate-400 dark:text-zinc-500">Severity split</span>
             </div>
 
             <div class="space-y-4 pt-2">
                 <!-- Critical -->
-                <div class="space-y-1.5">
+                <a href="{% url 'bugs:bug_list' slug=workspace.slug %}?priority=CRITICAL" class="block space-y-1.5 group">
                     <div class="flex items-center justify-between text-xs">
-                        <span class="font-bold text-rose-500">Critical</span>
-                        <span class="font-bold text-slate-900 dark:text-zinc-100">{{ priority_counts.critical }}</span>
+                        <span class="font-semibold text-rose-500 group-hover:underline">Critical (Sev 1)</span>
+                        <span class="font-mono font-bold text-slate-900 dark:text-zinc-100">{{ priority_counts.critical }}</span>
                     </div>
-                    <div class="w-full h-2 rounded-full bg-slate-100 dark:bg-zinc-800 overflow-hidden">
-                        <div class="h-full bg-rose-500 rounded-full" style="width: {% if total_bugs > 0 %}{% widthratio priority_counts.critical total_bugs 100 %}{% else %}0{% endif %}%"></div>
+                    <div class="w-full h-1.5 bg-slate-100 dark:bg-zinc-800 overflow-hidden">
+                        <div class="h-full bg-rose-500" style="width: {% if total_bugs > 0 %}{% widthratio priority_counts.critical total_bugs 100 %}{% else %}0{% endif %}%"></div>
                     </div>
-                </div>
+                </a>
 
                 <!-- High -->
-                <div class="space-y-1.5">
+                <a href="{% url 'bugs:bug_list' slug=workspace.slug %}?priority=HIGH" class="block space-y-1.5 group">
                     <div class="flex items-center justify-between text-xs">
-                        <span class="font-bold text-amber-500">High</span>
-                        <span class="font-bold text-slate-900 dark:text-zinc-100">{{ priority_counts.high }}</span>
+                        <span class="font-semibold text-amber-500 group-hover:underline">High</span>
+                        <span class="font-mono font-bold text-slate-900 dark:text-zinc-100">{{ priority_counts.high }}</span>
                     </div>
-                    <div class="w-full h-2 rounded-full bg-slate-100 dark:bg-zinc-800 overflow-hidden">
-                        <div class="h-full bg-amber-500 rounded-full" style="width: {% if total_bugs > 0 %}{% widthratio priority_counts.high total_bugs 100 %}{% else %}0{% endif %}%"></div>
+                    <div class="w-full h-1.5 bg-slate-100 dark:bg-zinc-800 overflow-hidden">
+                        <div class="h-full bg-amber-500" style="width: {% if total_bugs > 0 %}{% widthratio priority_counts.high total_bugs 100 %}{% else %}0{% endif %}%"></div>
                     </div>
-                </div>
+                </a>
 
                 <!-- Medium -->
-                <div class="space-y-1.5">
+                <a href="{% url 'bugs:bug_list' slug=workspace.slug %}?priority=MEDIUM" class="block space-y-1.5 group">
                     <div class="flex items-center justify-between text-xs">
-                        <span class="font-bold text-blue-500">Medium</span>
-                        <span class="font-bold text-slate-900 dark:text-zinc-100">{{ priority_counts.medium }}</span>
+                        <span class="font-semibold text-blue-500 group-hover:underline">Medium</span>
+                        <span class="font-mono font-bold text-slate-900 dark:text-zinc-100">{{ priority_counts.medium }}</span>
                     </div>
-                    <div class="w-full h-2 rounded-full bg-slate-100 dark:bg-zinc-800 overflow-hidden">
-                        <div class="h-full bg-blue-500 rounded-full" style="width: {% if total_bugs > 0 %}{% widthratio priority_counts.medium total_bugs 100 %}{% else %}0{% endif %}%"></div>
+                    <div class="w-full h-1.5 bg-slate-100 dark:bg-zinc-800 overflow-hidden">
+                        <div class="h-full bg-blue-500" style="width: {% if total_bugs > 0 %}{% widthratio priority_counts.medium total_bugs 100 %}{% else %}0{% endif %}%"></div>
                     </div>
-                </div>
+                </a>
 
                 <!-- Low -->
-                <div class="space-y-1.5">
+                <a href="{% url 'bugs:bug_list' slug=workspace.slug %}?priority=LOW" class="block space-y-1.5 group">
                     <div class="flex items-center justify-between text-xs">
-                        <span class="font-bold text-slate-400 dark:text-zinc-400">Low</span>
-                        <span class="font-bold text-slate-900 dark:text-zinc-100">{{ priority_counts.low }}</span>
+                        <span class="font-semibold text-slate-500 dark:text-zinc-400 group-hover:underline">Low</span>
+                        <span class="font-mono font-bold text-slate-900 dark:text-zinc-100">{{ priority_counts.low }}</span>
                     </div>
-                    <div class="w-full h-2 rounded-full bg-slate-100 dark:bg-zinc-800 overflow-hidden">
-                        <div class="h-full bg-slate-400 rounded-full" style="width: {% if total_bugs > 0 %}{% widthratio priority_counts.low total_bugs 100 %}{% else %}0{% endif %}%"></div>
+                    <div class="w-full h-1.5 bg-slate-100 dark:bg-zinc-800 overflow-hidden">
+                        <div class="h-full bg-slate-400" style="width: {% if total_bugs > 0 %}{% widthratio priority_counts.low total_bugs 100 %}{% else %}0{% endif %}%"></div>
                     </div>
-                </div>
+                </a>
             </div>
 
             <!-- Quick Action Link -->
-            <div class="pt-2 border-t border-slate-100 dark:border-zinc-800">
+            <div class="pt-2 border-t border-slate-200 dark:border-zinc-800">
                 <a href="{% url 'bugs:bug_list' slug=workspace.slug %}" class="text-xs font-semibold text-rose-500 hover:underline inline-flex items-center space-x-1">
                     <span>View all filtered bugs</span>
                     <span>&rarr;</span>
@@ -255,11 +240,11 @@
         </div>
 
         <!-- Right: Top Modules with Bugs (4 cols) -->
-        <div class="lg:col-span-4 aether-card p-6 space-y-4">
-            <div class="flex items-center justify-between border-b border-slate-100 dark:border-zinc-800 pb-3">
+        <div class="lg:col-span-4 border border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-6 space-y-4 shadow-xs">
+            <div class="flex items-center justify-between border-b border-slate-200 dark:border-zinc-800 pb-3">
                 <div>
                     <h3 class="text-sm font-bold text-slate-900 dark:text-zinc-100">Top Modules with Bugs</h3>
-                    <span class="text-xs text-slate-400 dark:text-zinc-500">Distribution</span>
+                    <span class="text-xs font-mono text-slate-400 dark:text-zinc-500">Distribution</span>
                 </div>
                 <a href="{% url 'workspaces:modules' slug=workspace.slug %}" class="text-xs font-semibold text-rose-500 hover:underline">
                     Manage &rarr;
@@ -272,10 +257,10 @@
                         <div class="space-y-1.5">
                             <div class="flex items-center justify-between text-xs">
                                 <span class="font-semibold text-slate-700 dark:text-zinc-300 truncate">{{ m.module }}</span>
-                                <span class="font-bold text-slate-900 dark:text-zinc-100">{{ m.count }} ({{ m.pct }}%)</span>
+                                <span class="font-mono font-bold text-slate-900 dark:text-zinc-100">{{ m.count }} ({{ m.pct }}%)</span>
                             </div>
-                            <div class="w-full h-1.5 rounded-full bg-slate-100 dark:bg-zinc-800 overflow-hidden">
-                                <div class="h-full bg-indigo-500 rounded-full" style="width: {{ m.pct }}%"></div>
+                            <div class="w-full h-1.5 bg-slate-100 dark:bg-zinc-800 overflow-hidden">
+                                <div class="h-full bg-indigo-500" style="width: {{ m.pct }}%"></div>
                             </div>
                         </div>
                     {% endfor %}
@@ -286,9 +271,9 @@
         </div>
     </div>
 
-    <!-- Bottom Section: Recent Bugs (Panel 1 Reference) -->
-    <div class="aether-card p-6 space-y-4">
-        <div class="flex items-center justify-between border-b border-slate-100 dark:border-zinc-800 pb-3">
+    <!-- Bottom Section: Recent Bugs (Continuous Flat Rows, No Heavy Cards) -->
+    <div class="border border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-6 space-y-4 shadow-xs">
+        <div class="flex items-center justify-between border-b border-slate-200 dark:border-zinc-800 pb-3">
             <div>
                 <h3 class="text-sm font-bold text-slate-900 dark:text-zinc-100">Recent Bugs</h3>
                 <p class="text-xs text-slate-400 dark:text-zinc-500 mt-0.5">Latest defects logged in {{ workspace.name }}</p>
@@ -302,19 +287,19 @@
             <div class="overflow-x-auto">
                 <table class="w-full text-left text-xs">
                     <thead>
-                        <tr class="text-slate-400 dark:text-zinc-500 uppercase tracking-wider text-[10px] border-b border-slate-100 dark:border-zinc-800">
-                            <th class="py-2.5 pr-4">Bug ID</th>
+                        <tr class="text-slate-400 dark:text-zinc-500 uppercase tracking-wider text-[10px] border-b border-slate-200 dark:border-zinc-800">
+                            <th class="py-2.5 pr-4 font-mono font-bold">Bug ID</th>
                             <th class="py-2.5 pr-4">Title</th>
-                            <th class="py-2.5 pr-4">Status</th>
-                            <th class="py-2.5 pr-4">Priority</th>
+                            <th class="py-2.5 pr-4 font-mono font-bold">Status</th>
+                            <th class="py-2.5 pr-4 font-mono font-bold">Priority</th>
                             <th class="py-2.5 pr-4">Assignee</th>
                             <th class="py-2.5 pr-4">Module</th>
-                            <th class="py-2.5 text-right">Logged</th>
+                            <th class="py-2.5 text-right font-mono font-bold">Logged</th>
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-slate-100 dark:divide-zinc-800/80">
                         {% for bug in recent_bugs %}
-                            <tr class="hover:bg-slate-50/50 dark:hover:bg-zinc-800/30 transition">
+                            <tr class="hover:bg-slate-50/50 dark:hover:bg-zinc-800/40 transition">
                                 <td class="py-3 pr-4 font-mono font-bold text-rose-500">
                                     <a href="{% url 'bugs:bug_detail' slug=workspace.slug bug_code=bug.bug_code %}" class="hover:underline">
                                         {{ bug.bug_code }}
@@ -325,44 +310,39 @@
                                         {{ bug.title }}
                                     </a>
                                 </td>
-                                <td class="py-3 pr-4">
+                                <td class="py-3 pr-4 font-mono">
                                     {% if bug.status == 'OPEN' %}
-                                        <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-red-50 dark:bg-red-950/60 text-red-600 dark:text-red-400 border border-red-200 dark:border-red-900/60">Open</span>
+                                        <span class="px-2 py-0.5 text-[10px] font-bold bg-red-500/10 text-red-600 dark:text-red-400 border border-red-500/20">Open</span>
                                     {% elif bug.status == 'IN_PROGRESS' %}
-                                        <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 border border-blue-200 dark:border-blue-900/60">In Progress</span>
+                                        <span class="px-2 py-0.5 text-[10px] font-bold bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20">In Progress</span>
                                     {% elif bug.status == 'RESOLVED' %}
-                                        <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-900/60">Resolved</span>
+                                        <span class="px-2 py-0.5 text-[10px] font-bold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">Resolved</span>
                                     {% else %}
-                                        <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-purple-50 dark:bg-purple-950/60 text-purple-600 dark:text-purple-400 border border-purple-200 dark:border-purple-900/60">Closed</span>
+                                        <span class="px-2 py-0.5 text-[10px] font-bold bg-purple-500/10 text-purple-600 dark:text-purple-400 border border-purple-500/20">Closed</span>
                                     {% endif %}
                                 </td>
-                                <td class="py-3 pr-4">
+                                <td class="py-3 pr-4 font-mono">
                                     {% if bug.priority == 'CRITICAL' %}
-                                        <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400 border border-rose-200 dark:border-rose-900/60">Critical</span>
+                                        <span class="px-2 py-0.5 text-[10px] font-bold bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20">Critical</span>
                                     {% elif bug.priority == 'HIGH' %}
-                                        <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400 border border-amber-200 dark:border-amber-900/60">High</span>
+                                        <span class="px-2 py-0.5 text-[10px] font-bold bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20">High</span>
                                     {% elif bug.priority == 'MEDIUM' %}
-                                        <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 border border-blue-200 dark:border-blue-900/60">Medium</span>
+                                        <span class="px-2 py-0.5 text-[10px] font-bold bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20">Medium</span>
                                     {% else %}
-                                        <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 dark:bg-zinc-800 text-slate-600 dark:text-zinc-400">Low</span>
+                                        <span class="px-2 py-0.5 text-[10px] font-bold bg-slate-500/10 text-slate-600 dark:text-zinc-400">Low</span>
                                     {% endif %}
                                 </td>
-                                <td class="py-3 pr-4">
+                                <td class="py-3 pr-4 whitespace-nowrap">
                                     {% if bug.assignee %}
-                                        <div class="flex items-center space-x-1.5">
-                                            <div class="w-5 h-5 rounded-full bg-slate-200 dark:bg-zinc-700 text-slate-700 dark:text-zinc-200 font-bold text-[10px] flex items-center justify-center shrink-0">
-                                                {{ bug.assignee.full_name|default:bug.assignee.email|slice:":1"|upper }}
-                                            </div>
-                                            <span class="text-slate-700 dark:text-zinc-300 truncate max-w-[100px]">{{ bug.assignee.full_name|default:bug.assignee.email }}</span>
-                                        </div>
+                                        {% include 'components/people_hover_card.html' with target_user=bug.assignee workspace_slug=workspace.slug show_name=True avatar_size='w-5 h-5' %}
                                     {% else %}
                                         <span class="text-slate-400 dark:text-zinc-500 italic">Unassigned</span>
                                     {% endif %}
                                 </td>
-                                <td class="py-3 pr-4 text-slate-600 dark:text-zinc-400">
+                                <td class="py-3 pr-4 text-slate-600 dark:text-zinc-400 font-mono text-[11px]">
                                     {{ bug.module.name|default:"—" }}
                                 </td>
-                                <td class="py-3 text-right text-slate-400 dark:text-zinc-500 whitespace-nowrap">
+                                <td class="py-3 text-right text-slate-400 dark:text-zinc-500 whitespace-nowrap font-mono text-[11px]">
                                     {{ bug.created_at|timesince }} ago
                                 </td>
                             </tr>
@@ -372,11 +352,11 @@
             </div>
         {% else %}
             <div class="text-center py-12 text-slate-400 dark:text-zinc-500 space-y-3">
-                <svg class="w-12 h-12 mx-auto text-slate-300 dark:text-zinc-700" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <svg class="w-10 h-10 mx-auto text-slate-300 dark:text-zinc-700" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
                 </svg>
                 <p class="text-xs font-medium">No bugs reported yet in this workspace!</p>
-                <a href="{% url 'bugs:bug_create' slug=workspace.slug %}" class="inline-flex items-center space-x-1.5 px-3 py-1.5 text-xs font-bold rounded-lg bg-rose-600 text-white hover:bg-rose-700 transition">
+                <a href="{% url 'bugs:bug_create' slug=workspace.slug %}" class="inline-flex items-center space-x-1.5 px-3 py-1.5 text-xs font-bold bg-rose-600 text-white hover:bg-rose-700 transition">
                     <span>+ Raise First Bug</span>
                 </a>
             </div>

@@ -424,7 +424,7 @@ class WorkspaceCodeReviewRequestForm(forms.ModelForm):
         required=True,
         empty_label="Select Linked Task",
         widget=forms.Select(attrs={
-            'class': 'w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-slate-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent text-xs sm:text-sm transition',
+            'class': 'w-full px-3 py-2 rounded-none border border-slate-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-slate-900 dark:text-zinc-100 focus:outline-none focus:border-blue-600 text-xs font-mono transition',
             'required': 'required'
         })
     )
@@ -433,7 +433,7 @@ class WorkspaceCodeReviewRequestForm(forms.ModelForm):
         required=False,
         empty_label="Select Reviewer (Optional)",
         widget=forms.Select(attrs={
-            'class': 'w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-slate-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent text-xs sm:text-sm transition'
+            'class': 'w-full px-3 py-2 rounded-none border border-slate-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-slate-900 dark:text-zinc-100 focus:outline-none focus:border-blue-600 text-xs font-mono transition'
         })
     )
 
@@ -442,17 +442,17 @@ class WorkspaceCodeReviewRequestForm(forms.ModelForm):
         fields = ['task', 'title', 'reviewer', 'description', 'github_pr_url']
         widgets = {
             'title': forms.TextInput(attrs={
-                'class': 'w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-slate-900 dark:text-zinc-100 placeholder-slate-400 dark:placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent text-xs sm:text-sm transition',
-                'placeholder': 'e.g. Review Login & Authentication Flow',
+                'class': 'w-full px-3 py-2 rounded-none border border-slate-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-slate-900 dark:text-zinc-100 placeholder-slate-400 dark:placeholder-zinc-500 focus:outline-none focus:border-blue-600 text-xs font-sans transition',
+                'placeholder': 'e.g. Implement OAuth2 PKCE login flow',
                 'required': 'required'
             }),
             'description': forms.Textarea(attrs={
-                'class': 'w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-slate-900 dark:text-zinc-100 placeholder-slate-400 dark:placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent text-xs sm:text-sm transition',
-                'rows': 4,
+                'class': 'w-full px-3 py-2 rounded-none border border-slate-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-slate-900 dark:text-zinc-100 placeholder-slate-400 dark:placeholder-zinc-500 focus:outline-none focus:border-blue-600 text-xs font-sans transition',
+                'rows': 3,
                 'placeholder': 'Summary of changes, test instructions, or notes for the reviewer...'
             }),
             'github_pr_url': forms.URLInput(attrs={
-                'class': 'w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-slate-900 dark:text-zinc-100 placeholder-slate-400 dark:placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent text-xs sm:text-sm font-mono transition',
+                'class': 'w-full px-3 py-2 rounded-none border border-slate-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-slate-900 dark:text-zinc-100 placeholder-slate-400 dark:placeholder-zinc-500 focus:outline-none focus:border-blue-600 text-xs font-mono transition',
                 'placeholder': 'https://github.com/org/repo/pull/123 (Optional)'
             }),
         }

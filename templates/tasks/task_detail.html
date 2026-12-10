@@ -4647,40 +4647,40 @@
          style="display: none;" 
          class="fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
         <div @click.away="showCodeReviewModal = false" 
-             class="bg-white dark:bg-[#18181b] rounded-2xl border border-slate-200 dark:border-zinc-800 shadow-2xl max-w-xl w-full p-6 space-y-5 text-slate-900 dark:text-zinc-100">
+             class="bg-white dark:bg-[#18181b] rounded-2xl border border-slate-200 dark:border-zinc-800 shadow-2xl max-w-3xl w-full p-8 sm:p-9 space-y-6 text-slate-900 dark:text-zinc-100">
             
             <!-- Modal Header -->
-            <div class="flex items-center justify-between border-b border-slate-200 dark:border-zinc-800 pb-3">
+            <div class="flex items-center justify-between border-b border-slate-200 dark:border-zinc-800 pb-4">
                 <div class="flex items-center space-x-3">
-                    <div class="w-9 h-9 rounded-xl bg-blue-100 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 flex items-center justify-center font-bold">
-                        <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <div class="w-10 h-10 rounded-xl bg-blue-100 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 flex items-center justify-center font-bold shrink-0">
+                        <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 20l4-16m4 4l4 4-4 4M6 16l-4-4 4-4" />
                         </svg>
                     </div>
                     <div>
-                        <h3 class="text-base font-bold text-slate-900 dark:text-zinc-100">Request Code Review</h3>
+                        <h3 class="text-lg font-bold text-slate-900 dark:text-zinc-100">Request Code Review</h3>
                         <p class="text-xs text-slate-500 dark:text-zinc-400">Create a code review request for this task.</p>
                     </div>
                 </div>
-                <button type="button" @click="showCodeReviewModal = false" class="text-slate-400 hover:text-slate-600 dark:hover:text-zinc-300 transition">
-                    <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+                <button type="button" @click="showCodeReviewModal = false" class="text-slate-400 hover:text-slate-600 dark:hover:text-zinc-300 transition p-1">
+                    <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
                 </button>
             </div>
 
-            <form method="post" action="{% url 'tasks:code_review_create' slug=workspace.slug task_code=task.task_code %}" class="space-y-4">
+            <form method="post" action="{% url 'tasks:code_review_create' slug=workspace.slug task_code=task.task_code %}" class="space-y-6">
                 {% csrf_token %}
                 
                 <!-- Contextual Read-Only Fields (Task ID & Task Title) -->
-                <div class="grid grid-cols-2 gap-6">
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-8">
                     <div>
                         <label class="block text-xs font-semibold text-slate-600 dark:text-zinc-400 mb-1">Task ID</label>
-                        <div class="w-full py-1.5 border-b border-slate-200 dark:border-zinc-800 text-sm font-mono text-slate-700 dark:text-zinc-300">
+                        <div class="w-full py-2 border-b border-slate-200 dark:border-zinc-800 text-sm font-mono text-slate-700 dark:text-zinc-300">
                             T-{{ task.task_code }}
                         </div>
                     </div>
                     <div>
                         <label class="block text-xs font-semibold text-slate-600 dark:text-zinc-400 mb-1">Task Title</label>
-                        <div class="w-full py-1.5 border-b border-slate-200 dark:border-zinc-800 text-sm text-slate-700 dark:text-zinc-300 truncate">
+                        <div class="w-full py-2 border-b border-slate-200 dark:border-zinc-800 text-sm text-slate-700 dark:text-zinc-300 truncate">
                             {{ task.title }}
                         </div>
                     </div>
@@ -4689,7 +4689,7 @@
                 <!-- Review Request Title -->
                 <div>
                     <label class="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1">Review Request Title <span class="text-rose-500">*</span></label>
-                    <input type="text" name="title" required value="{% if code_review_form %}{{ code_review_form.title.value|default:'' }}{% else %}Code Review: {{ task.title }}{% endif %}" placeholder="e.g. Code Review: Add authentication module" class="w-full bg-transparent border-0 border-b border-slate-200 dark:border-zinc-800 text-slate-900 dark:text-zinc-100 placeholder-slate-400 dark:placeholder-zinc-500 focus:outline-none focus:ring-0 focus:border-blue-600 text-sm py-2 px-0 transition">
+                    <input type="text" name="title" required value="{% if code_review_form %}{{ code_review_form.title.value|default:'' }}{% else %}Code Review: {{ task.title }}{% endif %}" placeholder="e.g. Code Review: Add authentication module" class="w-full bg-transparent border-0 border-b border-slate-200 dark:border-zinc-800 text-slate-900 dark:text-zinc-100 placeholder-slate-400 dark:placeholder-zinc-500 focus:outline-none focus:ring-0 focus:border-blue-600 text-sm py-2 px-0 transition font-sans">
                     {% if code_review_form.title.errors %}
                         <p class="mt-1 text-xs text-rose-500 font-medium">{{ code_review_form.title.errors.0 }}</p>
                     {% endif %}
@@ -4710,7 +4710,7 @@
                 </div>
 
                 <!-- Requester & Assigned Reviewer -->
-                <div class="grid grid-cols-1 sm:grid-cols-2 gap-6 items-start">
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-8 items-start">
                     <div>
                         <label class="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1">Requester</label>
                         <div class="flex items-center space-x-2.5 py-2 border-b border-slate-200 dark:border-zinc-800 text-slate-800 dark:text-zinc-200 text-sm">
@@ -4729,7 +4729,7 @@
 
                 <!-- Notes / Instructions for Reviewers -->
                 <div>
-                    {% include 'components/rich_text_editor.html' with field_name='description' field_id='cr_description' initial_content=code_review_form.description.value|default:'' label='Notes / Instructions for Reviewers' required=True variant='underline' placeholder='Context, files to review, testing instructions...' rows=3 %}
+                    {% include 'components/rich_text_editor.html' with field_name='description' field_id='cr_description' initial_content=code_review_form.description.value|default:'' label='Notes / Instructions for Reviewers' required=True variant='underline' placeholder='Context, files to review, testing instructions...' rows=4 %}
                     {% if code_review_form.description.errors %}
                         <p class="mt-1 text-xs text-rose-500 font-medium">{{ code_review_form.description.errors.0 }}</p>
                     {% endif %}
@@ -4740,7 +4740,7 @@
                     <button type="button" @click="showCodeReviewModal = false" class="px-5 py-2 text-sm font-semibold rounded-lg border border-slate-200 dark:border-zinc-700 text-slate-700 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-800 transition">
                         Cancel
                     </button>
-                    <button type="submit" class="px-5 py-2 text-sm font-semibold rounded-lg bg-blue-600 text-white hover:bg-blue-700 transition shadow-sm">
+                    <button type="submit" class="px-5 py-2 text-sm font-semibold rounded-lg bg-blue-600 text-white hover:bg-blue-700 transition shadow-sm cursor-pointer">
                         Submit Request
                     </button>
                 </div>

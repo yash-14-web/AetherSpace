@@ -396,7 +396,8 @@ class MeetingSignalingConsumer(AsyncJsonWebsocketConsumer):
 
     @database_sync_to_async
     def validate_meeting_access(self, slug, meeting_code, user):
-        clean_code = meeting_code.strip().lower()
+        from .services import extract_meeting_code, user_can_access_meeting
+        clean_code = extract_meeting_code(meeting_code)
         ws = Workspace.objects.filter(slug=slug).first()
         if not ws:
             return None
@@ -409,11 +410,15 @@ class MeetingSignalingConsumer(AsyncJsonWebsocketConsumer):
         if not membership:
             return None
 
-        meeting = Meeting.objects.filter(
+        meeting = Meeting.objects.select_related('workspace', 'channel').filter(
             workspace=ws,
             meeting_code__iexact=clean_code
         ).first()
         if not meeting:
+            return None
+
+        allowed, _ = user_can_access_meeting(meeting, user)
+        if not allowed:
             return None
 
         if meeting.status in (MeetingStatus.CANCELLED, MeetingStatus.ENDED):

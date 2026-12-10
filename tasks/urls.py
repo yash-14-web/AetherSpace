@@ -26,8 +26,12 @@ urlpatterns = [
     path('w/<slug:slug>/reviews/request/', views.code_review_request_workspace_view, name='code_review_request_workspace'),
     path('w/<slug:slug>/reviews/<str:review_code>/', views.code_review_detail_view, name='code_review_detail'),
     path('w/<slug:slug>/reviews/<str:review_code>/comment/', views.code_review_comment_add_view, name='code_review_comment_add'),
+    path('w/<slug:slug>/reviews/<str:review_code>/comment/<str:comment_id>/edit/', views.code_review_comment_edit_view, name='code_review_comment_edit'),
+    path('w/<slug:slug>/reviews/<str:review_code>/comment/<str:comment_id>/delete/', views.code_review_comment_delete_view, name='code_review_comment_delete'),
+    path('w/<slug:slug>/reviews/<str:review_code>/comment/<str:comment_id>/react/', views.code_review_comment_react_view, name='code_review_comment_react'),
     path('w/<slug:slug>/reviews/<str:review_code>/start/', views.code_review_start_view, name='code_review_start'),
     path('w/<slug:slug>/reviews/<str:review_code>/decision/', views.code_review_decision_view, name='code_review_decision'),
+    path('w/<slug:slug>/reviews/<str:review_code>/lifecycle/', views.code_review_lifecycle_view, name='code_review_lifecycle'),
 
     path('w/<slug:slug>/<str:task_code>/', views.task_detail_view, name='task_detail'),
     path('w/<slug:slug>/<str:task_code>/edit/', views.task_edit_view, name='task_edit'),

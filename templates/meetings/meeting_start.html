@@ -48,6 +48,14 @@
                 <p class="text-[11px] meet-sub">Leave blank to default to "Quick Sync • {{ workspace.name }}"</p>
             </div>
 
+            <!-- Meeting Type Selector -->
+            <div class="space-y-1.5">
+                <label for="id_meeting_type" class="block text-xs font-bold meet-title">
+                    Meeting Type
+                </label>
+                {{ form.meeting_type }}
+            </div>
+
             <!-- Hardware Toggles (Screen 2: Camera & Mic) -->
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5 pt-1">
                 <!-- Camera Toggle -->

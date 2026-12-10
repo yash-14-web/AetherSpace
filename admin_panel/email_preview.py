@@ -174,7 +174,7 @@ def get_preview_catalog():
                     workspace=MockWorkspace('AetherSpace Core', 'aetherspace-core')
                 ),
                 'actor': MockUser('Sarah Connor', 'sarah.connor@example.com'),
-                'action_url': f'{site_url}/tasks/w/aetherspace-core/t/619347/',
+                'action_url': f'{site_url}/tasks/w/aetherspace-core/619347/',
                 'site_url': site_url,
                 'app_name': 'AetherSpace',
                 'year': now.year,
@@ -198,7 +198,7 @@ def get_preview_catalog():
                     workspace=MockWorkspace('AetherSpace Core', 'aetherspace-core')
                 ),
                 'actor': MockUser('Marcus Wright', 'marcus.wright@example.com'),
-                'action_url': f'{site_url}/bugs/w/aetherspace-core/b/B-882316/',
+                'action_url': f'{site_url}/bugs/w/aetherspace-core/B-882316/',
                 'site_url': site_url,
                 'app_name': 'AetherSpace',
                 'year': now.year,
@@ -241,7 +241,7 @@ def get_preview_catalog():
                 'context_type': 'Task',
                 'context_title': 'Task #619347 — Implement dashboard filtering',
                 'snippet': '@Alex Rivera Can you please verify the responsive breakpoint table styles before we merge to main?',
-                'action_url': f'{site_url}/tasks/w/aetherspace-core/t/619347/#comment-14',
+                'action_url': f'{site_url}/tasks/w/aetherspace-core/619347/#comment-14',
                 'site_url': site_url,
                 'app_name': 'AetherSpace',
                 'year': now.year,

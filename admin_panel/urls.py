@@ -15,6 +15,7 @@ urlpatterns = [
     path('users/<uuid:user_id>/role/', views.update_user_role, name='update_user_role'),
     path('users/<uuid:user_id>/approve/', views.approve_user, name='approve_user'),
     path('users/<uuid:user_id>/reject/', views.reject_user, name='reject_user'),
+    path('users/<uuid:user_id>/internal-docs/', views.toggle_internal_docs_access, name='toggle_internal_docs_access'),
 
     # 3. Roles & Permissions (Screen 61)
     path('roles/', views.roles_permissions, name='roles_permissions'),
@@ -81,5 +82,13 @@ urlpatterns = [
     path('emails/preview/', views.email_preview_index, name='email_preview_index'),
     path('emails/preview/<str:template_key>/', views.email_preview_detail, name='email_preview_detail'),
     path('emails/preview/<str:template_key>/render/', views.email_preview_render, name='email_preview_render'),
+
+    # 18. Internal Engineering Documentation (Admin-Only HTML Viewer)
+    path('docs/', views.internal_docs_index, name='internal_docs_index'),
+    path('docs/<path:doc_path>/', views.internal_docs_detail, name='internal_docs_detail'),
+
+    # 19. Platform Support Requests Triage
+    path('support/', views.support_requests_list, name='support_requests'),
+    path('support/<str:ticket_code>/', views.support_request_detail, name='support_request_detail'),
 ]
 

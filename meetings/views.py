@@ -16,7 +16,7 @@ from django.core.exceptions import ValidationError
 from asgiref.sync import async_to_sync
 from channels.layers import get_channel_layer
 
-from workspaces.permissions import workspace_member_required
+from workspaces.permissions import workspace_member_required, resolve_user_active_workspace_or_raise
 from workspaces.models import Workspace, WorkspaceMembership, MembershipStatus
 from chat.models import Channel, DirectMessageConversation
 
@@ -32,15 +32,14 @@ from .services import (
     record_participant_join, record_participant_leave,
     initiate_call_session, accept_call_session, decline_call_session,
     cancel_call_session, timeout_call_session, mark_call_connected,
-    generate_jaas_jwt, get_jaas_status, validate_jaas_credentials
+    generate_jaas_jwt, get_jaas_status, validate_jaas_credentials,
+    extract_meeting_code, get_meethub_meetings_base_queryset, user_can_access_meeting,
 )
 
 
 def _clean_code(meeting_code):
     """Safely extracts a valid meeting code from URL, fragment, or raw input."""
-    raw = (meeting_code or '').strip().lower()
-    match = re.search(r'meet-[a-z0-9]{4}-[a-z0-9]{4}', raw)
-    return match.group(0) if match else raw.split(':')[0].strip()
+    return extract_meeting_code(meeting_code)
 
 
 from core.models import ModuleStatus
@@ -60,25 +59,12 @@ def check_meetings_maintenance(request, slug=None):
 @login_required
 def meet_router(request):
     """
-    Global entry point: redirects the authenticated user to their active workspace's Meet Hub.
+    Global entry point: redirects authenticated users to their active workspace's Meet Hub,
+    to workspace creation for unassigned Admins/Managers, or 403 for unassigned Contributors.
     """
-    active_slug = request.session.get('active_workspace_slug')
-    if active_slug:
-        ws = Workspace.objects.filter(
-            slug=active_slug,
-            memberships__user=request.user,
-            memberships__status=MembershipStatus.ACTIVE
-        ).first()
-        if ws:
-            return redirect('meetings:meet_hub', slug=ws.slug)
-
-    first_membership = WorkspaceMembership.objects.filter(
-        user=request.user,
-        status=MembershipStatus.ACTIVE
-    ).select_related('workspace').first()
-
-    if first_membership:
-        return redirect('meetings:meet_hub', slug=first_membership.workspace.slug)
+    ws = resolve_user_active_workspace_or_raise(request, module_label="Meet Hub")
+    if ws:
+        return redirect('meetings:meet_hub', slug=ws.slug)
 
     messages.info(request, "Please select or create a workspace to access Meet Hub.")
     return redirect('workspaces:create')
@@ -88,16 +74,8 @@ def get_meethub_meetings_queryset(workspace):
     """
     Returns the authoritative queryset of meetings belonging to Meet Hub:
     exclusively instant and scheduled conferences, excluding chat-initiated calls.
-    Excludes MeetingType.CHAT_CALL, calls bound to chat channels, and 1-on-1 CallSessions.
     """
-    return Meeting.objects.filter(
-        workspace=workspace
-    ).exclude(
-        meeting_type=MeetingType.CHAT_CALL
-    ).filter(
-        channel__isnull=True,
-        call_sessions__isnull=True
-    )
+    return get_meethub_meetings_base_queryset(workspace=workspace)
 
 
 def cleanup_stale_meetings(workspace):
@@ -204,7 +182,6 @@ def meet_hub_view(request, slug):
 
     start_form = StartMeetingForm()
     join_form = JoinMeetingForm()
-    personal_link = f"meet.aetherspace.dev/{request.user.username}"
 
     meetings_status = ModuleStatus.get_status_obj('meetings')
     is_maintenance = bool(meetings_status and not meetings_status.is_available)
@@ -230,7 +207,6 @@ def meet_hub_view(request, slug):
         'stats': metrics,
         'start_form': start_form,
         'join_form': join_form,
-        'personal_link': personal_link,
         'MeetingType': MeetingType,
         'meetings_status': meetings_status,
         'is_maintenance': is_maintenance,
@@ -256,7 +232,12 @@ def meeting_start_view(request, slug):
         if form.is_valid():
             title = form.cleaned_data['title']
             m_type = form.cleaned_data.get('meeting_type') or MeetingType.INSTANT
-            is_audio_only = (request.POST.get('call_mode') == 'AUDIO') or form.cleaned_data.get('is_audio_only', False)
+            camera_off = request.POST.get('camera_enabled') in ('false', 'False', '0', 'off')
+            mic_off = request.POST.get('mic_enabled') in ('false', 'False', '0', 'off')
+            is_audio_only = (
+                (request.POST.get('call_mode') == 'AUDIO') or
+                form.cleaned_data.get('is_audio_only', False)
+            )
 
             meeting = create_instant_meeting(
                 workspace=workspace,
@@ -265,6 +246,10 @@ def meeting_start_view(request, slug):
                 meeting_type=m_type,
                 is_audio_only=is_audio_only
             )
+            request.session[f'meeting_media_{meeting.meeting_code}'] = {
+                'video_muted': bool(is_audio_only or camera_off),
+                'audio_muted': bool(mic_off),
+            }
             return redirect('meetings:meeting_room', slug=workspace.slug, meeting_code=meeting.meeting_code)
     else:
         initial_title = f"{request.user.first_name or request.user.email.split('@')[0]}'s Quick Meeting"
@@ -359,10 +344,93 @@ def meeting_chat_call_view(request, slug, target_type=None, target_id=None, call
     return redirect('meetings:meeting_room', slug=workspace.slug, meeting_code=meeting.meeting_code)
 
 
+def _resolve_accessible_meeting_for_user(raw_input, user, preferred_workspace=None):
+    """
+    Resolve a meeting code or room link across preferred_workspace or any workspace
+    the user actively belongs to, enforcing private call/channel access control.
+    Returns (meeting, error_message).
+    """
+    code_to_check = extract_meeting_code(raw_input)
+    if not code_to_check:
+        return None, "Please enter a valid meeting code or link."
+
+    meeting = None
+    if preferred_workspace is not None:
+        meeting = Meeting.objects.select_related('workspace', 'channel').filter(
+            workspace=preferred_workspace,
+            meeting_code__iexact=code_to_check
+        ).first()
+
+    if not meeting:
+        user_ws_ids = WorkspaceMembership.objects.filter(
+            user=user,
+            status=MembershipStatus.ACTIVE
+        ).values_list('workspace_id', flat=True)
+        meeting = Meeting.objects.select_related('workspace', 'channel').filter(
+            workspace_id__in=user_ws_ids,
+            meeting_code__iexact=code_to_check
+        ).first()
+
+    if not meeting:
+        return None, f"No accessible meeting found with code '{code_to_check}'."
+
+    allowed, denial_reason = user_can_access_meeting(meeting, user)
+    if not allowed:
+        return None, denial_reason
+
+    if meeting.status == MeetingStatus.CANCELLED:
+        return None, f"Meeting '{meeting.title}' was cancelled by the host."
+
+    return meeting, None
+
+
+@login_required
+def meeting_join_global_view(request):
+    """
+    Global Join Meeting router (/meetings/join/).
+    Resolves a meeting code/link across any workspace the user belongs to,
+    or falls back to the active workspace's join page.
+    """
+    workspace = resolve_user_active_workspace_or_raise(request, module_label="Meet Hub")
+    if not workspace:
+        messages.info(request, "Please join or create a workspace to join meetings.")
+        return redirect('workspaces:create')
+
+    if request.method == 'POST':
+        raw_input = (request.POST.get('meeting_code') or request.POST.get('meeting_link') or '').strip()
+        meeting, error_message = _resolve_accessible_meeting_for_user(raw_input, request.user, preferred_workspace=workspace)
+        if meeting:
+            custom_name = (request.POST.get('display_name') or '').strip()
+            if custom_name:
+                request.session[f'meeting_display_name_{meeting.meeting_code}'] = custom_name[:120]
+            return redirect('meetings:meeting_room', slug=meeting.workspace.slug, meeting_code=meeting.meeting_code)
+        messages.error(request, error_message)
+
+    code_param = (request.GET.get('code') or request.GET.get('link') or '').strip()
+    target_url = reverse('meetings:meeting_join', kwargs={'slug': workspace.slug})
+    if code_param:
+        target_url = f"{target_url}?code={code_param}"
+    return redirect(target_url)
+
+
+@login_required
+def meeting_room_global_view(request, meeting_code):
+    """
+    Global room link shortcut (/meetings/room/<meeting_code>/).
+    Routes authorized members directly into the workspace-scoped meeting room.
+    """
+    meeting, error_message = _resolve_accessible_meeting_for_user(meeting_code, request.user)
+    if meeting:
+        return redirect('meetings:meeting_room', slug=meeting.workspace.slug, meeting_code=meeting.meeting_code)
+    messages.error(request, error_message or "Meeting not found or inaccessible.")
+    return redirect('meetings:meet_router')
+
+
 @workspace_member_required
 def meeting_join_view(request, slug):
     """
-    Join meeting by human-facing meeting code (e.g. meet-k7xp-2m9q).
+    Join meeting by human-facing meeting code (e.g. meet-k7xp-2m9q) or pasted room URL.
+    Supports cross-workspace links for workspaces the user belongs to.
     """
     workspace = request.workspace
     maintenance_resp = check_meetings_maintenance(request, slug=workspace.slug)
@@ -373,34 +441,24 @@ def meeting_join_view(request, slug):
 
     if request.method == 'POST':
         form = JoinMeetingForm(request.POST)
-        raw_input = request.POST.get('meeting_code', '').strip()
-        # If user pasted a URL or link, extract the meeting code
-        import re
-        extracted = re.search(r'meet-[a-z0-9]{4}-[a-z0-9]{4}', raw_input.lower())
-        code_to_check = extracted.group(0) if extracted else raw_input.strip()
-
-        if code_to_check:
-            meeting = Meeting.objects.filter(workspace=workspace, meeting_code__iexact=code_to_check).first()
-            if meeting:
-                if meeting.status == MeetingStatus.CANCELLED:
-                    error_message = f"Meeting '{meeting.title}' was cancelled by the host."
-                else:
-                    return redirect('meetings:meeting_room', slug=workspace.slug, meeting_code=meeting.meeting_code)
-            else:
-                error_message = f"No meeting found with code '{code_to_check}' in this workspace."
-        else:
-            error_message = "Please enter a valid meeting code or link."
+        raw_input = (request.POST.get('meeting_code') or request.POST.get('meeting_link') or '').strip()
+        meeting, error_message = _resolve_accessible_meeting_for_user(
+            raw_input, request.user, preferred_workspace=workspace
+        )
+        if meeting:
+            custom_name = (request.POST.get('display_name') or '').strip()
+            if custom_name:
+                request.session[f'meeting_display_name_{meeting.meeting_code}'] = custom_name[:120]
+            return redirect('meetings:meeting_room', slug=meeting.workspace.slug, meeting_code=meeting.meeting_code)
     else:
-        raw_code = request.GET.get('code', '').strip().lower()
+        raw_code = (request.GET.get('code') or request.GET.get('link') or '').strip()
         if raw_code:
             form = JoinMeetingForm(initial={'meeting_code': raw_code})
-            meeting = Meeting.objects.filter(workspace=workspace, meeting_code__iexact=raw_code).first()
-            if meeting and meeting.status != MeetingStatus.CANCELLED:
-                return redirect('meetings:meeting_room', slug=workspace.slug, meeting_code=meeting.meeting_code)
-            elif meeting and meeting.status == MeetingStatus.CANCELLED:
-                error_message = f"Meeting '{meeting.title}' was cancelled."
-            else:
-                error_message = f"No meeting found with code '{raw_code}'."
+            meeting, error_message = _resolve_accessible_meeting_for_user(
+                raw_code, request.user, preferred_workspace=workspace
+            )
+            if meeting:
+                return redirect('meetings:meeting_room', slug=meeting.workspace.slug, meeting_code=meeting.meeting_code)
         else:
             form = JoinMeetingForm()
 
@@ -428,13 +486,18 @@ def meeting_room_view(request, slug, meeting_code):
 
     clean_code = _clean_code(meeting_code)
 
-    meeting = Meeting.objects.select_related('workspace', 'host').prefetch_related('participants__user').filter(
+    meeting = Meeting.objects.select_related('workspace', 'host', 'channel').prefetch_related('participants__user').filter(
         workspace=workspace,
         meeting_code__iexact=clean_code
     ).first()
 
     if not meeting:
         messages.error(request, f"Meeting '{clean_code}' was not found in this workspace.")
+        return redirect('meetings:meet_hub', slug=workspace.slug)
+
+    allowed, denial_reason = user_can_access_meeting(meeting, request.user)
+    if not allowed:
+        messages.error(request, denial_reason)
         return redirect('meetings:meet_hub', slug=workspace.slug)
 
     # If meeting was cancelled, render cancelled notice
@@ -479,17 +542,22 @@ def meeting_room_view(request, slug, meeting_code):
     active_participants_list = []
     has_self = False
 
-    user_name = request.user.full_name or request.user.get_full_name() or request.user.username or request.user.email.split('@')[0]
+    default_user_name = request.user.full_name or request.user.get_full_name() or request.user.username or request.user.email.split('@')[0]
+    custom_display_name = request.session.get(f'meeting_display_name_{meeting.meeting_code}', '').strip()
+    user_name = custom_display_name or default_user_name
+    media_prefs = request.session.get(f'meeting_media_{meeting.meeting_code}', {}) or {}
+    start_audio_muted = bool(media_prefs.get('audio_muted', False))
+    start_video_muted = bool(meeting.is_audio_only or media_prefs.get('video_muted', False))
     user_initials = ''.join([part[0].upper() for part in user_name.split()[:2]]) or user_name[:1].upper()
     user_role_label = 'Meeting host' if is_host else ('Manager' if getattr(membership, 'role', '') == 'manager' else 'Contributor')
     user_avatar_url = request.user.avatar if getattr(request.user, 'avatar', None) and not request.user.avatar.startswith('preset:') else ''
 
     for p in active_participants_qs:
-        p_name = p.user.full_name or p.user.get_full_name() or p.user.username or p.user.email.split('@')[0]
-        initials = ''.join([part[0].upper() for part in p_name.split()[:2]]) or p_name[:1].upper()
         is_self = (p.user == request.user)
         if is_self:
             has_self = True
+        p_name = user_name if is_self else (p.user.full_name or p.user.get_full_name() or p.user.username or p.user.email.split('@')[0])
+        initials = ''.join([part[0].upper() for part in p_name.split()[:2]]) or p_name[:1].upper()
         p_is_host = (p.role == ParticipantRole.HOST or p.user == meeting.host)
         p_role_label = 'Meeting host' if p_is_host else 'Contributor'
         p_avatar = p.user.avatar if getattr(p.user, 'avatar', None) and not p.user.avatar.startswith('preset:') else ''
@@ -616,6 +684,9 @@ def meeting_room_view(request, slug, meeting_code):
         'participants_json': participants_json,
         'workspace_members': workspace_members,
         'workspace_nav': workspace_nav,
+        'start_audio_muted': start_audio_muted,
+        'start_video_muted': start_video_muted,
+        'is_private_call': bool(meeting.meeting_type == MeetingType.CHAT_CALL or meeting.channel_id or CallSession.objects.filter(meeting=meeting).exists()),
         'shareable_url': request.build_absolute_uri(reverse('meetings:meeting_room', kwargs={'slug': workspace.slug, 'meeting_code': meeting.meeting_code})),
     }
     return render(request, 'meetings/meeting_room.html', context)
@@ -691,7 +762,7 @@ def meeting_detail_view(request, slug, meeting_code):
     cleanup_stale_meetings(workspace)
 
     clean_code = _clean_code(meeting_code)
-    meeting = Meeting.objects.select_related('workspace', 'host').prefetch_related('participants__user', 'invites__user').filter(
+    meeting = Meeting.objects.select_related('workspace', 'host', 'channel').prefetch_related('participants__user', 'invites__user').filter(
         workspace=workspace,
         meeting_code__iexact=clean_code
     ).first()
@@ -700,19 +771,32 @@ def meeting_detail_view(request, slug, meeting_code):
         messages.error(request, f"Meeting '{clean_code}' was not found in this workspace.")
         return redirect('meetings:meet_hub', slug=workspace.slug)
 
+    allowed, denial_reason = user_can_access_meeting(meeting, request.user)
+    if not allowed:
+        messages.error(request, denial_reason)
+        return redirect('meetings:meet_hub', slug=workspace.slug)
+
     participants = meeting.participants.select_related('user').order_by('joined_at')
     invites = meeting.invites.select_related('user').all()
+    user_invite = invites.filter(user=request.user).first()
     is_host = (meeting.host == request.user or request.membership.can_manage_content)
+    is_chat_call = (
+        meeting.meeting_type == MeetingType.CHAT_CALL or
+        meeting.channel_id is not None or
+        CallSession.objects.filter(meeting=meeting).exists()
+    )
 
     context = {
         'workspace': workspace,
         'membership': request.membership,
         'meeting': meeting,
         'participants': participants,
-        'total_participant_count': participants.count(),
+        'total_participant_count': meeting.total_participants_count,
         'invites': invites,
+        'user_invite': user_invite,
         'is_host': is_host,
         'can_manage': is_host,
+        'is_chat_call': is_chat_call,
     }
     return render(request, 'meetings/meeting_detail.html', context)
 
@@ -720,7 +804,7 @@ def meeting_detail_view(request, slug, meeting_code):
 @workspace_member_required
 def meeting_edit_view(request, slug, meeting_code):
     """
-    Edit meeting details (Host or Admin/Manager only).
+    Edit meeting details and reschedule date/time/invitees (Host or Admin/Manager only).
     """
     workspace = request.workspace
     clean_code = _clean_code(meeting_code)
@@ -729,16 +813,55 @@ def meeting_edit_view(request, slug, meeting_code):
     if meeting.host != request.user and not request.membership.can_manage_content:
         return HttpResponseForbidden("You do not have permission to edit this meeting.")
 
+    workspace_members = workspace.memberships.select_related('user').filter(
+        status=MembershipStatus.ACTIVE
+    ).order_by('user__first_name', 'user__username')
+    existing_invitee_ids = set(str(uid) for uid in meeting.invites.values_list('user_id', flat=True))
+
     if request.method == 'POST':
         title = request.POST.get('title', '').strip()
         description = request.POST.get('description', '').strip()
         meeting_type = request.POST.get('meeting_type', meeting.meeting_type)
+        is_audio_only = request.POST.get('is_audio_only') in ('on', 'true', '1', True)
+        scheduled_date_str = request.POST.get('scheduled_date', '').strip()
+        scheduled_time_str = request.POST.get('scheduled_time', '').strip()
+        duration_raw = request.POST.get('duration_minutes', '').strip()
 
         if title:
+            update_fields = ['title', 'description', 'meeting_type', 'is_audio_only', 'updated_at']
             meeting.title = title
             meeting.description = description
-            meeting.meeting_type = meeting_type
-            meeting.save(update_fields=['title', 'description', 'meeting_type', 'updated_at'])
+            if meeting_type in dict(MeetingType.choices):
+                meeting.meeting_type = meeting_type
+            meeting.is_audio_only = is_audio_only
+
+            if scheduled_date_str and scheduled_time_str:
+                try:
+                    from datetime import datetime
+                    parsed_dt = datetime.strptime(f"{scheduled_date_str} {scheduled_time_str}", "%Y-%m-%d %H:%M")
+                    aware_start = timezone.make_aware(parsed_dt, timezone.get_current_timezone())
+                    dur_mins = int(duration_raw) if duration_raw.isdigit() else (meeting.duration_minutes or 30)
+                    meeting.scheduled_start = aware_start
+                    meeting.scheduled_end = aware_start + timedelta(minutes=dur_mins)
+                    update_fields.extend(['scheduled_start', 'scheduled_end'])
+                except ValueError:
+                    messages.error(request, "Invalid scheduled date or time format.")
+                    return redirect('meetings:meeting_edit', slug=workspace.slug, meeting_code=meeting.meeting_code)
+
+            meeting.save(update_fields=update_fields)
+
+            # Sync invitees if submitted cleanly
+            submitted_invitees = request.POST.getlist('invitees')
+            if 'invitees_present' in request.POST:
+                eligible_users = WorkspaceMembership.objects.filter(
+                    workspace=workspace,
+                    status=MembershipStatus.ACTIVE,
+                    user_id__in=submitted_invitees
+                ).values_list('user_id', flat=True)
+                eligible_id_set = set(eligible_users)
+                meeting.invites.exclude(user_id__in=eligible_id_set).delete()
+                for uid in eligible_id_set:
+                    MeetingInvite.objects.get_or_create(meeting=meeting, user_id=uid)
 
             try:
                 from notifications.email_service import send_meeting_status_email
@@ -753,11 +876,21 @@ def meeting_edit_view(request, slug, meeting_code):
         else:
             messages.error(request, "Meeting title cannot be empty.")
 
+    local_start = timezone.localtime(meeting.scheduled_start) if meeting.scheduled_start else None
+    est_duration = 30
+    if meeting.scheduled_start and meeting.scheduled_end:
+        est_duration = max(15, int((meeting.scheduled_end - meeting.scheduled_start).total_seconds() / 60))
+
     context = {
         'workspace': workspace,
         'membership': request.membership,
         'meeting': meeting,
         'MeetingType': MeetingType,
+        'workspace_members': workspace_members,
+        'existing_invitee_ids': existing_invitee_ids,
+        'scheduled_date_val': local_start.strftime('%Y-%m-%d') if local_start else '',
+        'scheduled_time_val': local_start.strftime('%H:%M') if local_start else '',
+        'duration_minutes_val': est_duration,
     }
     return render(request, 'meetings/meeting_edit.html', context)
 
@@ -775,23 +908,86 @@ def meeting_cancel_view(request, slug, meeting_code):
         return HttpResponseForbidden("You do not have permission to cancel this meeting.")
 
     if request.method == 'POST':
-        cancel_meeting(meeting, request.user)
-        messages.success(request, f"Meeting '{meeting.title}' was cancelled.")
-        return redirect('meetings:meet_hub', slug=workspace.slug)
+        try:
+            cancel_meeting(meeting, request.user)
+            messages.success(request, f"Meeting '{meeting.title}' was cancelled.")
+            return redirect('meetings:meet_hub', slug=workspace.slug)
+        except ValidationError as e:
+            messages.error(request, e.message if hasattr(e, 'message') else str(e))
+            return redirect('meetings:meeting_detail', slug=workspace.slug, meeting_code=meeting.meeting_code)
 
     context = {
         'workspace': workspace,
         'membership': request.membership,
         'meeting': meeting,
     }
-    return render(request, 'meetings/meeting_cancel.html', context)
+    return render(request, 'meetings/meeting_confirm_cancel.html', context)
+
+
+@workspace_member_required
+@require_POST
+def meeting_reopen_view(request, slug, meeting_code):
+    """
+    Re-open an ended meeting (Host or Admin/Manager only).
+    """
+    workspace = request.workspace
+    clean_code = _clean_code(meeting_code)
+    meeting = get_object_or_404(Meeting, workspace=workspace, meeting_code__iexact=clean_code)
+
+    if meeting.host != request.user and not request.membership.can_manage_content:
+        return HttpResponseForbidden("Only the meeting host or workspace manager can re-open this meeting.")
+
+    if meeting.status == MeetingStatus.CANCELLED:
+        messages.error(request, "Cancelled meetings cannot be re-opened.")
+        return redirect('meetings:meeting_detail', slug=workspace.slug, meeting_code=meeting.meeting_code)
+
+    meeting.status = MeetingStatus.LIVE
+    meeting.actual_end = None
+    if not meeting.actual_start:
+        meeting.actual_start = timezone.now()
+    meeting.save(update_fields=['status', 'actual_end', 'actual_start', 'updated_at'])
+    record_participant_join(meeting, request.user)
+
+    messages.success(request, f"Meeting '{meeting.title}' has been re-opened.")
+    return redirect('meetings:meeting_room', slug=workspace.slug, meeting_code=meeting.meeting_code)
+
+
+@workspace_member_required
+@require_POST
+def meeting_rsvp_view(request, slug, meeting_code):
+    """
+    Allow invited workspace members to accept or decline a scheduled meeting invitation.
+    """
+    workspace = request.workspace
+    clean_code = _clean_code(meeting_code)
+    meeting = get_object_or_404(Meeting, workspace=workspace, meeting_code__iexact=clean_code)
+
+    allowed, denial_reason = user_can_access_meeting(meeting, request.user)
+    if not allowed:
+        return HttpResponseForbidden(denial_reason)
+
+    decision = (request.POST.get('status') or '').upper()
+    if decision not in ('ACCEPTED', 'DECLINED'):
+        messages.error(request, "Invalid RSVP choice.")
+        return redirect('meetings:meeting_detail', slug=workspace.slug, meeting_code=meeting.meeting_code)
+
+    invite, _ = MeetingInvite.objects.get_or_create(meeting=meeting, user=request.user)
+    invite.status = decision
+    invite.save(update_fields=['status'])
+
+    messages.success(
+        request,
+        f"RSVP updated to {'Accepted' if decision == 'ACCEPTED' else 'Declined'} for '{meeting.title}'."
+    )
+    return redirect('meetings:meeting_detail', slug=workspace.slug, meeting_code=meeting.meeting_code)
 
 
 @workspace_member_required
 def meeting_history_view(request, slug):
     """
     Chronological meeting history view with search, meeting type filter, and pagination.
-    Excludes chat calls server-side.
+    Defaults to Scheduled & Instant conferences; includes a privacy-scoped 'chat_calls' tab
+    showing only 1-on-1 & channel calls the current user participated in.
     """
     workspace = request.workspace
     membership = request.membership
@@ -799,8 +995,27 @@ def meeting_history_view(request, slug):
     # Auto-close stale or abandoned live meetings first
     cleanup_stale_meetings(workspace)
 
+    scope = request.GET.get('scope', 'meetings').strip().lower()
+    if scope not in ('meetings', 'chat_calls'):
+        scope = 'meetings'
+
     meethub_meetings = get_meethub_meetings_queryset(workspace)
-    meetings_qs = meethub_meetings.select_related('host').prefetch_related('participants__user')
+    my_chat_calls_qs = Meeting.objects.filter(
+        workspace=workspace
+    ).filter(
+        Q(meeting_type=MeetingType.CHAT_CALL) |
+        Q(channel__isnull=False) |
+        Q(call_sessions__isnull=False)
+    ).filter(
+        Q(host=request.user) |
+        Q(call_sessions__caller=request.user) |
+        Q(call_sessions__recipient=request.user) |
+        Q(channel__is_private=False) |
+        Q(channel__memberships__user=request.user)
+    ).distinct()
+
+    active_base_qs = my_chat_calls_qs if scope == 'chat_calls' else meethub_meetings
+    meetings_qs = active_base_qs.select_related('host', 'channel').prefetch_related('participants__user')
 
     q = request.GET.get('q', '').strip()
     if q:
@@ -829,16 +1044,15 @@ def meeting_history_view(request, slug):
         page_obj = paginator.page(1)
 
     status_counts = {
-        'all': meethub_meetings.count(),
-        'live': meethub_meetings.filter(status=MeetingStatus.LIVE).count(),
-        'scheduled': meethub_meetings.filter(status=MeetingStatus.SCHEDULED).count(),
-        'completed': meethub_meetings.filter(status=MeetingStatus.ENDED).count(),
-        'cancelled': meethub_meetings.filter(status=MeetingStatus.CANCELLED).count(),
+        'all': active_base_qs.count(),
+        'live': active_base_qs.filter(status=MeetingStatus.LIVE).count(),
+        'scheduled': active_base_qs.filter(status=MeetingStatus.SCHEDULED).count(),
+        'completed': active_base_qs.filter(status=MeetingStatus.ENDED).count(),
+        'cancelled': active_base_qs.filter(status=MeetingStatus.CANCELLED).count(),
     }
 
-    all_meetings = meethub_meetings
-    total_count = all_meetings.count()
-    completed_meetings = all_meetings.filter(status=MeetingStatus.ENDED)
+    total_count = active_base_qs.count()
+    completed_meetings = active_base_qs.filter(status=MeetingStatus.ENDED)
     total_minutes = sum([m.duration_minutes or 30 for m in completed_meetings])
     total_hours = round(total_minutes / 60.0, 1) if total_minutes else 0.0
     avg_minutes = round(total_minutes / completed_meetings.count()) if completed_meetings.exists() else 0
@@ -856,6 +1070,9 @@ def meeting_history_view(request, slug):
         'meetings': page_obj,
         'page_obj': page_obj,
         'total_meetings_count': total_count,
+        'chat_calls_count': my_chat_calls_qs.count(),
+        'hub_meetings_count': meethub_meetings.count(),
+        'current_scope': scope,
         'status_counts': status_counts,
         'stats_summary': stats_summary,
         'current_q': q,
@@ -884,6 +1101,10 @@ def meeting_ping_api(request, slug, meeting_code):
     meeting = Meeting.objects.filter(workspace=workspace, meeting_code__iexact=clean_code).first()
     if not meeting:
         return JsonResponse({'success': False, 'error': 'Meeting not found', 'status': 'ended'})
+
+    allowed, denial_reason = user_can_access_meeting(meeting, request.user)
+    if not allowed:
+        return JsonResponse({'success': False, 'error': denial_reason, 'status': 'forbidden'}, status=403)
 
     # Check if this user was removed by the host
     current_participant = MeetingParticipant.objects.filter(meeting=meeting, user=request.user).order_by('-joined_at').first()
@@ -1024,6 +1245,10 @@ def meeting_end_api(request, slug, meeting_code):
         if request.headers.get('x-requested-with') == 'XMLHttpRequest' or request.content_type == 'application/json':
             return JsonResponse({'success': True, 'redirect_url': redirect_url, 'message': 'Meeting not found or already ended.'})
         return redirect(redirect_url)
+
+    allowed, denial_reason = user_can_access_meeting(meeting, request.user)
+    if not allowed:
+        return JsonResponse({'success': False, 'error': denial_reason}, status=403)
 
     # Determine action ('leave' vs 'end') and whether this is a page unload / beacon
     action = 'leave'

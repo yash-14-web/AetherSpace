@@ -218,24 +218,16 @@
                         </template>
                     </div>
 
-                    <!-- More Options (Screen 5: Waiting room, Recording, Audio-only) -->
+                    <!-- More Options (Screen 5: Audio-only) -->
                     <div class="pt-2 border-t border-slate-100 dark:border-zinc-800/80 space-y-3">
                         <span class="text-xs font-bold uppercase tracking-wider meet-sub block">More Options</span>
                         
-                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                        <div class="grid grid-cols-1 gap-3 text-xs">
                             <label class="flex items-center space-x-2.5 p-3 meet-subcard cursor-pointer">
                                 <input type="checkbox" name="is_audio_only" class="w-4 h-4 rounded text-blue-600 border-slate-300 dark:border-zinc-700">
                                 <div>
                                     <span class="font-bold meet-title block">Audio Only Standup</span>
-                                    <span class="text-[10px] meet-sub">Camera disabled on entry</span>
-                                </div>
-                            </label>
-
-                            <label class="flex items-center space-x-2.5 p-3 meet-subcard cursor-pointer">
-                                <input type="checkbox" checked class="w-4 h-4 rounded text-blue-600 border-slate-300 dark:border-zinc-700">
-                                <div>
-                                    <span class="font-bold meet-title block">Allow Recording</span>
-                                    <span class="text-[10px] meet-sub">Enable local room recap</span>
+                                    <span class="text-[10px] meet-sub">Camera disabled automatically upon joining the meeting room</span>
                                 </div>
                             </label>
                         </div>

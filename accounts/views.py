@@ -8,6 +8,8 @@ from django.utils.http import urlsafe_base64_encode, urlsafe_base64_decode
 from django.utils.encoding import force_bytes, force_str
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.urls import reverse
+from django.conf import settings
+from django.db import transaction
 
 from django.contrib.auth.decorators import login_required
 from django.views.decorators.http import require_POST
@@ -128,6 +130,15 @@ def logout_view(request):
     return response
 
 
+def _build_verification_url(request, user):
+    """Build an absolute one-time email verification URL (expires via PASSWORD_RESET_TIMEOUT)."""
+    token = account_verification_token.make_token(user)
+    uidb64 = urlsafe_base64_encode(force_bytes(user.pk))
+    return request.build_absolute_uri(
+        reverse('accounts:verify_email_confirm', kwargs={'uidb64': uidb64, 'token': token})
+    )
+
+
 def register_view(request):
     if request.user.is_authenticated:
         return redirect('workspaces:dashboard')
@@ -139,25 +150,38 @@ def register_view(request):
             email = form.cleaned_data['email']
             password = form.cleaned_data['password']
 
-            user = User.objects.create_user(
-                email=email,
-                password=password,
-                full_name=full_name,
-                is_verified=False,
-                role=UserRole.CONTRIBUTOR,
-                approval_status=ApprovalStatus.PENDING,
-            )
-            UserProfile.objects.create(user=user)
+            with transaction.atomic():
+                user = User.objects.create_user(
+                    email=email,
+                    password=password,
+                    full_name=full_name,
+                    is_verified=False,
+                    role=UserRole.CONTRIBUTOR,
+                    approval_status=ApprovalStatus.PENDING,
+                )
+                UserProfile.objects.create(user=user)
 
-            # Store in session for the Pending Approval view
+            verify_url = _build_verification_url(request, user)
+            try:
+                from notifications.email_service import send_email_verification_email
+                send_email_verification_email(user, verify_url)
+            except Exception as e:
+                logger.warning("Failed to send initial verification email for %s: %s", user.email, e)
+
+            # Store in session for Pending Approval / Verification views
             request.session['pending_contributor_id'] = user.contributor_id
             request.session['pending_user_name'] = user.full_name
             request.session['pending_user_email'] = user.email
+            request.session['pending_verification_email'] = user.email
+            if settings.DEBUG:
+                request.session['last_verify_url'] = verify_url
+            else:
+                request.session.pop('last_verify_url', None)
 
             # User must NOT be logged in! Pending accounts cannot bypass approval.
             messages.success(
                 request,
-                f"Registration successful! Your Contributor ID is {user.contributor_id}. Your account is awaiting Admin/Manager approval."
+                f"Registration successful! Your Contributor ID is {user.contributor_id}. A verification link has been sent to your email while your account awaits Admin/Manager approval."
             )
             return redirect('accounts:pending_approval')
     else:
@@ -204,8 +228,12 @@ def forgot_password_view(request):
                 reset_url = request.build_absolute_uri(
                     reverse('accounts:reset_password_confirm', kwargs={'uidb64': uidb64, 'token': token})
                 )
-                logger.info("Password reset link generated for %s: %s", user.email, reset_url)
-                request.session['last_reset_url'] = reset_url
+                if settings.DEBUG:
+                    logger.info("Password reset link generated for %s: %s", user.email, reset_url)
+                    request.session['last_reset_url'] = reset_url
+                else:
+                    logger.info("Password reset requested for %s", user.email)
+                    request.session.pop('last_reset_url', None)
                 try:
                     from notifications.email_service import send_password_reset_email
                     send_password_reset_email(user, reset_url)
@@ -218,7 +246,7 @@ def forgot_password_view(request):
     return render(request, 'accounts/forgot_password.html', {
         'form': form,
         'submitted': submitted,
-        'reset_url': reset_url or request.session.get('last_reset_url'),
+        'reset_url': (reset_url or request.session.get('last_reset_url')) if settings.DEBUG else None,
         'title': 'Forgot Password — AetherSpace',
     })
 
@@ -244,6 +272,7 @@ def reset_password_confirm_view(request, uidb64, token):
             new_password = form.cleaned_data['password']
             user.set_password(new_password)
             user.save()
+            request.session.pop('last_reset_url', None)
             messages.success(request, "Your password has been reset successfully. Please sign in.")
             return redirect('accounts:login')
     else:
@@ -270,12 +299,11 @@ def verification_view(request):
             target_email = form.cleaned_data['email']
             user = User.objects.filter(email=target_email).first()
             if user and not user.is_verified:
-                token = account_verification_token.make_token(user)
-                uidb64 = urlsafe_base64_encode(force_bytes(user.pk))
-                verify_url = request.build_absolute_uri(
-                    reverse('accounts:verify_email_confirm', kwargs={'uidb64': uidb64, 'token': token})
-                )
-                request.session['last_verify_url'] = verify_url
+                verify_url = _build_verification_url(request, user)
+                if settings.DEBUG:
+                    request.session['last_verify_url'] = verify_url
+                else:
+                    request.session.pop('last_verify_url', None)
                 resend_success = True
                 try:
                     from notifications.email_service import send_email_verification_email
@@ -288,7 +316,7 @@ def verification_view(request):
 
     return render(request, 'accounts/verification.html', {
         'email': email or 'your email address',
-        'verify_url': request.session.get('last_verify_url'),
+        'verify_url': request.session.get('last_verify_url') if settings.DEBUG else None,
         'form': form,
         'resend_success': resend_success,
         'title': 'Verify Your Email — AetherSpace',
@@ -305,6 +333,8 @@ def verify_email_confirm_view(request, uidb64, token):
     if user is not None and account_verification_token.check_token(user, token):
         user.is_verified = True
         user.save()
+        request.session.pop('last_verify_url', None)
+        request.session.pop('pending_verification_email', None)
         messages.success(request, "Your email has been verified! Welcome to AetherSpace.")
         return redirect('core:landing')
     else:

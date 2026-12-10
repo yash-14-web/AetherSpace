@@ -70,8 +70,8 @@
                             </button>
                         </div>
                         <div class="pt-2 border-t border-zinc-700/60 text-[11px] text-zinc-400 flex items-center justify-between">
-                            <span>Dial-in PIN: {{ meeting.meeting_code|slice:":6" }}#</span>
-                            <span class="text-emerald-400 font-medium">Encrypted</span>
+                            <span>Code: <strong class="font-mono text-zinc-200">{{ meeting.meeting_code }}</strong></span>
+                            <span class="text-emerald-400 font-medium">{% if is_jaas %}8×8 JaaS Secured{% else %}WebRTC Encrypted{% endif %}</span>
                         </div>
                     </div>
                 </div>
@@ -123,26 +123,59 @@
                 <span class="hidden xl:inline">Pop-out</span>
             </button>
 
-            <!-- Active participants badge with avatar + count -->
-            <div class="flex items-center space-x-1.5 px-3 py-1 rounded-full bg-[#202124] border border-zinc-700/60 text-xs text-zinc-200">
-                {% if user_avatar %}
-                <img src="{{ user_avatar }}" alt="{{ user_display_name }}" class="w-5 h-5 rounded-full object-cover">
-                {% else %}
-                <span class="w-5 h-5 rounded-full bg-emerald-600 text-white text-[10px] font-bold flex items-center justify-center">
-                    {{ user_initials }}
-                </span>
-                {% endif %}
-                <span class="font-medium text-xs text-zinc-300" x-text="participantsCount">1</span>
-                <span class="text-[11px] text-zinc-400 hidden sm:inline">in room</span>
+            <!-- Active participants badge + host roster popover -->
+            <div class="relative" x-data="{ openRoster: false }">
+                <button type="button"
+                        @click="openRoster = !openRoster"
+                        class="flex items-center space-x-1.5 px-3 py-1 rounded-full bg-[#202124] hover:bg-zinc-800 border border-zinc-700/60 text-xs text-zinc-200 transition"
+                        title="View active room participants">
+                    {% if user_avatar %}
+                    <img src="{{ user_avatar }}" alt="{{ user_display_name }}" class="w-5 h-5 rounded-full object-cover">
+                    {% else %}
+                    <span class="w-5 h-5 rounded-full bg-emerald-600 text-white text-[10px] font-bold flex items-center justify-center">
+                        {{ user_initials }}
+                    </span>
+                    {% endif %}
+                    <span class="font-medium text-xs text-zinc-300" x-text="participantsCount">1</span>
+                    <span class="text-[11px] text-zinc-400 hidden sm:inline">in room</span>
+                </button>
+
+                <div x-show="openRoster"
+                     @click.away="openRoster = false"
+                     x-cloak
+                     class="absolute right-0 top-9 w-72 p-3 rounded-2xl bg-[#202124] border border-zinc-700/80 shadow-2xl z-50 text-left space-y-2">
+                    <div class="flex items-center justify-between pb-1.5 border-b border-zinc-700/60">
+                        <span class="text-xs font-semibold text-white">In this call (<span x-text="activeParticipants.length || participantsCount">1</span>)</span>
+                        <button type="button" @click="openRoster = false" class="text-zinc-400 hover:text-white text-xs">✕</button>
+                    </div>
+                    <div class="max-h-56 overflow-y-auto space-y-1.5">
+                        <template x-for="p in activeParticipants" :key="p.id">
+                            <div class="flex items-center justify-between px-2 py-1.5 rounded-lg bg-zinc-900/60 text-xs">
+                                <div class="min-w-0">
+                                    <div class="font-medium text-zinc-100 truncate" x-text="p.is_self ? p.name + ' (You)' : p.name"></div>
+                                    <div class="text-[10px] text-zinc-400" x-text="p.role"></div>
+                                </div>
+                                <template x-if="isHost && !p.is_self">
+                                    <button type="button"
+                                            @click="removeParticipant(p.id, p.name)"
+                                            class="px-2 py-0.5 rounded bg-rose-600/20 hover:bg-rose-600 text-rose-300 hover:text-white text-[10px] font-semibold transition shrink-0 ml-2">
+                                        Remove
+                                    </button>
+                                </template>
+                            </div>
+                        </template>
+                    </div>
+                </div>
             </div>
 
             <!-- Copy Link Button -->
             <button type="button" @click="copyShareLink()" 
-                    class="hidden sm:flex items-center space-x-1.5 px-3 py-1.5 rounded-full bg-zinc-800 hover:bg-zinc-700 text-xs text-zinc-300 hover:text-white transition">
+                    class="flex items-center space-x-1.5 px-2.5 sm:px-3 py-1.5 rounded-full bg-zinc-800 hover:bg-zinc-700 text-xs text-zinc-300 hover:text-white transition"
+                    title="Copy shareable room link">
                 <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"/>
                 </svg>
-                <span x-text="copiedShareNotice ? 'Copied!' : 'Copy link'">Copy link</span>
+                <span class="hidden sm:inline" x-text="copiedShareNotice ? 'Copied!' : 'Copy link'">Copy link</span>
             </button>
 
             <!-- Host Actions Dropdown / Leave Action -->
@@ -340,6 +373,8 @@ function aetherMeetRoomState() {
         initTimeoutTimer: null,
         scriptLoadAttempted: false,
         participantsCount: 1,
+        activeParticipants: {{ participants_json|safe|default:'[]' }},
+        roomSocket: null,
         duplicateTabWarning: false,
         meetingChannel: null,
         copiedShareNotice: false,
@@ -383,8 +418,9 @@ function aetherMeetRoomState() {
                 } catch (e) {}
             }
 
-            // Initialize Jitsi Meet media engine
+            // Initialize Jitsi Meet media engine & instant WebSocket room signaling
             this.initJitsi();
+            this.connectRoomSocket();
 
             // Periodic heartbeat ping to keep presence fresh, update timestamp, and detect ejections
             this.sendHeartbeat();
@@ -401,15 +437,54 @@ function aetherMeetRoomState() {
                 }
             });
 
-            // Non-destructive departure notification on page unload (e.g. reload or duplicate tab close)
+            // CSRF-valid non-destructive departure notification on page unload
             window.addEventListener('pagehide', () => {
                 if (!this.isLeaving && navigator.sendBeacon) {
                     const endUrl = "{% url 'meetings:meeting_end_api' slug=workspace.slug meeting_code=meeting.meeting_code %}";
-                    const payload = JSON.stringify({ action: 'leave', is_unload: true });
-                    const blob = new Blob([payload], { type: 'application/json' });
-                    navigator.sendBeacon(endUrl, blob);
+                    const formData = new FormData();
+                    formData.append('csrfmiddlewaretoken', '{{ csrf_token }}');
+                    formData.append('action', 'leave');
+                    formData.append('is_unload', 'true');
+                    navigator.sendBeacon(endUrl, formData);
                 }
             });
+        },
+
+        connectRoomSocket() {
+            if (this.isLeaving || this.callEnded) return;
+            const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+            const wsUrl = `${proto}//${window.location.host}/ws/meetings/{{ workspace.slug }}/{{ meeting.meeting_code }}/`;
+            try {
+                this.roomSocket = new WebSocket(wsUrl);
+                this.roomSocket.onmessage = (event) => {
+                    try {
+                        const data = JSON.parse(event.data);
+                        if (data.type === 'meeting_ended' || data.type === 'call_ended') {
+                            this.callEnded = true;
+                            this.callEndedMessage = data.message || 'This meeting has been ended by the host.';
+                            if (this.jitsiApi) {
+                                try { this.jitsiApi.dispose(); } catch (e) {}
+                                this.jitsiApi = null;
+                            }
+                        } else if (data.type === 'kicked') {
+                            this.isLeaving = true;
+                            if (this.jitsiApi) {
+                                try { this.jitsiApi.dispose(); } catch (e) {}
+                            }
+                            window.location.href = "{% url 'meetings:meet_hub' slug=workspace.slug %}";
+                        } else if (data.type === 'peer_joined' || data.type === 'peer_left' || data.type === 'room_state') {
+                            this.sendHeartbeat();
+                        }
+                    } catch (e) {}
+                };
+                this.roomSocket.onclose = () => {
+                    if (!this.isLeaving && !this.callEnded) {
+                        setTimeout(() => this.connectRoomSocket(), 5000);
+                    }
+                };
+            } catch (e) {
+                console.warn('Room signaling WebSocket unavailable; using HTTP heartbeat fallback.', e);
+            }
         },
 
         clearInitTimeout() {
@@ -538,16 +613,6 @@ function aetherMeetRoomState() {
                     this.scriptLoadAttempted = true;
                     this.connectionState = 'initializing_media';
                     this.isConnecting = true;
-                    scriptEl.addEventListener('load', () => {
-                        this.initJitsi();
-                    });
-                    scriptEl.addEventListener('error', () => {
-                        this.connectionState = 'failed';
-                        this.jitsiError = true;
-                        this.jitsiErrorCode = 'ERR_SCRIPT_LOAD_FAILED';
-                        this.jitsiErrorMessage = "Failed to load conference media library from the provider. Please check your network connection.";
-                        this.isConnecting = false;
-                    });
                     let attempts = 0;
                     const pollTimer = setInterval(() => {
                         attempts++;
@@ -563,6 +628,18 @@ function aetherMeetRoomState() {
                             this.isConnecting = false;
                         }
                     }, 100);
+                    scriptEl.addEventListener('load', () => {
+                        clearInterval(pollTimer);
+                        this.initJitsi();
+                    }, { once: true });
+                    scriptEl.addEventListener('error', () => {
+                        clearInterval(pollTimer);
+                        this.connectionState = 'failed';
+                        this.jitsiError = true;
+                        this.jitsiErrorCode = 'ERR_SCRIPT_LOAD_FAILED';
+                        this.jitsiErrorMessage = "Failed to load conference media library from the provider. Please check your network connection.";
+                        this.isConnecting = false;
+                    }, { once: true });
                     return;
                 }
 
@@ -613,8 +690,8 @@ function aetherMeetRoomState() {
                         },
                         prejoinPageEnabled: false,
                         requireDisplayName: false,
-                        startWithAudioMuted: false,
-                        startWithVideoMuted: false,
+                        startWithAudioMuted: {{ start_audio_muted|yesno:"true,false" }},
+                        startWithVideoMuted: {{ start_video_muted|yesno:"true,false" }},
                         disableDeepLinking: true,
                         enableWelcomePage: false,
                         enableClosePage: false,
@@ -774,12 +851,21 @@ function aetherMeetRoomState() {
             }
 
             const endUrl = "{% url 'meetings:meeting_end_api' slug=workspace.slug meeting_code=meeting.meeting_code %}";
-            const payload = JSON.stringify({ action: action });
 
             if (isUnload && navigator.sendBeacon) {
-                const blob = new Blob([payload], { type: 'application/json' });
-                navigator.sendBeacon(endUrl, blob);
-            } else {
+                if (this.roomSocket) {
+                    try { this.roomSocket.close(); } catch (e) {}
+                    this.roomSocket = null;
+                }
+                const formData = new FormData();
+                formData.append('csrfmiddlewaretoken', '{{ csrf_token }}');
+                formData.append('action', action);
+                formData.append('is_unload', 'true');
+                navigator.sendBeacon(endUrl, formData);
+                return;
+            }
+
+            const postLeave = () => {
                 fetch(endUrl, {
                     method: "POST",
                     headers: {
@@ -787,11 +873,57 @@ function aetherMeetRoomState() {
                         "X-Requested-With": "XMLHttpRequest",
                         "Content-Type": "application/json"
                     },
-                    body: payload
+                    body: JSON.stringify({ action: action, is_unload: isUnload })
                 }).finally(() => {
                     window.location.href = "{% url 'meetings:meet_hub' slug=workspace.slug %}";
                 });
+            };
+
+            if (this.roomSocket && this.roomSocket.readyState <= WebSocket.OPEN) {
+                const ws = this.roomSocket;
+                this.roomSocket = null;
+                let sent = false;
+                const done = () => {
+                    if (sent) return;
+                    sent = true;
+                    postLeave();
+                };
+                try {
+                    if (action === 'end' && ws.readyState === WebSocket.OPEN) {
+                        ws.send(JSON.stringify({ type: 'end_meeting' }));
+                    }
+                    ws.onclose = done;
+                    ws.close();
+                    setTimeout(done, 150);
+                } catch (e) {
+                    done();
+                }
+            } else {
+                this.roomSocket = null;
+                postLeave();
             }
+        },
+
+        removeParticipant(userId, userName) {
+            if (!this.isHost || !userId) return;
+            if (!confirm(`Remove ${userName || 'this participant'} from the meeting?`)) return;
+            const removeUrl = "{% url 'meetings:meeting_remove_participant_api' slug=workspace.slug meeting_code=meeting.meeting_code %}";
+            fetch(removeUrl, {
+                method: "POST",
+                headers: {
+                    "X-CSRFToken": "{{ csrf_token }}",
+                    "X-Requested-With": "XMLHttpRequest",
+                    "Content-Type": "application/json"
+                },
+                body: JSON.stringify({ user_id: userId })
+            }).then(r => r.json()).then(data => {
+                if (data && data.success) {
+                    if (this.roomSocket && this.roomSocket.readyState === WebSocket.OPEN) {
+                        this.roomSocket.send(JSON.stringify({ type: 'kick_participant', target_id: userId }));
+                    }
+                    this.sendHeartbeat();
+                }
+            }).catch(() => {});
         },
 
         endMeetingForAll() {
@@ -866,6 +998,11 @@ function aetherMeetRoomState() {
                         if (this.jitsiApi) {
                             try { this.jitsiApi.dispose(); } catch(e) {}
                         }
+                    }
+                } else if (data && Array.isArray(data.participants)) {
+                    this.activeParticipants = data.participants;
+                    if (!this.jitsiApi && typeof data.active_count === 'number') {
+                        this.participantsCount = Math.max(1, data.active_count);
                     }
                 }
             }).catch(() => {});

@@ -4,8 +4,10 @@ from . import views
 app_name = 'meetings'
 
 urlpatterns = [
-    # Global entry router
+    # Global entry routers
     path('', views.meet_router, name='meet_router'),
+    path('join/', views.meeting_join_global_view, name='meeting_join_global'),
+    path('room/<str:meeting_code>/', views.meeting_room_global_view, name='meeting_room_global'),
 
     # Workspace scoped views
     path('w/<slug:slug>/', views.meet_hub_view, name='meet_hub'),
@@ -19,6 +21,8 @@ urlpatterns = [
     path('w/<slug:slug>/<str:meeting_code>/', views.meeting_detail_view, name='meeting_detail'),
     path('w/<slug:slug>/<str:meeting_code>/edit/', views.meeting_edit_view, name='meeting_edit'),
     path('w/<slug:slug>/<str:meeting_code>/cancel/', views.meeting_cancel_view, name='meeting_cancel'),
+    path('w/<slug:slug>/<str:meeting_code>/reopen/', views.meeting_reopen_view, name='meeting_reopen'),
+    path('w/<slug:slug>/<str:meeting_code>/rsvp/', views.meeting_rsvp_view, name='meeting_rsvp'),
 
     # Real-time room session APIs
     path('w/<slug:slug>/<str:meeting_code>/api/ping/', views.meeting_ping_api, name='meeting_ping_api'),

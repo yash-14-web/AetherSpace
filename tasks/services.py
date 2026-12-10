@@ -773,7 +773,7 @@ def update_code_review_status(code_review: CodeReviewRequest, actor, new_status:
 
 
 @transaction.atomic
-def submit_code_review_decision(code_review_id, actor, decision: str, message: str) -> CodeReviewRequest:
+def submit_code_review_decision(code_review_id, actor, decision: str, message: str, verified_gates: list = None) -> CodeReviewRequest:
     """
     Submits an authoritative review decision (Approved, Changes Requested, or Rejected)
     for a CodeReviewRequest within an isolated database transaction with row locking.
@@ -862,6 +862,9 @@ def submit_code_review_decision(code_review_id, actor, decision: str, message: s
         'review_code': code_review.review_code
     })
 
+    # Clean verified gates
+    clean_gates = [str(g).strip() for g in (verified_gates or []) if str(g).strip()]
+
     # 6. System audit event for the review's Activity & History timeline (Tab 3)
     TaskComment.objects.create(
         task=code_review.task,
@@ -879,16 +882,30 @@ def submit_code_review_decision(code_review_id, actor, decision: str, message: s
             'message': clean_message,
             'old_status': old_status_display,
             'new_status': decision_display,
+            'verified_gates': clean_gates,
         }
     )
 
     # 7. Discussion comment for the review's Comments & Decision stream (Tab 2)
+    discussion_content = f"**Review Decision: {decision_display}**\n\n{clean_message}"
+    if clean_gates:
+        gates_md = "\n\n**Quality Gates Verified:**\n" + "\n".join([f"- ✔️ {g}" for g in clean_gates])
+        discussion_content += gates_md
+
     TaskComment.objects.create(
         task=code_review.task,
         author=actor,
         comment_type=TaskComment.CommentType.USER,
         code_review=code_review,
-        content=f"**Review Decision: {decision_display}**\n\n{clean_message}"
+        content=discussion_content,
+        metadata={
+            'is_decision': True,
+            'decision': decision,
+            'decision_display': decision_display,
+            'reviewer_name': reviewer_name,
+            'rationale': clean_message,
+            'verified_gates': clean_gates,
+        }
     )
 
     # 8. Linked Task Activity Feed entry (TaskActivity)

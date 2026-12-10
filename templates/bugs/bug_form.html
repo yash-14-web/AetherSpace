@@ -1,224 +1,369 @@
 {% extends 'base.html' %}
 
-{% block title %}{% if is_create %}Raise New Bug{% else %}Edit Bug {{ bug.bug_code }}{% endif %} • {{ workspace.name }} — AetherSpace{% endblock %}
+{% block title %}
+    {% if is_create %}Raise New Bug{% else %}Edit Bug {{ bug.bug_code }}{% endif %} • {{ workspace.name }} — AetherSpace
+{% endblock %}
 
 {% block content %}
-<div class="max-w-5xl mx-auto space-y-6">
+<div class="max-w-4xl mx-auto py-4 sm:py-6 space-y-6">
     
-    <!-- Header -->
-    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 dark:border-zinc-800 pb-4">
-        <div>
-            <div class="flex items-center space-x-2 text-xs text-slate-500 dark:text-zinc-400 mb-1">
-                <a href="{% url 'bugs:bug_list' slug=workspace.slug %}" class="hover:text-rose-500 transition-colors">
-                    Bugs
-                </a>
-                <span>/</span>
-                <span class="text-slate-800 dark:text-zinc-200 font-medium">
-                    {% if is_create %}Raise New Bug{% else %}Edit {{ bug.bug_code }}{% endif %}
-                </span>
-            </div>
-            <div class="flex items-center space-x-3">
-                <h1 class="text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-zinc-50 tracking-tight">
-                    {% if is_create %}Raise New Bug{% else %}Edit Bug {{ bug.bug_code }}{% endif %}
-                </h1>
-                {% if not is_create %}
-                    <span class="px-2.5 py-1 text-xs font-mono font-black rounded-lg bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400 border border-rose-200 dark:border-rose-900/60">
-                        {{ bug.bug_code }}
-                    </span>
-                {% endif %}
-            </div>
-            <p class="text-xs sm:text-sm text-slate-500 dark:text-zinc-400 mt-1">
-                {% if is_create %}
-                    Provide detailed reproduction steps and defect metrics to assist the engineering team.
-                {% else %}
-                    Update the defect metrics, assignee, and technical diagnosis for {{ bug.bug_code }}.
-                {% endif %}
-            </p>
+    <!-- Breadcrumb & Header -->
+    <div class="space-y-1">
+        <div class="flex items-center space-x-1.5 text-xs text-slate-500 dark:text-zinc-400">
+            <a href="{% url 'bugs:bug_list' slug=workspace.slug %}" class="hover:text-rose-500 transition-colors">
+                &lt; Bugs
+            </a>
+            <span>/</span>
+            <span class="text-slate-700 dark:text-zinc-300 font-medium">
+                {% if is_create %}Raise New Bug{% else %}Edit {{ bug.bug_code }}{% endif %}
+            </span>
         </div>
-
-        <a href="{% if is_create %}{% url 'bugs:bug_list' slug=workspace.slug %}{% else %}{% url 'bugs:bug_detail' slug=workspace.slug bug_code=bug.bug_code %}{% endif %}" 
-           class="inline-flex items-center space-x-1.5 px-3.5 py-2 text-xs font-bold rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#0c1322] text-slate-700 dark:text-zinc-300 hover:bg-slate-50 dark:hover:bg-zinc-800 transition shrink-0">
-            &larr; Cancel
-        </a>
+        <div class="flex items-center justify-between">
+            <div>
+                <h1 class="text-2xl font-bold text-slate-900 dark:text-zinc-50 tracking-tight">
+                    {% if is_create %}Raise New Bug{% else %}Edit Bug{% endif %}
+                </h1>
+                <p class="text-xs sm:text-sm text-slate-500 dark:text-zinc-400 mt-0.5">
+                    {% if is_create %}
+                        Provide detailed reproduction steps and defect metrics to assist the engineering team.
+                    {% else %}
+                        Update the defect metrics, assignee, and technical diagnosis for {{ bug.bug_code }}.
+                    {% endif %}
+                </p>
+            </div>
+            {% if not is_create %}
+                <span class="px-2.5 py-1 text-xs font-mono font-bold rounded-lg bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400 border border-rose-200 dark:border-rose-900/60">
+                    {{ bug.bug_code }}
+                </span>
+            {% endif %}
+        </div>
     </div>
 
-    <!-- Form -->
-    <form method="post" class="space-y-6">
+    <!-- Main Underline Form (Strict Plain Horizontal Underline Specification) -->
+    <form id="bug-form" method="post" enctype="multipart/form-data" class="space-y-6">
         {% csrf_token %}
 
-        {% if form.errors %}
-            <div class="p-4 rounded-xl border border-red-200 dark:border-red-900/60 bg-red-50/50 dark:bg-red-950/20 text-red-600 dark:text-red-400 text-xs space-y-1">
-                <span class="font-bold block">Please resolve the following errors:</span>
-                <ul class="list-disc pl-4 space-y-0.5">
-                    {% for field in form %}
-                        {% for error in field.errors %}
-                            <li>{{ field.label }}: {{ error }}</li>
-                        {% endfor %}
-                    {% endfor %}
-                    {% for error in form.non_field_errors %}
-                        <li>{{ error }}</li>
-                    {% endfor %}
-                </ul>
+        {% if form.non_field_errors %}
+            <div class="p-3 text-xs text-rose-600 dark:text-rose-400 border-b border-rose-200 dark:border-rose-900/60 bg-rose-50/40 dark:bg-rose-950/20 rounded-md">
+                {% for err in form.non_field_errors %}
+                    <p class="font-medium">{{ err }}</p>
+                {% endfor %}
             </div>
         {% endif %}
 
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+        <!-- 1. Bug Title -->
+        <div class="space-y-1">
+            <label for="{{ form.title.id_for_label }}" class="block text-xs sm:text-sm font-semibold text-slate-700 dark:text-zinc-300">
+                Bug Title <span class="text-rose-500">*</span>
+            </label>
+            {{ form.title }}
+            {% if form.title.errors %}
+                <p class="mt-1 text-xs text-rose-500 font-medium">{{ form.title.errors.0 }}</p>
+            {% endif %}
+        </div>
+
+        <hr class="border-t border-slate-200 dark:border-zinc-800 my-6">
+
+        <!-- 2. Description (Markdown Editor with Write/Preview and Underline Styling) -->
+        <div class="space-y-1">
+            {% include 'components/rich_text_editor.html' with field_name='description' field_id=form.description.id_for_label initial_content=form.description.value label='Description' placeholder='Detailed summary of defect and symptoms...' rows=4 variant='underline' %}
+            {% if form.description.errors %}
+                <p class="mt-1 text-xs text-rose-500 font-medium">{{ form.description.errors.0 }}</p>
+            {% endif %}
+        </div>
+
+        <hr class="border-t border-slate-200 dark:border-zinc-800 my-6">
+
+        <!-- 3. Triage & Environment Metadata Grid (2-column layout) -->
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-x-12 gap-y-6">
             
-            <!-- Left Column: Core Fields -->
-            <div class="aether-card p-6 space-y-4">
-                <h3 class="text-xs font-bold uppercase tracking-wider text-slate-400 dark:text-zinc-500 border-b border-slate-100 dark:border-zinc-800 pb-2">
-                    Primary Defect Details
-                </h3>
-
-                <!-- Title -->
-                <div class="space-y-1.5">
-                    <label class="block text-xs font-bold text-slate-700 dark:text-zinc-300">
-                        Bug Title <span class="text-rose-500">*</span>
-                    </label>
-                    {{ form.title }}
-                </div>
-
-                <!-- Module & Priority Row -->
-                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div class="space-y-1.5">
-                        <label class="block text-xs font-bold text-slate-700 dark:text-zinc-300">
-                            Module
-                        </label>
-                        {{ form.module }}
-                    </div>
-                    <div class="space-y-1.5">
-                        <label class="block text-xs font-bold text-slate-700 dark:text-zinc-300">
-                            Priority
-                        </label>
-                        {{ form.priority }}
-                    </div>
-                </div>
-
-                <!-- Status & Due Date Row -->
-                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div class="space-y-1.5">
-                        <label class="block text-xs font-bold text-slate-700 dark:text-zinc-300">
-                            Status
-                        </label>
-                        {{ form.status }}
-                    </div>
-                    <div class="space-y-1.5">
-                        <label class="block text-xs font-bold text-slate-700 dark:text-zinc-300">
-                            Due Date
-                        </label>
-                        {{ form.due_date }}
-                    </div>
-                </div>
-
-                <!-- Assignee & Reporter Row -->
-                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div class="space-y-1.5">
-                        <label class="block text-xs font-bold text-slate-700 dark:text-zinc-300">
-                            Assign To
-                        </label>
-                        {% include 'components/people_search_select.html' with initial_user=bug.assignee field_name='assignee' workspace_slug=workspace.slug required=False %}
-                    </div>
-                    <div class="space-y-1.5">
-                        <label class="block text-xs font-bold text-slate-700 dark:text-zinc-300">
-                            Reporter
-                        </label>
-                        {{ form.reporter }}
-                    </div>
-                </div>
-
-                <!-- Linked Task & Sprint Row -->
-                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div class="space-y-1.5">
-                        <label class="block text-xs font-bold text-slate-700 dark:text-zinc-300 flex items-center justify-between">
-                            <span>Linked Task</span>
-                            <span class="text-[10px] text-slate-400 font-normal">Optional</span>
-                        </label>
-                        {{ form.linked_task }}
-                    </div>
-                    <div class="space-y-1.5">
-                        <label class="block text-xs font-bold text-slate-700 dark:text-zinc-300">
-                            Sprint
-                        </label>
-                        {{ form.sprint }}
-                    </div>
-                </div>
-
-                <!-- Description with Markdown Toolbar -->
-                <div class="space-y-1.5">
-                    {% include 'components/rich_text_editor.html' with field_name='description' field_id=form.description.id_for_label initial_content=form.description.value label='Description' placeholder='Detailed summary of defect...' rows=4 %}
-                </div>
+            <!-- Severity -->
+            <div class="space-y-1">
+                <label for="{{ form.severity.id_for_label }}" class="block text-xs sm:text-sm font-semibold text-slate-700 dark:text-zinc-300">
+                    Severity <span class="text-rose-500">*</span>
+                </label>
+                {{ form.severity }}
+                {% if form.severity.errors %}
+                    <p class="mt-1 text-xs text-rose-500 font-medium">{{ form.severity.errors.0 }}</p>
+                {% endif %}
             </div>
 
-            <!-- Right Column: Environmental & Reproduction Details (Panel 4 Reference) -->
-            <div class="aether-card p-6 space-y-4">
-                <h3 class="text-xs font-bold uppercase tracking-wider text-slate-400 dark:text-zinc-500 border-b border-slate-100 dark:border-zinc-800 pb-2">
-                    Environment & Reproduction
-                </h3>
+            <!-- Priority -->
+            <div class="space-y-1">
+                <label for="{{ form.priority.id_for_label }}" class="block text-xs sm:text-sm font-semibold text-slate-700 dark:text-zinc-300">
+                    Priority <span class="text-rose-500">*</span>
+                </label>
+                {{ form.priority }}
+                {% if form.priority.errors %}
+                    <p class="mt-1 text-xs text-rose-500 font-medium">{{ form.priority.errors.0 }}</p>
+                {% endif %}
+            </div>
 
-                <!-- Environment & Severity Row -->
-                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div class="space-y-1.5">
-                        <label class="block text-xs font-bold text-slate-700 dark:text-zinc-300">
-                            Environment
-                        </label>
-                        {{ form.environment }}
-                    </div>
-                    <div class="space-y-1.5">
-                        <label class="block text-xs font-bold text-slate-700 dark:text-zinc-300">
-                            Severity
-                        </label>
-                        {{ form.severity }}
-                    </div>
-                </div>
+            <!-- Environment -->
+            <div class="space-y-1">
+                <label for="{{ form.environment.id_for_label }}" class="block text-xs sm:text-sm font-semibold text-slate-700 dark:text-zinc-300">
+                    Environment <span class="text-rose-500">*</span>
+                </label>
+                {{ form.environment }}
+                {% if form.environment.errors %}
+                    <p class="mt-1 text-xs text-rose-500 font-medium">{{ form.environment.errors.0 }}</p>
+                {% endif %}
+            </div>
 
-                <!-- Browser / Device -->
-                <div class="space-y-1.5">
-                    <label class="block text-xs font-bold text-slate-700 dark:text-zinc-300">
-                        Browser / Device
-                    </label>
-                    {{ form.browser_device }}
-                </div>
+            <!-- Status -->
+            <div class="space-y-1">
+                <label for="{{ form.status.id_for_label }}" class="block text-xs sm:text-sm font-semibold text-slate-700 dark:text-zinc-300">
+                    Workflow Status <span class="text-rose-500">*</span>
+                </label>
+                {{ form.status }}
+                {% if form.status.errors %}
+                    <p class="mt-1 text-xs text-rose-500 font-medium">{{ form.status.errors.0 }}</p>
+                {% endif %}
+            </div>
 
-                <!-- Steps to Reproduce with Markdown Toolbar -->
-                <div class="space-y-1.5">
-                    {% include 'components/rich_text_editor.html' with field_name='steps_to_reproduce' field_id=form.steps_to_reproduce.id_for_label initial_content=form.steps_to_reproduce.value label='Steps to Reproduce' placeholder='1. Navigate to...\n2. Click on...\n3. Observe error...' rows=4 %}
-                </div>
+            <!-- Assignee (Search-First People Picker with Underline Variant) -->
+            <div class="space-y-1">
+                <label class="block text-xs sm:text-sm font-semibold text-slate-700 dark:text-zinc-300">
+                    Assignee
+                </label>
+                {% include 'components/people_search_select.html' with initial_user=assignee_user field_name='assignee' workspace_slug=workspace.slug required=False variant='underline' placeholder='Search by Contributor ID, name, or email...' %}
+                {% if form.assignee.errors %}
+                    <p class="mt-1 text-xs text-rose-500 font-medium">{{ form.assignee.errors.0 }}</p>
+                {% endif %}
+            </div>
 
-                <!-- Expected & Actual Result Grid -->
-                <div class="space-y-4">
-                    <div class="space-y-1.5">
-                        <label class="block text-xs font-bold text-slate-700 dark:text-zinc-300">
-                            Expected Result
-                        </label>
-                        {{ form.expected_result }}
-                    </div>
-                    <div class="space-y-1.5">
-                        <label class="block text-xs font-bold text-slate-700 dark:text-zinc-300">
-                            Actual Result
-                        </label>
-                        {{ form.actual_result }}
-                    </div>
-                </div>
+            <!-- Reporter (Search-First People Picker with Underline Variant) -->
+            <div class="space-y-1">
+                <label class="block text-xs sm:text-sm font-semibold text-slate-700 dark:text-zinc-300">
+                    Reporter
+                </label>
+                {% include 'components/people_search_select.html' with initial_user=reporter_user field_name='reporter' workspace_slug=workspace.slug required=False variant='underline' placeholder='Search by Contributor ID, name, or email...' %}
+                {% if form.reporter.errors %}
+                    <p class="mt-1 text-xs text-rose-500 font-medium">{{ form.reporter.errors.0 }}</p>
+                {% endif %}
+            </div>
 
-                <!-- Labels -->
-                <div class="space-y-1.5">
-                    <label class="block text-xs font-bold text-slate-700 dark:text-zinc-300">
-                        Labels (comma-separated)
-                    </label>
-                    {{ form.labels }}
-                </div>
+            <!-- Module -->
+            <div class="space-y-1">
+                <label for="{{ form.module.id_for_label }}" class="block text-xs sm:text-sm font-semibold text-slate-700 dark:text-zinc-300">
+                    Module
+                </label>
+                {{ form.module }}
+                {% if form.module.errors %}
+                    <p class="mt-1 text-xs text-rose-500 font-medium">{{ form.module.errors.0 }}</p>
+                {% endif %}
+            </div>
+
+            <!-- Linked Task -->
+            <div class="space-y-1">
+                <label for="{{ form.linked_task.id_for_label }}" class="block text-xs sm:text-sm font-semibold text-slate-700 dark:text-zinc-300 flex items-center justify-between">
+                    <span>Linked Task</span>
+                    <span class="text-[10px] text-slate-400 font-normal">Optional</span>
+                </label>
+                {{ form.linked_task }}
+                {% if form.linked_task.errors %}
+                    <p class="mt-1 text-xs text-rose-500 font-medium">{{ form.linked_task.errors.0 }}</p>
+                {% endif %}
+            </div>
+
+            <!-- Browser / Device -->
+            <div class="space-y-1">
+                <label for="{{ form.browser_device.id_for_label }}" class="block text-xs sm:text-sm font-semibold text-slate-700 dark:text-zinc-300">
+                    Browser / Device
+                </label>
+                {{ form.browser_device }}
+                {% if form.browser_device.errors %}
+                    <p class="mt-1 text-xs text-rose-500 font-medium">{{ form.browser_device.errors.0 }}</p>
+                {% endif %}
+            </div>
+
+            <!-- Sprint Allocation -->
+            <div class="space-y-1">
+                <label for="{{ form.sprint.id_for_label }}" class="block text-xs sm:text-sm font-semibold text-slate-700 dark:text-zinc-300 flex items-center justify-between">
+                    <span>Sprint Allocation</span>
+                    <span class="text-[10px] text-emerald-600 dark:text-emerald-400 font-mono">Backlog default</span>
+                </label>
+                {{ form.sprint }}
+                {% if form.sprint.errors %}
+                    <p class="mt-1 text-xs text-rose-500 font-medium">{{ form.sprint.errors.0 }}</p>
+                {% endif %}
+            </div>
+
+            <!-- Due Date -->
+            <div class="space-y-1">
+                <label for="{{ form.due_date.id_for_label }}" class="block text-xs sm:text-sm font-semibold text-slate-700 dark:text-zinc-300">
+                    Due Date
+                </label>
+                {{ form.due_date }}
+                {% if form.due_date.errors %}
+                    <p class="mt-1 text-xs text-rose-500 font-medium">{{ form.due_date.errors.0 }}</p>
+                {% endif %}
+            </div>
+
+            <!-- Labels -->
+            <div class="space-y-1">
+                <label for="{{ form.labels.id_for_label }}" class="block text-xs sm:text-sm font-semibold text-slate-700 dark:text-zinc-300">
+                    Labels (comma-separated)
+                </label>
+                {{ form.labels }}
+                {% if form.labels.errors %}
+                    <p class="mt-1 text-xs text-rose-500 font-medium">{{ form.labels.errors.0 }}</p>
+                {% endif %}
             </div>
 
         </div>
 
+        <hr class="border-t border-slate-200 dark:border-zinc-800 my-6">
+
+        <!-- 4. Reproduction & Expected/Actual Results -->
+        <div class="space-y-4">
+            <!-- Steps to Reproduce with Markdown Toolbar -->
+            <div class="space-y-1">
+                {% include 'components/rich_text_editor.html' with field_name='steps_to_reproduce' field_id=form.steps_to_reproduce.id_for_label initial_content=form.steps_to_reproduce.value label='Steps to Reproduce' placeholder='1. Navigate to...\n2. Click on...\n3. Observe error...' rows=4 variant='underline' %}
+                {% if form.steps_to_reproduce.errors %}
+                    <p class="mt-1 text-xs text-rose-500 font-medium">{{ form.steps_to_reproduce.errors.0 }}</p>
+                {% endif %}
+            </div>
+
+            <!-- Expected & Actual Result Grid -->
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-x-12 gap-y-6 pt-2">
+                <div class="space-y-1">
+                    <label for="{{ form.expected_result.id_for_label }}" class="block text-xs sm:text-sm font-semibold text-slate-700 dark:text-zinc-300">
+                        Expected Result
+                    </label>
+                    {{ form.expected_result }}
+                    {% if form.expected_result.errors %}
+                        <p class="mt-1 text-xs text-rose-500 font-medium">{{ form.expected_result.errors.0 }}</p>
+                    {% endif %}
+                </div>
+                <div class="space-y-1">
+                    <label for="{{ form.actual_result.id_for_label }}" class="block text-xs sm:text-sm font-semibold text-slate-700 dark:text-zinc-300">
+                        Actual Result
+                    </label>
+                    {{ form.actual_result }}
+                    {% if form.actual_result.errors %}
+                        <p class="mt-1 text-xs text-rose-500 font-medium">{{ form.actual_result.errors.0 }}</p>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+
+        <hr class="border-t border-slate-200 dark:border-zinc-800 my-6">
+
+        <!-- 5. Attachments Section (Supports Both File Upload & External URL) -->
+        <div class="space-y-4" x-data="{ attachTab: 'file', fileName: '' }">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div>
+                    <h3 class="text-xs sm:text-sm font-semibold text-slate-700 dark:text-zinc-300">
+                        Defect Attachments & Diagnostics
+                    </h3>
+                    <p class="text-[11px] text-slate-400 dark:text-zinc-500">
+                        Upload diagnostic screenshots/logs (up to 10MB) or link external resources (Figma, GitHub, Loom, Drive).
+                    </p>
+                </div>
+                <!-- Toggle between File Upload and External URL -->
+                <div class="inline-flex border border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-zinc-900 p-0.5 text-xs font-medium shrink-0">
+                    <button type="button" @click="attachTab = 'file'" 
+                            :class="attachTab === 'file' ? 'bg-white dark:bg-zinc-800 text-rose-600 dark:text-rose-400 font-bold shadow-xs' : 'text-slate-500 hover:text-slate-900 dark:text-zinc-400'"
+                            class="px-2.5 py-1 transition flex items-center space-x-1">
+                        <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"/>
+                        </svg>
+                        <span>File Upload</span>
+                    </button>
+                    <button type="button" @click="attachTab = 'url'" 
+                            :class="attachTab === 'url' ? 'bg-white dark:bg-zinc-800 text-rose-600 dark:text-rose-400 font-bold shadow-xs' : 'text-slate-500 hover:text-slate-900 dark:text-zinc-400'"
+                            class="px-2.5 py-1 transition flex items-center space-x-1">
+                        <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1"/>
+                        </svg>
+                        <span>External URL</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Tab 1: File Upload (Drag & Drop area) -->
+            <div x-show="attachTab === 'file'" class="space-y-2">
+                <div class="border-2 border-dashed border-slate-200 dark:border-zinc-800 p-5 text-center cursor-pointer hover:border-rose-400 dark:hover:border-rose-500/60 transition bg-slate-50/50 dark:bg-zinc-900/40 relative"
+                     @click="document.getElementById('bug-attachment-file-input').click()">
+                    <input type="file" name="attachment_file" id="bug-attachment-file-input" class="hidden" 
+                           accept=".png,.jpg,.jpeg,.webp,.pdf,.txt,.log,.json"
+                           @change="fileName = $event.target.files.length ? $event.target.files[0].name : ''">
+                    <svg class="w-7 h-7 mx-auto text-slate-400 dark:text-zinc-500 mb-1.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"/>
+                    </svg>
+                    <template x-if="!fileName">
+                        <div>
+                            <span class="text-xs text-slate-700 dark:text-zinc-300 font-semibold">Click to select diagnostic file</span>
+                            <span class="text-[10px] text-slate-400 dark:text-zinc-500 block mt-0.5">PNG, JPG, WEBP, PDF, TXT, LOG, JSON (Max 10 MB • Supabase Storage)</span>
+                        </div>
+                    </template>
+                    <template x-if="fileName">
+                        <div class="flex items-center justify-center space-x-2 text-xs font-mono text-emerald-600 dark:text-emerald-400 font-bold">
+                            <span>Selected:</span>
+                            <span x-text="fileName"></span>
+                        </div>
+                    </template>
+                </div>
+                {% if form.attachment_file.errors %}
+                    <p class="text-xs text-rose-500 font-medium">{{ form.attachment_file.errors.0 }}</p>
+                {% endif %}
+            </div>
+
+            <!-- Tab 2: External URL -->
+            <div x-show="attachTab === 'url'" class="grid grid-cols-1 md:grid-cols-2 gap-4 p-4 border border-slate-200 dark:border-zinc-800 bg-slate-50/50 dark:bg-zinc-900/40">
+                <div class="space-y-1">
+                    <label for="{{ form.attachment_url.id_for_label }}" class="block text-xs font-semibold text-slate-700 dark:text-zinc-300">
+                        External Resource URL
+                    </label>
+                    {{ form.attachment_url }}
+                    {% if form.attachment_url.errors %}
+                        <p class="mt-1 text-xs text-rose-500 font-medium">{{ form.attachment_url.errors.0 }}</p>
+                    {% endif %}
+                </div>
+                <div class="space-y-1">
+                    <label for="{{ form.attachment_url_name.id_for_label }}" class="block text-xs font-semibold text-slate-700 dark:text-zinc-300">
+                        Resource Title / Label (Optional)
+                    </label>
+                    {{ form.attachment_url_name }}
+                    {% if form.attachment_url_name.errors %}
+                        <p class="mt-1 text-xs text-rose-500 font-medium">{{ form.attachment_url_name.errors.0 }}</p>
+                    {% endif %}
+                </div>
+            </div>
+
+            <!-- Existing Attachments (if editing) -->
+            {% if attachments %}
+                <div class="pt-2 space-y-2">
+                    <span class="text-[10px] uppercase font-mono tracking-wider text-slate-400 dark:text-zinc-500 font-bold">Currently Attached</span>
+                    <div class="divide-y divide-slate-100 dark:divide-zinc-800 border border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900">
+                        {% for att in attachments %}
+                            <div class="p-2.5 flex items-center justify-between text-xs">
+                                <div class="flex items-center space-x-2 truncate">
+                                    <span class="font-medium text-slate-800 dark:text-zinc-200 truncate">{{ att.file.name }}</span>
+                                    <span class="text-[10px] font-mono text-slate-400">
+                                        {% if att.file.is_external_link %}External Link{% else %}{{ att.file.formatted_size }}{% endif %}
+                                    </span>
+                                </div>
+                                <a href="{% if att.file.is_external_link %}{{ att.file.external_url }}{% else %}{{ att.file.download_url }}{% endif %}" target="_blank" rel="noopener noreferrer" 
+                                   class="text-rose-500 hover:underline font-mono text-[11px] shrink-0">
+                                    View &rarr;
+                                </a>
+                            </div>
+                        {% endfor %}
+                    </div>
+                </div>
+            {% endif %}
+        </div>
+
         <!-- Action Footer -->
-        <div class="flex items-center justify-end space-x-3 pt-4 border-t border-slate-200 dark:border-zinc-800">
+        <div class="flex items-center justify-end space-x-4 pt-6 border-t border-slate-200 dark:border-zinc-800">
             <a href="{% if is_create %}{% url 'bugs:bug_list' slug=workspace.slug %}{% else %}{% url 'bugs:bug_detail' slug=workspace.slug bug_code=bug.bug_code %}{% endif %}" 
-               class="px-4 py-2 text-xs font-bold rounded-xl border border-slate-200 dark:border-zinc-800 text-slate-700 dark:text-zinc-300 hover:bg-slate-50 dark:hover:bg-zinc-800 transition">
+               class="px-5 py-2.5 text-xs font-semibold rounded-lg text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100 hover:bg-slate-100 dark:hover:bg-zinc-800/80 transition">
                 Cancel
             </a>
             <button type="submit" 
-                    class="px-5 py-2 text-xs font-bold rounded-xl bg-rose-600 text-white hover:bg-rose-700 shadow-md shadow-rose-600/20 transition">
+                    class="px-6 py-2.5 text-xs font-bold rounded-xl bg-rose-600 hover:bg-rose-700 text-white shadow-md shadow-rose-600/20 transition">
                 {% if is_create %}Raise Bug{% else %}Update Bug{% endif %}
             </button>
         </div>

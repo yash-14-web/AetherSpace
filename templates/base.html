@@ -34,9 +34,67 @@
     </script>
     <script src="{% static 'js/aether_markdown.js' %}?v={% now 'U' %}"></script>
 
-    <!-- Alpine Cloak Protection to prevent FOUC of modals and dropdowns -->
-    <style>
+    <!-- Alpine Cloak Protection & Central Markdown List/Typography Styles -->
+    <style id="aether-markdown-critical-styles">
         [x-cloak] { display: none !important; }
+
+        .rich-text-content, .aether-markdown-body, .prose { line-height: 1.6; }
+        .rich-text-content ul, .aether-markdown-body ul, .prose ul, .aether-chat-editor ul, .chat-bubble ul, .aether-message-content ul {
+            list-style-type: disc !important;
+            margin-top: 0.45rem !important;
+            margin-bottom: 0.45rem !important;
+            padding-left: 1.5rem !important;
+        }
+        .rich-text-content ol, .aether-markdown-body ol, .prose ol, .aether-chat-editor ol, .chat-bubble ol, .aether-message-content ol {
+            list-style-type: decimal !important;
+            margin-top: 0.45rem !important;
+            margin-bottom: 0.45rem !important;
+            padding-left: 1.5rem !important;
+        }
+        .rich-text-content li, .aether-markdown-body li, .prose li, .aether-chat-editor li, .chat-bubble li, .aether-message-content li {
+            display: list-item !important;
+            margin-top: 0.2rem !important;
+            margin-bottom: 0.2rem !important;
+            line-height: 1.5 !important;
+        }
+        .rich-text-content ul ul, .aether-markdown-body ul ul, .prose ul ul {
+            list-style-type: circle !important;
+            margin-top: 0.2rem !important;
+            margin-bottom: 0.2rem !important;
+            padding-left: 1.25rem !important;
+        }
+        .rich-text-content ol ol, .aether-markdown-body ol ol, .prose ol ol {
+            list-style-type: lower-alpha !important;
+            margin-top: 0.2rem !important;
+            margin-bottom: 0.2rem !important;
+            padding-left: 1.25rem !important;
+        }
+        .rich-text-content li.task-list-item, .aether-markdown-body li.task-list-item, .prose li.task-list-item {
+            list-style-type: none !important;
+            display: flex !important;
+            align-items: center !important;
+            padding-left: 0 !important;
+        }
+        .rich-text-content p, .aether-markdown-body p, .prose p {
+            margin-top: 0.35rem;
+            margin-bottom: 0.35rem;
+        }
+        .rich-text-content p:first-child, .aether-markdown-body p:first-child, .prose p:first-child {
+            margin-top: 0;
+        }
+        .rich-text-content p:last-child, .aether-markdown-body p:last-child, .prose p:last-child {
+            margin-bottom: 0;
+        }
+        .rich-text-content blockquote, .aether-markdown-body blockquote, .prose blockquote {
+            border-left: 3px solid #3b82f6 !important;
+            padding-left: 0.75rem !important;
+            margin: 0.45rem 0 !important;
+            font-style: italic !important;
+            color: #64748b !important;
+        }
+        .dark .rich-text-content blockquote, .dark .aether-markdown-body blockquote, .dark .prose blockquote {
+            color: #94a3b8 !important;
+        }
     </style>
 
     <!-- Alpine.js -->

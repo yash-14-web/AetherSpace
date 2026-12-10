@@ -190,6 +190,11 @@ function globalCallManager() {
         toastIcon: '📞',
         toastTimeout: null,
 
+        // Multi-tab call ownership guard: only the tab that initiates or accepts a call redirects
+        ownedCallId: null,
+        pendingCallRecipientId: null,
+        isNavigatingToRoom: false,
+
         // Audio synthesizer state
         audioCtx: null,
         ringtoneInterval: null,
@@ -570,6 +575,14 @@ function globalCallManager() {
             // If already answered or room active, ignore
             if (this.showIncomingModal) return;
 
+            if (data && data.call_id && this.pendingCallRecipientId && String(data.recipient_id) === String(this.pendingCallRecipientId)) {
+                this.ownedCallId = String(data.call_id);
+                this.pendingCallRecipientId = null;
+                try {
+                    sessionStorage.setItem('aether_owned_call_id', String(data.call_id));
+                } catch (e) {}
+            }
+
             this.outgoingData = data;
             this.showOutgoingModal = true;
             this.startRingback();
@@ -581,6 +594,14 @@ function globalCallManager() {
             }, 45000);
         },
 
+        clearCallOwnership() {
+            this.ownedCallId = null;
+            this.pendingCallRecipientId = null;
+            try {
+                sessionStorage.removeItem('aether_owned_call_id');
+            } catch (e) {}
+        },
+
         handleCallAccepted(data) {
             console.log('[CALL-DIAG] handleCallAccepted FIRED:', data);
             this.stopRingtone();
@@ -588,11 +609,43 @@ function globalCallManager() {
             this.showIncomingModal = false;
             this.showOutgoingModal = false;
 
-            if (data.room_url) {
-                console.log('[CALL-DIAG] NAVIGATING to room_url:', data.room_url);
-                window.location.href = data.room_url;
-            } else {
+            if (!data || !data.room_url) {
                 console.warn('[CALL-DIAG] call_accepted received but no room_url!');
+                this.clearCallOwnership();
+                return;
+            }
+
+            const alreadyInRoom = data.meeting_code && window.location.pathname.includes(`/room/${data.meeting_code}/`);
+            if (alreadyInRoom) {
+                this.clearCallOwnership();
+                return;
+            }
+
+            let sessionOwnedCallId = null;
+            try {
+                sessionOwnedCallId = sessionStorage.getItem('aether_owned_call_id');
+            } catch (e) {}
+
+            const isOwnerTab = Boolean(
+                data.call_id && (
+                    (this.ownedCallId && String(this.ownedCallId) === String(data.call_id)) ||
+                    (sessionOwnedCallId && String(sessionOwnedCallId) === String(data.call_id))
+                )
+            );
+
+            if (!isOwnerTab) {
+                console.log('[CALL-DIAG] Ignoring redirect on non-owner background tab for call_id:', data.call_id);
+                this.incomingData = {};
+                this.outgoingData = {};
+                this.showToast('Call connected in your active tab.', '📞');
+                return;
+            }
+
+            this.clearCallOwnership();
+            if (!this.isNavigatingToRoom) {
+                this.isNavigatingToRoom = true;
+                console.log('[CALL-DIAG] NAVIGATING owner tab to room_url:', data.room_url);
+                window.location.href = data.room_url;
             }
         },
 
@@ -601,6 +654,7 @@ function globalCallManager() {
             this.stopRingback();
             this.showIncomingModal = false;
             this.showOutgoingModal = false;
+            this.clearCallOwnership();
 
             const name = data.declined_by_name || 'User';
             this.showToast(`${name} declined the call.`, '🚫');
@@ -611,6 +665,7 @@ function globalCallManager() {
             this.stopRingback();
             this.showIncomingModal = false;
             this.showOutgoingModal = false;
+            this.clearCallOwnership();
 
             this.showToast('Call cancelled by caller.', 'ℹ️');
         },
@@ -620,6 +675,7 @@ function globalCallManager() {
             this.stopRingback();
             this.showIncomingModal = false;
             this.showOutgoingModal = false;
+            this.clearCallOwnership();
 
             this.showToast('Missed call.', '📞');
         },
@@ -637,6 +693,7 @@ function globalCallManager() {
             this.stopRingback();
             this.showIncomingModal = false;
             this.showOutgoingModal = false;
+            this.clearCallOwnership();
             this.showToast('No answer. Call ended.', '⏱️');
         },
 
@@ -649,6 +706,14 @@ function globalCallManager() {
             const callId = this.incomingData.call_id;
             const roomUrl = this.incomingData.room_url;
             console.log('[CALL-DIAG] acceptIncomingCall: call_id=', callId, 'room_url=', roomUrl);
+
+            // Claim navigation ownership for THIS tab only (prevents duplicate joins from other open tabs)
+            if (callId) {
+                this.ownedCallId = String(callId);
+                try {
+                    sessionStorage.setItem('aether_owned_call_id', String(callId));
+                } catch (e) {}
+            }
 
             // Send accept action via WebSocket
             const sent = this.sendWs({
@@ -666,7 +731,11 @@ function globalCallManager() {
                     headers: { 'X-CSRFToken': csrf, 'Content-Type': 'application/json' }
                 }).then(r => r.json()).then(res => {
                     console.log('[CALL-DIAG] HTTP accept response:', res);
-                    if (res.room_url) window.location.href = res.room_url;
+                    if (res.room_url && !this.isNavigatingToRoom) {
+                        this.isNavigatingToRoom = true;
+                        this.clearCallOwnership();
+                        window.location.href = res.room_url;
+                    }
                 }).catch((err) => {
                     console.error('[CALL-DIAG] HTTP accept failed:', err);
                 });
@@ -677,7 +746,9 @@ function globalCallManager() {
             // FIX: Do NOT navigate immediately.
             // Let the server broadcast call_accepted which triggers handleCallAccepted -> navigation.
             // But if WebSocket send failed and HTTP fallback also isn't used, navigate directly as last resort.
-            if (!sent && !this.incomingData.workspace_slug && roomUrl) {
+            if (!sent && !this.incomingData.workspace_slug && roomUrl && !this.isNavigatingToRoom) {
+                this.isNavigatingToRoom = true;
+                this.clearCallOwnership();
                 console.log('[CALL-DIAG] acceptIncomingCall: LAST RESORT direct navigation to', roomUrl);
                 window.location.href = roomUrl;
             } else {
@@ -706,6 +777,7 @@ function globalCallManager() {
 
             this.showIncomingModal = false;
             this.incomingData = {};
+            this.clearCallOwnership();
         },
 
         cancelOutgoingCall() {
@@ -727,6 +799,7 @@ function globalCallManager() {
 
             this.showOutgoingModal = false;
             this.outgoingData = {};
+            this.clearCallOwnership();
         },
 
         initiateCall(detail) {
@@ -738,6 +811,10 @@ function globalCallManager() {
 
             // Unlock audio on initiation click
             this.unlockAudioContext();
+
+            // Claim navigation ownership for THIS tab before call_outgoing arrives
+            this.clearCallOwnership();
+            this.pendingCallRecipientId = String(detail.recipient_id);
 
             // Set optimistic outgoing state
             this.outgoingData = {
@@ -782,15 +859,24 @@ function globalCallManager() {
                         this.outgoingData.call_id = res.call_id;
                         this.outgoingData.meeting_code = res.meeting_code;
                         this.outgoingData.room_url = res.room_url;
+                        if (res.call_id) {
+                            this.ownedCallId = String(res.call_id);
+                            this.pendingCallRecipientId = null;
+                            try {
+                                sessionStorage.setItem('aether_owned_call_id', String(res.call_id));
+                            } catch (e) {}
+                        }
                     } else {
                         this.stopRingback();
                         this.showOutgoingModal = false;
+                        this.clearCallOwnership();
                         this.showToast(res.error || 'Could not start call.', '⚠️');
                     }
                 })
                 .catch(err => {
                     this.stopRingback();
                     this.showOutgoingModal = false;
+                    this.clearCallOwnership();
                     this.showToast('Call initiation failed.', '⚠️');
                 });
             }

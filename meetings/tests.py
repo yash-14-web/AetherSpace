@@ -962,3 +962,262 @@ class MeetHubSubphase52UIFixesTests(TestCase):
         self.assertContains(resp, 'Meeting ready')
 
 
+class MeetHubAuditFixesTests(TestCase):
+    def setUp(self):
+        self.client = Client()
+        User = get_user_model()
+        self.owner = User.objects.create_user(
+            email='meetfix.owner@aetherspace.dev',
+            username='meetfix_owner',
+            password='Password123!',
+            full_name='Meet Fix Owner',
+            is_verified=True,
+            is_active=True,
+        )
+        self.member_b = User.objects.create_user(
+            email='meetfix.b@aetherspace.dev',
+            username='meetfix_b',
+            password='Password123!',
+            full_name='Member Bravo',
+            is_verified=True,
+            is_active=True,
+        )
+        self.member_c = User.objects.create_user(
+            email='meetfix.c@aetherspace.dev',
+            username='meetfix_c',
+            password='Password123!',
+            full_name='Member Charlie',
+            is_verified=True,
+            is_active=True,
+        )
+
+        self.ws1 = Workspace.objects.create(name='Alpha Meet WS', slug='alpha-meet-ws', owner=self.owner)
+        self.ws2 = Workspace.objects.create(name='Beta Meet WS', slug='beta-meet-ws', owner=self.owner)
+
+        for u, r in [(self.owner, WorkspaceRole.ADMIN), (self.member_b, WorkspaceRole.CONTRIBUTOR), (self.member_c, WorkspaceRole.CONTRIBUTOR)]:
+            WorkspaceMembership.objects.create(workspace=self.ws1, user=u, role=r)
+
+        WorkspaceMembership.objects.create(workspace=self.ws2, user=self.owner, role=WorkspaceRole.ADMIN)
+        WorkspaceMembership.objects.create(workspace=self.ws2, user=self.member_b, role=WorkspaceRole.CONTRIBUTOR)
+
+        ModuleStatus.objects.update_or_create(
+            module_key='meetings',
+            defaults={'name': 'Meet Hub', 'status': ModuleStatus.STATUS_AVAILABLE}
+        )
+
+    def test_meet_hub_renders_join_with_code_and_link_bar_and_sidebar_link(self):
+        self.client.force_login(self.owner)
+        resp = self.client.get(reverse('meetings:meet_hub', kwargs={'slug': self.ws1.slug}))
+        self.assertEqual(resp.status_code, 200)
+        join_url = reverse('meetings:meeting_join', kwargs={'slug': self.ws1.slug})
+        self.assertContains(resp, 'Join with a Meeting Code or Link')
+        self.assertContains(resp, join_url)
+        self.assertContains(resp, 'Join with Code / Link')
+
+    def test_join_by_link_across_workspaces_and_custom_display_name(self):
+        beta_meeting = create_instant_meeting(workspace=self.ws2, host=self.owner, title='Beta Room')
+        room_link = f"https://aetherspace.local/meetings/w/{self.ws2.slug}/room/{beta_meeting.meeting_code}/"
+
+        self.client.force_login(self.member_b)
+        join_url = reverse('meetings:meeting_join', kwargs={'slug': self.ws1.slug})
+        resp = self.client.post(join_url, {
+            'meeting_link': room_link,
+            'display_name': 'Bravo Custom Alias',
+        })
+        expected_room = reverse('meetings:meeting_room', kwargs={'slug': self.ws2.slug, 'meeting_code': beta_meeting.meeting_code})
+        self.assertRedirects(resp, expected_room)
+
+        room_resp = self.client.get(expected_room)
+        self.assertEqual(room_resp.status_code, 200)
+        self.assertContains(room_resp, 'Bravo Custom Alias')
+
+    def test_global_join_and_room_shortcuts(self):
+        meeting = create_instant_meeting(workspace=self.ws1, host=self.owner, title='Shortcut Sync')
+        self.client.force_login(self.member_b)
+
+        resp_global_room = self.client.get(reverse('meetings:meeting_room_global', kwargs={'meeting_code': meeting.meeting_code}))
+        self.assertRedirects(
+            resp_global_room,
+            reverse('meetings:meeting_room', kwargs={'slug': self.ws1.slug, 'meeting_code': meeting.meeting_code}),
+        )
+
+        resp_global_join = self.client.post(reverse('meetings:meeting_join_global'), {'meeting_code': meeting.meeting_code})
+        self.assertRedirects(
+            resp_global_join,
+            reverse('meetings:meeting_room', kwargs={'slug': self.ws1.slug, 'meeting_code': meeting.meeting_code}),
+        )
+
+    def test_private_one_on_one_call_excluded_from_dashboards_and_blocked_for_outsiders(self):
+        from meetings.services import initiate_call_session
+
+        dm_call = initiate_call_session(workspace=self.ws1, caller=self.owner, recipient=self.member_b, call_mode='VIDEO')
+        private_meeting = dm_call.meeting
+
+        # Excluded from Workspace Dashboard and Master Dashboard
+        self.client.force_login(self.owner)
+        ws_dash = self.client.get(reverse('workspaces:workspace_dashboard', kwargs={'slug': self.ws1.slug}))
+        self.assertEqual(ws_dash.status_code, 200)
+        self.assertEqual(ws_dash.context['upcoming_meetings_count'], 0)
+
+        master_dash = self.client.get(reverse('workspaces:master_dashboard'))
+        self.assertEqual(master_dash.status_code, 200)
+        self.assertEqual(master_dash.context['total_meetings'], 0)
+        self.assertNotIn(private_meeting, master_dash.context['todays_meetings'])
+
+        # 3rd workspace member (member_c) is strictly blocked from 1-on-1 call room & join
+        self.client.force_login(self.member_c)
+        room_resp = self.client.get(reverse('meetings:meeting_room', kwargs={'slug': self.ws1.slug, 'meeting_code': private_meeting.meeting_code}))
+        self.assertRedirects(room_resp, reverse('meetings:meet_hub', kwargs={'slug': self.ws1.slug}))
+
+        join_resp = self.client.post(reverse('meetings:meeting_join', kwargs={'slug': self.ws1.slug}), {'meeting_code': private_meeting.meeting_code})
+        self.assertEqual(join_resp.status_code, 200)
+        self.assertContains(join_resp, 'private 1-on-1 call')
+
+    def test_meeting_history_scope_meetings_vs_my_chat_calls_and_counts(self):
+        from meetings.services import initiate_call_session
+
+        hub_meeting = create_instant_meeting(workspace=self.ws1, host=self.owner, title='Public Standup')
+        record_participant_join(hub_meeting, self.member_b)
+        initiate_call_session(workspace=self.ws1, caller=self.owner, recipient=self.member_b, call_mode='AUDIO')
+
+        # Default scope ('meetings') excludes chat calls and displays accurate participant count (2 joined)
+        self.client.force_login(self.member_c)
+        hist_url = reverse('meetings:meeting_history', kwargs={'slug': self.ws1.slug})
+        resp_default = self.client.get(hist_url)
+        self.assertEqual(resp_default.status_code, 200)
+        self.assertContains(resp_default, 'Public Standup')
+        self.assertContains(resp_default, '2 joined')
+        self.assertContains(resp_default, 'Join Call')
+        self.assertNotContains(resp_default, 'Audio call with Member Bravo')
+
+        # member_c cannot see owner<->member_b private 1-on-1 call in My Chat Calls
+        resp_c_chat = self.client.get(f"{hist_url}?scope=chat_calls")
+        self.assertEqual(resp_c_chat.context['chat_calls_count'], 0)
+
+        # member_b DOES see their own 1-on-1 call in My Chat Calls
+        self.client.force_login(self.member_b)
+        resp_b_chat = self.client.get(f"{hist_url}?scope=chat_calls")
+        self.assertEqual(resp_b_chat.context['chat_calls_count'], 1)
+        self.assertContains(resp_b_chat, 'Audio call with Member Bravo')
+
+    def test_meeting_cancel_view_renders_confirm_template_without_crash(self):
+        sched = schedule_meeting(
+            workspace=self.ws1,
+            host=self.owner,
+            title='Cancellable Sync',
+            scheduled_start=timezone.now() + timedelta(days=1),
+            duration_minutes=30,
+        )
+        self.client.force_login(self.owner)
+        cancel_url = reverse('meetings:meeting_cancel', kwargs={'slug': self.ws1.slug, 'meeting_code': sched.meeting_code})
+        get_resp = self.client.get(cancel_url)
+        self.assertEqual(get_resp.status_code, 200)
+        self.assertContains(get_resp, 'Cancel Meeting?')
+
+        post_resp = self.client.post(cancel_url)
+        self.assertRedirects(post_resp, reverse('meetings:meet_hub', kwargs={'slug': self.ws1.slug}))
+        sched.refresh_from_db()
+        self.assertEqual(sched.status, MeetingStatus.CANCELLED)
+
+    def test_meeting_edit_reschedules_time_and_updates_invitees(self):
+        sched = schedule_meeting(
+            workspace=self.ws1,
+            host=self.owner,
+            title='Editable Review',
+            scheduled_start=timezone.now() + timedelta(days=1),
+            duration_minutes=30,
+            invitees=[self.member_b],
+        )
+        new_date = (timezone.localdate() + timedelta(days=3)).strftime('%Y-%m-%d')
+        self.client.force_login(self.owner)
+        edit_url = reverse('meetings:meeting_edit', kwargs={'slug': self.ws1.slug, 'meeting_code': sched.meeting_code})
+        resp = self.client.post(edit_url, {
+            'title': 'Rescheduled Review',
+            'description': 'Updated agenda',
+            'meeting_type': MeetingType.RETROSPECTIVE,
+            'scheduled_date': new_date,
+            'scheduled_time': '15:30',
+            'duration_minutes': '60',
+            'is_audio_only': 'on',
+            'invitees_present': '1',
+            'invitees': [str(self.member_c.id)],
+        })
+        self.assertRedirects(resp, reverse('meetings:meeting_detail', kwargs={'slug': self.ws1.slug, 'meeting_code': sched.meeting_code}))
+        sched.refresh_from_db()
+        self.assertEqual(sched.title, 'Rescheduled Review')
+        self.assertTrue(sched.is_audio_only)
+        self.assertEqual(int((sched.scheduled_end - sched.scheduled_start).total_seconds() // 60), 60)
+        self.assertEqual(list(sched.invites.values_list('user_id', flat=True)), [self.member_c.id])
+
+    def test_meeting_rsvp_accept_and_decline(self):
+        sched = schedule_meeting(
+            workspace=self.ws1,
+            host=self.owner,
+            title='RSVP Sync',
+            scheduled_start=timezone.now() + timedelta(days=2),
+            duration_minutes=30,
+            invitees=[self.member_b],
+        )
+        self.client.force_login(self.member_b)
+        rsvp_url = reverse('meetings:meeting_rsvp', kwargs={'slug': self.ws1.slug, 'meeting_code': sched.meeting_code})
+        self.client.post(rsvp_url, {'status': 'ACCEPTED'})
+        inv = MeetingInvite.objects.get(meeting=sched, user=self.member_b)
+        self.assertEqual(inv.status, 'ACCEPTED')
+
+        self.client.post(rsvp_url, {'status': 'DECLINED'})
+        inv.refresh_from_db()
+        self.assertEqual(inv.status, 'DECLINED')
+
+    def test_meeting_reopen_ended_meeting(self):
+        meeting = create_instant_meeting(workspace=self.ws1, host=self.owner, title='Reopenable Sync')
+        end_meeting(meeting, self.owner)
+        self.assertEqual(meeting.status, MeetingStatus.ENDED)
+
+        self.client.force_login(self.owner)
+        room_url = reverse('meetings:meeting_room', kwargs={'slug': self.ws1.slug, 'meeting_code': meeting.meeting_code})
+        status_resp = self.client.get(room_url)
+        self.assertContains(status_resp, 'Re-open Meeting')
+
+        reopen_url = reverse('meetings:meeting_reopen', kwargs={'slug': self.ws1.slug, 'meeting_code': meeting.meeting_code})
+        post_resp = self.client.post(reopen_url)
+        self.assertRedirects(post_resp, room_url)
+        meeting.refresh_from_db()
+        self.assertEqual(meeting.status, MeetingStatus.LIVE)
+
+    def test_start_meeting_camera_mic_toggles_propagate_to_room(self):
+        self.client.force_login(self.owner)
+        start_url = reverse('meetings:meeting_start', kwargs={'slug': self.ws1.slug})
+        resp = self.client.post(start_url, {
+            'title': 'Muted Entry Sync',
+            'meeting_type': MeetingType.INSTANT,
+            'camera_enabled': 'false',
+            'mic_enabled': 'false',
+        })
+        self.assertEqual(resp.status_code, 302)
+        room_resp = self.client.get(resp.url)
+        self.assertEqual(room_resp.status_code, 200)
+        self.assertContains(room_resp, 'startWithAudioMuted: true')
+        self.assertContains(room_resp, 'startWithVideoMuted: true')
+
+    def test_unassigned_contributor_gets_403_on_meet_router_and_global_join(self):
+        from accounts.models import UserRole, ApprovalStatus
+        User = get_user_model()
+        unassigned = User.objects.create_user(
+            email='meet.unassigned@aetherspace.dev',
+            username='meet_unassigned',
+            password='Password123!',
+            full_name='Unassigned Meet Contributor',
+            role=UserRole.CONTRIBUTOR,
+            approval_status=ApprovalStatus.APPROVED,
+            is_active=True,
+        )
+        self.client.force_login(unassigned)
+        resp_hub = self.client.get(reverse('meetings:meet_router'))
+        self.assertEqual(resp_hub.status_code, 403)
+        self.assertContains(resp_hub, 'not assigned to any workspace', status_code=403)
+
+        resp_join = self.client.get(reverse('meetings:meeting_join_global'))
+        self.assertEqual(resp_join.status_code, 403)
+        self.assertContains(resp_join, 'not assigned to any workspace', status_code=403)
+
+

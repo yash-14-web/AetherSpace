@@ -1,4 +1,5 @@
 import logging
+import re
 import secrets
 from datetime import timedelta
 from django.db import transaction
@@ -19,6 +20,70 @@ from .models import (
 
 
 MEETING_CHARS = '23456789abcdefghjkmnpqrstuvwxyz'
+
+
+def extract_meeting_code(raw_input: str) -> str:
+    """Safely extract a normalized meeting code from a URL, fragment, or raw input."""
+    raw = (raw_input or '').strip().lower()
+    match = re.search(r'meet-[a-z0-9]{3,5}-[a-z0-9]{4,5}', raw)
+    if match:
+        return match.group(0)
+    if '/' in raw:
+        parts = [p for p in raw.split('?')[0].split('#')[0].split('/') if p]
+        if parts:
+            return parts[-1].split(':')[0].strip()
+    return raw.split(':')[0].strip()
+
+
+def get_meethub_meetings_base_queryset(workspace=None, workspace_ids=None):
+    """
+    Authoritative queryset for Meet Hub & Dashboards:
+    strictly scheduled and instant meetings, excluding DM/Channel chat calls.
+    """
+    qs = Meeting.objects.exclude(
+        meeting_type=MeetingType.CHAT_CALL
+    ).filter(
+        channel__isnull=True,
+        call_sessions__isnull=True
+    )
+    if workspace is not None:
+        qs = qs.filter(workspace=workspace)
+    elif workspace_ids is not None:
+        qs = qs.filter(workspace_id__in=workspace_ids)
+    return qs
+
+
+def user_can_access_meeting(meeting: Meeting, user):
+    """
+    Verify workspace membership and private 1-on-1 / channel call access control.
+    Returns (allowed: bool, denial_reason: str).
+    """
+    if not user or not user.is_authenticated:
+        return False, "Authentication required."
+
+    is_member = WorkspaceMembership.objects.filter(
+        workspace=meeting.workspace,
+        user=user,
+        status=MembershipStatus.ACTIVE
+    ).exists()
+    if not is_member:
+        return False, "You are not an active member of this workspace."
+
+    # 1-on-1 CallSession calls are strictly private to caller & recipient
+    sessions = CallSession.objects.filter(meeting=meeting)
+    if sessions.exists():
+        is_participant = (
+            meeting.host_id == user.id or
+            sessions.filter(Q(caller=user) | Q(recipient=user)).exists()
+        )
+        if not is_participant:
+            return False, "This is a private 1-on-1 call."
+
+    # Channel calls are restricted to members of that channel
+    if meeting.channel_id and not meeting.channel.has_member(user):
+        return False, "You do not have access to this channel call."
+
+    return True, ""
 
 
 def generate_unique_meeting_code() -> str:

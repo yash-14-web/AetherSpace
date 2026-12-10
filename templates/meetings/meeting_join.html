@@ -7,7 +7,7 @@
     activeTab: 'code',
     meetingCode: '',
     meetingLink: '',
-    displayName: '{{ request.user.get_full_name|default:request.user.username }}'
+    displayName: '{{ request.user.full_name|default:request.user.get_full_name|default:request.user.username|escapejs }}'
 }">
 
     <!-- Breadcrumb Header -->
@@ -74,10 +74,10 @@
                            name="meeting_code"
                            x-model="meetingCode"
                            :required="activeTab === 'code'"
-                           placeholder="e.g. meet-4a8b-9c2d or ABC-123-XYZ"
-                           class="meet-input-field w-full px-4 py-2.5 text-xs font-mono font-medium focus:outline-none focus:ring-2 focus:ring-blue-500 transition uppercase">
+                           placeholder="e.g. meet-4a8b-9c2d"
+                           class="meet-input-field w-full px-4 py-2.5 text-xs font-mono font-medium focus:outline-none focus:ring-2 focus:ring-blue-500 transition">
                 </div>
-                <p class="text-[11px] meet-sub">Provide the 8-character code sent by the meeting organizer.</p>
+                <p class="text-[11px] meet-sub">Provide the meeting code shared by the meeting organizer (e.g. <span class="font-mono">meet-k7xp-2m9q</span>).</p>
             </div>
 
             <!-- Tab 2: Enter Link -->
@@ -88,13 +88,13 @@
                 <div class="relative">
                     <input type="text"
                            id="meeting_link_input"
+                           name="meeting_link"
                            x-model="meetingLink"
-                           @input="meetingCode = meetingLink"
                            :required="activeTab === 'link'"
-                           placeholder="https://meet.aetherspace.dev/room/meet-..."
+                           placeholder="{{ request.scheme }}://{{ request.get_host }}/meetings/room/meet-k7xp-2m9q/"
                            class="meet-input-field w-full px-4 py-2.5 text-xs font-sans focus:outline-none focus:ring-2 focus:ring-blue-500 transition">
                 </div>
-                <p class="text-[11px] meet-sub">Paste any invite link, Jitsi URL, or internal workspace room URL.</p>
+                <p class="text-[11px] meet-sub">Paste any AetherSpace meeting room link across any workspace you belong to.</p>
             </div>
 
             <!-- Input: Your Name (Screen 3) -->

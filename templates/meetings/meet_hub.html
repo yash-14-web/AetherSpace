@@ -151,6 +151,47 @@
 
     </div>
 
+    <!-- B2. Join with Code or Link Bar -->
+    <div class="rounded-2xl meet-hub-section-card p-5 sm:p-6">
+        <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+            <div class="flex items-center space-x-3.5">
+                <div class="w-11 h-11 rounded-xl bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 border border-indigo-500/25 flex items-center justify-center shrink-0">
+                    <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1"/>
+                    </svg>
+                </div>
+                <div>
+                    <h2 class="text-sm sm:text-base font-bold text-slate-900 dark:text-white">Join with a Meeting Code or Link</h2>
+                    <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                        Enter a code like <span class="font-mono font-semibold text-slate-700 dark:text-zinc-300">meet-k7xp-2m9q</span> or paste a meeting room link from any of your workspaces.
+                    </p>
+                </div>
+            </div>
+
+            <form method="post" action="{% url 'meetings:meeting_join' slug=workspace.slug %}" class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 lg:w-[480px] shrink-0">
+                {% csrf_token %}
+                <input type="text"
+                       name="meeting_code"
+                       required
+                       {% if is_maintenance %}disabled{% endif %}
+                       placeholder="Enter meeting code or paste room link..."
+                       class="meet-input-field flex-1 px-3.5 py-2.5 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-blue-500 transition">
+                <div class="flex items-center gap-2">
+                    <button type="submit"
+                            {% if is_maintenance %}disabled{% endif %}
+                            class="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-bold shadow-sm transition whitespace-nowrap">
+                        Join Now
+                    </button>
+                    <a href="{% url 'meetings:meeting_join' slug=workspace.slug %}"
+                       class="meet-hub-pill-btn px-3.5 py-2.5 text-xs font-semibold whitespace-nowrap"
+                       title="Open full Join Meeting screen with custom display name">
+                        Options
+                    </a>
+                </div>
+            </form>
+        </div>
+    </div>
+
     <!-- C. Upcoming Meetings Section (Mockup matched) -->
     <div class="rounded-2xl meet-hub-section-card p-6 sm:p-7 space-y-5">
         <!-- Section Header -->
@@ -190,7 +231,10 @@
                 <div class="space-y-1.5">
                     <div class="flex items-center space-x-2">
                         <span class="px-2 py-0.5 text-[10px] font-bold rounded-md bg-blue-50 text-blue-700 dark:bg-blue-950/70 dark:text-blue-400 border border-blue-200 dark:border-blue-900">
-                            {{ m.project.name|default:workspace.name }}
+                            {{ workspace.name }}
+                        </span>
+                        <span class="px-2 py-0.5 text-[10px] font-semibold rounded-md bg-slate-100 text-slate-600 dark:bg-zinc-800 dark:text-zinc-300">
+                            {{ m.get_meeting_type_display }}
                         </span>
                         <span class="text-xs font-mono font-medium text-slate-500 dark:text-slate-400">{{ m.meeting_code }}</span>
                     </div>

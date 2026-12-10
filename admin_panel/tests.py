@@ -1769,3 +1769,104 @@ class AdminAlertsIntegrationsAndAccessRequestTests(TestCase):
         resp_denied = self.client.get(reverse('admin_panel:workspace_requests'))
         self.assertEqual(resp_denied.status_code, 403)
 
+
+class AdminInternalDocsViewerTests(TestCase):
+    """Tests for admin internal docs governance: redirects, user approval flag, toggles, and request approvals."""
+
+    def setUp(self):
+        from accounts.models import ApprovalStatus
+        self.client = Client()
+        self.admin = User.objects.create_user(
+            username='admin_docs_user',
+            email='admin_docs@aetherspace.io',
+            password='Password123!',
+            role=UserRole.ADMIN,
+            approval_status=ApprovalStatus.APPROVED,
+            is_active=True,
+            is_verified=True,
+        )
+        self.contributor = User.objects.create_user(
+            username='contrib_docs_user',
+            email='contrib_docs@aetherspace.io',
+            password='Password123!',
+            role=UserRole.CONTRIBUTOR,
+            approval_status=ApprovalStatus.APPROVED,
+            can_access_internal_docs=False,
+            is_active=True,
+            is_verified=True,
+        )
+        self.pending_user = User.objects.create_user(
+            username='pending_docs_user',
+            email='pending_docs@aetherspace.io',
+            password='Password123!',
+            role=UserRole.CONTRIBUTOR,
+            approval_status=ApprovalStatus.PENDING,
+            is_active=False,
+        )
+
+    def test_admin_panel_docs_route_redirects_for_admin_and_blocks_non_admin(self):
+        index_url = reverse('admin_panel:internal_docs_index')
+        detail_url = reverse('admin_panel:internal_docs_detail', kwargs={'doc_path': '00_DOCUMENTATION_INDEX.md'})
+
+        self.assertEqual(self.client.get(index_url).status_code, 302)
+
+        self.client.force_login(self.contributor)
+        self.assertEqual(self.client.get(index_url).status_code, 403)
+        self.assertEqual(self.client.get(detail_url).status_code, 403)
+
+        self.client.force_login(self.admin)
+        admin_index = self.client.get(index_url)
+        self.assertRedirects(admin_index, reverse('core:internal_docs'))
+        admin_detail = self.client.get(detail_url)
+        self.assertRedirects(
+            admin_detail,
+            reverse('core:internal_docs_detail', kwargs={'doc_path': '00_DOCUMENTATION_INDEX.md'}),
+        )
+
+    def test_approve_user_can_grant_internal_docs_access_on_onboarding(self):
+        self.client.force_login(self.admin)
+        resp = self.client.post(
+            reverse('admin_panel:approve_user', kwargs={'user_id': self.pending_user.id}),
+            {'role': UserRole.CONTRIBUTOR, 'can_access_internal_docs': 'true'},
+        )
+        self.assertEqual(resp.status_code, 302)
+        self.pending_user.refresh_from_db()
+        self.assertTrue(self.pending_user.can_access_internal_docs)
+        self.assertTrue(self.pending_user.has_internal_docs_access)
+
+    def test_toggle_internal_docs_access_grants_and_revokes(self):
+        self.client.force_login(self.admin)
+        url = reverse('admin_panel:toggle_internal_docs_access', kwargs={'user_id': self.contributor.id})
+
+        self.client.post(url)
+        self.contributor.refresh_from_db()
+        self.assertTrue(self.contributor.can_access_internal_docs)
+
+        self.client.post(url)
+        self.contributor.refresh_from_db()
+        self.assertFalse(self.contributor.can_access_internal_docs)
+
+    def test_approving_docs_internal_access_request_grants_user_access(self):
+        from workspaces.models import GlobalAccessRequest, AccessRequestAction, AccessRequestStatus
+
+        req = GlobalAccessRequest.objects.create(
+            user=self.contributor,
+            workspace=None,
+            action=AccessRequestAction.DOCS_INTERNAL,
+            target_resource_id='/internal-docs/',
+            reason='Need API reference access',
+            status=AccessRequestStatus.PENDING,
+        )
+
+        self.client.force_login(self.admin)
+        resp = self.client.post(
+            reverse('admin_panel:decide_workspace_request', kwargs={'request_id': req.id}),
+            {'decision': 'APPROVE', 'admin_note': 'Approved for engineering collaboration'},
+        )
+        self.assertEqual(resp.status_code, 302)
+        self.contributor.refresh_from_db()
+        req.refresh_from_db()
+        self.assertEqual(req.status, AccessRequestStatus.APPROVED)
+        self.assertTrue(self.contributor.can_access_internal_docs)
+
+

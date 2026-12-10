@@ -61,7 +61,7 @@
 
             <p class="text-xs meet-sub">
                 Created {{ meeting.created_at|date:"M d, Y" }} by <strong class="meet-title">{{ meeting.host.get_full_name|default:meeting.host.username }}</strong>
-                {% if meeting.project %} • Project: <span class="font-semibold text-blue-600 dark:text-blue-400">{{ meeting.project.name }}</span>{% endif %}
+                • Workspace: <span class="font-semibold text-blue-600 dark:text-blue-400">{{ workspace.name }}</span>
             </p>
         </div>
 
@@ -70,6 +70,7 @@
             {% if meeting.status == 'LIVE' and is_host or meeting.status == 'LIVE' and membership.can_manage_content %}
             <form method="post" action="{% url 'meetings:meeting_end_api' slug=workspace.slug meeting_code=meeting.meeting_code %}" class="inline">
                 {% csrf_token %}
+                <input type="hidden" name="action" value="end">
                 <button type="submit" 
                         onclick="return confirm('End this live meeting for everyone?');"
                         class="px-4 py-2.5 text-xs font-bold rounded-xl bg-rose-600 hover:bg-rose-700 text-white shadow-sm transition">
@@ -341,12 +342,18 @@
             <!-- TAB 4: FILES (Screen 6) -->
             <div x-show="activeTab === 'files'" class="space-y-4" style="display: none;">
                 <div class="meet-card p-6 sm:p-7 shadow-xl space-y-4">
-                    <h3 class="text-sm font-bold meet-title">Meeting Attachments & Documents</h3>
-                    <div class="p-8 text-center border border-dashed border-slate-200 dark:border-zinc-800 rounded-2xl">
-                        <svg class="w-8 h-8 mx-auto text-slate-400 dark:text-zinc-600 mb-2" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <div class="flex items-center justify-between">
+                        <h3 class="text-sm font-bold meet-title">Workspace Shared Documents</h3>
+                        <a href="{% url 'files:files_home' slug=workspace.slug %}"
+                           class="px-3.5 py-1.5 text-xs font-bold rounded-xl bg-blue-600 hover:bg-blue-700 text-white transition">
+                            Open Workspace Files →
+                        </a>
+                    </div>
+                    <div class="p-6 text-center border border-dashed border-slate-200 dark:border-zinc-800 rounded-2xl space-y-2">
+                        <svg class="w-8 h-8 mx-auto text-slate-400 dark:text-zinc-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z"/>
                         </svg>
-                        <p class="text-xs text-slate-500 dark:text-zinc-400">No documents or files attached to this meeting yet.</p>
+                        <p class="text-xs text-slate-500 dark:text-zinc-400">Meeting briefs, slides, and shared files are stored centrally in Workspace Files.</p>
                     </div>
                 </div>
             </div>
@@ -378,10 +385,20 @@
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"/>
                             </svg>
                         </div>
-                        <h3 class="text-sm font-bold meet-title mb-1">Chat Transcript Not Available</h3>
-                        <p class="text-xs meet-sub max-w-sm mx-auto leading-relaxed">
-                            In-room chat messages during this meeting were delivered in real time and are not persisted after the meeting ends.
+                        <h3 class="text-sm font-bold meet-title mb-1">In-Call Chat Transcript</h3>
+                        <p class="text-xs meet-sub max-w-md mx-auto leading-relaxed">
+                            {% if is_chat_call %}
+                                This call originated inside Workspace Chat. Open Workspace Chat to view persistent thread messages, shared links, and follow-up replies.
+                            {% else %}
+                                In-room messages sent inside the embedded video conference remain private to that live session and are not archived in Meet Hub logs after the call concludes. Use Workspace Chat for persistent team conversations.
+                            {% endif %}
                         </p>
+                        <div class="mt-4">
+                            <a href="{% url 'chat:chat_home' slug=workspace.slug %}"
+                               class="inline-flex items-center space-x-2 px-4 py-2 text-xs font-bold rounded-xl border border-slate-200 dark:border-zinc-700 hover:bg-slate-100 dark:hover:bg-zinc-800 transition">
+                                <span>Open Workspace Chat</span>
+                            </a>
+                        </div>
 
                         {% if meeting.actual_start and meeting.actual_end %}
                         <div class="mt-4 inline-flex items-center space-x-3 px-4 py-2.5 rounded-xl bg-slate-50 dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 text-xs">
@@ -408,8 +425,35 @@
 
         </div>
 
-        <!-- RIGHT COLUMN: Guests / Invitees Roster (4 Cols, Screen 6) -->
+        <!-- RIGHT COLUMN: Guests / Invitees Roster + RSVP (4 Cols, Screen 6) -->
         <div class="lg:col-span-4 space-y-6">
+            {% if meeting.status == 'SCHEDULED' and meeting.host != request.user and not is_chat_call %}
+            <div class="meet-card p-5 shadow-xl space-y-3">
+                <div class="flex items-center justify-between">
+                    <h3 class="text-xs font-bold meet-title uppercase tracking-wider">Your RSVP</h3>
+                    {% if user_invite %}
+                    <span class="px-2 py-0.5 rounded-full text-[10px] font-bold
+                        {% if user_invite.status == 'ACCEPTED' %}bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-400
+                        {% elif user_invite.status == 'DECLINED' %}bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-400
+                        {% else %}bg-slate-100 text-slate-700 dark:bg-zinc-800 dark:text-zinc-300{% endif %}">
+                        {{ user_invite.get_status_display|default:user_invite.status }}
+                    </span>
+                    {% endif %}
+                </div>
+                <form method="post" action="{% url 'meetings:meeting_rsvp' slug=workspace.slug meeting_code=meeting.meeting_code %}" class="grid grid-cols-2 gap-2">
+                    {% csrf_token %}
+                    <button type="submit" name="status" value="ACCEPTED"
+                            class="py-2 px-3 text-xs font-bold rounded-xl border transition {% if user_invite and user_invite.status == 'ACCEPTED' %}bg-emerald-600 text-white border-emerald-600{% else %}border-emerald-300 dark:border-emerald-800 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/40{% endif %}">
+                        ✓ Accept
+                    </button>
+                    <button type="submit" name="status" value="DECLINED"
+                            class="py-2 px-3 text-xs font-bold rounded-xl border transition {% if user_invite and user_invite.status == 'DECLINED' %}bg-rose-600 text-white border-rose-600{% else %}border-rose-300 dark:border-rose-800 text-rose-700 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40{% endif %}">
+                        ✕ Decline
+                    </button>
+                </form>
+            </div>
+            {% endif %}
+
             <div class="meet-card p-6 shadow-xl space-y-4">
                 <div class="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-zinc-800">
                     <h3 class="text-sm font-bold meet-title">

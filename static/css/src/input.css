@@ -42,46 +42,135 @@
   .chat-bubble blockquote {
     margin: 0.25rem 0;
   }
+
   .aether-chat-editor ul,
   .chat-bubble ul,
   .aether-message-content ul,
-  .rich-text-content ul {
+  .rich-text-content ul,
+  .aether-markdown-body ul,
+  .prose ul {
     list-style-type: disc !important;
-    margin: 0.35rem 0 !important;
-    padding-left: 1.35rem !important;
+    margin: 0.4rem 0 !important;
+    padding-left: 1.5rem !important;
   }
 
   .aether-chat-editor ol,
   .chat-bubble ol,
   .aether-message-content ol,
-  .rich-text-content ol {
+  .rich-text-content ol,
+  .aether-markdown-body ol,
+  .prose ol {
     list-style-type: decimal !important;
-    margin: 0.35rem 0 !important;
-    padding-left: 1.35rem !important;
+    margin: 0.4rem 0 !important;
+    padding-left: 1.5rem !important;
   }
 
   .aether-chat-editor li,
   .chat-bubble li,
   .aether-message-content li,
-  .rich-text-content li {
+  .rich-text-content li,
+  .aether-markdown-body li,
+  .prose li {
     display: list-item !important;
-    margin: 0.15rem 0 !important;
+    margin: 0.2rem 0 !important;
+    line-height: 1.5 !important;
   }
 
   .aether-chat-editor ul ul,
   .chat-bubble ul ul,
   .aether-message-content ul ul,
-  .rich-text-content ul ul {
+  .rich-text-content ul ul,
+  .aether-markdown-body ul ul,
+  .prose ul ul {
     list-style-type: circle !important;
     margin: 0.15rem 0 !important;
+    padding-left: 1.25rem !important;
   }
 
   .aether-chat-editor ol ol,
   .chat-bubble ol ol,
   .aether-message-content ol ol,
-  .rich-text-content ol ol {
+  .rich-text-content ol ol,
+  .aether-markdown-body ol ol,
+  .prose ol ol {
     list-style-type: lower-alpha !important;
     margin: 0.15rem 0 !important;
+    padding-left: 1.25rem !important;
+  }
+
+  .rich-text-content li.task-list-item,
+  .aether-markdown-body li.task-list-item,
+  .prose li.task-list-item {
+    list-style-type: none !important;
+    display: flex !important;
+    align-items: center !important;
+    padding-left: 0 !important;
+  }
+
+  .rich-text-content p,
+  .aether-markdown-body p,
+  .prose p {
+    margin-top: 0.35rem;
+    margin-bottom: 0.35rem;
+  }
+  .rich-text-content p:first-child,
+  .aether-markdown-body p:first-child,
+  .prose p:first-child {
+    margin-top: 0;
+  }
+  .rich-text-content p:last-child,
+  .aether-markdown-body p:last-child,
+  .prose p:last-child {
+    margin-bottom: 0;
+  }
+
+  .rich-text-content blockquote,
+  .aether-markdown-body blockquote,
+  .prose blockquote {
+    border-left: 3px solid #3b82f6 !important;
+    padding-left: 0.75rem !important;
+    margin: 0.4rem 0 !important;
+    font-style: italic !important;
+    color: #64748b !important;
+  }
+  .dark .rich-text-content blockquote,
+  .dark .aether-markdown-body blockquote,
+  .dark .prose blockquote {
+    color: #94a3b8 !important;
+  }
+
+  .rich-text-content code,
+  .aether-markdown-body code,
+  .prose code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace !important;
+    font-size: 0.875em !important;
+    padding: 0.15rem 0.35rem !important;
+    border-radius: 0.25rem !important;
+    background-color: rgba(148, 163, 184, 0.15) !important;
+  }
+  .dark .rich-text-content code,
+  .dark .aether-markdown-body code,
+  .dark .prose code {
+    background-color: rgba(63, 63, 70, 0.4) !important;
+  }
+
+  .rich-text-content pre,
+  .aether-markdown-body pre,
+  .prose pre {
+    padding: 0.75rem !important;
+    border-radius: 0.75rem !important;
+    overflow-x: auto !important;
+    margin: 0.5rem 0 !important;
+    background-color: #0f172a !important;
+    color: #f8fafc !important;
+  }
+  .rich-text-content pre code,
+  .aether-markdown-body pre code,
+  .prose pre code {
+    background-color: transparent !important;
+    padding: 0 !important;
+    border-radius: 0 !important;
+    color: inherit !important;
   }
 }
 
@@ -459,4 +548,149 @@
     }
   }
 }
+
+/* ==========================================================================
+   Central Markdown & Rich Text Content Styles (Unpurged)
+   ========================================================================== */
+.rich-text-content,
+.aether-markdown-body,
+.prose {
+  line-height: 1.6;
+}
+
+.rich-text-content ul,
+.aether-markdown-body ul,
+.prose ul,
+.aether-chat-editor ul,
+.chat-bubble ul,
+.aether-message-content ul {
+  list-style-type: disc !important;
+  margin-top: 0.45rem !important;
+  margin-bottom: 0.45rem !important;
+  padding-left: 1.5rem !important;
+}
+
+.rich-text-content ol,
+.aether-markdown-body ol,
+.prose ol,
+.aether-chat-editor ol,
+.chat-bubble ol,
+.aether-message-content ol {
+  list-style-type: decimal !important;
+  margin-top: 0.45rem !important;
+  margin-bottom: 0.45rem !important;
+  padding-left: 1.5rem !important;
+}
+
+.rich-text-content li,
+.aether-markdown-body li,
+.prose li,
+.aether-chat-editor li,
+.chat-bubble li,
+.aether-message-content li {
+  display: list-item !important;
+  margin-top: 0.2rem !important;
+  margin-bottom: 0.2rem !important;
+  line-height: 1.5 !important;
+}
+
+.rich-text-content ul ul,
+.aether-markdown-body ul ul,
+.prose ul ul,
+.aether-chat-editor ul ul,
+.chat-bubble ul ul,
+.aether-message-content ul ul {
+  list-style-type: circle !important;
+  margin-top: 0.2rem !important;
+  margin-bottom: 0.2rem !important;
+  padding-left: 1.25rem !important;
+}
+
+.rich-text-content ol ol,
+.aether-markdown-body ol ol,
+.prose ol ol,
+.aether-chat-editor ol ol,
+.chat-bubble ol ol,
+.aether-message-content ol ol {
+  list-style-type: lower-alpha !important;
+  margin-top: 0.2rem !important;
+  margin-bottom: 0.2rem !important;
+  padding-left: 1.25rem !important;
+}
+
+.rich-text-content li.task-list-item,
+.aether-markdown-body li.task-list-item,
+.prose li.task-list-item {
+  list-style-type: none !important;
+  display: flex !important;
+  align-items: center !important;
+  padding-left: 0 !important;
+}
+
+.rich-text-content p,
+.aether-markdown-body p,
+.prose p {
+  margin-top: 0.35rem;
+  margin-bottom: 0.35rem;
+}
+.rich-text-content p:first-child,
+.aether-markdown-body p:first-child,
+.prose p:first-child {
+  margin-top: 0;
+}
+.rich-text-content p:last-child,
+.aether-markdown-body p:last-child,
+.prose p:last-child {
+  margin-bottom: 0;
+}
+
+.rich-text-content blockquote,
+.aether-markdown-body blockquote,
+.prose blockquote {
+  border-left: 3px solid #3b82f6 !important;
+  padding-left: 0.75rem !important;
+  margin: 0.45rem 0 !important;
+  font-style: italic !important;
+  color: #64748b !important;
+}
+.dark .rich-text-content blockquote,
+.dark .aether-markdown-body blockquote,
+.dark .prose blockquote {
+  color: #94a3b8 !important;
+}
+
+.rich-text-content code,
+.aether-markdown-body code,
+.prose code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace !important;
+  font-size: 0.875em !important;
+  padding: 0.15rem 0.35rem !important;
+  border-radius: 0.25rem !important;
+  background-color: rgba(148, 163, 184, 0.15) !important;
+}
+.dark .rich-text-content code,
+.dark .aether-markdown-body code,
+.dark .prose code {
+  background-color: rgba(63, 63, 70, 0.4) !important;
+}
+
+.rich-text-content pre,
+.aether-markdown-body pre,
+.prose pre {
+  padding: 0.75rem !important;
+  border-radius: 0.75rem !important;
+  overflow-x: auto !important;
+  margin: 0.5rem 0 !important;
+  background-color: #0f172a !important;
+  color: #f8fafc !important;
+}
+.rich-text-content pre code,
+.aether-markdown-body pre code,
+.prose pre code {
+  background-color: transparent !important;
+  padding: 0 !important;
+  border-radius: 0 !important;
+  color: inherit !important;
+}
+
 

@@ -11,6 +11,7 @@ urlpatterns = [
     # Workspace-scoped bug tracking
     path('w/<slug:slug>/', views.bug_list_view, name='bug_list'),
     path('w/<slug:slug>/dashboard/', views.bug_dashboard_view, name='bug_dashboard'),
+    path('w/<slug:slug>/board/', views.bug_board_view, name='bug_board'),
     path('w/<slug:slug>/create/', views.bug_create_view, name='bug_create'),
     path('w/<slug:slug>/<str:bug_code>/', views.bug_detail_view, name='bug_detail'),
     path('w/<slug:slug>/<str:bug_code>/edit/', views.bug_edit_view, name='bug_edit'),

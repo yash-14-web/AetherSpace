@@ -1,6 +1,7 @@
 import json
 import base64
 import logging
+import secrets
 from django.shortcuts import render, get_object_or_404, redirect
 from django.urls import reverse
 from django.http import JsonResponse, HttpResponse
@@ -26,6 +27,7 @@ from tasks.models import Task, TaskStatus
 from bugs.models import Bug, BugStatus, BugSeverity
 from files.models import StoredFile
 
+from django.db import transaction
 from .models import AuditLog, AuditActionStatus, AdminAlert, AlertSeverity, AlertCategory
 from .permissions import platform_admin_required, get_client_ip
 from .services import AuditLogService, StorageSyncService, SystemHealthService, DataExportService
@@ -33,6 +35,22 @@ from .backup_service import WorkspaceBackupService, WorkspaceRestoreService
 from .forms import (
     AdminUserRoleForm, AdminWorkspaceQuotaForm, AdminWorkspaceStatusForm,
     AdminRequestDecisionForm
+)
+from core.forms import AdminSupportUpdateForm
+from core.models import (
+    SupportActivity,
+    SupportCategory,
+    SupportInternalNote,
+    SupportPriority,
+    SupportRequest,
+    SupportResponse,
+    SupportStatus,
+)
+from core.support_service import apply_support_triage_update
+from notifications.email_service import (
+    send_support_admin_response_email,
+    send_support_resolved_email,
+    send_support_status_update_email,
 )
 
 
@@ -223,6 +241,9 @@ def approve_user(request, user_id):
     if assigned_role in dict(UserRole.choices):
         target_user.role = assigned_role
 
+    grant_internal_docs = request.POST.get('can_access_internal_docs', '').lower() in ('on', 'true', '1')
+    target_user.can_access_internal_docs = grant_internal_docs
+
     target_user.save()
 
     AuditLogService.log(
@@ -235,6 +256,7 @@ def approve_user(request, user_id):
         metadata={
             'contributor_id': target_user.contributor_id,
             'role': target_user.role,
+            'can_access_internal_docs': target_user.can_access_internal_docs,
             'approved_at': target_user.approved_at.isoformat()
         }
     )
@@ -249,6 +271,46 @@ def approve_user(request, user_id):
         request,
         f"User '{target_user.full_name or target_user.email}' (Contributor ID: {target_user.contributor_id}) has been approved as {target_user.get_role_display()}."
     )
+    return redirect('admin_panel:user_details', user_id=user_id)
+
+
+@require_POST
+@platform_admin_required
+def toggle_internal_docs_access(request, user_id):
+    """Grant or revoke a user's access to standalone Internal Engineering Docs."""
+    target_user = get_object_or_404(User, id=user_id)
+    if target_user.is_admin_role:
+        messages.info(request, "Platform Administrators automatically retain access to Internal Engineering Docs.")
+        return redirect('admin_panel:user_details', user_id=user_id)
+
+    target_user.can_access_internal_docs = not target_user.can_access_internal_docs
+    target_user.save(update_fields=['can_access_internal_docs'])
+
+    audit_action = 'INTERNAL_DOCS_ACCESS_GRANTED' if target_user.can_access_internal_docs else 'INTERNAL_DOCS_ACCESS_REVOKED'
+    AuditLogService.log(
+        action=audit_action,
+        actor=request.user,
+        target_type='User',
+        target_id=str(target_user.id),
+        target_repr=target_user.email,
+        ip_address=get_client_ip(request),
+        metadata={'can_access_internal_docs': target_user.can_access_internal_docs}
+    )
+
+    if target_user.can_access_internal_docs:
+        from notifications.models import Notification, NotificationCategory, NotificationType
+        Notification.objects.create(
+            recipient=target_user,
+            actor=request.user,
+            category=NotificationCategory.SYSTEM,
+            notification_type=NotificationType.GENERAL,
+            title="Internal Engineering Docs Access Granted",
+            body="An administrator enabled your access to Internal Engineering Docs (/internal-docs/).",
+        )
+        messages.success(request, f"Granted Internal Engineering Docs access to '{target_user.email}'.")
+    else:
+        messages.success(request, f"Revoked Internal Engineering Docs access for '{target_user.email}'.")
+
     return redirect('admin_panel:user_details', user_id=user_id)
 
 
@@ -411,11 +473,29 @@ def invitations_list(request):
 @require_POST
 @platform_admin_required
 def resend_invitation(request, invite_id):
-    """Refresh token and re-issue expiration for an invitation."""
-    invite = get_object_or_404(WorkspaceInvitation, id=invite_id)
+    """Refresh token, re-issue expiration, and dispatch invitation email."""
+    invite = get_object_or_404(WorkspaceInvitation.objects.select_related('workspace'), id=invite_id)
+    invite.token = secrets.token_urlsafe(32)
     invite.expires_at = timezone.now() + timezone.timedelta(days=7)
     invite.status = InvitationStatus.PENDING
-    invite.save(update_fields=['expires_at', 'status'])
+    invite.save(update_fields=['token', 'expires_at', 'status'])
+
+    invite_url = request.build_absolute_uri(
+        reverse('workspaces:accept_invitation', kwargs={'token': invite.token})
+    )
+    email_sent = False
+    try:
+        from notifications.email_service import send_workspace_invitation_email
+        email_sent = send_workspace_invitation_email(
+            invitation=invite,
+            recipient_email=invite.email,
+            workspace=invite.workspace,
+            invitation_url=invite_url,
+            role_name=invite.get_role_display(),
+            actor=request.user,
+        )
+    except Exception as e:
+        logger.warning("Failed to resend invitation email to %s: %s", invite.email, e)
 
     AuditLogService.log(
         action='INVITATION_RESENT',
@@ -426,7 +506,13 @@ def resend_invitation(request, invite_id):
         workspace=invite.workspace,
         ip_address=get_client_ip(request),
     )
-    messages.success(request, f"Invitation for '{invite.email}' has been refreshed and extended by 7 days.")
+    if email_sent:
+        messages.success(request, f"Invitation for '{invite.email}' has been refreshed (valid 7 days) and resent via email.")
+    else:
+        messages.warning(
+            request,
+            f"Invitation for '{invite.email}' was refreshed for 7 days, though email delivery could not be confirmed."
+        )
     return redirect('admin_panel:invitations_list')
 
 
@@ -727,6 +813,12 @@ def decide_workspace_request(request, request_id):
                 membership.status = MembershipStatus.ACTIVE
                 membership.save(update_fields=['status'])
 
+        # For Internal Engineering Docs access requests, enable user flag cleanly
+        if action_name == AccessRequestAction.DOCS_INTERNAL:
+            if not access_request.user.can_access_internal_docs:
+                access_request.user.can_access_internal_docs = True
+                access_request.user.save(update_fields=['can_access_internal_docs'])
+
         # For action-scoped permissions, create scoped temporary access grant
         if access_request.workspace and action_name != 'workspace.access':
             grant = TemporaryAccessGrant.objects.create(
@@ -761,6 +853,13 @@ def decide_workspace_request(request, request_id):
         ws_name = access_request.workspace.name if access_request.workspace else "Global Platform"
         action_label = access_request.get_action_display() if hasattr(access_request, 'get_action_display') else action_name
         from notifications.models import Notification, NotificationCategory, NotificationType, EmailEventType
+        if action_name == AccessRequestAction.DOCS_INTERNAL:
+            notif_body = f"Your request for Internal Engineering Docs access was approved by {request.user.email}. You can now browse /internal-docs/."
+            email_action_url = "/internal-docs/"
+        else:
+            notif_body = f"Your access request for '{action_label}' in {ws_name} was approved by {request.user.email}. Temporary grant active until {expires_at:%Y-%m-%d %H:%M} UTC."
+            email_action_url = f"/workspaces/w/{access_request.workspace.slug}/" if access_request.workspace else "/workspaces/"
+
         Notification.objects.create(
             recipient=access_request.user,
             actor=request.user,
@@ -768,7 +867,7 @@ def decide_workspace_request(request, request_id):
             category=NotificationCategory.SYSTEM,
             notification_type=NotificationType.GENERAL,
             title=f"Access Request Approved: {action_label}",
-            body=f"Your access request for '{action_label}' in {ws_name} was approved by {request.user.email}. Temporary grant active until {expires_at:%Y-%m-%d %H:%M} UTC.",
+            body=notif_body,
         )
 
         try:
@@ -783,8 +882,8 @@ def decide_workspace_request(request, request_id):
                     'actor': request.user,
                     'workspace': access_request.workspace,
                     'title': f"Access Request Approved: {action_label}",
-                    'body': f"Your access request for '{action_label}' in {ws_name} has been approved until {expires_at:%Y-%m-%d %H:%M} UTC.",
-                    'action_url': f"/workspaces/w/{access_request.workspace.slug}/" if access_request.workspace else "/workspaces/",
+                    'body': notif_body,
+                    'action_url': email_action_url,
                 }
             )
         except Exception:
@@ -1627,5 +1726,132 @@ def email_preview_render(request, template_key):
 
     content_type = 'text/plain; charset=utf-8' if as_text else 'text/html; charset=utf-8'
     return HttpResponse(content, content_type=content_type)
+
+
+# -------------------------------------------------------------------------
+# 18. Internal Engineering Documentation Viewer (Admin-Only HTML Format)
+# -------------------------------------------------------------------------
+
+@platform_admin_required
+def internal_docs_index(request):
+    """Redirect legacy /admin-panel/docs/ URL to the standalone Internal Engineering Docs portal."""
+    query = request.GET.get('q', '').strip()
+    target = reverse('core:internal_docs')
+    if query:
+        from urllib.parse import urlencode
+        target = f"{target}?{urlencode({'q': query})}"
+    return redirect(target)
+
+
+@platform_admin_required
+def internal_docs_detail(request, doc_path):
+    """Redirect legacy /admin-panel/docs/<path>/ URL to the standalone Internal Engineering Docs portal."""
+    return redirect('core:internal_docs_detail', doc_path=doc_path)
+
+
+# -------------------------------------------------------------------------
+# 19. Platform Support Requests Triage (Admin Only)
+# -------------------------------------------------------------------------
+
+@platform_admin_required
+def support_requests_list(request):
+    """
+    Master Admin Panel queue listing all platform-level SupportRequests (/admin-panel/support/).
+    """
+    q = request.GET.get('q', '').strip()
+    category_filter = request.GET.get('category', '').strip()
+    status_filter = request.GET.get('status', '').strip()
+    priority_filter = request.GET.get('priority', '').strip()
+    workspace_filter = request.GET.get('workspace', '').strip()
+
+    qs = SupportRequest.objects.select_related('requester', 'workspace').order_by('-created_at')
+    if category_filter and category_filter in dict(SupportCategory.choices):
+        qs = qs.filter(category=category_filter)
+    if status_filter and status_filter in dict(SupportStatus.choices):
+        qs = qs.filter(status=status_filter)
+    if priority_filter and priority_filter in dict(SupportPriority.choices):
+        qs = qs.filter(priority=priority_filter)
+    if workspace_filter == '__platform__':
+        qs = qs.filter(workspace__isnull=True)
+    elif workspace_filter:
+        qs = qs.filter(workspace__id=workspace_filter)
+    if q:
+        qs = qs.filter(
+            Q(ticket_code__icontains=q) |
+            Q(subject__icontains=q) |
+            Q(full_name__icontains=q) |
+            Q(email__icontains=q) |
+            Q(contributor_id__icontains=q) |
+            Q(workspace__name__icontains=q)
+        )
+
+    paginator = Paginator(qs, 20)
+    page_obj = paginator.get_page(request.GET.get('page'))
+
+    counts = {
+        'open': SupportRequest.objects.filter(status=SupportStatus.OPEN).count(),
+        'in_progress': SupportRequest.objects.filter(status=SupportStatus.IN_PROGRESS).count(),
+        'critical_high': SupportRequest.objects.filter(
+            priority__in=[SupportPriority.HIGH, SupportPriority.CRITICAL]
+        ).exclude(status__in=[SupportStatus.RESOLVED, SupportStatus.CLOSED]).count(),
+        'resolved': SupportRequest.objects.filter(status=SupportStatus.RESOLVED).count(),
+    }
+
+    return render(request, 'admin_panel/support_requests.html', {
+        'page_title': 'Support Requests',
+        'active_section': 'support',
+        'page_obj': page_obj,
+        'counts': counts,
+        'query': q,
+        'category_filter': category_filter,
+        'status_filter': status_filter,
+        'priority_filter': priority_filter,
+        'workspace_filter': workspace_filter,
+        'workspace_choices': Workspace.objects.filter(status=WorkspaceStatus.ACTIVE).order_by('name'),
+        'category_choices': SupportCategory.choices,
+        'status_choices': SupportStatus.choices,
+        'priority_choices': SupportPriority.choices,
+    })
+
+
+@platform_admin_required
+def support_request_detail(request, ticket_code):
+    """
+    Platform Administrator triage, public response, isolated private notes,
+    and manual GitHub Issue escalation view (/admin-panel/support/<ticket_code>/).
+    """
+    ticket = get_object_or_404(
+        SupportRequest.objects.select_related('requester', 'workspace').prefetch_related(
+            'responses__author',
+            'internal_notes__author',
+            'activities__actor',
+        ),
+        ticket_code=ticket_code.upper(),
+    )
+
+    if request.method == 'POST':
+        form = AdminSupportUpdateForm(request.POST)
+        if form.is_valid():
+            apply_support_triage_update(request, ticket, form)
+            messages.success(request, f"Support request {ticket.ticket_code} updated.")
+            return redirect('admin_panel:support_request_detail', ticket_code=ticket.ticket_code)
+    else:
+        form = AdminSupportUpdateForm(initial={
+            'status': ticket.status,
+            'priority': ticket.priority,
+            'github_issue_url': ticket.github_issue_url,
+            'resolution_summary': ticket.resolution_summary,
+        })
+
+    return render(request, 'admin_panel/support_detail.html', {
+        'page_title': f"Support {ticket.ticket_code}",
+        'active_section': 'support',
+        'ticket': ticket,
+        'form': form,
+        'status_choices': SupportStatus.choices,
+        'priority_choices': SupportPriority.choices,
+    })
+
+
 
 

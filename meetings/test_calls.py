@@ -639,3 +639,28 @@ class MeetHubCallingAPITests(TestCase):
             self.assertIn('call_id', res_avail)
         finally:
             ModuleStatus.objects.filter(module_key='meetings').update(status=ModuleStatus.STATUS_AVAILABLE)
+
+    def test_incoming_call_modal_multi_tab_ownership_guard(self):
+        """Only the originating/accepting tab should navigate on call_accepted to prevent multi-tab JaaS ghost joins."""
+        self.client.force_login(self.caller)
+        resp = self.client.get(reverse('meetings:meet_hub', kwargs={'slug': self.workspace.slug}))
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, 'ownedCallId')
+        self.assertContains(resp, 'isOwnerTab')
+        self.assertContains(resp, 'isNavigatingToRoom')
+
+    def test_meeting_room_clears_jitsi_poll_timer_on_script_load(self):
+        """Meeting room Jitsi loader clears pollTimer on load/error to avoid overlapping initialization."""
+        meeting = Meeting.objects.create(
+            workspace=self.workspace,
+            title='1-on-1 Sync',
+            meeting_code='meet-sync-1234',
+            host=self.caller,
+            status=MeetingStatus.LIVE
+        )
+        self.client.force_login(self.caller)
+        resp = self.client.get(
+            reverse('meetings:meeting_room', kwargs={'slug': self.workspace.slug, 'meeting_code': meeting.meeting_code})
+        )
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, 'clearInterval(pollTimer);')
