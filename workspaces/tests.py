@@ -1172,6 +1172,134 @@ class WorkspacePhase1RegressionTests(TestCase):
         self.assertContains(resp, 'No active sprint currently running for this workspace.')
 
 
+class MasterDashboardRedesignTests(TestCase):
+    def setUp(self):
+        self.client = Client()
+        self.password = "SecurePassword123!"
+        self.admin = User.objects.create_superuser(
+            email="master.admin@aetherspace.dev",
+            password=self.password,
+            full_name="Master Admin",
+            contributor_id="MA1001"
+        )
+        self.colleague = User.objects.create_user(
+            email="colleague@aetherspace.dev",
+            password=self.password,
+            full_name="Shared Colleague",
+            contributor_id="SC1002"
+        )
+        self.ws1 = Workspace.objects.create(
+            name="Alpha Core",
+            slug="alpha-core",
+            description="Alpha platform",
+            owner=self.admin
+        )
+        self.ws2 = Workspace.objects.create(
+            name="Beta Mobile",
+            slug="beta-mobile",
+            description="Beta mobile app",
+            owner=self.admin
+        )
+        # Shared colleague is in BOTH workspaces (must count as 2 distinct members total with admin, not 3)
+        WorkspaceMembership.objects.create(workspace=self.ws1, user=self.admin, role=WorkspaceRole.ADMIN, status=MembershipStatus.ACTIVE)
+        WorkspaceMembership.objects.create(workspace=self.ws1, user=self.colleague, role=WorkspaceRole.CONTRIBUTOR, status=MembershipStatus.ACTIVE)
+        WorkspaceMembership.objects.create(workspace=self.ws2, user=self.colleague, role=WorkspaceRole.MANAGER, status=MembershipStatus.ACTIVE)
+
+    def test_master_dashboard_real_telemetry_and_distinct_members(self):
+        """Master dashboard aggregates cross-workspace tasks, bugs, reviews, meetings, and distinct members without duplicate sidebar pluses."""
+        from tasks.models import Task, TaskStatus, TaskPriority, Sprint, SprintStatus, CodeReviewRequest, CodeReviewStatus
+        from bugs.models import Bug, BugSeverity, BugStatus
+        from meetings.models import Meeting, MeetingStatus
+        from django.utils import timezone
+
+        sprint1 = Sprint.objects.create(
+            workspace=self.ws1,
+            name="Sprint Alpha",
+            status=SprintStatus.ACTIVE,
+            created_by=self.admin
+        )
+        t1 = Task.objects.create(
+            workspace=self.ws1,
+            task_code="710001",
+            title="Implement Master Telemetry",
+            status=TaskStatus.IN_PROGRESS,
+            priority=TaskPriority.HIGH,
+            sprint_ref=sprint1,
+            reporter=self.admin,
+            assignee=self.colleague
+        )
+        Task.objects.create(
+            workspace=self.ws2,
+            task_code="710002",
+            title="Done Mobile Task",
+            status=TaskStatus.DONE,
+            priority=TaskPriority.MEDIUM,
+            reporter=self.admin
+        )
+        Bug.objects.create(
+            workspace=self.ws2,
+            bug_code="B-710003",
+            title="Critical Mobile Crash",
+            severity=BugSeverity.SEV1,
+            status=BugStatus.OPEN,
+            reporter=self.admin
+        )
+        CodeReviewRequest.objects.create(
+            task=t1,
+            review_code="CR-710004",
+            title="PR for Master Telemetry",
+            github_pr_url="https://github.com/org/repo/pull/42",
+            requester=self.colleague,
+            reviewer=self.admin,
+            status=CodeReviewStatus.IN_REVIEW
+        )
+        Meeting.objects.create(
+            workspace=self.ws1,
+            meeting_code="meet-alpha-99",
+            title="Cross-Workspace Sync",
+            host=self.admin,
+            scheduled_start=timezone.now() + timezone.timedelta(hours=1),
+            status=MeetingStatus.SCHEDULED
+        )
+
+        self.client.login(email=self.admin.email, password=self.password)
+        resp = self.client.get(reverse('workspaces:master_dashboard'))
+        self.assertEqual(resp.status_code, 200)
+
+        # Distinct member count (admin + colleague = 2, not 3)
+        self.assertEqual(resp.context['total_workspaces'], 2)
+        self.assertEqual(resp.context['total_members'], 2)
+        self.assertEqual(resp.context['total_tasks'], 1)
+        self.assertEqual(resp.context['total_bugs'], 1)
+        self.assertEqual(resp.context['sev1_bugs_count'], 1)
+        self.assertEqual(resp.context['total_reviews'], 1)
+        self.assertEqual(resp.context['total_meetings'], 1)
+
+        # Superuser context processor syncs all active workspaces in sidebar
+        self.assertEqual(len(resp.context['user_workspaces']), 2)
+
+        # Template renders telemetry, action queues, and clean sidebar label
+        self.assertContains(resp, "Cross-Workspace Workload Benchmark")
+        self.assertContains(resp, "Portfolio Stream Ratio")
+        self.assertContains(resp, "Global Engineering Deliverables Throughput")
+        self.assertContains(resp, "B-710003")
+        self.assertContains(resp, "CR-710004")
+        self.assertContains(resp, "Cross-Workspace Sync")
+        self.assertNotContains(resp, "Contributor Activity &amp; Delivery Breakdown (Bar)")
+        self.assertNotContains(resp, "<span>+ New Workspace</span>")
+
+        # Verify per-contributor breakdown metrics on Workspace Dashboard
+        ws1_resp = self.client.get(reverse('workspaces:workspace_dashboard', kwargs={'slug': self.ws1.slug}))
+        self.assertEqual(ws1_resp.status_code, 200)
+        self.assertContains(ws1_resp, "Contributor Activity &amp; Delivery Breakdown (Bar)")
+        ws1_contrib = {c['id']: c for c in ws1_resp.context['contributor_stats']}
+        self.assertEqual(ws1_contrib[str(self.admin.id)]['tasks_raised'], 1)
+        self.assertEqual(ws1_contrib[str(self.colleague.id)]['tasks_in_progress'], 1)
+        self.assertEqual(ws1_contrib[str(self.colleague.id)]['reviews_raised'], 1)
+        self.assertEqual(ws1_contrib[str(self.admin.id)]['reviews_in_progress'], 1)
+
+
+
 
 
 

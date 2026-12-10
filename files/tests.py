@@ -493,3 +493,38 @@ class FilesModuleTests(TestCase):
         )
         self.assertEqual(unauth_download.status_code, 403)
 
+
+class FilesZeroWorkspaceAccessTests(TestCase):
+    def setUp(self):
+        from accounts.models import UserRole, ApprovalStatus
+        User = get_user_model()
+        self.client = Client()
+        self.unassigned_contributor = User.objects.create_user(
+            email='files.unassigned@aetherspace.dev',
+            password='Password123!',
+            full_name='Unassigned Files Contributor',
+            role=UserRole.CONTRIBUTOR,
+            approval_status=ApprovalStatus.APPROVED,
+            is_active=True,
+        )
+        self.unassigned_manager = User.objects.create_user(
+            email='files.manager@aetherspace.dev',
+            password='Password123!',
+            full_name='Unassigned Files Manager',
+            role=UserRole.MANAGER,
+            approval_status=ApprovalStatus.APPROVED,
+            is_active=True,
+        )
+
+    def test_unassigned_contributor_gets_403_on_files_router(self):
+        self.client.force_login(self.unassigned_contributor)
+        resp = self.client.get(reverse('files:files_router'))
+        self.assertEqual(resp.status_code, 403)
+        self.assertContains(resp, 'not assigned to any workspace', status_code=403)
+
+    def test_unassigned_manager_redirects_to_create_workspace_on_files_router(self):
+        self.client.force_login(self.unassigned_manager)
+        resp = self.client.get(reverse('files:files_router'))
+        self.assertRedirects(resp, reverse('workspaces:create'))
+
+

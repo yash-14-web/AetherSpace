@@ -909,4 +909,38 @@ class CalendarRedesignAndSchedulingAuditTests(TestCase):
         self.assertNotContains(resp, 'Foreign Confidential Meeting')
 
 
+class CalendarZeroWorkspaceAccessTests(TestCase):
+    def setUp(self):
+        from accounts.models import UserRole, ApprovalStatus
+        User = get_user_model()
+        self.client = Client()
+        self.unassigned_contributor = User.objects.create_user(
+            email='cal.unassigned@aetherspace.dev',
+            password='Password123!',
+            full_name='Unassigned Contributor',
+            role=UserRole.CONTRIBUTOR,
+            approval_status=ApprovalStatus.APPROVED,
+            is_active=True,
+        )
+        self.unassigned_manager = User.objects.create_user(
+            email='cal.manager@aetherspace.dev',
+            password='Password123!',
+            full_name='Unassigned Manager',
+            role=UserRole.MANAGER,
+            approval_status=ApprovalStatus.APPROVED,
+            is_active=True,
+        )
+
+    def test_unassigned_contributor_gets_403_on_calendar_router(self):
+        self.client.force_login(self.unassigned_contributor)
+        resp = self.client.get(reverse('calendars:calendar_router'))
+        self.assertEqual(resp.status_code, 403)
+        self.assertContains(resp, 'not assigned to any workspace', status_code=403)
+
+    def test_unassigned_manager_redirects_to_create_workspace_on_calendar_router(self):
+        self.client.force_login(self.unassigned_manager)
+        resp = self.client.get(reverse('calendars:calendar_router'))
+        self.assertRedirects(resp, reverse('workspaces:create'))
+
+
 

@@ -24,6 +24,7 @@ from workspaces.permissions import (
     workspace_manager_required,
     workspace_admin_required,
     get_workspace_and_membership,
+    resolve_user_active_workspace_or_raise,
 )
 from workspaces.models import Workspace, WorkspaceMembership, WorkspaceRole, MembershipStatus
 from .models import (
@@ -59,28 +60,15 @@ User = get_user_model()
 @login_required
 def files_router(request):
     """
-    Redirects user to their active workspace's files dashboard.
+    Redirects user to their active workspace's files dashboard,
+    to workspace creation for unassigned Admins/Managers, or 403 for unassigned Contributors.
     """
-    active_slug = request.session.get('active_workspace_slug')
-    if active_slug:
-        ws = Workspace.objects.filter(
-            slug=active_slug,
-            memberships__user=request.user,
-            memberships__status=MembershipStatus.ACTIVE
-        ).first()
-        if ws:
-            return redirect('files:files_home', slug=ws.slug)
+    ws = resolve_user_active_workspace_or_raise(request, module_label="Files & Storage")
+    if ws:
+        return redirect('files:files_home', slug=ws.slug)
 
-    first_membership = WorkspaceMembership.objects.filter(
-        user=request.user,
-        status=MembershipStatus.ACTIVE
-    ).select_related('workspace').first()
-
-    if first_membership:
-        return redirect('files:files_home', slug=first_membership.workspace.slug)
-
-    messages.info(request, "Please select or join a workspace to access Files & Storage.")
-    return redirect('workspaces:workspace_list')
+    messages.info(request, "Please create a workspace to access Files & Storage.")
+    return redirect('workspaces:create')
 
 
 @workspace_member_required
@@ -961,12 +949,22 @@ def member_search_api(request, slug):
     results = []
     for m in memberships:
         u = m.user
+        av = getattr(u, 'avatar', '') or ''
+        if isinstance(av, str):
+            av_url = '' if av.startswith('preset:') else (av if (av.startswith('http') or av.startswith('/')) else f"/media/{av}") if av else ''
+        elif hasattr(av, 'url'):
+            try:
+                av_url = av.url
+            except Exception:
+                av_url = ''
+        else:
+            av_url = ''
         results.append({
             'id': str(u.id),
             'full_name': u.get_full_name() or u.username,
             'email': u.email,
             'role': m.get_role_display(),
-            'avatar_url': getattr(u, 'avatar_url', None) or (u.avatar.url if getattr(u, 'avatar', None) else ''),
+            'avatar_url': getattr(u, 'avatar_url', None) or av_url,
             'initials': (u.get_full_name() or u.email)[:2].upper(),
         })
 

@@ -7,7 +7,7 @@ from django.urls import reverse
 from django.http import JsonResponse, HttpResponseBadRequest, HttpResponseForbidden
 from django.utils import timezone
 
-from workspaces.permissions import workspace_member_required
+from workspaces.permissions import workspace_member_required, resolve_user_active_workspace_or_raise
 from workspaces.models import Workspace, WorkspaceMembership, MembershipStatus
 from .models import CalendarEvent, CalendarEventType, CalendarCategory, EventStatus, CalendarEventAttendee, CalendarEventAttachment
 from .forms import CalendarEventForm
@@ -24,28 +24,15 @@ from meetings.services import generate_unique_meeting_code
 @login_required
 def calendar_router(request):
     """
-    Global entry router: redirects user to their active workspace's calendar.
+    Global entry router: redirects user to their active workspace's calendar,
+    to workspace creation for unassigned Admins/Managers, or 403 for unassigned Contributors.
     """
-    active_slug = request.session.get('active_workspace_slug')
-    if active_slug:
-        ws = Workspace.objects.filter(
-            slug=active_slug,
-            memberships__user=request.user,
-            memberships__status=MembershipStatus.ACTIVE
-        ).first()
-        if ws:
-            return redirect('calendars:calendar_view', slug=ws.slug)
+    ws = resolve_user_active_workspace_or_raise(request, module_label="Calendar")
+    if ws:
+        return redirect('calendars:calendar_view', slug=ws.slug)
 
-    first_membership = WorkspaceMembership.objects.filter(
-        user=request.user,
-        status=MembershipStatus.ACTIVE
-    ).select_related('workspace').first()
-
-    if first_membership:
-        return redirect('calendars:calendar_view', slug=first_membership.workspace.slug)
-
-    messages.info(request, "Please select or join a workspace to access the Calendar.")
-    return redirect('workspaces:workspace_list')
+    messages.info(request, "Please create a workspace to access the Calendar.")
+    return redirect('workspaces:create')
 
 
 @workspace_member_required

@@ -22,6 +22,10 @@
                 </p>
             </div>
             <div class="flex items-center space-x-2 shrink-0">
+                <a href="{% url 'workspaces:support_requests' slug=workspace.slug %}"
+                   class="inline-flex items-center space-x-1.5 px-3 py-1.5 text-xs font-semibold rounded-none border border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-slate-700 dark:text-zinc-300 hover:bg-slate-50 dark:hover:bg-zinc-800 transition">
+                    <span>Support Queue</span>
+                </a>
                 <a href="{% url 'workspaces:project_details' slug=workspace.slug %}" 
                    class="inline-flex items-center space-x-1.5 px-3 py-1.5 text-xs font-semibold rounded-none border border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-slate-700 dark:text-zinc-300 hover:bg-slate-50 dark:hover:bg-zinc-800 transition">
                     <svg class="w-3.5 h-3.5 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">

@@ -1,4 +1,4 @@
-from .models import WorkspaceMembership, MembershipStatus
+from .models import Workspace, WorkspaceMembership, MembershipStatus, WorkspaceStatus
 
 
 def workspace_context(request):
@@ -13,13 +13,24 @@ def workspace_context(request):
             'current_membership': None,
         }
 
-    memberships = WorkspaceMembership.objects.filter(
-        user=request.user,
-        status=MembershipStatus.ACTIVE,
-        workspace__status='ACTIVE'
-    ).select_related('workspace')
+    memberships = list(
+        WorkspaceMembership.objects.filter(
+            user=request.user,
+            status=MembershipStatus.ACTIVE,
+            workspace__status=WorkspaceStatus.ACTIVE
+        ).select_related('workspace')
+    )
 
-    user_workspaces = [m.workspace for m in memberships]
+    # Global platform admins / superusers can access all active workspaces
+    if request.user.is_superuser or getattr(request.user, 'is_admin_role', False):
+        user_workspaces = list(
+            Workspace.objects.filter(status=WorkspaceStatus.ACTIVE).order_by('name')
+        )
+    else:
+        user_workspaces = sorted(
+            [m.workspace for m in memberships],
+            key=lambda w: w.name.lower()
+        )
 
     current_workspace = getattr(request, 'workspace', None)
     current_membership = getattr(request, 'membership', None)

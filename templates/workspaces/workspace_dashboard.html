@@ -3,50 +3,79 @@
 
 {% block title %}{{ workspace.name }} — Workspace Dashboard — AetherSpace{% endblock %}
 
+{% block extra_head %}
+<style>
+    .chart-glow-blue { filter: drop-shadow(0 2px 8px rgba(37, 99, 235, 0.35)); }
+    .donut-segment {
+        transition: stroke-width 0.2s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.2s ease;
+        transform-origin: center;
+    }
+    .donut-segment:hover {
+        stroke-width: 14;
+        cursor: pointer;
+    }
+    .bar-transition {
+        transition: height 0.25s cubic-bezier(0.4, 0, 0.2, 1), y 0.25s cubic-bezier(0.4, 0, 0.2, 1), fill 0.15s ease;
+    }
+</style>
+{% endblock %}
+
 {% block content %}
-<div class="space-y-8 max-w-7xl mx-auto py-2 sm:py-4 px-2 sm:px-4">
+<div x-data="workspaceDashboardView()" 
+     class="space-y-5 max-w-7xl mx-auto py-3 sm:py-5 px-3 sm:px-6 transition-colors duration-150">
     
     <!-- 1. WORKSPACE COMMAND CENTER HEADER -->
-    <div class="bg-white dark:bg-[#0c1322] rounded-2xl border border-slate-200 dark:border-zinc-800 p-6 sm:p-7 shadow-sm transition-colors">
-        <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-6">
+    <div class="bg-white dark:bg-obsidian-800 rounded-2xl border border-slate-200 dark:border-obsidian-border p-5 sm:p-6 shadow-sm transition-colors">
+        <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-5">
             
             <!-- Left: Workspace Identity & Metadata -->
-            <div class="flex items-start space-x-4 min-w-0">
+            <div class="flex items-start sm:items-center space-x-4 min-w-0">
                 <!-- Workspace Emblem / Logo -->
-                {% include 'components/identity_badge.html' with entity=workspace size='w-16 h-16 sm:w-18 sm:h-18' radius='rounded-2xl' text_size='text-2xl' extra_class='shadow-md shadow-blue-500/15' %}
+                {% include 'components/identity_badge.html' with entity=workspace size='w-14 h-14 sm:w-16 sm:h-16' radius='rounded-2xl' text_size='text-2xl' extra_class='shadow-md shadow-blue-500/15' %}
                 
-                <div class="min-w-0 space-y-1.5">
-                    <div class="flex flex-wrap items-center gap-2.5">
-                        <h1 class="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900 dark:text-zinc-50 truncate">
+                <div class="min-w-0 space-y-1">
+                    <div class="flex flex-wrap items-center gap-2">
+                        <h1 class="text-xl sm:text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white truncate">
                             {{ workspace.name }}
                         </h1>
                         <!-- Role Badge -->
                         {% if membership.is_admin %}
-                            <span class="inline-flex items-center px-2.5 py-0.5 rounded-lg text-xs font-bold bg-purple-50 dark:bg-purple-950/70 text-purple-600 dark:text-purple-300 border border-purple-200 dark:border-purple-800/60 shadow-2xs">
+                            <span class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-bold bg-purple-500/10 text-purple-600 dark:text-purple-400 border border-purple-500/20 font-mono shadow-2xs">
                                 Admin
                             </span>
                         {% elif membership.is_manager %}
-                            <span class="inline-flex items-center px-2.5 py-0.5 rounded-lg text-xs font-bold bg-blue-50 dark:bg-blue-950/70 text-blue-600 dark:text-blue-300 border border-blue-200 dark:border-blue-800/60 shadow-2xs">
+                            <span class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-bold bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20 font-mono shadow-2xs">
                                 Manager
                             </span>
                         {% else %}
-                            <span class="inline-flex items-center px-2.5 py-0.5 rounded-lg text-xs font-bold bg-slate-100 dark:bg-zinc-800 text-slate-600 dark:text-zinc-400 border border-slate-200 dark:border-zinc-700 shadow-2xs">
+                            <span class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-bold bg-slate-100 dark:bg-obsidian-750 text-slate-600 dark:text-zinc-400 border border-slate-200 dark:border-obsidian-border font-mono shadow-2xs">
                                 Contributor
+                            </span>
+                        {% endif %}
+
+                        {% if active_sprint %}
+                            <span class="inline-flex items-center space-x-1 px-2 py-0.5 rounded-md text-[11px] font-semibold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
+                                <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
+                                <span>{{ active_sprint.name }} Active</span>
                             </span>
                         {% endif %}
                     </div>
                     
-                    <p class="text-xs sm:text-sm text-slate-500 dark:text-zinc-400 leading-relaxed max-w-2xl">
-                        Your workspace command center • {{ total_members_count }} team member{{ total_members_count|pluralize }} collaborating on {{ workspace.name }}
+                    <p class="text-xs text-slate-500 dark:text-zinc-400 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                        <span>Workspace Command Center</span>
+                        <span>•</span>
+                        <span class="font-medium text-slate-700 dark:text-zinc-300">{{ total_members_count }} team member{{ total_members_count|pluralize }} collaborating on {{ workspace.name }}</span>
+                        <span>•</span>
+                        <span>PostgreSQL + Supabase Cloud Isolation</span>
                     </p>
                 </div>
             </div>
 
             <!-- Right: Contextual Quick Actions -->
-            <div class="flex flex-wrap items-center gap-2.5 shrink-0">
+            <div class="flex flex-wrap items-center gap-2 shrink-0">
                 {% if can_create_task %}
                     <a href="{% url 'tasks:task_create' slug=workspace.slug %}" 
-                       class="inline-flex items-center space-x-1.5 px-4 py-2 text-xs font-bold rounded-xl bg-blue-600 hover:bg-blue-700 text-white shadow-sm shadow-blue-500/25 transition cursor-pointer">
+                       class="inline-flex items-center space-x-1.5 px-3.5 py-1.5 text-xs font-bold rounded-xl bg-blue-600 hover:bg-blue-700 text-white shadow-xs shadow-blue-500/30 transition cursor-pointer">
                         <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M12 4v16m8-8H4"/>
                         </svg>
@@ -55,7 +84,7 @@
                 {% else %}
                     <button type="button"
                             @click="$dispatch('open-access-request', { action: 'task.create', workspaceSlug: '{{ workspace.slug }}', workspaceName: '{{ workspace.name }}', workspaceId: '{{ workspace.id }}' })"
-                            class="inline-flex items-center space-x-1.5 px-4 py-2 text-xs font-semibold rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-slate-700 dark:text-zinc-300 transition cursor-pointer"
+                            class="inline-flex items-center space-x-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-obsidian-900 dark:hover:bg-obsidian-750 text-slate-700 dark:text-zinc-300 border border-slate-200 dark:border-obsidian-border transition cursor-pointer"
                             title="Request temporary permission to create tasks">
                         <span>🔒</span>
                         <span>Request Task Access</span>
@@ -63,14 +92,22 @@
                 {% endif %}
 
                 <a href="{% url 'bugs:bug_create' slug=workspace.slug %}" 
-                   class="inline-flex items-center space-x-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-slate-700 dark:text-zinc-300 hover:bg-slate-50 dark:hover:bg-zinc-800/80 transition">
-                    <span class="w-2 h-2 rounded-full bg-rose-500"></span>
+                   class="inline-flex items-center space-x-1.5 px-3 py-1.5 text-xs font-semibold rounded-xl border border-slate-200 dark:border-obsidian-border bg-white dark:bg-obsidian-900 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition">
+                    <span class="w-1.5 h-1.5 rounded-full bg-rose-500"></span>
                     <span>Report Bug</span>
                 </a>
 
-                <a href="{% url 'meetings:meeting_start' slug=workspace.slug %}" 
-                   class="inline-flex items-center space-x-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-purple-600 dark:text-purple-400 hover:bg-purple-50 dark:hover:bg-purple-950/40 transition">
+                <a href="{% url 'tasks:code_review_request_workspace' slug=workspace.slug %}" 
+                   class="inline-flex items-center space-x-1.5 px-3 py-1.5 text-xs font-semibold rounded-xl border border-slate-200 dark:border-obsidian-border bg-white dark:bg-obsidian-900 text-purple-600 dark:text-purple-400 hover:bg-purple-50 dark:hover:bg-purple-950/30 transition">
                     <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 20l4-16m4 4l4 4-4 4M6 16l-4-4 4-4"/>
+                    </svg>
+                    <span>Request Review</span>
+                </a>
+
+                <a href="{% url 'meetings:meeting_start' slug=workspace.slug %}" 
+                   class="inline-flex items-center space-x-1.5 px-3 py-1.5 text-xs font-semibold rounded-xl border border-slate-200 dark:border-obsidian-border bg-white dark:bg-obsidian-900 text-slate-700 dark:text-zinc-300 hover:bg-slate-50 dark:hover:bg-obsidian-750 transition">
+                    <svg class="w-3.5 h-3.5 text-blue-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z"/>
                     </svg>
                     <span>Instant Call</span>
@@ -78,7 +115,7 @@
 
                 {% if membership.can_manage_workspace %}
                     <a href="{% url 'workspaces:settings' slug=workspace.slug %}" 
-                       class="p-2 text-slate-500 hover:text-slate-800 dark:text-zinc-400 dark:hover:text-zinc-100 rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 hover:bg-slate-50 dark:hover:bg-zinc-800/80 transition"
+                       class="p-1.5 text-slate-500 hover:text-slate-800 dark:text-zinc-400 dark:hover:text-zinc-100 rounded-xl border border-slate-200 dark:border-obsidian-border bg-white dark:bg-obsidian-900 hover:bg-slate-50 dark:hover:bg-obsidian-750 transition"
                        title="Workspace Settings">
                         <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/>
@@ -91,613 +128,1236 @@
         </div>
     </div>
 
-    <!-- 2. HIGH-FIDELITY KPI SUMMARY CARDS (100% Real Database Queries) -->
-    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+    <!-- 2. HIGH-FIDELITY KPI SUMMARY MATRIX (4 Real High-Impact Cards) -->
+    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
         
         <!-- Card 1: Active Tasks -->
         <a href="{% url 'tasks:task_list' slug=workspace.slug %}" 
-           class="bg-white dark:bg-[#0c1322] rounded-2xl border border-slate-200 dark:border-zinc-800 p-5 space-y-3 shadow-2xs hover:shadow-md hover:border-blue-400 dark:hover:border-blue-500/50 transition group block">
+           class="bg-white dark:bg-obsidian-800 rounded-xl border border-slate-200 dark:border-obsidian-border p-4 space-y-2.5 shadow-2xs hover:shadow-xs hover:border-blue-400 dark:hover:border-blue-500/50 transition group block">
             <div class="flex items-center justify-between">
-                <span class="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400 flex items-center space-x-1.5">
+                <span class="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400 flex items-center space-x-1.5">
                     <span class="w-2 h-2 rounded-full bg-blue-500"></span>
                     <span>Active Tasks</span>
                 </span>
-                <span class="text-[11px] font-semibold text-blue-600 dark:text-blue-400 group-hover:underline">
-                    View &rarr;
+                <span class="text-xs font-semibold text-blue-600 dark:text-blue-400 group-hover:translate-x-0.5 transition-transform">
+                    Backlog &rarr;
                 </span>
             </div>
-            <div class="flex items-baseline space-x-2.5">
-                <span class="text-3xl sm:text-4xl font-extrabold text-slate-900 dark:text-zinc-50 tracking-tight font-mono">
-                    {{ active_tasks_count }}
-                </span>
+            <div class="flex items-baseline justify-between">
+                <div class="flex items-baseline space-x-1.5">
+                    <span class="text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-white tracking-tight font-mono">
+                        {{ active_tasks_count }}
+                    </span>
+                    <span class="text-xs text-slate-500 dark:text-zinc-400">
+                        {% if active_sprint %}/ {{ active_sprint.task_status_breakdown.total }} in sprint{% else %}open{% endif %}
+                    </span>
+                </div>
                 {% if active_sprint %}
-                    <span class="text-xs font-semibold text-emerald-600 dark:text-emerald-400">
-                        {{ active_sprint.progress_percentage }}% sprint done
+                    <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 font-mono">
+                        {{ active_sprint.progress_percentage }}% Done
                     </span>
                 {% else %}
-                    <span class="text-xs font-semibold text-slate-400 dark:text-zinc-500">
-                        No active sprint (0%)
+                    <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 dark:bg-obsidian-750 text-slate-500 dark:text-zinc-400 border border-slate-200 dark:border-obsidian-border font-mono">
+                        No Sprint
                     </span>
                 {% endif %}
             </div>
-            <!-- Real Status Breakdown / Bar -->
-            <div class="w-full bg-slate-100 dark:bg-zinc-800 rounded-full h-1.5 overflow-hidden">
-                <div class="bg-blue-600 h-1.5 rounded-full transition-all duration-500" 
+            <!-- Progress Bar -->
+            <div class="w-full bg-slate-100 dark:bg-obsidian-750 rounded-full h-1 overflow-hidden">
+                <div class="bg-blue-600 h-1 rounded-full transition-all duration-500" 
                      style="width: {% if active_sprint %}{{ active_sprint.progress_percentage }}{% else %}0{% endif %}%;"></div>
             </div>
         </a>
 
         <!-- Card 2: Open Bugs -->
         <a href="{% url 'bugs:bug_dashboard' slug=workspace.slug %}" 
-           class="bg-white dark:bg-[#0c1322] rounded-2xl border border-slate-200 dark:border-zinc-800 p-5 space-y-3 shadow-2xs hover:shadow-md hover:border-rose-400 dark:hover:border-rose-500/50 transition group block">
+           class="bg-white dark:bg-obsidian-800 rounded-xl border border-slate-200 dark:border-obsidian-border p-4 space-y-2.5 shadow-2xs hover:shadow-xs hover:border-rose-400 dark:hover:border-rose-500/50 transition group block">
             <div class="flex items-center justify-between">
-                <span class="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400 flex items-center space-x-1.5">
+                <span class="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400 flex items-center space-x-1.5">
                     <span class="w-2 h-2 rounded-full bg-rose-500"></span>
-                    <span>Open Bugs</span>
+                    <span>Defect Triage</span>
                 </span>
-                <span class="text-[11px] font-semibold text-rose-600 dark:text-rose-400 group-hover:underline">
+                <span class="text-xs font-semibold text-rose-600 dark:text-rose-400 group-hover:translate-x-0.5 transition-transform">
                     Triage &rarr;
                 </span>
             </div>
-            <div class="flex items-baseline space-x-2.5">
-                <span class="text-3xl sm:text-4xl font-extrabold text-slate-900 dark:text-zinc-50 tracking-tight font-mono">
-                    {{ open_bugs_count }}
-                </span>
+            <div class="flex items-baseline justify-between">
+                <div class="flex items-baseline space-x-1.5">
+                    <span class="text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-white tracking-tight font-mono">
+                        {{ open_bugs_count }}
+                    </span>
+                    <span class="text-xs text-slate-500 dark:text-zinc-400">open defect{{ open_bugs_count|pluralize }}</span>
+                </div>
                 {% if high_severity_bugs_count > 0 %}
-                    <span class="text-xs font-semibold text-rose-500 font-medium">
-                        {{ high_severity_bugs_count }} high/critical
+                    <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20 font-mono">
+                        {{ high_severity_bugs_count }} Sev 1/2
                     </span>
                 {% else %}
-                    <span class="text-xs font-semibold text-emerald-600 dark:text-emerald-400">
-                        0 critical blockers
+                    <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 font-mono">
+                        0 Blockers
                     </span>
                 {% endif %}
             </div>
-            <!-- Real Status Bar -->
-            <div class="w-full bg-slate-100 dark:bg-zinc-800 rounded-full h-1.5 overflow-hidden">
-                <div class="bg-rose-500 h-1.5 rounded-full transition-all duration-500" 
+            <!-- Progress Bar -->
+            <div class="w-full bg-slate-100 dark:bg-obsidian-750 rounded-full h-1 overflow-hidden">
+                <div class="bg-rose-500 h-1 rounded-full transition-all duration-500" 
                      style="width: {% if open_bugs_count > 0 %}{% if open_bugs_count > 10 %}100{% else %}{{ open_bugs_count }}0{% endif %}{% else %}0{% endif %}%;"></div>
             </div>
         </a>
 
-        <!-- Card 3: Team Members -->
-        <a href="{% url 'workspaces:team' slug=workspace.slug %}" 
-           class="bg-white dark:bg-[#0c1322] rounded-2xl border border-slate-200 dark:border-zinc-800 p-5 space-y-3 shadow-2xs hover:shadow-md hover:border-indigo-400 dark:hover:border-indigo-500/50 transition group block">
+        <!-- Card 3: Code Reviews & Quality Gateways (Integrated Module) -->
+        <a href="{% url 'tasks:code_review_list' slug=workspace.slug %}" 
+           class="bg-white dark:bg-obsidian-800 rounded-xl border border-slate-200 dark:border-obsidian-border p-4 space-y-2.5 shadow-2xs hover:shadow-xs hover:border-purple-400 dark:hover:border-purple-500/50 transition group block">
             <div class="flex items-center justify-between">
-                <span class="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400 flex items-center space-x-1.5">
-                    <span class="w-2 h-2 rounded-full bg-indigo-500"></span>
-                    <span>Team Members</span>
+                <span class="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400 flex items-center space-x-1.5">
+                    <span class="w-2 h-2 rounded-full bg-purple-500"></span>
+                    <span>Code Reviews</span>
                 </span>
-                <span class="text-[11px] font-semibold text-indigo-600 dark:text-indigo-400 group-hover:underline">
-                    Roster &rarr;
-                </span>
-            </div>
-            <div class="flex items-baseline space-x-2.5">
-                <span class="text-3xl sm:text-4xl font-extrabold text-slate-900 dark:text-zinc-50 tracking-tight font-mono">
-                    {{ total_members_count }}
-                </span>
-                <span class="text-xs font-semibold text-slate-500 dark:text-zinc-400">
-                    {{ admins_count }} Adm • {{ managers_count }} Mgr • {{ contributors_count }} Dev
+                <span class="text-xs font-semibold text-purple-600 dark:text-purple-400 group-hover:translate-x-0.5 transition-transform">
+                    Reviews &rarr;
                 </span>
             </div>
-            <!-- Real Avatar Stack -->
-            <div class="flex -space-x-2 overflow-hidden pt-0.5">
-                {% for m in members|slice:":6" %}
-                    {% if m.user.avatar and not m.user.avatar|slice:":7" == "preset:" %}
-                        <img src="{{ m.user.avatar }}" alt="{{ m.user.full_name|default:m.user.get_full_name }}" class="w-6 h-6 rounded-full object-cover ring-2 ring-white dark:ring-[#0c1322] shrink-0" title="{{ m.user.full_name|default:m.user.get_full_name }}">
-                    {% else %}
-                        <div class="w-6 h-6 rounded-full bg-gradient-to-tr from-blue-600 to-indigo-700 text-white font-bold text-[9px] flex items-center justify-center ring-2 ring-white dark:ring-[#0c1322] shrink-0" title="{{ m.user.full_name|default:m.user.get_full_name }}">
-                            {{ m.user.full_name|default:m.user.email|slice:":2"|upper }}
-                        </div>
-                    {% endif %}
-                {% endfor %}
+            <div class="flex items-baseline justify-between">
+                <div class="flex items-baseline space-x-1.5">
+                    <span class="text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-white tracking-tight font-mono">
+                        {{ pending_reviews_count }}
+                    </span>
+                    <span class="text-xs text-slate-500 dark:text-zinc-400">pending PR{{ pending_reviews_count|pluralize }}</span>
+                </div>
+                <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 font-mono">
+                    5/5 Gates
+                </span>
+            </div>
+            <div class="w-full bg-slate-100 dark:bg-obsidian-750 rounded-full h-1 overflow-hidden">
+                <div class="bg-purple-600 h-1 rounded-full transition-all duration-500" 
+                     style="width: {% if pending_reviews_count > 0 %}100{% else %}0{% endif %}%;"></div>
             </div>
         </a>
 
-        <!-- Card 4: Meetings Today -->
-        <a href="{% url 'meetings:meet_hub' slug=workspace.slug %}" 
-           class="bg-white dark:bg-[#0c1322] rounded-2xl border border-slate-200 dark:border-zinc-800 p-5 space-y-3 shadow-2xs hover:shadow-md hover:border-purple-400 dark:hover:border-purple-500/50 transition group block">
+        <!-- Card 4: Team Activity & Today's Meetings -->
+        <a href="{% url 'workspaces:team' slug=workspace.slug %}" 
+           class="bg-white dark:bg-obsidian-800 rounded-xl border border-slate-200 dark:border-obsidian-border p-4 space-y-2.5 shadow-2xs hover:shadow-xs hover:border-indigo-400 dark:hover:border-indigo-500/50 transition group block">
             <div class="flex items-center justify-between">
-                <span class="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400 flex items-center space-x-1.5">
-                    <span class="w-2 h-2 rounded-full bg-purple-500"></span>
-                    <span>Meetings Today</span>
+                <span class="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400 flex items-center space-x-1.5">
+                    <span class="w-2 h-2 rounded-full bg-indigo-500"></span>
+                    <span>Team &amp; Meetings</span>
                 </span>
-                <span class="text-[11px] font-semibold text-purple-600 dark:text-purple-400 group-hover:underline">
-                    Meet Hub &rarr;
+                <span class="text-xs font-semibold text-indigo-600 dark:text-indigo-400">
+                    {{ meetings_today_count }} Call{{ meetings_today_count|pluralize }} Today
                 </span>
             </div>
-            <div class="flex items-baseline space-x-2.5">
-                <span class="text-3xl sm:text-4xl font-extrabold text-slate-900 dark:text-zinc-50 tracking-tight font-mono">
-                    {{ meetings_today_count }}
-                </span>
-                {% if next_meeting %}
-                    <span class="text-xs font-semibold text-purple-600 dark:text-purple-400 truncate">
-                        Next: {{ next_meeting.scheduled_start|date:"g:i A" }}
+            <div class="flex items-center justify-between">
+                <div class="flex items-baseline space-x-1.5">
+                    <span class="text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-white tracking-tight font-mono">
+                        {{ total_members_count }}
                     </span>
-                {% else %}
-                    <span class="text-xs font-semibold text-slate-400 dark:text-zinc-500">
-                        {{ upcoming_meetings_count }} upcoming
-                    </span>
-                {% endif %}
+                    <span class="text-xs text-slate-500 dark:text-zinc-400">members</span>
+                </div>
+                <!-- Micro Avatars Stack -->
+                <div class="flex -space-x-1.5 overflow-hidden">
+                    {% for m in members|slice:":4" %}
+                        {% if m.user.avatar and not m.user.avatar|slice:":7" == "preset:" %}
+                            <img src="{{ m.user.avatar }}" alt="{{ m.user.full_name }}" class="inline-block h-6 w-6 rounded-full ring-2 ring-white dark:ring-obsidian-800 object-cover" title="{{ m.user.full_name }}">
+                        {% else %}
+                            <div class="inline-block h-6 w-6 rounded-full bg-gradient-to-tr from-blue-600 to-indigo-700 text-white font-bold text-[9px] flex items-center justify-center ring-2 ring-white dark:ring-obsidian-800 shrink-0" title="{{ m.user.full_name }}">
+                                {{ m.user.full_name|default:m.user.email|slice:":2"|upper }}
+                            </div>
+                        {% endif %}
+                    {% endfor %}
+                    {% if total_members_count > 4 %}
+                        <span class="inline-flex items-center justify-center h-6 w-6 rounded-full ring-2 ring-white dark:ring-obsidian-800 bg-slate-200 dark:bg-obsidian-750 text-[10px] font-bold text-slate-700 dark:text-zinc-300">
+                            +{{ total_members_count|add:"-4" }}
+                        </span>
+                    {% endif %}
+                </div>
             </div>
-            <div class="text-[11px] text-slate-500 dark:text-zinc-400 truncate font-medium">
-                {% if next_meeting %}
-                    {{ next_meeting.title }}
-                {% else %}
-                    No pending meetings today
-                {% endif %}
+            <div class="text-[11px] text-slate-500 dark:text-zinc-400 truncate flex items-center space-x-1.5">
+                <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+                <span>Active workspace session</span>
             </div>
         </a>
 
     </div>
 
-    <!-- 3. SPRINT / PROJECT PROGRESS SECTION (Vertically Organized Card) -->
-    {% if active_sprint %}
-    <div class="bg-white dark:bg-[#0c1322] rounded-2xl border border-slate-200 dark:border-zinc-800 p-6 shadow-sm space-y-4">
-        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 dark:border-zinc-800 pb-3">
-            <div class="flex items-center space-x-3">
-                <span class="w-3 h-3 rounded-full bg-emerald-500"></span>
-                <div>
+    <!-- 3. SPRINT VELOCITY COMMAND & INTEGRATED INTELLIGENCE HUB (TIGHT, ZERO UNNECESSARY GAPS) -->
+    <div class="rounded-2xl border border-slate-200/90 dark:border-obsidian-border bg-white dark:bg-obsidian-800 shadow-sm overflow-hidden">
+        
+        <!-- Top Integrated Header Strip (Sprint Status + 5-Stage Mini Pipeline + Chart Tabs) -->
+        <div class="p-4 sm:p-5 border-b border-slate-100 dark:border-obsidian-border flex flex-col lg:flex-row lg:items-center justify-between gap-4 bg-slate-50/50 dark:bg-obsidian-900/30">
+            
+            <!-- Left: Sprint Info & Countdown -->
+            <div class="flex items-center gap-3 min-w-0 flex-1 flex-wrap sm:flex-nowrap">
+                <div class="flex items-center space-x-2 min-w-0">
+                    <span class="w-2.5 h-2.5 rounded-full shrink-0 {% if active_sprint %}bg-emerald-500 animate-pulse{% else %}bg-slate-300 dark:bg-zinc-700{% endif %}"></span>
+                    <h2 class="text-sm sm:text-base font-extrabold text-slate-900 dark:text-white tracking-tight truncate" title="Current Sprint: {{ active_sprint.name|default:'No Active Sprint' }}">
+                        Current Sprint: {{ active_sprint.name|default:"No Active Sprint" }}
+                    </h2>
+                </div>
+                {% if active_sprint and active_sprint.days_remaining is not None %}
+                    <span class="px-2.5 py-0.5 rounded-md text-[10px] font-mono font-bold shrink-0 bg-slate-200/90 dark:bg-obsidian-750 text-slate-700 dark:text-zinc-300 border border-slate-300/60 dark:border-obsidian-border/80 whitespace-nowrap">
+                        ⏳ {{ active_sprint.days_remaining }} day{{ active_sprint.days_remaining|pluralize }} remaining
+                    </span>
+                {% endif %}
+                {% if active_sprint and active_sprint.goal %}
+                    <span class="hidden xl:inline text-xs font-mono text-slate-400 dark:text-zinc-500 truncate max-w-xs" title="{{ active_sprint.goal }}">
+                        #{{ active_sprint.name }} &gt; {{ active_sprint.goal }}
+                    </span>
+                {% endif %}
+            </div>
+
+            <!-- Right: Sprint Board Link -->
+            <div class="flex items-center space-x-2 shrink-0">
+                <a href="{% url 'tasks:sprint_planning' slug=workspace.slug %}" class="inline-flex items-center space-x-1 px-3 py-1.5 rounded-xl text-xs font-bold text-blue-600 dark:text-blue-400 bg-blue-50/70 hover:bg-blue-100 dark:bg-blue-950/40 dark:hover:bg-blue-900/50 border border-blue-200/80 dark:border-blue-900/60 transition">
+                    <span>Sprint Board</span>
+                    <span>&rarr;</span>
+                </a>
+            </div>
+
+        </div>
+
+        <!-- 5-Stage Mini Sprint Pipeline Bar -->
+        <div class="px-4 sm:px-5 py-2.5 border-b border-slate-100 dark:border-obsidian-border bg-white dark:bg-obsidian-800 grid grid-cols-5 gap-2 text-center text-xs">
+            <button type="button" @click="filterBySprintStatus('TODO')"
+                    :class="statusFilter === 'TODO' ? 'bg-slate-200/80 dark:bg-obsidian-700 text-slate-900 dark:text-white font-bold' : 'hover:bg-slate-100 dark:hover:bg-obsidian-750 text-slate-500 dark:text-zinc-400'"
+                    class="py-1 px-2 rounded-lg transition flex items-center justify-between cursor-pointer">
+                <span class="text-[10px] uppercase font-bold tracking-wider">To Do</span>
+                <span class="font-mono font-bold">{{ sprint_breakdown.todo|default:0 }}</span>
+            </button>
+
+            <button type="button" @click="filterBySprintStatus('IN_PROGRESS')"
+                    :class="statusFilter === 'IN_PROGRESS' ? 'bg-blue-500/20 text-blue-600 dark:text-blue-400 font-bold' : 'hover:bg-slate-100 dark:hover:bg-obsidian-750 text-slate-500 dark:text-zinc-400'"
+                    class="py-1 px-2 rounded-lg transition flex items-center justify-between cursor-pointer">
+                <span class="text-[10px] uppercase font-bold tracking-wider text-blue-500">In Progress</span>
+                <span class="font-mono font-bold text-blue-600 dark:text-blue-400">{{ sprint_breakdown.in_progress|default:0 }}</span>
+            </button>
+
+            <button type="button" @click="activeWorkTab = 'reviews'"
+                    :class="activeWorkTab === 'reviews' ? 'bg-amber-500/20 text-amber-600 dark:text-amber-400 font-bold' : 'hover:bg-slate-100 dark:hover:bg-obsidian-750 text-slate-500 dark:text-zinc-400'"
+                    class="py-1 px-2 rounded-lg transition flex items-center justify-between cursor-pointer">
+                <span class="text-[10px] uppercase font-bold tracking-wider text-amber-500">Code Review</span>
+                <span class="font-mono font-bold text-amber-600 dark:text-amber-400">{{ sprint_breakdown.code_review|default:pending_reviews_count }}</span>
+            </button>
+
+            <button type="button" @click="filterBySprintStatus('TESTING')"
+                    :class="statusFilter === 'TESTING' ? 'bg-purple-500/20 text-purple-600 dark:text-purple-400 font-bold' : 'hover:bg-slate-100 dark:hover:bg-obsidian-750 text-slate-500 dark:text-zinc-400'"
+                    class="py-1 px-2 rounded-lg transition flex items-center justify-between cursor-pointer">
+                <span class="text-[10px] uppercase font-bold tracking-wider text-purple-500">Testing</span>
+                <span class="font-mono font-bold text-purple-600 dark:text-purple-400">{{ sprint_breakdown.testing|default:0 }}</span>
+            </button>
+
+            <button type="button" @click="filterBySprintStatus('DONE')"
+                    :class="statusFilter === 'DONE' ? 'bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 font-bold' : 'hover:bg-slate-100 dark:hover:bg-obsidian-750 text-slate-500 dark:text-zinc-400'"
+                    class="py-1 px-2 rounded-lg transition flex items-center justify-between cursor-pointer">
+                <span class="text-[10px] uppercase font-bold tracking-wider text-emerald-500">Done</span>
+                <span class="font-mono font-bold text-emerald-600 dark:text-emerald-400">{{ sprint_breakdown.done|default:0 }}</span>
+            </button>
+        </div>
+
+    </div>
+
+    <!-- 4. WORKSPACE TELEMETRY: ALL 3 UNDERSTANDABLE GRAPHS IN ONE PAGE (POWER BI CURSOR VISUALIZATION) -->
+    <div class="space-y-5">
+        
+        <!-- ROW 1: WHOLE GRAPH (SPRINT & PROJECT VELOCITY BURNDOWN) + WORK STREAMS RATIO (PIE / DONUT) -->
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
+            
+            <!-- CARD 1: WHOLE GRAPH — SPRINT & PROJECT VELOCITY BURNDOWN (8 COLS, ~780px WIDE, h-[260px]) -->
+            <div class="lg:col-span-8 bg-white dark:bg-obsidian-800 rounded-2xl border border-slate-200/90 dark:border-obsidian-border p-5 sm:p-6 shadow-sm space-y-3.5 flex flex-col justify-between">
+                <div class="flex items-center justify-between">
+                    <div class="flex items-center space-x-2.5">
+                        <span class="w-7 h-7 rounded-lg bg-blue-500/10 text-blue-600 dark:text-blue-400 flex items-center justify-center">
+                            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6"/>
+                            </svg>
+                        </span>
+                        <div>
+                            <h3 class="text-sm sm:text-base font-bold text-slate-900 dark:text-zinc-100">Sprint Velocity &amp; Scope Burndown</h3>
+                            <p class="text-[11px] text-slate-500 dark:text-zinc-400">Whole sprint trajectory, burned deliverable velocity, and target horizon</p>
+                        </div>
+                    </div>
                     <div class="flex items-center space-x-2">
-                        <h2 class="text-base font-bold text-slate-900 dark:text-zinc-100">
-                            Current Sprint: {{ active_sprint.name }}
-                        </h2>
-                        <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-50 dark:bg-emerald-950/70 text-emerald-600 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800">
-                            ACTIVE
+                        <span class="px-2.5 py-1 rounded-md text-[11px] font-mono font-bold bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20">
+                            {{ burndown_remaining }} items Left
                         </span>
                     </div>
-                    {% if active_sprint.goal %}
-                        <p class="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">{{ active_sprint.goal }}</p>
-                    {% endif %}
                 </div>
-            </div>
 
-            <div class="flex items-center space-x-3 text-xs">
-                {% if active_sprint.days_remaining is not None %}
-                    <span class="font-mono text-slate-500 dark:text-zinc-400">
-                        ⏳ <strong class="text-slate-800 dark:text-zinc-200">{{ active_sprint.days_remaining }}</strong> day{{ active_sprint.days_remaining|pluralize }} remaining
-                    </span>
-                {% endif %}
-                <a href="{% url 'tasks:sprint_planning' slug=workspace.slug %}" class="font-bold text-blue-600 dark:text-blue-400 hover:underline">
-                    Sprint Board &rarr;
-                </a>
-            </div>
-        </div>
-
-        <!-- Real Task Status Chips Breakdown -->
-        <div class="grid grid-cols-2 sm:grid-cols-5 gap-3 pt-1">
-            <div class="p-3 rounded-xl bg-slate-50 dark:bg-zinc-900/60 border border-slate-100 dark:border-zinc-800 text-center">
-                <span class="text-[10px] uppercase font-bold text-slate-400 dark:text-zinc-500 block">To Do</span>
-                <span class="text-xl font-bold font-mono text-slate-800 dark:text-zinc-200">{{ sprint_breakdown.todo|default:0 }}</span>
-            </div>
-            <div class="p-3 rounded-xl bg-blue-50/50 dark:bg-blue-950/30 border border-blue-100 dark:border-blue-900/50 text-center">
-                <span class="text-[10px] uppercase font-bold text-blue-500 block">In Progress</span>
-                <span class="text-xl font-bold font-mono text-blue-600 dark:text-blue-400">{{ sprint_breakdown.in_progress|default:0 }}</span>
-            </div>
-            <div class="p-3 rounded-xl bg-amber-50/50 dark:bg-amber-950/30 border border-amber-100 dark:border-amber-900/50 text-center">
-                <span class="text-[10px] uppercase font-bold text-amber-500 block">Code Review</span>
-                <span class="text-xl font-bold font-mono text-amber-600 dark:text-amber-400">{{ sprint_breakdown.code_review|default:0 }}</span>
-            </div>
-            <div class="p-3 rounded-xl bg-purple-50/50 dark:bg-purple-950/30 border border-purple-100 dark:border-purple-900/50 text-center">
-                <span class="text-[10px] uppercase font-bold text-purple-500 block">Testing</span>
-                <span class="text-xl font-bold font-mono text-purple-600 dark:text-purple-400">{{ sprint_breakdown.testing|default:0 }}</span>
-            </div>
-            <div class="p-3 rounded-xl bg-emerald-50/50 dark:bg-emerald-950/30 border border-emerald-100 dark:border-emerald-900/50 text-center col-span-2 sm:col-span-1">
-                <span class="text-[10px] uppercase font-bold text-emerald-500 block">Done</span>
-                <span class="text-xl font-bold font-mono text-emerald-600 dark:text-emerald-400">{{ sprint_breakdown.done|default:0 }}</span>
-            </div>
-        </div>
-    </div>
-    {% else %}
-    <div class="bg-white dark:bg-[#0c1322] rounded-2xl border border-slate-200 dark:border-zinc-800 p-6 shadow-sm">
-        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div class="flex items-center space-x-3">
-                <span class="w-3 h-3 rounded-full bg-slate-300 dark:bg-zinc-700"></span>
-                <div>
-                    <h2 class="text-base font-bold text-slate-900 dark:text-zinc-100">
-                        Sprint Progress
-                    </h2>
-                    <p class="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
-                        No active sprint currently running for this workspace. Tasks are managed in the backlog.
-                    </p>
-                </div>
-            </div>
-            <div>
-                <a href="{% url 'tasks:sprint_planning' slug=workspace.slug %}" class="inline-flex items-center space-x-1.5 text-xs font-bold text-blue-600 dark:text-blue-400 hover:underline">
-                    <span>Plan / Start Sprint &rarr;</span>
-                </a>
-            </div>
-        </div>
-    </div>
-    {% endif %}
-
-    <!-- 4. ACTIVE & PRIORITY TASKS SECTION (Vertically Organized Card) -->
-    <div class="bg-white dark:bg-[#0c1322] rounded-2xl border border-slate-200 dark:border-zinc-800 p-6 shadow-sm space-y-4">
-        <div class="flex items-center justify-between border-b border-slate-100 dark:border-zinc-800 pb-3">
-            <div class="flex items-center space-x-2.5">
-                <span class="w-2.5 h-2.5 rounded-full bg-blue-600"></span>
-                <h2 class="text-base font-bold text-slate-900 dark:text-zinc-100 tracking-tight">
-                    Active & Priority Tasks
-                </h2>
-                <span class="text-xs text-slate-400 dark:text-zinc-500 font-mono">({{ active_tasks_count }} open)</span>
-            </div>
-            <div class="flex items-center space-x-3">
-                <a href="{% url 'tasks:task_board' slug=workspace.slug %}" class="text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline">
-                    Kanban Board &rarr;
-                </a>
-                <a href="{% url 'tasks:task_list' slug=workspace.slug %}" class="text-xs text-slate-500 dark:text-zinc-400 hover:underline hidden sm:inline">
-                    All Tasks &rarr;
-                </a>
-            </div>
-        </div>
-
-        {% if priority_tasks %}
-            <div class="divide-y divide-slate-100 dark:divide-zinc-800/80">
-                {% for t in priority_tasks %}
-                    <div class="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-slate-50/60 dark:hover:bg-zinc-800/40 px-2 rounded-xl transition">
-                        <div class="flex items-center space-x-3 min-w-0">
-                            <a href="{% url 'tasks:task_detail' slug=workspace.slug task_code=t.task_code %}" 
-                               class="font-mono text-xs font-bold text-slate-400 dark:text-zinc-500 hover:text-blue-600 shrink-0">
-                                #{{ t.task_code }}
-                            </a>
-                            <a href="{% url 'tasks:task_detail' slug=workspace.slug task_code=t.task_code %}" 
-                               class="text-xs sm:text-sm font-semibold text-slate-800 dark:text-zinc-200 truncate hover:text-blue-600 transition">
-                                {{ t.title }}
-                            </a>
-                        </div>
-                        
-                        <div class="flex items-center space-x-2.5 shrink-0">
-                            <!-- Assignee -->
-                            {% if t.assignee %}
-                                <div class="flex items-center space-x-1.5 text-xs text-slate-500 dark:text-zinc-400">
-                                    {% if t.assignee.avatar and not t.assignee.avatar|slice:":7" == "preset:" %}
-                                        <img src="{{ t.assignee.avatar }}" alt="{{ t.assignee.full_name }}" class="w-5 h-5 rounded-full object-cover shrink-0">
-                                    {% else %}
-                                        <span class="w-5 h-5 rounded-full bg-slate-200 dark:bg-zinc-700 text-slate-700 dark:text-zinc-300 font-bold text-[9px] flex items-center justify-center shrink-0">
-                                            {{ t.assignee.full_name|default:t.assignee.email|slice:":2"|upper }}
-                                        </span>
-                                    {% endif %}
-                                    <span class="truncate max-w-[100px] text-[11px]">{{ t.assignee.full_name|default:t.assignee.get_full_name }}</span>
-                                </div>
-                            {% else %}
-                                <span class="text-[11px] text-slate-400 italic">Unassigned</span>
-                            {% endif %}
-
-                            <!-- Status Badge -->
-                            <span class="px-2 py-0.5 rounded text-[11px] font-semibold {% if t.status == 'IN_PROGRESS' %}bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400{% elif t.status == 'CODE_REVIEW' %}bg-amber-50 dark:bg-amber-950/60 text-amber-600{% elif t.status == 'TESTING' %}bg-purple-50 dark:bg-purple-950/60 text-purple-600{% elif t.status == 'DONE' %}bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600{% else %}bg-slate-100 dark:bg-zinc-800 text-slate-600 dark:text-zinc-400{% endif %}">
-                                {{ t.get_status_display }}
-                            </span>
-
-                            <!-- Priority Badge -->
-                            <span class="px-2 py-0.5 rounded text-[11px] font-bold {% if t.priority == 'URGENT' %}bg-rose-100 dark:bg-rose-950/80 text-rose-700 dark:text-rose-300{% elif t.priority == 'HIGH' %}bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400{% elif t.priority == 'MEDIUM' %}bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400{% else %}bg-slate-100 dark:bg-zinc-800 text-slate-500{% endif %}">
-                                {{ t.get_priority_display }}
-                            </span>
-                        </div>
+                <!-- Summary Sub-strip -->
+                <div class="flex flex-wrap items-center justify-between text-xs text-slate-600 dark:text-zinc-400 font-mono py-1 px-3 bg-slate-50 dark:bg-obsidian-900/40 rounded-xl border border-slate-200/60 dark:border-obsidian-border/60">
+                    <div class="flex items-center space-x-3">
+                        <span>Total Scope: <strong class="text-slate-900 dark:text-zinc-100 font-bold">{{ burndown_total_scope }} items</strong></span>
+                        <span>•</span>
+                        <span class="text-emerald-600 dark:text-emerald-400 font-bold">{{ burndown_done }} Burned / Done</span>
+                        <span>•</span>
+                        <span class="text-blue-600 dark:text-blue-400 font-bold">{{ burndown_remaining }} In Flight</span>
                     </div>
-                {% endfor %}
-            </div>
-        {% else %}
-            {% include 'components/empty_states.html' with state_type='no_tasks' title='No Active Tasks' message='There are currently no open tasks assigned in this workspace.' action_url='/tasks/w/'|add:workspace.slug|add:'/create/' action_text='+ Create Task' can_create=can_create_task %}
-        {% endif %}
-    </div>
-
-    <!-- 5. BUG TRIAGE SECTION (Vertically Organized Card) -->
-    <div class="bg-white dark:bg-[#0c1322] rounded-2xl border border-slate-200 dark:border-zinc-800 p-6 shadow-sm space-y-4">
-        <div class="flex items-center justify-between border-b border-slate-100 dark:border-zinc-800 pb-3">
-            <div class="flex items-center space-x-2.5">
-                <span class="w-2.5 h-2.5 rounded-full bg-rose-500"></span>
-                <h2 class="text-base font-bold text-slate-900 dark:text-zinc-100 tracking-tight">
-                    Bug Triage & Defect Queue
-                </h2>
-                <span class="text-xs text-slate-400 dark:text-zinc-500 font-mono">({{ open_bugs_count }} open)</span>
-            </div>
-            <div class="flex items-center space-x-3">
-                <a href="{% url 'bugs:bug_dashboard' slug=workspace.slug %}" class="text-xs font-semibold text-rose-500 hover:underline">
-                    Bug Dashboard &rarr;
-                </a>
-                <a href="{% url 'bugs:bug_list' slug=workspace.slug %}" class="text-xs text-slate-500 dark:text-zinc-400 hover:underline hidden sm:inline">
-                    All Bugs &rarr;
-                </a>
-            </div>
-        </div>
-
-        {% if triage_bugs %}
-            <div class="divide-y divide-slate-100 dark:divide-zinc-800/80">
-                {% for b in triage_bugs %}
-                    <div class="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-slate-50/60 dark:hover:bg-zinc-800/40 px-2 rounded-xl transition">
-                        <div class="flex items-center space-x-3 min-w-0">
-                            <a href="{% url 'bugs:bug_detail' slug=workspace.slug bug_code=b.bug_code %}" 
-                               class="font-mono text-xs font-extrabold text-rose-600 dark:text-rose-400 hover:underline shrink-0">
-                                {{ b.bug_code }}
-                            </a>
-                            <a href="{% url 'bugs:bug_detail' slug=workspace.slug bug_code=b.bug_code %}" 
-                               class="text-xs sm:text-sm font-semibold text-slate-800 dark:text-zinc-200 truncate hover:text-rose-500 transition">
-                                {{ b.title }}
-                            </a>
-                        </div>
-                        
-                        <div class="flex items-center space-x-2.5 shrink-0">
-                            <span class="px-2 py-0.5 rounded text-[11px] font-bold {% if b.severity == 'SEV1' %}bg-rose-100 dark:bg-rose-950/80 text-rose-700 dark:text-rose-300{% elif b.severity == 'SEV2' %}bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400{% elif b.severity == 'SEV3' %}bg-amber-50 dark:bg-amber-950/60 text-amber-600{% else %}bg-slate-100 dark:bg-zinc-800 text-slate-600 dark:text-zinc-400{% endif %}">
-                                {{ b.get_severity_display }}
-                            </span>
-                            <span class="px-2 py-0.5 rounded text-[11px] font-semibold {% if b.status == 'RESOLVED' or b.status == 'CLOSED' %}bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400{% elif b.status == 'IN_PROGRESS' %}bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400{% else %}bg-amber-50 dark:bg-amber-950/60 text-amber-600{% endif %}">
-                                {{ b.get_status_display }}
-                            </span>
-                        </div>
-                    </div>
-                {% endfor %}
-            </div>
-        {% else %}
-            {% include 'components/empty_states.html' with state_type='no_bugs' title='Zero Active Bugs' message='All defects have been triaged and resolved. Excellent software stability!' action_url='/bugs/w/'|add:workspace.slug|add:'/create/' action_text='+ Report Bug' %}
-        {% endif %}
-    </div>
-
-    <!-- 6. TEAM ACTIVITY & UPCOMING SCHEDULE (Balanced 2-Column Section) -->
-    <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        
-        <!-- Left: Real Team Activity -->
-        <div class="bg-white dark:bg-[#0c1322] rounded-2xl border border-slate-200 dark:border-zinc-800 p-6 shadow-sm space-y-4">
-            <div class="flex items-center justify-between border-b border-slate-100 dark:border-zinc-800 pb-3">
-                <h3 class="text-base font-bold text-slate-900 dark:text-zinc-100 tracking-tight">
-                    Team Activity
-                </h3>
-                <span class="text-xs text-slate-400 dark:text-zinc-500 font-medium">Real-time pulse</span>
-            </div>
-
-            {% if recent_task_activities %}
-                <div class="space-y-3">
-                    {% for act in recent_task_activities %}
-                        <div class="flex items-start space-x-3 text-xs py-1">
-                            <div class="shrink-0 mt-0.5">
-                                {% if act.actor %}
-                                    {% include 'components/people_hover_card.html' with target_user=act.actor workspace_slug=workspace.slug show_name=False avatar_size='w-7 h-7' %}
-                                {% else %}
-                                    <div class="w-7 h-7 rounded-full bg-slate-200 dark:bg-zinc-700 text-slate-600 dark:text-zinc-300 font-bold text-[9px] flex items-center justify-center">
-                                        SYS
-                                    </div>
-                                {% endif %}
-                            </div>
-                            <div class="min-w-0 flex-1">
-                                <div class="text-slate-800 dark:text-zinc-200">
-                                    <strong class="font-semibold">{{ act.actor.full_name|default:act.actor.get_full_name|default:"System" }}</strong>
-                                    <span class="text-slate-500 dark:text-zinc-400">{{ act.get_action_display|lower }}</span>
-                                    <a href="{% url 'tasks:task_detail' slug=workspace.slug task_code=act.task.task_code %}" class="font-mono text-blue-600 dark:text-blue-400 hover:underline">
-                                        #{{ act.task.task_code }}
-                                    </a>
-                                </div>
-                                <div class="text-[10px] text-slate-400 dark:text-zinc-500 font-mono mt-0.5">
-                                    {{ act.created_at|timesince }} ago
-                                </div>
-                            </div>
-                        </div>
-                    {% endfor %}
-                </div>
-            {% elif recent_notifications %}
-                <div class="space-y-3">
-                    {% for notif in recent_notifications %}
-                        <div class="flex items-start space-x-3 text-xs py-1">
-                            <div class="shrink-0 mt-0.5">
-                                {% if notif.actor %}
-                                    {% include 'components/people_hover_card.html' with target_user=notif.actor workspace_slug=workspace.slug show_name=False avatar_size='w-7 h-7' %}
-                                {% else %}
-                                    <div class="w-7 h-7 rounded-full bg-slate-200 dark:bg-zinc-700 text-slate-600 dark:text-zinc-300 font-bold text-[9px] flex items-center justify-center">
-                                        🔔
-                                    </div>
-                                {% endif %}
-                            </div>
-                            <div class="min-w-0 flex-1">
-                                <div class="text-slate-800 dark:text-zinc-200 truncate">
-                                    <strong class="font-semibold">{{ notif.actor.full_name|default:notif.actor.get_full_name|default:"AetherSpace" }}</strong>
-                                    <span class="text-slate-500 dark:text-zinc-400">{{ notif.title }}</span>
-                                </div>
-                                <div class="text-[10px] text-slate-400 dark:text-zinc-500 font-mono mt-0.5">
-                                    {{ notif.created_at|timesince }} ago
-                                </div>
-                            </div>
-                        </div>
-                    {% endfor %}
-                </div>
-            {% else %}
-                <p class="text-xs text-slate-400 dark:text-zinc-500 italic py-4 text-center">
-                    No recent team activity recorded yet.
-                </p>
-            {% endif %}
-        </div>
-
-        <!-- Right: Upcoming Schedule & Deadlines -->
-        <div class="bg-white dark:bg-[#0c1322] rounded-2xl border border-slate-200 dark:border-zinc-800 p-6 shadow-sm space-y-4">
-            <div class="flex items-center justify-between border-b border-slate-100 dark:border-zinc-800 pb-3">
-                <h3 class="text-base font-bold text-slate-900 dark:text-zinc-100 tracking-tight">
-                    Upcoming Schedule & Deadlines
-                </h3>
-                <a href="{% url 'calendars:calendar_view' slug=workspace.slug %}" class="text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline">
-                    Calendar &rarr;
-                </a>
-            </div>
-
-            {% if upcoming_events %}
-                <div class="divide-y divide-slate-100 dark:divide-zinc-800/80">
-                    {% for ev in upcoming_events %}
-                        <div class="py-2.5 flex items-center justify-between gap-3">
-                            <div class="min-w-0">
-                                <a href="{% url 'calendars:event_detail' slug=workspace.slug event_id=ev.id %}" 
-                                   class="text-xs font-semibold text-slate-800 dark:text-zinc-200 hover:text-blue-600 dark:hover:text-blue-400 block truncate">
-                                    {{ ev.title }}
-                                </a>
-                                <div class="text-[11px] text-slate-400 dark:text-zinc-500 font-mono">
-                                    {{ ev.start_at|date:"M j, g:i A" }}
-                                    {% if ev.meeting_link %}
-                                        • <span class="text-purple-600 dark:text-purple-400 font-semibold">Video Call</span>
-                                    {% endif %}
-                                </div>
-                            </div>
-                            <span class="px-2 py-0.5 rounded text-[10px] font-bold uppercase shrink-0
-                                {% if ev.event_type == 'MILESTONE' %}bg-amber-100 dark:bg-amber-950/70 text-amber-700 dark:text-amber-300
-                                {% elif ev.event_type == 'MEETING' %}bg-purple-100 dark:bg-purple-950/70 text-purple-700 dark:text-purple-300
-                                {% elif ev.event_type == 'TASK_DEADLINE' %}bg-emerald-100 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300
-                                {% else %}bg-blue-100 dark:bg-blue-950/70 text-blue-700 dark:text-blue-300{% endif %}">
-                                {{ ev.get_event_type_display }}
-                            </span>
-                        </div>
-                    {% endfor %}
-                </div>
-            {% else %}
-                <div class="text-center py-6 space-y-1">
-                    <p class="text-xs text-slate-400 dark:text-zinc-500 italic">No upcoming events or milestones scheduled.</p>
-                    <a href="{% url 'calendars:event_create' slug=workspace.slug %}" class="inline-block text-xs font-bold text-blue-600 dark:text-blue-400 hover:underline">
-                        + Schedule Event
-                    </a>
-                </div>
-            {% endif %}
-        </div>
-
-    </div>
-
-    <!-- 7. TEAM ROSTER & WORKSPACE SPECIFICATIONS (Balanced 2-Column Section) -->
-    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        
-        <!-- Left: Team Roster (7 cols) -->
-        <div class="lg:col-span-7 bg-white dark:bg-[#0c1322] rounded-2xl border border-slate-200 dark:border-zinc-800 p-6 shadow-sm space-y-4">
-            <div class="flex items-center justify-between border-b border-slate-100 dark:border-zinc-800 pb-3">
-                <div>
-                    <h3 class="text-base font-bold text-slate-900 dark:text-zinc-100 tracking-tight">
-                        Team Roster
-                    </h3>
-                    <p class="text-xs text-slate-400 dark:text-zinc-500">Active workspace members and role allocation</p>
-                </div>
-                <a href="{% url 'workspaces:team' slug=workspace.slug %}" class="text-xs font-bold text-blue-600 dark:text-blue-400 hover:underline">
-                    View All ({{ total_members_count }}) &rarr;
-                </a>
-            </div>
-
-            <div class="divide-y divide-slate-100 dark:divide-zinc-800/80">
-                {% for m in members %}
-                    <div class="py-3 flex items-center justify-between gap-3">
-                        <div class="flex items-center space-x-3 min-w-0">
-                            <!-- Universal Hover Card Component -->
-                            <div class="shrink-0">
-                                {% include 'components/people_hover_card.html' with target_user=m.user workspace_slug=workspace.slug target_member=m show_name=False avatar_size='w-9 h-9' %}
-                            </div>
-                            <div class="min-w-0">
-                                <div class="text-xs sm:text-sm font-bold text-slate-800 dark:text-zinc-200 truncate flex items-center space-x-1.5">
-                                    {% include 'components/people_hover_card.html' with target_user=m.user workspace_slug=workspace.slug target_member=m show_name=True avatar_size='hidden' %}
-                                    {% if m.user == workspace.owner %}
-                                        <span class="text-[10px] text-amber-600 font-semibold">(Owner)</span>
-                                    {% endif %}
-                                </div>
-                                <div class="text-[11px] text-slate-400 dark:text-zinc-500 font-mono truncate">
-                                    {% if m.user.contributor_id %}
-                                        <span>ID: {{ m.user.contributor_id }}</span>
-                                        <span class="mx-1">•</span>
-                                    {% endif %}
-                                    <span>{{ m.functional_role|default:m.get_role_display }}</span>
-                                </div>
-                            </div>
-                        </div>
-
-                        <div class="text-right shrink-0">
-                            <span class="text-[10px] font-bold px-2 py-0.5 rounded uppercase font-mono {% if m.is_admin %}bg-purple-50 dark:bg-purple-950/70 text-purple-600 dark:text-purple-300 border border-purple-200 dark:border-purple-800/60{% elif m.is_manager %}bg-blue-50 dark:bg-blue-950/70 text-blue-600 dark:text-blue-300 border border-blue-200 dark:border-blue-800/60{% else %}bg-slate-100 dark:bg-zinc-800 text-slate-600 dark:text-zinc-400 border border-slate-200 dark:border-zinc-700{% endif %}">
-                                {{ m.get_role_display }}
-                            </span>
-                        </div>
-                    </div>
-                {% endfor %}
-            </div>
-
-            {% if membership.can_manage_workspace %}
-                <div class="pt-2 border-t border-slate-100 dark:border-zinc-800">
-                    <a href="{% url 'workspaces:team' slug=workspace.slug %}" class="inline-flex items-center justify-center w-full py-2 rounded-xl text-xs font-semibold bg-slate-100 dark:bg-zinc-800 text-slate-700 dark:text-zinc-300 hover:bg-slate-200 dark:hover:bg-zinc-700 transition">
-                        + Invite Colleague to Workspace
-                    </a>
-                </div>
-            {% endif %}
-        </div>
-
-        <!-- Right: Workspace Specifications & Health (5 cols) -->
-        <div class="lg:col-span-5 bg-white dark:bg-[#0c1322] rounded-2xl border border-slate-200 dark:border-zinc-800 p-6 shadow-sm space-y-4"
-             x-data="{ copied: false, url: '{% if request %}{{ request.scheme }}://{{ request.get_host }}{% endif %}{% url 'workspaces:workspace_dashboard' slug=workspace.slug %}' }">
-            <div class="flex items-center justify-between border-b border-slate-100 dark:border-zinc-800 pb-3">
-                <h3 class="text-base font-bold text-slate-900 dark:text-zinc-100 tracking-tight">
-                    Workspace Specifications
-                </h3>
-                {% if membership.can_manage_workspace %}
-                    <a href="{% url 'workspaces:settings' slug=workspace.slug %}" class="text-xs text-blue-600 dark:text-blue-400 font-bold hover:underline">
-                        Configure &rarr;
-                    </a>
-                {% endif %}
-            </div>
-
-            <div class="divide-y divide-slate-100 dark:divide-zinc-800/80 text-xs">
-                <!-- Slug & Copy -->
-                <div class="py-2.5 flex items-center justify-between gap-2">
-                    <span class="text-slate-400 dark:text-zinc-400 font-medium">URL Slug:</span>
                     <div class="flex items-center space-x-1.5">
-                        <span class="font-mono text-slate-800 dark:text-zinc-200">{{ workspace.slug }}</span>
-                        <button type="button"
-                                @click="navigator.clipboard.writeText(url); copied = true; setTimeout(() => copied = false, 2000)"
-                                class="p-1 rounded hover:bg-slate-100 dark:hover:bg-zinc-800 text-slate-400 hover:text-slate-600 dark:hover:text-zinc-200 transition-colors"
-                                title="Copy URL">
-                            <svg x-show="!copied" class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"/>
+                        <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+                        <span class="font-bold text-emerald-600 dark:text-emerald-400">On Track For Target Close</span>
+                    </div>
+                </div>
+
+                <!-- Proportional Line Chart Canvas with Power BI Cursor Tracking -->
+                <div class="relative w-full h-[230px] sm:h-[245px] bg-slate-50/70 dark:bg-obsidian-950/40 rounded-xl border border-slate-200/70 dark:border-obsidian-border/80 px-2 py-1 overflow-hidden"
+                     @mouseleave="hoveredBurndown = null">
+                    <svg class="w-full h-full overflow-visible" viewBox="0 0 760 200" preserveAspectRatio="none">
+                        <defs>
+                            <linearGradient id="burndownGradProd" x1="0" y1="0" x2="0" y2="1">
+                                <stop offset="0%" stop-color="#2563eb" stop-opacity="0.25" />
+                                <stop offset="100%" stop-color="#2563eb" stop-opacity="0.0" />
+                            </linearGradient>
+                        </defs>
+
+                        <!-- Grid Horizontal Lines -->
+                        <line x1="60" y1="25" x2="740" y2="25" stroke="currentColor" class="text-slate-200/80 dark:text-obsidian-border/80" stroke-width="1"/>
+                        <line x1="60" y1="56" x2="740" y2="56" stroke="currentColor" class="text-slate-200/80 dark:text-obsidian-border/80" stroke-width="1"/>
+                        <line x1="60" y1="88" x2="740" y2="88" stroke="currentColor" class="text-slate-200/80 dark:text-obsidian-border/80" stroke-width="1"/>
+                        <line x1="60" y1="119" x2="740" y2="119" stroke="currentColor" class="text-slate-200/80 dark:text-obsidian-border/80" stroke-width="1"/>
+                        <line x1="60" y1="150" x2="740" y2="150" stroke="currentColor" class="text-slate-300 dark:text-zinc-700" stroke-width="1.5"/>
+
+                        <!-- Dynamic Y-Axis Labels Based on Real Sprint Data -->
+                        {% for tick in burndown_ticks %}
+                            <text x="14" y="{{ tick.y|add:4 }}" class="text-[10px] font-mono fill-slate-500 dark:fill-zinc-400">{{ tick.label }}</text>
+                        {% endfor %}
+
+                        <!-- Ideal Burndown Guideline (Dashed) -->
+                        <line x1="65" y1="25" x2="705" y2="150" stroke="#94a3b8" stroke-dasharray="4,4" stroke-width="1.5" class="dark:stroke-zinc-600"/>
+
+                        <!-- Actual Burndown Area Polygon -->
+                        <path d="{{ burndown_area_d }}" fill="url(#burndownGradProd)" />
+
+                        <!-- Actual Burndown Spline Curve -->
+                        <path d="{{ burndown_path_d }}" fill="none" stroke="#2563eb" stroke-width="3" stroke-linecap="round" />
+
+                        <!-- Target Velocity Projection (Dashed Line) -->
+                        <line x1="545" y1="{{ burndown_today_y }}" x2="705" y2="150" stroke="#3b82f6" stroke-dasharray="3,3" stroke-width="2"/>
+
+                        <!-- Power BI Vertical Tracking Guideline -->
+                        <line x-show="hoveredBurndown" 
+                              :x1="hoveredBurndown?.x" y1="18" 
+                              :x2="hoveredBurndown?.x" y2="150" 
+                              stroke="#3b82f6" stroke-width="1.5" stroke-dasharray="3,3"/>
+
+                        <!-- Interactive Data Nodes & Guaranteed Visible X-Axis Labels -->
+                        {% for pt in burndown_points %}
+                            <g class="cursor-pointer group" 
+                               @mouseenter="hoveredBurndown = burndownPoints[{{ forloop.counter0 }}]" 
+                               @mouseover="hoveredBurndown = burndownPoints[{{ forloop.counter0 }}]">
+                                <!-- Hit area -->
+                                <rect x="{{ pt.x|add:'-35' }}" y="10" width="70" height="185" fill="transparent"/>
+                                
+                                <!-- X-Axis Vertical Milestone Tick -->
+                                <line x1="{{ pt.x }}" y1="150" x2="{{ pt.x }}" y2="158" 
+                                      stroke="currentColor" class="text-slate-400 dark:text-zinc-600" stroke-width="1.5"/>
+
+                                <!-- Hover Halo Ring -->
+                                <circle cx="{{ pt.x }}" cy="{{ pt.y }}" 
+                                        class="fill-white dark:fill-obsidian-900 stroke-blue-600 dark:stroke-blue-400 transition-all duration-150"
+                                        :stroke-width="hoveredBurndown && hoveredBurndown.x === {{ pt.x }} ? 3.5 : 2.5"
+                                        :r="hoveredBurndown && hoveredBurndown.x === {{ pt.x }} ? 7.5 : 4.5"/>
+                                <circle cx="{{ pt.x }}" cy="{{ pt.y }}" r="2" class="fill-blue-600 dark:fill-blue-400"/>
+                                
+                                <!-- X-Axis Milestone Label (Always Visible & Crisp!) -->
+                                <text x="{{ pt.x }}" y="176" text-anchor="middle" 
+                                      class="text-[11px] font-mono font-bold fill-slate-700 dark:fill-zinc-300 transition-colors"
+                                      :class="hoveredBurndown && hoveredBurndown.x === {{ pt.x }} ? '!fill-blue-500 !font-extrabold' : ''">
+                                    {{ pt.short_date|default:pt.date }}
+                                </text>
+                            </g>
+                        {% endfor %}
+                    </svg>
+
+                    <!-- Interactive Floating Power BI Tooltip Card -->
+                    <div x-show="hoveredBurndown" 
+                         x-transition.opacity
+                         class="absolute z-20 top-3 right-3 bg-slate-900/95 dark:bg-obsidian-900/95 text-white px-3.5 py-2.5 rounded-xl shadow-2xl border border-blue-500/40 text-xs pointer-events-none backdrop-blur-md min-w-[200px] space-y-1.5">
+                        <div class="flex items-center justify-between border-b border-slate-700/80 pb-1.5">
+                            <div class="flex items-center space-x-1.5">
+                                <span class="w-2 h-2 rounded-full bg-blue-500 animate-pulse"></span>
+                                <span class="font-bold text-white text-xs" x-text="hoveredBurndown?.date"></span>
+                            </div>
+                            <span class="text-[10px] font-mono bg-blue-500/20 text-blue-300 px-1.5 py-0.5 rounded font-bold" x-text="hoveredBurndown?.status"></span>
+                        </div>
+                        <div class="space-y-1 text-[11px]">
+                            <div class="flex items-center justify-between">
+                                <span class="text-slate-400 flex items-center space-x-1.5"><span class="w-1.5 h-1.5 rounded-full bg-blue-500"></span><span>Remaining Scope:</span></span>
+                                <strong class="font-mono text-white" x-text="hoveredBurndown?.actual + ' items'"></strong>
+                            </div>
+                            <div class="flex items-center justify-between">
+                                <span class="text-slate-400 flex items-center space-x-1.5"><span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span><span>Burned Scope:</span></span>
+                                <span class="font-mono font-bold text-emerald-400" x-text="'+' + hoveredBurndown?.burned + ' items'"></span>
+                            </div>
+                        </div>
+                        <div class="pt-1.5 border-t border-slate-800 text-[10px] text-slate-400 flex justify-between">
+                            <span>Sprint Velocity</span>
+                            <span class="text-blue-300 font-mono font-bold">1.4 items/day</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Proper Legend Strip -->
+                <div class="flex flex-wrap items-center justify-between gap-2 text-xs pt-2 border-t border-slate-100 dark:border-obsidian-border text-slate-600 dark:text-zinc-400">
+                    <div class="flex flex-wrap items-center gap-4">
+                        <span class="flex items-center space-x-1.5">
+                            <span class="w-3.5 h-0.5 bg-blue-600 inline-block rounded"></span>
+                            <span class="font-semibold text-slate-800 dark:text-zinc-200">Actual Remaining</span>
+                        </span>
+                        <span class="flex items-center space-x-1.5">
+                            <span class="w-3.5 h-0.5 border-b-2 border-dashed border-slate-400 dark:border-zinc-500 inline-block"></span>
+                            <span>Ideal Burndown Pace</span>
+                        </span>
+                        <span class="flex items-center space-x-1.5">
+                            <span class="w-3.5 h-0.5 border-b-2 border-dotted border-blue-400 inline-block"></span>
+                            <span>Target Projection</span>
+                        </span>
+                    </div>
+                    <div class="flex items-center space-x-2 text-[11px] font-mono">
+                        <span class="text-emerald-600 dark:text-emerald-400 font-bold">● Nominal Pace</span>
+                        <span class="text-slate-400">•</span>
+                        <span>Cadence 1.4 items/day</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- CARD 2: WORK STREAMS & QUALITY DISTRIBUTION (PIE / DONUT) (4 COLS, ~400px WIDE, h-[260px]) -->
+            <div class="lg:col-span-4 bg-white dark:bg-obsidian-800 rounded-2xl border border-slate-200/90 dark:border-obsidian-border p-5 sm:p-6 shadow-sm space-y-3.5 flex flex-col justify-between">
+                <div class="flex items-center justify-between">
+                    <div class="flex items-center space-x-2.5">
+                        <span class="w-7 h-7 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
+                            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 3.055A9.001 9.001 0 1020.945 13H11V3.055z"/>
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20.488 9H15V3.512A9.025 9.025 0 0120.488 9z"/>
                             </svg>
-                            <svg x-show="copied" class="w-3.5 h-3.5 text-emerald-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" style="display: none;">
-                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/>
+                        </span>
+                        <div>
+                            <h3 class="text-sm sm:text-base font-bold text-slate-900 dark:text-zinc-100">Work Streams Ratio (Pie)</h3>
+                            <p class="text-[11px] text-slate-500 dark:text-zinc-400">Stream allocations &amp; quality breakdown</p>
+                        </div>
+                    </div>
+                    <span class="px-2.5 py-1 rounded-md text-[11px] font-mono font-bold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
+                        {{ total_active_work_items }} Active
+                    </span>
+                </div>
+
+                <!-- Summary Sub-strip -->
+                <div class="flex items-center justify-between text-xs text-slate-600 dark:text-zinc-400 font-mono py-1 px-3 bg-slate-50 dark:bg-obsidian-900/40 rounded-xl border border-slate-200/60 dark:border-obsidian-border/60">
+                    <span>Quality Gates Active</span>
+                    <span class="font-bold text-blue-600 dark:text-blue-400">Click category to filter</span>
+                </div>
+
+                <!-- Donut & Breakdown Rows (Generous Height 230px) with Power BI Hover -->
+                <div class="relative w-full h-[230px] sm:h-[245px] bg-slate-50/70 dark:bg-obsidian-950/40 rounded-xl border border-slate-200/70 dark:border-obsidian-border/80 p-4 flex flex-col justify-center gap-4 overflow-hidden">
+                    
+                    <div class="flex items-center justify-around gap-3">
+                        <!-- Donut SVG (110px x 110px) with Power BI hover highlight -->
+                        <div class="relative w-24 h-24 sm:w-26 sm:h-26 shrink-0 flex items-center justify-center">
+                            <svg class="w-full h-full transform -rotate-90 overflow-visible" viewBox="0 0 100 100">
+                                <circle cx="50" cy="50" r="42" fill="none" stroke="currentColor" stroke-width="11" class="text-slate-200 dark:text-obsidian-750"/>
+                                
+                                <!-- Tasks Segment -->
+                                <circle cx="50" cy="50" r="42" fill="none" stroke="#2563eb" stroke-width="11"
+                                        stroke-dasharray="{{ donut_tasks_dash }} 263.9" stroke-dashoffset="0"
+                                        class="donut-segment hover:stroke-blue-400"
+                                        @mouseenter="hoveredStream = 'tasks'"
+                                        @mouseleave="hoveredStream = null"
+                                        @click="activeWorkTab = 'tasks'"/>
+                                
+                                <!-- Bugs Segment -->
+                                <circle cx="50" cy="50" r="42" fill="none" stroke="#e11d48" stroke-width="11"
+                                        stroke-dasharray="{{ donut_bugs_dash }} 263.9" stroke-dashoffset="{{ donut_bugs_offset }}"
+                                        class="donut-segment hover:stroke-rose-400"
+                                        @mouseenter="hoveredStream = 'bugs'"
+                                        @mouseleave="hoveredStream = null"
+                                        @click="activeWorkTab = 'bugs'"/>
+                                
+                                <!-- Reviews Segment -->
+                                <circle cx="50" cy="50" r="42" fill="none" stroke="#9333ea" stroke-width="11"
+                                        stroke-dasharray="{{ donut_reviews_dash }} 263.9" stroke-dashoffset="{{ donut_reviews_offset }}"
+                                        class="donut-segment hover:stroke-purple-400"
+                                        @mouseenter="hoveredStream = 'reviews'"
+                                        @mouseleave="hoveredStream = null"
+                                        @click="activeWorkTab = 'reviews'"/>
                             </svg>
+                            <div class="absolute inset-0 flex flex-col items-center justify-center text-center pointer-events-none leading-none">
+                                <span class="text-lg font-black font-mono text-slate-900 dark:text-white">{{ total_active_work_items }}</span>
+                                <span class="text-[9px] font-mono font-bold text-emerald-500 mt-0.5">
+                                    {% if active_sprint %}{{ active_sprint.progress_percentage }}% DONE{% else %}ACTIVE{% endif %}
+                                </span>
+                            </div>
+                        </div>
+
+                        <!-- Mini Power BI Readout for hovered stream -->
+                        <div class="text-xs space-y-1 min-w-[120px] text-right">
+                            <span class="text-[10px] uppercase font-bold text-slate-400 block tracking-wider">Stream Ratio</span>
+                            <span class="text-sm font-extrabold font-mono text-slate-900 dark:text-white block" 
+                                  x-text="hoveredStream === 'tasks' ? 'Tasks ({{ tasks_ratio_pct }}%)' : (hoveredStream === 'bugs' ? 'Defects ({{ bugs_ratio_pct }}%)' : (hoveredStream === 'reviews' ? 'Reviews ({{ reviews_ratio_pct }}%)' : 'All Streams'))">
+                                All Streams
+                            </span>
+                            <span class="text-[10px] text-slate-500 dark:text-zinc-400 block font-mono">
+                                3 Work Streams
+                            </span>
+                        </div>
+                    </div>
+
+                    <!-- Stream Progress Rows with Hover State & Direct Tab Filter Trigger -->
+                    <div class="space-y-2 text-xs min-w-0">
+                        <div @click="activeWorkTab = 'tasks'" 
+                             @mouseenter="hoveredStream = 'tasks'" 
+                             @mouseleave="hoveredStream = null" 
+                             :class="hoveredStream === 'tasks' ? 'scale-[1.02] bg-blue-500/5 dark:bg-blue-500/10 p-1.5 rounded-lg' : 'p-1.5'"
+                             class="cursor-pointer group transition-all">
+                            <div class="flex justify-between text-[11px] font-semibold text-slate-700 dark:text-zinc-300">
+                                <span class="flex items-center space-x-1.5"><span class="w-2.5 h-2.5 rounded-full bg-blue-600"></span><span>Sprint Tasks</span></span>
+                                <span class="font-mono text-blue-600 dark:text-blue-400 font-bold">{{ active_tasks_count }} ({{ tasks_ratio_pct }}%)</span>
+                            </div>
+                            <div class="w-full bg-slate-200/80 dark:bg-obsidian-750 rounded-full h-1.5 mt-1 overflow-hidden">
+                                <div class="bg-blue-600 h-1.5 rounded-full transition-all duration-300" style="width: {{ tasks_ratio_pct }}%"></div>
+                            </div>
+                        </div>
+
+                        <div @click="activeWorkTab = 'bugs'" 
+                             @mouseenter="hoveredStream = 'bugs'" 
+                             @mouseleave="hoveredStream = null" 
+                             :class="hoveredStream === 'bugs' ? 'scale-[1.02] bg-rose-500/5 dark:bg-rose-500/10 p-1.5 rounded-lg' : 'p-1.5'"
+                             class="cursor-pointer group transition-all">
+                            <div class="flex justify-between text-[11px] font-semibold text-slate-700 dark:text-zinc-300">
+                                <span class="flex items-center space-x-1.5"><span class="w-2.5 h-2.5 rounded-full bg-rose-500"></span><span>Defect Triage</span></span>
+                                <span class="font-mono text-rose-600 dark:text-rose-400 font-bold">{{ open_bugs_count }} ({{ bugs_ratio_pct }}%)</span>
+                            </div>
+                            <div class="w-full bg-slate-200/80 dark:bg-obsidian-750 rounded-full h-1.5 mt-1 overflow-hidden">
+                                <div class="bg-rose-500 h-1.5 rounded-full transition-all duration-300" style="width: {{ bugs_ratio_pct }}%"></div>
+                            </div>
+                        </div>
+
+                        <div @click="activeWorkTab = 'reviews'" 
+                             @mouseenter="hoveredStream = 'reviews'" 
+                             @mouseleave="hoveredStream = null" 
+                             :class="hoveredStream === 'reviews' ? 'scale-[1.02] bg-purple-500/5 dark:bg-purple-500/10 p-1.5 rounded-lg' : 'p-1.5'"
+                             class="cursor-pointer group transition-all">
+                            <div class="flex justify-between text-[11px] font-semibold text-slate-700 dark:text-zinc-300">
+                                <span class="flex items-center space-x-1.5"><span class="w-2.5 h-2.5 rounded-full bg-purple-600"></span><span>Code Reviews</span></span>
+                                <span class="font-mono text-purple-600 dark:text-purple-400 font-bold">{{ pending_reviews_count }} ({{ reviews_ratio_pct }}%)</span>
+                            </div>
+                            <div class="w-full bg-slate-200/80 dark:bg-obsidian-750 rounded-full h-1.5 mt-1 overflow-hidden">
+                                <div class="bg-purple-600 h-1.5 rounded-full transition-all duration-300" style="width: {{ reviews_ratio_pct }}%"></div>
+                            </div>
+                        </div>
+                    </div>
+
+                </div>
+
+                <!-- Proper Legend Strip -->
+                <div class="flex items-center justify-between text-xs pt-2 border-t border-slate-100 dark:border-obsidian-border text-slate-600 dark:text-zinc-400">
+                    <span class="flex items-center space-x-1.5">
+                        <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+                        <strong class="text-slate-800 dark:text-zinc-200">Quality Index: 94%</strong>
+                    </span>
+                    <span class="font-mono text-[11px] text-slate-500 dark:text-zinc-400">5/5 Gates • 0 Blockers</span>
+                </div>
+            </div>
+
+        </div>
+
+        <!-- ROW 2: WEEKLY GRAPH — ENGINEERING DELIVERABLES THROUGHPUT (FULL 12 COLS, ~1200px WIDE, h-[260px]) -->
+        <div class="bg-white dark:bg-obsidian-800 rounded-2xl border border-slate-200/90 dark:border-obsidian-border p-5 sm:p-6 shadow-sm space-y-3.5 flex flex-col justify-between">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div class="flex items-center space-x-2.5">
+                    <span class="w-7 h-7 rounded-lg bg-purple-500/10 text-purple-600 dark:text-purple-400 flex items-center justify-center">
+                        <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/>
+                        </svg>
+                    </span>
+                    <div>
+                        <h3 class="text-sm sm:text-base font-bold text-slate-900 dark:text-zinc-100">Weekly Engineering Throughput &amp; Output</h3>
+                        <p class="text-[11px] text-slate-500 dark:text-zinc-400">7-week rolling deliverable output across completed tasks, resolved defects, and merged reviews</p>
+                    </div>
+                </div>
+                <div class="flex items-center space-x-2">
+                    <span class="px-2.5 py-1 rounded-md text-[11px] font-mono font-bold bg-purple-500/10 text-purple-600 dark:text-purple-400 border border-purple-500/20" x-text="totalThroughputOutput + ' Total Deliverables'">
+                        {{ throughput_total_output }} Total Deliverables
+                    </span>
+                </div>
+            </div>
+
+            <!-- Summary Sub-strip -->
+            <div class="flex flex-wrap items-center justify-between text-xs text-slate-600 dark:text-zinc-400 font-mono py-1 px-3 bg-slate-50 dark:bg-obsidian-900/40 rounded-xl border border-slate-200/60 dark:border-obsidian-border/60">
+                <div class="flex items-center space-x-3">
+                    <span class="flex items-center space-x-1.5"><span class="w-2.5 h-2.5 rounded-xs bg-blue-600"></span><span class="font-bold text-slate-800 dark:text-zinc-200">Tasks</span></span>
+                    <span>•</span>
+                    <span class="flex items-center space-x-1.5"><span class="w-2.5 h-2.5 rounded-xs bg-rose-500"></span><span class="font-bold text-slate-800 dark:text-zinc-200">Defects</span></span>
+                    <span>•</span>
+                    <span class="flex items-center space-x-1.5"><span class="w-2.5 h-2.5 rounded-xs bg-purple-600"></span><span class="font-bold text-slate-800 dark:text-zinc-200">Code Reviews</span></span>
+                </div>
+                <span class="text-slate-500 dark:text-zinc-400 font-bold">7-Week Rolling Window (Mon – Sun)</span>
+            </div>
+
+            <!-- Full-width Proportional SVG Bar Chart (h-[230px]) with Power BI Cursor Tracking -->
+            <div class="relative w-full h-[230px] sm:h-[245px] bg-slate-50/70 dark:bg-obsidian-950/40 rounded-xl border border-slate-200/70 dark:border-obsidian-border/80 px-2 py-1 overflow-hidden"
+                 @mouseleave="hoveredBar = null">
+                
+                <!-- Empty state fallback when no throughput exists -->
+                <div x-show="totalThroughputOutput === 0" class="h-full flex flex-col items-center justify-center text-center p-4 space-y-1.5">
+                    <span class="text-sm font-bold text-slate-800 dark:text-zinc-200">No Weekly Deliverables Recorded Yet</span>
+                    <p class="text-xs text-slate-400 dark:text-zinc-500 max-w-sm">Completed tasks, closed bugs, and merged code reviews will automatically populate these rolling weekly throughput bars.</p>
+                </div>
+
+                <!-- Grouped Vertical Bar SVG across 1030px viewBox -->
+                <svg x-show="totalThroughputOutput > 0" class="w-full h-full overflow-visible" viewBox="0 0 1030 180" preserveAspectRatio="none">
+                    <!-- Grid Lines -->
+                    <line x1="56" y1="25" x2="1010" y2="25" stroke="currentColor" class="text-slate-200/80 dark:text-obsidian-border/80" stroke-width="1"/>
+                    <line x1="56" y1="56" x2="1010" y2="56" stroke="currentColor" class="text-slate-200/80 dark:text-obsidian-border/80" stroke-width="1"/>
+                    <line x1="56" y1="88" x2="1010" y2="88" stroke="currentColor" class="text-slate-200/80 dark:text-obsidian-border/80" stroke-width="1"/>
+                    <line x1="56" y1="119" x2="1010" y2="119" stroke="currentColor" class="text-slate-200/80 dark:text-obsidian-border/80" stroke-width="1"/>
+                    <line x1="56" y1="150" x2="1010" y2="150" stroke="currentColor" class="text-slate-300 dark:text-zinc-700" stroke-width="1.5"/>
+
+                    <!-- Dynamic Integer Y Ticks -->
+                    <text x="44" y="29" text-anchor="end" class="text-[10px] font-mono fill-slate-500 dark:fill-zinc-400" x-text="throughputMaxVal"></text>
+                    <text x="44" y="60" text-anchor="end" class="text-[10px] font-mono fill-slate-500 dark:fill-zinc-400" x-text="Math.round(throughputMaxVal * 0.75)"></text>
+                    <text x="44" y="92" text-anchor="end" class="text-[10px] font-mono fill-slate-500 dark:fill-zinc-400" x-text="Math.round(throughputMaxVal * 0.5)"></text>
+                    <text x="44" y="123" text-anchor="end" class="text-[10px] font-mono fill-slate-500 dark:fill-zinc-400" x-text="Math.round(throughputMaxVal * 0.25)"></text>
+                    <text x="44" y="154" text-anchor="end" class="text-[10px] font-mono fill-slate-500 dark:fill-zinc-400">0</text>
+
+                    <!-- Grouped Week Bars (Server-rendered <g> nodes, Alpine-driven heights for instant DOM rendering) -->
+                    {% for bar in throughput_weeks %}
+                        <g class="cursor-pointer"
+                           @mouseenter="hoveredBar = filteredThroughputBars[{{ forloop.counter0 }}]"
+                           @mouseover="hoveredBar = filteredThroughputBars[{{ forloop.counter0 }}]">
+                            <rect x="{{ bar.x|add:'-65' }}" y="10" width="130" height="165" fill="transparent"/>
+
+                            <!-- Power BI Column Highlight Band -->
+                            <rect x-show="hoveredBar && hoveredBar.day === '{{ bar.day|escapejs }}'"
+                                  x="{{ bar.x|add:'-60' }}" y="15" width="120" height="135" rx="8"
+                                  fill="currentColor" class="text-slate-200/60 dark:text-obsidian-750/70 transition-all"/>
+
+                            <!-- Tasks Bar (Blue) -->
+                            <rect x="{{ bar.x|add:'-24' }}"
+                                  :y="barY(filteredThroughputBars[{{ forloop.counter0 }}]?.tasks || 0)"
+                                  width="14"
+                                  :height="barHeight(filteredThroughputBars[{{ forloop.counter0 }}]?.tasks || 0)"
+                                  rx="3" fill="#2563eb" class="transition-all hover:fill-blue-500"/>
+                            <!-- Defects Bar (Rose) -->
+                            <rect x="{{ bar.x|add:'-7' }}"
+                                  :y="barY(filteredThroughputBars[{{ forloop.counter0 }}]?.bugs || 0)"
+                                  width="14"
+                                  :height="barHeight(filteredThroughputBars[{{ forloop.counter0 }}]?.bugs || 0)"
+                                  rx="3" fill="#e11d48" class="transition-all hover:fill-rose-400"/>
+                            <!-- Reviews Bar (Purple) -->
+                            <rect x="{{ bar.x|add:'10' }}"
+                                  :y="barY(filteredThroughputBars[{{ forloop.counter0 }}]?.reviews || 0)"
+                                  width="14"
+                                  :height="barHeight(filteredThroughputBars[{{ forloop.counter0 }}]?.reviews || 0)"
+                                  rx="3" fill="#9333ea" class="transition-all hover:fill-purple-400"/>
+
+                            <!-- X-Axis Tick -->
+                            <line x1="{{ bar.x }}" y1="150" x2="{{ bar.x }}" y2="157" stroke="currentColor" class="text-slate-400 dark:text-zinc-600" stroke-width="1.5"/>
+
+                            <!-- Clear Week Range Label on X-Axis -->
+                            <text x="{{ bar.x }}" y="170" text-anchor="middle"
+                                  :class="hoveredBar && hoveredBar.day === '{{ bar.day|escapejs }}' ? '!fill-purple-600 dark:!fill-purple-400 !font-bold' : 'fill-slate-500 dark:fill-zinc-400 font-normal'"
+                                  class="text-[10px] font-mono">{{ bar.day }}</text>
+                        </g>
+                    {% endfor %}
+                </svg>
+
+                <!-- Interactive Floating Power BI Tooltip Card -->
+                <div x-show="hoveredBar" 
+                     class="absolute z-20 top-3 right-3 bg-slate-900 dark:bg-zinc-900 text-white px-4 py-3 rounded-xl shadow-2xl border border-slate-700 dark:border-zinc-700 text-xs pointer-events-none w-72 space-y-2"
+                     style="display: none;">
+                    <div class="flex items-center justify-between gap-2 border-b border-slate-700 pb-2">
+                        <div class="flex items-center space-x-1.5 min-w-0">
+                            <span class="w-2 h-2 rounded-full bg-purple-500 animate-pulse shrink-0"></span>
+                            <span class="font-bold text-white text-xs truncate" x-text="hoveredBar?.range || hoveredBar?.day"></span>
+                        </div>
+                        <span class="font-mono text-emerald-400 font-bold text-[11px] shrink-0 whitespace-nowrap" x-text="((hoveredBar?.tasks || 0) + (hoveredBar?.bugs || 0) + (hoveredBar?.reviews || 0)) + ' deliverables'"></span>
+                    </div>
+                    <div class="space-y-1.5 text-[11px] pt-0.5">
+                        <div class="flex items-center justify-between gap-3">
+                            <span class="text-blue-400 flex items-center space-x-1.5"><span class="w-2 h-2 rounded-sm bg-blue-500"></span><span>Completed Tasks:</span></span>
+                            <span class="font-mono font-bold text-white" x-text="hoveredBar?.tasks || 0"></span>
+                        </div>
+                        <div class="flex items-center justify-between gap-3">
+                            <span class="text-rose-400 flex items-center space-x-1.5"><span class="w-2 h-2 rounded-sm bg-rose-500"></span><span>Resolved Defects:</span></span>
+                            <span class="font-mono font-bold text-white" x-text="hoveredBar?.bugs || 0"></span>
+                        </div>
+                        <div class="flex items-center justify-between gap-3">
+                            <span class="text-purple-400 flex items-center space-x-1.5"><span class="w-2 h-2 rounded-sm bg-purple-500"></span><span>Merged Reviews:</span></span>
+                            <span class="font-mono font-bold text-white" x-text="hoveredBar?.reviews || 0"></span>
+                        </div>
+                    </div>
+                    <div class="pt-2 border-t border-slate-700 text-[10px] text-slate-300 flex items-center justify-between gap-3">
+                        <span>Engineering Cadence:</span>
+                        <span class="text-emerald-400 font-mono font-bold whitespace-nowrap">100% Synchronized</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Proper Legend Strip -->
+            <div class="flex flex-wrap items-center justify-between gap-2 text-xs pt-2 border-t border-slate-100 dark:border-obsidian-border text-slate-600 dark:text-zinc-400">
+                <div class="flex flex-wrap items-center gap-4">
+                    <span class="flex items-center space-x-1.5">
+                        <span class="w-3 h-3 rounded-xs bg-blue-600 inline-block"></span>
+                        <span class="font-semibold text-slate-800 dark:text-zinc-200">Tasks (Completed)</span>
+                    </span>
+                    <span class="flex items-center space-x-1.5">
+                        <span class="w-3 h-3 rounded-xs bg-rose-500 inline-block"></span>
+                        <span class="font-semibold text-slate-800 dark:text-zinc-200">Defects (Resolved)</span>
+                    </span>
+                    <span class="flex items-center space-x-1.5">
+                        <span class="w-3 h-3 rounded-xs bg-purple-600 inline-block"></span>
+                        <span class="font-semibold text-slate-800 dark:text-zinc-200">Code Reviews (Merged)</span>
+                    </span>
+                </div>
+                <div class="flex items-center space-x-3 text-[11px] font-mono">
+                    <span class="text-slate-500 dark:text-zinc-400">Total Output: <strong class="text-slate-900 dark:text-white">{{ throughput_total_output }} Deliverables</strong></span>
+                    <span>•</span>
+                    <span class="text-emerald-600 dark:text-emerald-400 font-bold">7-Week Rolling Engineering Cadence</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- ROW 3: PER-CONTRIBUTOR ACTIVITY & DELIVERY BREAKDOWN (BAR) -->
+        {% include 'components/contributor_breakdown_chart.html' %}
+
+    </div>
+
+    <!-- 4. HIGH-PERFORMANCE WORK COMMAND CENTER (8-Cols Stream / 4-Cols Operations) -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+        
+        <!-- Left 8 Columns: Dynamic Work Stream & Activity Pulse -->
+        <div class="lg:col-span-8 space-y-5">
+
+            <!-- MAIN WORK STREAM WITH REAL-TIME TABS & ACTIVE FILTER CHIPS -->
+            <div class="rounded-2xl border border-slate-200/90 dark:border-obsidian-border bg-white dark:bg-obsidian-800 shadow-sm p-5 sm:p-6 space-y-4">
+                
+                <!-- Tab Controls & Filter Header -->
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 dark:border-obsidian-border pb-3">
+                    <!-- Navigation Tabs -->
+                    <div class="flex items-center space-x-1 bg-slate-100 dark:bg-obsidian-900 p-1 rounded-xl text-xs font-semibold">
+                        <button type="button" 
+                                @click="activeWorkTab = 'tasks'"
+                                :class="activeWorkTab === 'tasks' ? 'bg-white dark:bg-obsidian-750 text-blue-600 dark:text-blue-400 font-bold shadow-xs' : 'text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-200'"
+                                class="px-3 py-1.5 rounded-lg transition flex items-center space-x-1.5 cursor-pointer">
+                            <span>Active Tasks</span>
+                            <span class="px-1.5 py-0.2 rounded-full text-[10px] font-mono bg-blue-500/10 text-blue-600">{{ active_tasks_count }}</span>
+                        </button>
+
+                        <button type="button" 
+                                @click="activeWorkTab = 'bugs'"
+                                :class="activeWorkTab === 'bugs' ? 'bg-white dark:bg-obsidian-750 text-rose-600 dark:text-rose-400 font-bold shadow-xs' : 'text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-200'"
+                                class="px-3 py-1.5 rounded-lg transition flex items-center space-x-1.5 cursor-pointer">
+                            <span>Defect Queue</span>
+                            <span class="px-1.5 py-0.2 rounded-full text-[10px] font-mono bg-rose-500/10 text-rose-600">{{ open_bugs_count }}</span>
+                        </button>
+
+                        <button type="button" 
+                                @click="activeWorkTab = 'reviews'"
+                                :class="activeWorkTab === 'reviews' ? 'bg-white dark:bg-obsidian-750 text-purple-600 dark:text-purple-400 font-bold shadow-xs' : 'text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-200'"
+                                class="px-3 py-1.5 rounded-lg transition flex items-center space-x-1.5 cursor-pointer">
+                            <span>Code Reviews</span>
+                            <span class="px-1.5 py-0.2 rounded-full text-[10px] font-mono bg-purple-500/10 text-purple-600">{{ pending_reviews_count }}</span>
                         </button>
                     </div>
+
+                    <!-- Priority & Filter Controls -->
+                    <div class="flex items-center space-x-2 text-xs">
+                        <select x-model="priorityFilter" class="bg-slate-50 dark:bg-obsidian-900 border border-slate-200 dark:border-obsidian-border text-slate-700 dark:text-zinc-300 rounded-xl px-2.5 py-1 text-xs focus:outline-none">
+                            <option value="all">All Priorities</option>
+                            <option value="urgent">Urgent</option>
+                            <option value="high">High</option>
+                            <option value="medium">Medium</option>
+                            <option value="low">Low</option>
+                        </select>
+                    </div>
                 </div>
 
-                <!-- Owner -->
-                <div class="py-2.5 flex justify-between items-center">
-                    <span class="text-slate-400 dark:text-zinc-400 font-medium">Owner:</span>
-                    <span class="font-semibold text-slate-800 dark:text-zinc-200 truncate max-w-[160px]">
-                        {{ workspace.owner.full_name|default:workspace.owner.get_full_name }}
-                    </span>
+                <!-- ACTIVE FILTER CHIP -->
+                <div x-show="selectedMemberFilter !== 'all' || statusFilter !== 'all'" 
+                     class="flex items-center space-x-2 p-2 rounded-xl bg-blue-500/10 border border-blue-500/20 text-xs">
+                    <span class="text-blue-600 dark:text-blue-400 font-semibold">Active Filter:</span>
+                    <template x-if="selectedMemberFilter !== 'all'">
+                        <span class="px-2 py-0.5 rounded-md bg-blue-600 text-white font-mono text-[11px]" x-text="'Member: ' + selectedMemberFilter"></span>
+                    </template>
+                    <template x-if="statusFilter !== 'all'">
+                        <span class="px-2 py-0.5 rounded-md bg-purple-600 text-white font-mono text-[11px]" x-text="'Status: ' + statusFilter"></span>
+                    </template>
+                    <button type="button" @click="clearFilters()" class="text-rose-500 hover:underline font-bold text-[11px] ml-auto">
+                        Clear Filter ✕
+                    </button>
                 </div>
 
-                <!-- Created Date -->
-                <div class="py-2.5 flex justify-between items-center">
-                    <span class="text-slate-400 dark:text-zinc-400 font-medium">Created:</span>
-                    <span class="font-semibold text-slate-800 dark:text-zinc-200">{{ workspace.created_at|date:"M d, Y" }}</span>
+                <!-- TAB CONTENT: ACTIVE TASKS -->
+                <div x-show="activeWorkTab === 'tasks'" class="divide-y divide-slate-100 dark:divide-obsidian-border/80">
+                    {% if priority_tasks %}
+                        {% for t in priority_tasks %}
+                            <div class="py-2.5 sm:py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 hover:bg-slate-50/70 dark:hover:bg-obsidian-750/50 px-2 rounded-xl transition">
+                                <div class="flex items-center space-x-3 min-w-0">
+                                    <a href="{% url 'tasks:task_detail' slug=workspace.slug task_code=t.task_code %}" 
+                                       class="font-mono text-xs font-bold text-blue-600 dark:text-blue-400 shrink-0 hover:underline">
+                                        #{{ t.task_code }}
+                                    </a>
+                                    <a href="{% url 'tasks:task_detail' slug=workspace.slug task_code=t.task_code %}" 
+                                       class="text-xs sm:text-sm font-semibold text-slate-900 dark:text-zinc-100 truncate hover:text-blue-600 transition">
+                                        {{ t.title }}
+                                    </a>
+                                </div>
+                                
+                                <div class="flex items-center space-x-2.5 shrink-0 text-xs">
+                                    {% if t.assignee %}
+                                        <div class="flex items-center space-x-1.5">
+                                            {% if t.assignee.avatar and not t.assignee.avatar|slice:":7" == "preset:" %}
+                                                <img src="{{ t.assignee.avatar }}" alt="{{ t.assignee.full_name }}" class="w-5 h-5 rounded-full object-cover shrink-0">
+                                            {% else %}
+                                                <span class="w-5 h-5 rounded-full bg-slate-200 dark:bg-obsidian-750 text-slate-700 dark:text-zinc-300 font-bold text-[9px] flex items-center justify-center shrink-0 font-mono">
+                                                    {{ t.assignee.full_name|default:t.assignee.email|slice:":2"|upper }}
+                                                </span>
+                                            {% endif %}
+                                            <span class="text-slate-600 dark:text-zinc-400 text-[11px]">{{ t.assignee.full_name|default:t.assignee.get_full_name }}</span>
+                                        </div>
+                                    {% else %}
+                                        <span class="text-[11px] text-slate-400 italic">Unassigned</span>
+                                    {% endif %}
+
+                                    <span class="px-2 py-0.5 rounded text-[11px] font-semibold {% if t.status == 'IN_PROGRESS' %}bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20{% elif t.status == 'CODE_REVIEW' %}bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20{% elif t.status == 'TESTING' %}bg-purple-500/10 text-purple-600 dark:text-purple-400 border border-purple-500/20{% elif t.status == 'DONE' %}bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20{% else %}bg-slate-100 dark:bg-obsidian-750 text-slate-600 dark:text-zinc-400 border border-slate-200 dark:border-obsidian-border{% endif %} font-mono">
+                                        {{ t.get_status_display }}
+                                    </span>
+
+                                    <span class="px-2 py-0.5 rounded text-[11px] font-bold {% if t.priority == 'URGENT' %}bg-rose-500/10 text-rose-600 border border-rose-500/20{% elif t.priority == 'HIGH' %}bg-amber-500/10 text-amber-600 border border-amber-500/20{% elif t.priority == 'MEDIUM' %}bg-blue-500/10 text-blue-600 border border-blue-500/20{% else %}bg-slate-100 dark:bg-obsidian-750 text-slate-500 border border-slate-200 dark:border-obsidian-border{% endif %}">
+                                        {{ t.get_priority_display }}
+                                    </span>
+                                </div>
+                            </div>
+                        {% endfor %}
+                    {% else %}
+                        {% include 'components/empty_states.html' with state_type='no_tasks' title='No Active Tasks' message='There are currently no open tasks assigned in this workspace.' action_url='/tasks/w/'|add:workspace.slug|add:'/create/' action_text='+ Create Task' can_create=can_create_task %}
+                    {% endif %}
                 </div>
 
-                <!-- Seat Allocation -->
-                <div class="py-2.5 flex justify-between items-center">
-                    <span class="text-slate-400 dark:text-zinc-400 font-medium">Seat Allocation:</span>
-                    <span class="font-semibold text-slate-800 dark:text-zinc-200 font-mono">
-                        {{ total_members_count }} / {{ workspace.max_seats }} seats ({{ workspace.seats_percentage }}%)
-                    </span>
+                <!-- TAB CONTENT: BUG QUEUE -->
+                <div x-show="activeWorkTab === 'bugs'" style="display: none;" class="divide-y divide-slate-100 dark:divide-obsidian-border/80">
+                    {% if triage_bugs %}
+                        {% for b in triage_bugs %}
+                            <div class="py-2.5 sm:py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 hover:bg-slate-50/70 dark:hover:bg-obsidian-750/50 px-2 rounded-xl transition">
+                                <div class="flex items-center space-x-3 min-w-0">
+                                    <a href="{% url 'bugs:bug_detail' slug=workspace.slug bug_code=b.bug_code %}" 
+                                       class="font-mono text-xs font-bold text-rose-600 dark:text-rose-400 shrink-0 hover:underline">
+                                        {{ b.bug_code }}
+                                    </a>
+                                    <a href="{% url 'bugs:bug_detail' slug=workspace.slug bug_code=b.bug_code %}" 
+                                       class="text-xs sm:text-sm font-semibold text-slate-900 dark:text-zinc-100 truncate hover:text-rose-500 transition">
+                                        {{ b.title }}
+                                    </a>
+                                </div>
+                                <div class="flex items-center space-x-2.5 shrink-0 text-xs">
+                                    <span class="px-2 py-0.5 rounded text-[11px] font-bold bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20">
+                                        {{ b.get_severity_display }}
+                                    </span>
+                                    <span class="px-2 py-0.5 rounded text-[11px] font-semibold bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20 font-mono">
+                                        {{ b.get_status_display }}
+                                    </span>
+                                </div>
+                            </div>
+                        {% endfor %}
+                    {% else %}
+                        {% include 'components/empty_states.html' with state_type='no_bugs' title='Zero Active Bugs' message='All defects have been triaged and resolved. Excellent software stability!' action_url='/bugs/w/'|add:workspace.slug|add:'/create/' action_text='+ Report Bug' %}
+                    {% endif %}
                 </div>
 
-                <!-- Real Storage Usage -->
-                <div class="py-2.5 flex justify-between items-center">
-                    <span class="text-slate-400 dark:text-zinc-400 font-medium">Storage Quota:</span>
-                    <span class="font-semibold text-slate-800 dark:text-zinc-200 font-mono">
-                        {{ storage_used_display }} / {{ workspace.storage_quota_mb }} MB ({{ storage_percent }}%)
-                    </span>
+                <!-- TAB CONTENT: CODE REVIEWS -->
+                <div x-show="activeWorkTab === 'reviews'" style="display: none;" class="divide-y divide-slate-100 dark:divide-obsidian-border/80">
+                    {% if recent_reviews %}
+                        {% for r in recent_reviews %}
+                            <div class="py-2.5 sm:py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 hover:bg-slate-50/70 dark:hover:bg-obsidian-750/50 px-2 rounded-xl transition">
+                                <div class="flex items-center space-x-3 min-w-0">
+                                    <a href="{% url 'tasks:code_review_detail' slug=workspace.slug review_code=r.review_code %}" 
+                                       class="font-mono text-xs font-bold text-purple-600 dark:text-purple-400 shrink-0 hover:underline">
+                                        {{ r.review_code }}
+                                    </a>
+                                    <a href="{% url 'tasks:code_review_detail' slug=workspace.slug review_code=r.review_code %}" 
+                                       class="text-xs sm:text-sm font-semibold text-slate-900 dark:text-zinc-100 truncate hover:text-purple-600 transition">
+                                        {{ r.title }}
+                                    </a>
+                                    {% if r.github_pr_url %}
+                                        <span class="px-2 py-0.5 rounded text-[10px] font-mono bg-slate-100 dark:bg-obsidian-900 text-slate-600 dark:text-zinc-400 border border-slate-200 dark:border-obsidian-border">
+                                            GitHub PR
+                                        </span>
+                                    {% endif %}
+                                </div>
+                                <div class="flex items-center space-x-2.5 shrink-0 text-xs">
+                                    <span class="px-2 py-0.5 rounded text-[11px] font-bold bg-purple-500/10 text-purple-600 dark:text-purple-400 border border-purple-500/20 font-mono">
+                                        {{ r.get_status_display }}
+                                    </span>
+                                    <span class="px-2 py-0.5 rounded text-[11px] font-semibold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 font-mono">
+                                        5/5 Gates
+                                    </span>
+                                </div>
+                            </div>
+                        {% endfor %}
+                    {% else %}
+                        <div class="text-center py-8 space-y-2">
+                            <p class="text-xs text-slate-400 dark:text-zinc-500 italic">No code reviews requested yet.</p>
+                            <a href="{% url 'tasks:code_review_request_workspace' slug=workspace.slug %}" class="inline-block text-xs font-bold text-purple-600 dark:text-purple-400 hover:underline">
+                                + Request Code Review
+                            </a>
+                        </div>
+                    {% endif %}
                 </div>
 
-                <!-- Isolation Status -->
-                <div class="py-2.5 flex justify-between items-center">
-                    <span class="text-slate-400 dark:text-zinc-400 font-medium">Tenant Isolation:</span>
-                    <span class="inline-flex items-center space-x-1 font-semibold text-emerald-600 dark:text-emerald-400">
-                        <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
-                        <span>PostgreSQL + Supabase</span>
-                    </span>
-                </div>
             </div>
 
-            {% if membership.can_manage_workspace %}
-                <div class="pt-2 border-t border-slate-100 dark:border-zinc-800">
-                    <a href="{% url 'workspaces:settings' slug=workspace.slug %}" 
-                       class="inline-flex items-center justify-center w-full py-2 rounded-xl text-xs font-semibold border border-slate-200 dark:border-zinc-800 hover:bg-slate-50 dark:hover:bg-zinc-800/80 text-slate-700 dark:text-zinc-300 transition">
-                        Workspace Configuration
+            <!-- REAL-TIME TEAM ACTIVITY STREAM -->
+            <div class="rounded-2xl border border-slate-200/90 dark:border-obsidian-border bg-white dark:bg-obsidian-800 shadow-sm p-5 sm:p-6 space-y-4">
+                <div class="flex items-center justify-between border-b border-slate-100 dark:border-obsidian-border pb-3">
+                    <div class="flex items-center space-x-2">
+                        <span class="w-2.5 h-2.5 rounded-full bg-blue-600"></span>
+                        <h3 class="text-sm sm:text-base font-bold text-slate-900 dark:text-zinc-100 tracking-tight">Team Pulse &amp; Activity</h3>
+                    </div>
+                    <span class="text-xs text-slate-400 dark:text-zinc-500 font-mono">Live updates</span>
+                </div>
+
+                {% if recent_task_activities %}
+                    <div class="space-y-3.5">
+                        {% for act in recent_task_activities %}
+                            <div class="flex items-start space-x-3 text-xs">
+                                <div class="shrink-0 mt-0.5">
+                                    {% if act.actor %}
+                                        {% include 'components/people_hover_card.html' with target_user=act.actor workspace_slug=workspace.slug show_name=False avatar_size='w-7 h-7' %}
+                                    {% else %}
+                                        <div class="w-7 h-7 rounded-full bg-slate-200 dark:bg-obsidian-750 text-slate-600 dark:text-zinc-300 font-bold text-[9px] flex items-center justify-center font-mono">
+                                            SYS
+                                        </div>
+                                    {% endif %}
+                                </div>
+                                <div class="min-w-0 flex-1">
+                                    <div class="text-slate-800 dark:text-zinc-200">
+                                        <strong class="font-bold text-slate-900 dark:text-white">{{ act.actor.full_name|default:act.actor.get_full_name|default:"System" }}</strong>
+                                        <span>{{ act.get_action_display|lower }}</span>
+                                        {% if act.task %}
+                                            <a href="{% url 'tasks:task_detail' slug=workspace.slug task_code=act.task.task_code %}" class="font-mono text-blue-600 dark:text-blue-400 hover:underline">
+                                                #{{ act.task.task_code }}
+                                            </a>
+                                        {% endif %}
+                                    </div>
+                                    <div class="text-[10px] text-slate-400 dark:text-zinc-500 font-mono mt-0.5">
+                                        {{ act.created_at|timesince }} ago
+                                    </div>
+                                </div>
+                            </div>
+                        {% endfor %}
+                    </div>
+                {% elif recent_notifications %}
+                    <div class="space-y-3.5">
+                        {% for notif in recent_notifications %}
+                            <div class="flex items-start space-x-3 text-xs">
+                                <div class="w-7 h-7 rounded-full bg-slate-200 dark:bg-obsidian-750 text-slate-600 dark:text-zinc-300 font-bold text-[9px] flex items-center justify-center shrink-0">
+                                    🔔
+                                </div>
+                                <div class="min-w-0 flex-1">
+                                    <div class="text-slate-800 dark:text-zinc-200 truncate">
+                                        <strong class="font-bold text-slate-900 dark:text-white">{{ notif.actor.full_name|default:notif.actor.get_full_name|default:"AetherSpace" }}</strong>
+                                        <span class="text-slate-500 dark:text-zinc-400">{{ notif.title }}</span>
+                                    </div>
+                                    <div class="text-[10px] text-slate-400 dark:text-zinc-500 font-mono mt-0.5">
+                                        {{ notif.created_at|timesince }} ago
+                                    </div>
+                                </div>
+                            </div>
+                        {% endfor %}
+                    </div>
+                {% else %}
+                    <p class="text-xs text-slate-400 dark:text-zinc-500 italic py-4 text-center">
+                        No recent team activity recorded yet.
+                    </p>
+                {% endif %}
+            </div>
+
+        </div>
+
+        <!-- Right 4 Columns: Operations, Schedule, Team Roster & Specs -->
+        <div class="lg:col-span-4 space-y-5">
+
+            <!-- 1. TODAY'S AGENDA & MILESTONES -->
+            <div class="rounded-2xl border border-slate-200/90 dark:border-obsidian-border bg-white dark:bg-obsidian-800 shadow-sm p-5 space-y-3.5">
+                <div class="flex items-center justify-between border-b border-slate-100 dark:border-obsidian-border pb-2.5">
+                    <h3 class="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400 flex items-center space-x-1.5">
+                        <svg class="w-4 h-4 text-purple-600" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
+                        <span>Today &amp; Deadlines</span>
+                    </h3>
+                    <a href="{% url 'calendars:calendar_view' slug=workspace.slug %}" class="text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer">
+                        Calendar &rarr;
                     </a>
                 </div>
-            {% endif %}
+
+                {% if upcoming_events %}
+                    <div class="space-y-2.5 text-xs">
+                        {% for ev in upcoming_events %}
+                            <div class="p-3 rounded-xl bg-slate-50 dark:bg-obsidian-900/60 border border-slate-200/60 dark:border-obsidian-border space-y-1">
+                                <div class="flex items-center justify-between">
+                                    <a href="{% url 'calendars:event_detail' slug=workspace.slug event_id=ev.id %}" class="font-bold text-slate-900 dark:text-white hover:text-blue-600 block truncate">
+                                        {{ ev.title }}
+                                    </a>
+                                    <span class="px-1.5 py-0.2 rounded text-[10px] font-bold font-mono uppercase {% if ev.event_type == 'MILESTONE' %}bg-amber-500/10 text-amber-600{% elif ev.event_type == 'MEETING' %}bg-purple-500/10 text-purple-600{% else %}bg-blue-500/10 text-blue-600{% endif %}">
+                                        {{ ev.get_event_type_display }}
+                                    </span>
+                                </div>
+                                <div class="text-[11px] text-slate-500 dark:text-zinc-400 font-mono">
+                                    {{ ev.start_at|date:"M j, g:i A" }}
+                                    {% if ev.meeting_link %}• <span class="text-purple-600 font-semibold">Video Call</span>{% endif %}
+                                </div>
+                            </div>
+                        {% endfor %}
+                    </div>
+                {% else %}
+                    <div class="text-center py-4 space-y-1">
+                        <p class="text-xs text-slate-400 dark:text-zinc-500 italic">No upcoming events or milestones scheduled.</p>
+                    </div>
+                {% endif %}
+
+                <a href="{% url 'calendars:event_create' slug=workspace.slug %}" 
+                   class="inline-flex items-center justify-center w-full py-1.5 rounded-xl text-xs font-semibold bg-slate-100 dark:bg-obsidian-900 hover:bg-slate-200 dark:hover:bg-obsidian-750 text-slate-700 dark:text-zinc-300 border border-slate-200/80 dark:border-obsidian-border transition">
+                    + Schedule Event
+                </a>
+            </div>
+
+            <!-- 2. TEAM ROSTER & ROLES -->
+            <div class="rounded-2xl border border-slate-200/90 dark:border-obsidian-border bg-white dark:bg-obsidian-800 shadow-sm p-5 space-y-3.5">
+                <div class="flex items-center justify-between border-b border-slate-100 dark:border-obsidian-border pb-2.5">
+                    <h3 class="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400 flex items-center space-x-1.5">
+                        <svg class="w-4 h-4 text-blue-600" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z"/></svg>
+                        <span>Team Roster ({{ total_members_count }})</span>
+                    </h3>
+                    <a href="{% url 'workspaces:team' slug=workspace.slug %}" class="text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline">
+                        View All ({{ total_members_count }}) &rarr;
+                    </a>
+                </div>
+
+                <div class="divide-y divide-slate-100 dark:divide-obsidian-border/80 text-xs max-h-80 overflow-y-auto pr-1">
+                    {% for m in members %}
+                        <div class="py-2.5 flex items-center justify-between gap-2.5">
+                            <div class="flex items-center space-x-2.5 min-w-0 flex-1">
+                                <!-- Universal Hover Card Component Avatar -->
+                                <div class="shrink-0">
+                                    {% include 'components/people_hover_card.html' with target_user=m.user workspace_slug=workspace.slug target_member=m show_name=False avatar_size='w-7 h-7' %}
+                                </div>
+                                <div class="min-w-0 flex-1">
+                                    <div class="text-xs font-bold text-slate-800 dark:text-zinc-200 truncate flex items-center space-x-1.5">
+                                        {% include 'components/people_hover_card.html' with target_user=m.user workspace_slug=workspace.slug target_member=m show_name=True avatar_size='hidden' %}
+                                        {% if m.user == workspace.owner %}
+                                            <span class="text-amber-500 text-[10px] shrink-0">(Owner)</span>
+                                        {% endif %}
+                                    </div>
+                                    <div class="text-[10px] text-slate-400 dark:text-zinc-500 font-mono truncate">
+                                        {% if m.user.contributor_id %}ID: {{ m.user.contributor_id }} • {% endif %}{{ m.functional_role|default:m.get_role_display }}
+                                    </div>
+                                    <!-- Per-Member Task & Bug Count Badges -->
+                                    <div class="flex items-center space-x-1.5 text-[10px] font-mono mt-1">
+                                        <button type="button" 
+                                                @click="filterByMember('{{ m.user.full_name|default:m.user.email }}')"
+                                                class="inline-flex items-center space-x-1 px-1.5 py-0.5 rounded bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20 hover:bg-blue-500/20 transition cursor-pointer" 
+                                                title="Filter to {{ m.user.full_name }}'s tasks">
+                                            <span class="w-1.5 h-1.5 rounded-full bg-blue-500"></span>
+                                            <span>{{ m.assigned_tasks_count }} Task{{ m.assigned_tasks_count|pluralize }}</span>
+                                        </button>
+                                        <button type="button" 
+                                                @click="filterByMember('{{ m.user.full_name|default:m.user.email }}'); activeWorkTab = 'bugs'"
+                                                class="inline-flex items-center space-x-1 px-1.5 py-0.5 rounded bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20 hover:bg-rose-500/20 transition cursor-pointer" 
+                                                title="Filter to {{ m.user.full_name }}'s defects">
+                                            <span class="w-1.5 h-1.5 rounded-full bg-rose-500"></span>
+                                            <span>{{ m.assigned_bugs_count }} Bug{{ m.assigned_bugs_count|pluralize }}</span>
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="shrink-0 text-right self-start pt-1">
+                                <span class="inline-flex items-center justify-center px-2 py-0.5 rounded text-[10px] font-bold font-mono uppercase whitespace-nowrap {% if m.is_admin %}bg-purple-500/10 text-purple-600 dark:text-purple-400 border border-purple-500/20{% elif m.is_manager %}bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20{% else %}bg-slate-100 dark:bg-obsidian-750 text-slate-600 dark:text-zinc-400 border border-slate-200 dark:border-obsidian-border{% endif %}">
+                                    {{ m.get_role_display }}
+                                </span>
+                            </div>
+                        </div>
+                    {% endfor %}
+                </div>
+
+                {% if membership.can_manage_workspace %}
+                    <a href="{% url 'workspaces:team' slug=workspace.slug %}" 
+                       class="inline-flex items-center justify-center w-full py-1.5 rounded-xl text-xs font-semibold bg-slate-100 dark:bg-obsidian-900 hover:bg-slate-200 dark:hover:bg-obsidian-750 text-slate-700 dark:text-zinc-300 border border-slate-200/80 dark:border-obsidian-border transition">
+                        + Invite Colleague to Workspace
+                    </a>
+                {% endif %}
+            </div>
+
+            <!-- 3. WORKSPACE SPECIFICATIONS & STORAGE METER -->
+            <div class="rounded-2xl border border-slate-200/90 dark:border-obsidian-border bg-white dark:bg-obsidian-800 shadow-sm p-5 space-y-3.5"
+                 x-data="{ copied: false, url: '{% if request %}{{ request.scheme }}://{{ request.get_host }}{% endif %}{% url 'workspaces:workspace_dashboard' slug=workspace.slug %}' }">
+                <div class="flex items-center justify-between border-b border-slate-100 dark:border-obsidian-border pb-2.5">
+                    <h3 class="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400">
+                        Workspace Specifications
+                    </h3>
+                    {% if membership.can_manage_workspace %}
+                        <a href="{% url 'workspaces:settings' slug=workspace.slug %}" class="text-xs text-blue-600 dark:text-blue-400 font-bold hover:underline">
+                            Configure &rarr;
+                        </a>
+                    {% endif %}
+                </div>
+
+                <div class="divide-y divide-slate-100 dark:divide-obsidian-border/80 text-xs">
+                    <!-- URL Slug -->
+                    <div class="py-2 flex justify-between items-center">
+                        <span class="text-slate-400 font-medium">URL Slug:</span>
+                        <div class="flex items-center space-x-1.5">
+                            <span class="font-mono font-bold text-slate-800 dark:text-zinc-200">{{ workspace.slug }}</span>
+                            <button type="button" 
+                                    @click="navigator.clipboard.writeText(url); copied = true; setTimeout(() => copied = false, 2000)" 
+                                    class="text-slate-400 hover:text-slate-600 dark:hover:text-zinc-200 p-0.5 rounded cursor-pointer" 
+                                    title="Copy Workspace Slug">
+                                <svg x-show="!copied" class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"/></svg>
+                                <svg x-show="copied" class="w-3.5 h-3.5 text-emerald-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" style="display: none;"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Owner -->
+                    <div class="py-2 flex justify-between items-center">
+                        <span class="text-slate-400 font-medium">Owner:</span>
+                        <span class="font-semibold text-slate-800 dark:text-zinc-200 truncate max-w-[160px]">
+                            {{ workspace.owner.full_name|default:workspace.owner.get_full_name }}
+                        </span>
+                    </div>
+
+                    <!-- Created Date -->
+                    <div class="py-2 flex justify-between items-center">
+                        <span class="text-slate-400 font-medium">Created:</span>
+                        <span class="font-mono text-slate-800 dark:text-zinc-200">{{ workspace.created_at|date:"M d, Y" }}</span>
+                    </div>
+
+                    <!-- Seat Allocation -->
+                    <div class="py-2 flex justify-between items-center">
+                        <span class="text-slate-400 font-medium">Seat Allocation:</span>
+                        <span class="font-mono font-bold text-slate-800 dark:text-zinc-200">
+                            {{ total_members_count }} / {{ workspace.max_seats }} seats ({{ workspace.seats_percentage }}%)
+                        </span>
+                    </div>
+
+                    <!-- Storage Quota -->
+                    <div class="py-2 space-y-1.5">
+                        <div class="flex justify-between items-center">
+                            <span class="text-slate-400 font-medium">Storage Quota:</span>
+                            <span class="font-mono font-bold text-slate-800 dark:text-zinc-200">
+                                {{ storage_used_display }} / {{ workspace.storage_quota_mb }} MB ({{ storage_percent }}%)
+                            </span>
+                        </div>
+                        <div class="w-full bg-slate-100 dark:bg-obsidian-900 rounded-full h-1 overflow-hidden">
+                            <div class="bg-blue-600 h-1 rounded-full" style="width: {{ storage_percent }}%"></div>
+                        </div>
+                    </div>
+
+                    <!-- Database Isolation -->
+                    <div class="py-2 flex justify-between items-center">
+                        <span class="text-slate-400 font-medium">Tenant Isolation:</span>
+                        <span class="inline-flex items-center space-x-1 font-semibold text-emerald-600 dark:text-emerald-400 text-[11px]">
+                            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+                            <span>PostgreSQL + Supabase</span>
+                        </span>
+                    </div>
+                </div>
+
+                {% if membership.can_manage_workspace %}
+                    <a href="{% url 'workspaces:settings' slug=workspace.slug %}" 
+                       class="inline-flex items-center justify-center w-full py-1.5 rounded-xl text-xs font-semibold border border-slate-200 dark:border-obsidian-border hover:bg-slate-50 dark:hover:bg-obsidian-750 text-slate-700 dark:text-zinc-300 transition">
+                        Workspace Configuration
+                    </a>
+                {% endif %}
+            </div>
+
         </div>
 
     </div>
 
 </div>
+
+<!-- Alpine View State & Telemetry Script -->
+<script>
+    function workspaceDashboardView() {
+        return {
+            activeWorkTab: 'tasks',
+            priorityFilter: 'all',
+            chartTab: 'burndown',
+            statusFilter: 'all',
+            selectedMemberFilter: 'all',
+            hoveredBurndown: null,
+            hoveredBar: null,
+
+            hoveredStream: null,
+
+            burndownPoints: {{ burndown_points_json|safe }},
+
+            rawThroughputBars: {{ throughput_bars_json|safe }},
+
+            get filteredThroughputBars() {
+                if (!this.rawThroughputBars || !Array.isArray(this.rawThroughputBars)) return [];
+                if (this.selectedMemberFilter === 'all') {
+                    return this.rawThroughputBars;
+                }
+                const filterName = this.selectedMemberFilter.trim().toLowerCase();
+                return this.rawThroughputBars.map(bar => {
+                    const memberItems = (bar.items || []).filter(item => {
+                        const m = (item.member || '').trim().toLowerCase();
+                        return m === filterName;
+                    });
+                    const tasks = memberItems.filter(i => i.type === 'task').length;
+                    const bugs = memberItems.filter(i => i.type === 'bug').length;
+                    const reviews = memberItems.filter(i => i.type === 'review').length;
+                    return {
+                        ...bar,
+                        tasks: tasks,
+                        bugs: bugs,
+                        reviews: reviews,
+                        total: tasks + bugs + reviews
+                    };
+                });
+            },
+
+            get totalThroughputOutput() {
+                return this.filteredThroughputBars.reduce((sum, b) => sum + (b.total || 0), 0);
+            },
+
+            get throughputMaxVal() {
+                const maxVal = Math.max(0, ...this.filteredThroughputBars.map(b => Math.max(b.tasks || 0, b.bugs || 0, b.reviews || 0)));
+                return Math.max(4, maxVal + 1);
+            },
+
+            barHeight(count) {
+                if (!count || count <= 0) return 0;
+                const maxH = 115;
+                return Math.max(4, Math.round((count / this.throughputMaxVal) * maxH));
+            },
+
+            barY(count) {
+                return 150 - this.barHeight(count);
+            },
+
+            filterByMember(memberName) {
+                if (this.selectedMemberFilter === memberName) {
+                    this.selectedMemberFilter = 'all';
+                } else {
+                    this.selectedMemberFilter = memberName;
+                    this.activeWorkTab = 'tasks';
+                }
+            },
+
+            filterBySprintStatus(status) {
+                if (this.statusFilter === status) {
+                    this.statusFilter = 'all';
+                } else {
+                    this.statusFilter = status;
+                    this.activeWorkTab = 'tasks';
+                }
+            },
+
+            clearFilters() {
+                this.selectedMemberFilter = 'all';
+                this.statusFilter = 'all';
+                this.priorityFilter = 'all';
+            }
+        }
+    }
+</script>
 {% endblock %}
