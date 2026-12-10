@@ -106,7 +106,7 @@
                         </div>
                         <div class="relative">
                             <input type="text" name="contributor_id" id="login-contributor-id" required autocomplete="username"
-                                   placeholder="e.g. 26457C or admin@aetherspace.dev"
+                                   placeholder="e.g. 12345C or name@example.com"
                                    value="{{ form.contributor_id.value|default:'' }}"
                                    class="w-full pl-3.5 pr-10 py-2.5 text-sm rounded-lg border transition-colors focus:outline-none focus:ring-2 focus:ring-aether-blue border-slate-200 dark:border-zinc-800 bg-slate-50/50 dark:bg-zinc-800/50 text-slate-900 dark:text-zinc-100 placeholder-slate-400 dark:placeholder-zinc-500 font-mono">
                             <div class="absolute inset-y-0 right-0 pr-3 flex items-center pointer-events-none text-slate-400 dark:text-zinc-500">
@@ -181,11 +181,17 @@
                 </form>
 
                 <!-- Footer Navigation -->
-                <div class="text-center pt-2">
+                <div class="text-center pt-2 space-y-2">
                     <p class="text-xs text-slate-600 dark:text-zinc-400">
                         Don't have an account?
                         <a href="{% url 'accounts:register' %}" class="font-semibold text-aether-blue hover:underline">
                             Accept invitation / Register
+                        </a>
+                    </p>
+                    <p class="text-[11px] text-slate-500 dark:text-zinc-400">
+                        Trouble signing in or pending approval?
+                        <a href="{% url 'core:contact' %}?category=ACCOUNT_LOGIN" class="font-semibold text-aether-blue hover:underline">
+                            Account &amp; Access Assistance
                         </a>
                     </p>
                 </div>

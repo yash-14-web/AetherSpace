@@ -115,7 +115,7 @@
                             Full name
                         </label>
                         <input type="text" name="full_name" id="register-fullname" required autocomplete="name"
-                               placeholder="Yaswanth M"
+                               placeholder="Alex Rivera"
                                value="{{ form.full_name.value|default:'' }}"
                                class="w-full px-3.5 py-2 text-sm rounded-lg border transition-colors focus:outline-none focus:ring-2 focus:ring-aether-blue border-slate-200 dark:border-zinc-800 bg-slate-50/50 dark:bg-zinc-800/50 text-slate-900 dark:text-zinc-100 placeholder-slate-400 dark:placeholder-zinc-500">
                         {% if form.full_name.errors %}
@@ -129,7 +129,7 @@
                             Email address
                         </label>
                         <input type="email" name="email" id="register-email" required autocomplete="email"
-                               placeholder="yaswanth@example.com"
+                               placeholder="name@example.com"
                                value="{{ form.email.value|default:'' }}"
                                class="w-full px-3.5 py-2 text-sm rounded-lg border transition-colors focus:outline-none focus:ring-2 focus:ring-aether-blue border-slate-200 dark:border-zinc-800 bg-slate-50/50 dark:bg-zinc-800/50 text-slate-900 dark:text-zinc-100 placeholder-slate-400 dark:placeholder-zinc-500">
                         {% if form.email.errors %}
@@ -211,7 +211,7 @@
                         <input type="checkbox" name="agree_terms" id="agree-terms" required
                                class="h-4 w-4 mt-0.5 rounded border-slate-300 dark:border-zinc-700 text-aether-blue focus:ring-aether-blue dark:bg-zinc-800">
                         <label for="agree-terms" class="text-xs text-slate-600 dark:text-zinc-400 leading-snug cursor-pointer select-none">
-                            I agree to the <a href="#" class="text-aether-blue hover:underline">Terms of Service</a> and <a href="#" class="text-aether-blue hover:underline">Privacy Policy</a>
+                            I agree to the <a href="{% url 'core:terms' %}" target="_blank" rel="noopener noreferrer" class="text-aether-blue hover:underline">Terms of Service</a> and <a href="{% url 'core:privacy' %}" target="_blank" rel="noopener noreferrer" class="text-aether-blue hover:underline">Privacy Policy</a>
                         </label>
                     </div>
                     {% if form.agree_terms.errors %}

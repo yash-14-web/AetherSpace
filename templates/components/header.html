@@ -124,6 +124,7 @@
         <nav class="hidden md:flex items-center space-x-6 text-xs font-semibold text-slate-600 dark:text-zinc-300">
             <a href="{% url 'core:landing' %}#features" class="hover:text-aether-blue dark:hover:text-white transition-colors">Features</a>
             <a href="{% url 'core:landing' %}#solutions" class="hover:text-aether-blue dark:hover:text-white transition-colors">Solutions</a>
+            <a href="{% url 'core:docs' %}" class="hover:text-aether-blue dark:hover:text-white transition-colors">Docs</a>
             <a href="{% url 'core:about' %}" class="hover:text-aether-blue dark:hover:text-white transition-colors">About</a>
         </nav>
     {% endif %}
@@ -624,6 +625,20 @@
                             <a href="{% url 'user_settings:index' %}" class="block px-4 py-2 text-slate-700 dark:text-zinc-300 hover:bg-slate-50 dark:hover:bg-zinc-800/60 font-medium">
                                 Settings
                             </a>
+                            <a href="{% url 'core:docs' %}" class="block px-4 py-2 text-slate-700 dark:text-zinc-300 hover:bg-slate-50 dark:hover:bg-zinc-800/60 font-medium">
+                                Documentation
+                            </a>
+                            <a href="{% url 'core:my_support_requests' %}" class="block px-4 py-2 text-slate-700 dark:text-zinc-300 hover:bg-slate-50 dark:hover:bg-zinc-800/60 font-medium">
+                                My Support Requests
+                            </a>
+                            <a href="{% url 'core:contact' %}" class="block px-4 py-2 text-slate-700 dark:text-zinc-300 hover:bg-slate-50 dark:hover:bg-zinc-800/60 font-medium">
+                                Contact &amp; Support
+                            </a>
+                            {% if user.has_internal_docs_access %}
+                                <a href="{% url 'core:internal_docs' %}" class="block px-4 py-2 text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50/60 dark:hover:bg-indigo-950/30 font-semibold">
+                                    Internal Docs
+                                </a>
+                            {% endif %}
                             <a href="{% url 'workspaces:master_dashboard' %}" class="block px-4 py-2 text-slate-700 dark:text-zinc-300 hover:bg-slate-50 dark:hover:bg-zinc-800/60 font-medium">
                                 My Workspaces
                             </a>
