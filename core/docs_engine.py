@@ -1,0 +1,552 @@
+"""
+Markdown-to-HTML Documentation Engine for AetherSpace.
+
+Supports two strictly separated sources:
+1. Public User Documentation (`docs_public/*.md`) -> served at `/docs/`
+2. Internal Engineering Documentation (`docs/**/*.md`) -> served at `/internal-docs/` (gated by per-user permission)
+
+Every `.md` edit on disk is automatically reflected in the rendered HTML output
+with Bleach XSS sanitization, rewritten `.md` cross-links, heading anchor IDs, and extracted Table of Contents.
+"""
+from dataclasses import dataclass, field
+from datetime import datetime
+import html
+import math
+import os
+from pathlib import Path
+import posixpath
+import re
+from urllib.parse import unquote
+
+import bleach
+from bs4 import BeautifulSoup
+import markdown
+from django.conf import settings
+from django.urls import reverse
+from django.utils.safestring import mark_safe
+
+
+PUBLIC_DOCS_DIR = Path(settings.BASE_DIR) / 'docs_public'
+INTERNAL_DOCS_DIR = Path(settings.BASE_DIR) / 'docs'
+
+DOCS_ALLOWED_TAGS = [
+    'p', 'strong', 'b', 'em', 'i', 'u', 's', 'strike', 'del', 'code', 'pre',
+    'blockquote', 'ul', 'ol', 'li', 'a', 'br', 'span', 'input', 'div',
+    'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'hr',
+    'table', 'thead', 'tbody', 'tfoot', 'tr', 'th', 'td', 'img',
+]
+
+DOCS_ALLOWED_ATTRIBUTES = {
+    'a': ['href', 'title', 'target', 'rel', 'class', 'id'],
+    'span': ['class', 'id'],
+    'input': ['type', 'checked', 'disabled', 'class'],
+    'li': ['class', 'id'],
+    'ul': ['class'],
+    'ol': ['class'],
+    'div': ['class', 'id'],
+    'blockquote': ['class'],
+    'h1': ['class', 'id'],
+    'h2': ['class', 'id'],
+    'h3': ['class', 'id'],
+    'h4': ['class', 'id'],
+    'h5': ['class', 'id'],
+    'h6': ['class', 'id'],
+    'p': ['class'],
+    'hr': ['class'],
+    'del': ['class'],
+    'th': ['align', 'class'],
+    'td': ['align', 'class'],
+    'table': ['class'],
+    'code': ['class'],
+    'pre': ['class'],
+    'img': ['src', 'alt', 'title', 'class', 'width', 'height'],
+}
+
+DOCS_ALLOWED_PROTOCOLS = ['http', 'https', 'mailto']
+
+_FRONTMATTER_RE = re.compile(r'^\s*---\s*\r?\n(.*?)\r?\n---\s*\r?\n', re.DOTALL)
+_HEADING_RE = re.compile(r'^\s*#\s+(.+?)\s*$', re.MULTILINE)
+_ORDER_PREFIX_RE = re.compile(r'^(\d+)[-_](.+)$')
+_INTERNAL_META_GROUP_LABELS = {
+    '': 'Core Architecture & Operations',
+    '05_MODULES': 'Module Specifications',
+    'decisions': 'Architecture Decisions & Policy',
+    'diagrams': 'Architecture Diagrams',
+}
+_EXCLUDED_INTERNAL_DIRS = {'CHAT_TRANSFER'}
+_LEGACY_SEPTEMBER_FILES = {
+    '00_PROJECT_BLUEPRINT.md',
+    '02_ARCHITECTURE.md',
+    '04_SECURITY_RBAC.md',
+    '05_FREE_TIER_ARCHITECTURE.md',
+    '06_MODULE_IMPLEMENTATION_PLAN.md',
+    '07_ADMIN_PANEL_SPEC.md',
+    '09_TESTING_CHECKLIST.md',
+    '10_AGENT_WORKFLOW.md',
+    '11_PAGE_ACCEPTANCE_CRITERIA.md',
+    '12_FUTURE_OPTIONAL_FEATURES.md',
+}
+
+
+@dataclass
+class DocPage:
+    slug: str
+    rel_path: str
+    title: str
+    category: str
+    description: str
+    order: int
+    icon: str
+    updated_at: datetime
+    reading_minutes: int
+    raw_markdown: str
+    search_text: str
+    html_content: str = ''
+    toc: list = field(default_factory=list)
+    is_legacy: bool = False
+
+
+def _parse_frontmatter(raw_text: str):
+    """Extract simple key: value YAML frontmatter if present."""
+    match = _FRONTMATTER_RE.match(raw_text)
+    if not match:
+        return {}, raw_text
+
+    meta = {}
+    for line in match.group(1).splitlines():
+        if ':' not in line:
+            continue
+        key, val = line.split(':', 1)
+        key = key.strip().lower()
+        val = val.strip().strip('"').strip("'")
+        if key:
+            meta[key] = val
+
+    body = raw_text[match.end():]
+    return meta, body
+
+
+def _strip_markdown_noise(text: str) -> str:
+    """Create clean plain text for search snippets and reading-time estimates."""
+    cleaned = re.sub(r'```[\s\S]*?```', ' ', text)
+    cleaned = re.sub(r'`([^`]*)`', r'\1', cleaned)
+    cleaned = re.sub(r'!\[[^\]]*\]\([^)]+\)', ' ', cleaned)
+    cleaned = re.sub(r'\[([^\]]+)\]\([^)]+\)', r'\1', cleaned)
+    cleaned = re.sub(r'(?m)^\s*(?:[-*_]{3,}|#{1,6}|[-*+>]+)\s*', ' ', cleaned)
+    cleaned = re.sub(r'[#*~|`]+', ' ', cleaned)
+    cleaned = re.sub(r'\s+', ' ', cleaned)
+    return cleaned.strip()
+
+
+def _infer_summary(body: str) -> str:
+    """Infer a concise 1-sentence summary from the first non-heading paragraph."""
+    for block in re.split(r'\r?\n\s*\r?\n', body.strip()):
+        block = block.strip()
+        if not block or block.startswith('#') or block.startswith('```') or block.startswith('|'):
+            continue
+        plain = _strip_markdown_noise(block)
+        if plain:
+            return plain[:177] + '...' if len(plain) > 180 else plain
+    return ''
+
+
+def _flatten_toc(tokens) -> list:
+    """Flatten markdown toc_tokens into sidebar-friendly items (h2 and h3)."""
+    items = []
+
+    def _walk(nodes):
+        for node in nodes:
+            level = node.get('level', 2)
+            if 2 <= level <= 3:
+                items.append({
+                    'level': level,
+                    'id': node.get('id', ''),
+                    'name': html.unescape(node.get('name', '')),
+                })
+            if node.get('children'):
+                _walk(node['children'])
+
+    _walk(tokens or [])
+    return items
+
+
+def _rewrite_markdown_links(raw_html: str, is_internal: bool = False, current_rel_path: str = '') -> str:
+    """
+    Rewrite `file:///.../docs/*.md` and relative `*.md` links inside converted Markdown
+    so clicking cross-document links navigates cleanly to the rendered HTML doc routes.
+    """
+    if '<a ' not in raw_html and '<a>' not in raw_html:
+        return raw_html
+
+    soup = BeautifulSoup(raw_html, 'html.parser')
+    current_dir = posixpath.dirname(current_rel_path or '')
+
+    public_slug_by_rel = {}
+    if not is_internal and PUBLIC_DOCS_DIR.exists():
+        for pub_path in PUBLIC_DOCS_DIR.glob('*.md'):
+            if pub_path.is_file():
+                meta, _ = _parse_frontmatter(pub_path.read_text(encoding='utf-8', errors='replace'))
+                stem = pub_path.stem
+                m = _ORDER_PREFIX_RE.match(stem)
+                default_slug = m.group(2) if m else stem.lower().replace('_', '-')
+                public_slug_by_rel[pub_path.name] = meta.get('slug') or default_slug
+
+    for anchor in soup.find_all('a'):
+        href = (anchor.get('href') or '').strip()
+        if not href or href.startswith(('#', 'http://', 'https://', 'mailto:', '/')):
+            continue
+
+        path_part, _, fragment = href.partition('#')
+        frag_suffix = f'#{fragment}' if fragment else ''
+        decoded_path = unquote(path_part).replace('\\', '/')
+
+        # 1. Handle local file:/// links pointing to docs/*.md or docs_public/*.md
+        if decoded_path.lower().startswith('file://'):
+            docs_match = re.search(r'/docs/(.+\.md)$', decoded_path, re.IGNORECASE)
+            if docs_match and is_internal:
+                rel_md = posixpath.normpath(docs_match.group(1)).lstrip('./')
+                candidate = INTERNAL_DOCS_DIR / rel_md
+                if candidate.is_file() and _is_safe_subpath(INTERNAL_DOCS_DIR, candidate):
+                    anchor['href'] = reverse('core:internal_docs_detail', kwargs={'doc_path': rel_md}) + frag_suffix
+                    continue
+
+            public_match = re.search(r'/docs_public/([^/]+\.md)$', decoded_path, re.IGNORECASE)
+            if public_match:
+                pub_name = public_match.group(1)
+                if pub_name in public_slug_by_rel:
+                    anchor['href'] = reverse('core:docs_detail', kwargs={'slug': public_slug_by_rel[pub_name]}) + frag_suffix
+                    continue
+
+            # Unlink unsupported file:// links cleanly instead of leaving a dead underlined fake link
+            anchor.unwrap()
+            continue
+
+        # 2. Handle relative .md links inside docs/ or docs_public/
+        if decoded_path.lower().endswith('.md'):
+            candidates = []
+            joined = posixpath.normpath(posixpath.join(current_dir, decoded_path)) if current_dir else posixpath.normpath(decoded_path)
+            candidates.append(joined.lstrip('./'))
+            candidates.append(posixpath.normpath(decoded_path).lstrip('./'))
+            if decoded_path.startswith('docs/'):
+                candidates.append(posixpath.normpath(decoded_path[len('docs/'):]).lstrip('./'))
+
+            resolved_href = None
+            if is_internal:
+                for cand_rel in candidates:
+                    if cand_rel.startswith('..'):
+                        continue
+                    candidate_file = INTERNAL_DOCS_DIR / cand_rel
+                    if candidate_file.is_file() and _is_safe_subpath(INTERNAL_DOCS_DIR, candidate_file):
+                        resolved_href = reverse('core:internal_docs_detail', kwargs={'doc_path': cand_rel}) + frag_suffix
+                        break
+            else:
+                for cand_rel in candidates:
+                    base_name = posixpath.basename(cand_rel)
+                    if base_name in public_slug_by_rel:
+                        resolved_href = reverse('core:docs_detail', kwargs={'slug': public_slug_by_rel[base_name]}) + frag_suffix
+                        break
+
+            if resolved_href:
+                anchor['href'] = resolved_href
+                continue
+
+    return str(soup)
+
+
+def _normalize_markdown_lists(markdown_body: str) -> str:
+    """
+    Ensure lists immediately following a paragraph line (without a blank line)
+    render as proper HTML <ul>/<ol> lists in Python-Markdown outside fenced code blocks.
+    """
+    lines = (markdown_body or '').splitlines()
+    out = []
+    in_fence = False
+    list_re = re.compile(r'^\s*(?:[-*+]\s+|\d+\.\s+)')
+    non_para_re = re.compile(r'^\s*(?:$|#{1,6}\s|[-*+]\s+|\d+\.\s+|>\s|\||```|~~~|---|===)')
+
+    for line in lines:
+        stripped = line.strip()
+        if stripped.startswith('```') or stripped.startswith('~~~'):
+            in_fence = not in_fence
+            out.append(line)
+            continue
+
+        if not in_fence and list_re.match(line) and out:
+            prev = out[-1]
+            if not non_para_re.match(prev):
+                out.append('')
+
+        out.append(line)
+
+    return '\n'.join(out)
+
+
+def render_markdown_document(
+    markdown_body: str,
+    preserve_mermaid: bool = False,
+    current_rel_path: str = '',
+):
+    """
+    Convert Markdown into sanitized HTML and return (mark_safe(html), flat_toc).
+    Heading anchor IDs are preserved for interactive Table of Contents navigation,
+    and local/relative `.md` cross-links resolve to live HTML doc routes.
+    """
+    md = markdown.Markdown(
+        extensions=[
+            'extra',
+            'fenced_code',
+            'tables',
+            'sane_lists',
+            'toc',
+        ],
+        extension_configs={
+            'toc': {
+                'permalink': False,
+                'toc_depth': '2-3',
+            }
+        },
+    )
+    normalized_md = _normalize_markdown_lists(markdown_body or '')
+    raw_html = md.convert(normalized_md)
+    rewritten_html = _rewrite_markdown_links(
+        raw_html,
+        is_internal=preserve_mermaid,
+        current_rel_path=current_rel_path,
+    )
+    cleaned_html = bleach.clean(
+        rewritten_html,
+        tags=DOCS_ALLOWED_TAGS,
+        attributes=DOCS_ALLOWED_ATTRIBUTES,
+        protocols=DOCS_ALLOWED_PROTOCOLS,
+        strip=True,
+    )
+    if preserve_mermaid:
+        def _replace_mermaid_block(match):
+            source_raw = html.unescape(match.group(1)).strip()
+            # Mermaid v10 flowcharts reject `<-->|label|` and `-.x|label|`; normalize defensively.
+            source_safe = re.sub(r'<-->\|([^|\n]+)\|', r'-->|\1|', source_raw)
+            source_safe = re.sub(r'-\.x\|([^|\n]+)\|', r'-.->|\1|', source_safe)
+            escaped_source = html.escape(source_safe)
+            return (
+                '<div class="mermaid-card my-6 rounded-2xl border border-slate-200 dark:border-zinc-700/80 '
+                'bg-slate-50 dark:bg-[#0f172a] overflow-hidden shadow-sm">'
+                '<div class="mermaid-toolbar flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 '
+                'border-b border-slate-200 dark:border-zinc-700/80 bg-white/80 dark:bg-[#090f1d] text-xs">'
+                '<div class="flex items-center space-x-2">'
+                '<span class="w-2 h-2 rounded-full bg-sky-500"></span>'
+                '<span class="font-bold text-slate-700 dark:text-zinc-200">Architecture &amp; Flow Diagram</span>'
+                '</div>'
+                '<div class="flex items-center space-x-1.5">'
+                '<button type="button" data-mermaid-zoom="out" class="px-2 py-1 rounded-lg border border-slate-200 dark:border-zinc-700 text-slate-600 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-800 font-mono" title="Zoom Out">&minus;</button>'
+                '<span data-mermaid-scale class="px-1.5 font-mono text-[11px] text-slate-500 dark:text-zinc-400">100%</span>'
+                '<button type="button" data-mermaid-zoom="in" class="px-2 py-1 rounded-lg border border-slate-200 dark:border-zinc-700 text-slate-600 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-800 font-mono" title="Zoom In">+</button>'
+                '<button type="button" data-mermaid-zoom="reset" class="px-2 py-1 rounded-lg border border-slate-200 dark:border-zinc-700 text-slate-600 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-800 text-[11px] font-semibold">Reset</button>'
+                '<button type="button" data-mermaid-expand class="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-bold transition-colors">Expand</button>'
+                '</div>'
+                '</div>'
+                '<div class="mermaid-viewport overflow-auto p-5 sm:p-6 min-h-[220px] flex items-start justify-start">'
+                '<div class="mermaid-stage origin-top-left transition-transform duration-150"></div>'
+                '</div>'
+                f'<pre class="mermaid-source hidden" style="display:none" aria-hidden="true">{escaped_source}</pre>'
+                '</div>'
+            )
+
+        cleaned_html = re.sub(
+            r'<pre>\s*<code\b(?=[^>]*\bclass=["\'][^"\']*\blanguage-mermaid\b[^"\']*["\'])[^>]*>([\s\S]*?)</code>\s*</pre>',
+            _replace_mermaid_block,
+            cleaned_html,
+            flags=re.IGNORECASE,
+        )
+
+    toc = _flatten_toc(getattr(md, 'toc_tokens', []))
+    return mark_safe(cleaned_html), toc
+
+
+def _build_doc_page(
+    file_path: Path,
+    root_dir: Path,
+    is_internal: bool = False,
+    render_html: bool = False,
+) -> DocPage:
+    raw_text = file_path.read_text(encoding='utf-8', errors='replace')
+    if file_path.suffix.lower() == '.mmd':
+        meta = {}
+        pretty_name = file_path.stem.replace('-', ' ').replace('_', ' ').title()
+        body = f"# {pretty_name}\n\n```mermaid\n{raw_text.strip()}\n```\n"
+    else:
+        meta, body = _parse_frontmatter(raw_text)
+
+    rel_path = file_path.relative_to(root_dir).as_posix()
+    stem = file_path.stem
+    order_match = _ORDER_PREFIX_RE.match(stem)
+
+    default_order = int(order_match.group(1)) if order_match else 999
+    default_slug = order_match.group(2) if order_match else stem.lower().replace('_', '-')
+
+    heading_match = _HEADING_RE.search(body)
+    inferred_title = heading_match.group(1).strip() if heading_match else stem.replace('-', ' ').replace('_', ' ').title()
+    inferred_title = _strip_markdown_noise(inferred_title)
+
+    parent_rel = file_path.parent.relative_to(root_dir).as_posix()
+    if parent_rel == '.':
+        parent_rel = ''
+
+    is_legacy = is_internal and (parent_rel == '' and file_path.name in _LEGACY_SEPTEMBER_FILES)
+    if is_internal:
+        if is_legacy:
+            default_category = 'Legacy Blueprint Drafts (05-09-2026)'
+        else:
+            default_category = _INTERNAL_META_GROUP_LABELS.get(parent_rel, parent_rel.replace('_', ' ').title())
+    else:
+        default_category = 'Guides'
+
+    title = meta.get('title') or inferred_title
+    slug = meta.get('slug') or default_slug
+    category = meta.get('category') or default_category
+    description = meta.get('description') or _infer_summary(body)
+    try:
+        order = int(meta.get('order', default_order))
+    except (TypeError, ValueError):
+        order = default_order
+    icon = meta.get('icon') or ('file' if is_internal else 'book')
+
+    plain_text = _strip_markdown_noise(body)
+    word_count = max(len(plain_text.split()), 1)
+    reading_minutes = max(1, math.ceil(word_count / 200))
+    updated_at = datetime.fromtimestamp(file_path.stat().st_mtime)
+
+    html_content = ''
+    toc = []
+    if render_html:
+        html_content, toc = render_markdown_document(
+            body,
+            preserve_mermaid=is_internal,
+            current_rel_path=rel_path,
+        )
+
+    return DocPage(
+        slug=rel_path if is_internal else slug,
+        rel_path=rel_path,
+        title=title,
+        category=category,
+        description=description,
+        order=order,
+        icon=icon,
+        updated_at=updated_at,
+        reading_minutes=reading_minutes,
+        raw_markdown=body,
+        search_text=f"{title} {slug} {category} {description} {plain_text}".lower(),
+        html_content=html_content,
+        toc=toc,
+        is_legacy=is_legacy,
+    )
+
+
+def _is_safe_subpath(root_dir: Path, candidate: Path) -> bool:
+    try:
+        root_resolved = os.path.realpath(str(root_dir))
+        candidate_resolved = os.path.realpath(str(candidate))
+        return os.path.commonpath([root_resolved, candidate_resolved]) == root_resolved
+    except ValueError:
+        return False
+
+
+def get_public_docs(query: str = '') -> list:
+    """Return ordered list of public DocPage summaries from `docs_public/*.md`."""
+    if not PUBLIC_DOCS_DIR.exists():
+        return []
+
+    docs = []
+    for file_path in sorted(PUBLIC_DOCS_DIR.glob('*.md')):
+        if not file_path.is_file() or not _is_safe_subpath(PUBLIC_DOCS_DIR, file_path):
+            continue
+        if file_path.name.startswith('.'):
+            continue
+        doc = _build_doc_page(file_path, PUBLIC_DOCS_DIR, is_internal=False, render_html=False)
+        docs.append(doc)
+
+    docs.sort(key=lambda d: (d.order, d.rel_path))
+    if query:
+        q_lower = query.strip().lower()
+        docs = [d for d in docs if q_lower in d.search_text]
+    return docs
+
+
+def get_public_doc_by_slug(slug: str):
+    """
+    Resolve and render a single public Markdown guide by its slug.
+    Returns (doc_page, prev_doc, next_doc, all_docs) or (None, None, None, all_docs).
+    """
+    if not slug or '/' in slug or '\\' in slug or '..' in slug:
+        return None, None, None, get_public_docs()
+
+    all_docs = get_public_docs()
+    for idx, summary_doc in enumerate(all_docs):
+        if summary_doc.slug == slug:
+            file_path = PUBLIC_DOCS_DIR / summary_doc.rel_path
+            if not file_path.is_file() or not _is_safe_subpath(PUBLIC_DOCS_DIR, file_path):
+                break
+            rendered_doc = _build_doc_page(file_path, PUBLIC_DOCS_DIR, is_internal=False, render_html=True)
+            prev_doc = all_docs[idx - 1] if idx > 0 else None
+            next_doc = all_docs[idx + 1] if idx + 1 < len(all_docs) else None
+            return rendered_doc, prev_doc, next_doc, all_docs
+
+    return None, None, None, all_docs
+
+
+def get_internal_docs(query: str = '') -> list:
+    """Return all internal engineering docs (`docs/**/*.md` and `docs/diagrams/*.mmd`)."""
+    if not INTERNAL_DOCS_DIR.exists():
+        return []
+
+    docs = []
+    candidate_files = sorted(
+        list(INTERNAL_DOCS_DIR.rglob('*.md')) + list((INTERNAL_DOCS_DIR / 'diagrams').glob('*.mmd'))
+    )
+    for file_path in candidate_files:
+        if not file_path.is_file() or not _is_safe_subpath(INTERNAL_DOCS_DIR, file_path):
+            continue
+        rel_parts = file_path.relative_to(INTERNAL_DOCS_DIR).parts
+        if any(part.startswith('.') or part in _EXCLUDED_INTERNAL_DIRS for part in rel_parts):
+            continue
+        doc = _build_doc_page(file_path, INTERNAL_DOCS_DIR, is_internal=True, render_html=False)
+        docs.append(doc)
+
+    def _sort_key(doc: DocPage):
+        group_rank = {
+            'Core Architecture & Operations': 0,
+            'Module Specifications': 1,
+            'Architecture Diagrams': 2,
+            'Architecture Decisions & Policy': 3,
+            'Legacy Blueprint Drafts (05-09-2026)': 4,
+        }.get(doc.category, 5)
+        return (group_rank, doc.rel_path)
+
+    docs.sort(key=_sort_key)
+    if query:
+        q_lower = query.strip().lower()
+        docs = [d for d in docs if q_lower in d.search_text or q_lower in d.rel_path.lower()]
+    return docs
+
+
+def get_internal_doc_by_path(rel_path: str):
+    """
+    Resolve and render a single internal document (`docs/**/*.md` or `docs/diagrams/*.mmd`) safely.
+    Prevents directory traversal outside `docs/` and blocks non-documentation files.
+    """
+    if not rel_path or '\\' in rel_path or '..' in rel_path:
+        return None
+    normalized = rel_path.lstrip('/')
+    parts = Path(normalized).parts
+    is_markdown = normalized.endswith('.md')
+    is_diagram = len(parts) == 2 and parts[0] == 'diagrams' and normalized.endswith('.mmd')
+    if not (is_markdown or is_diagram):
+        return None
+    if any(part in _EXCLUDED_INTERNAL_DIRS for part in parts):
+        return None
+
+    candidate = INTERNAL_DOCS_DIR / normalized
+    if not candidate.is_file() or not _is_safe_subpath(INTERNAL_DOCS_DIR, candidate):
+        return None
+
+    return _build_doc_page(candidate, INTERNAL_DOCS_DIR, is_internal=True, render_html=True)

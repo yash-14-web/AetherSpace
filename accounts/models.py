@@ -111,6 +111,11 @@ class User(AbstractUser):
         default=False,
         help_text="Designates whether this user has verified their email address."
     )
+    can_access_internal_docs = models.BooleanField(
+        default=False,
+        db_index=True,
+        help_text="Grants access to private Internal Engineering Docs (/internal-docs/)."
+    )
     timezone = models.CharField(max_length=50, default='UTC')
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -147,6 +152,10 @@ class User(AbstractUser):
     @property
     def is_contributor_role(self):
         return self.role == UserRole.CONTRIBUTOR
+
+    @property
+    def has_internal_docs_access(self):
+        return bool(self.is_admin_role or self.can_access_internal_docs)
 
     @property
     def availability_status(self):

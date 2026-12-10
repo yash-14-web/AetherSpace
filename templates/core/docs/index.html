@@ -1,0 +1,168 @@
+{% extends 'base.html' %}
+{% load static %}
+
+{% block title %}{{ title }}{% endblock %}
+
+{% block extra_head %}
+{% include 'core/docs/_doc_prose_styles.html' %}
+{% endblock %}
+
+{% block layout %}
+<div class="min-h-screen flex flex-col bg-slate-50 text-slate-900 dark:bg-[#050811] dark:text-zinc-100"
+     x-data="{ docSearch: '{{ query|escapejs }}' }">
+    {% include 'core/docs/_public_header.html' %}
+
+    <main id="main-content" class="flex-1 max-w-[1680px] w-full mx-auto px-4 sm:px-6 lg:px-8 py-10 sm:py-14 space-y-12">
+        <!-- Hero Banner -->
+        <section class="relative overflow-hidden rounded-3xl border border-slate-200 dark:border-zinc-800/80 bg-white dark:bg-[#0b1120] p-7 sm:p-10 shadow-sm">
+            <div class="max-w-3xl space-y-4">
+                <div class="inline-flex items-center space-x-2 px-3 py-1 rounded-full text-xs font-bold bg-blue-50 dark:bg-blue-950/70 text-blue-700 dark:text-sky-300 border border-blue-200 dark:border-blue-800/60">
+                    <span class="w-2 h-2 rounded-full bg-blue-500 animate-pulse"></span>
+                    <span>AetherSpace Documentation Hub &bull; {{ total_guides }} Live Guides</span>
+                </div>
+                <h1 class="text-3xl sm:text-5xl font-black tracking-tight text-slate-900 dark:text-white leading-tight">
+                    Learn how your team ships in <span class="bg-gradient-to-r from-blue-600 via-sky-500 to-indigo-500 bg-clip-text text-transparent">AetherSpace.</span>
+                </h1>
+                <p class="text-sm sm:text-base text-slate-600 dark:text-zinc-400 leading-relaxed max-w-2xl">
+                    Clear, up-to-date user guides covering Contributor ID onboarding, workspace access control, sprints, code reviews, defect triage, time tracking, chat, files, and Meet Hub.
+                </p>
+
+                <!-- Search Form (Works both live with Alpine.js and via ?q= query param) -->
+                <form method="GET" action="{% url 'core:docs' %}" class="pt-2 max-w-xl">
+                    <div class="relative flex items-center">
+                        <svg class="w-4 h-4 text-slate-400 absolute left-3.5 pointer-events-none" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
+                        </svg>
+                        <input type="search"
+                               name="q"
+                               x-model="docSearch"
+                               value="{{ query }}"
+                               placeholder="Search guides (e.g. Contributor ID, B-######, Time Tracking, RBAC)..."
+                               aria-label="Search documentation guides"
+                               class="w-full pl-10 pr-24 py-3 rounded-2xl text-sm bg-slate-50 dark:bg-[#060a14] border border-slate-200 dark:border-zinc-800 text-slate-900 dark:text-zinc-100 placeholder-slate-400 dark:placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-blue-500/50 focus:border-blue-500">
+                        <button type="submit" class="absolute right-2 px-3 py-1.5 rounded-xl text-xs font-bold bg-blue-600 hover:bg-blue-500 text-white transition-colors">
+                            Filter
+                        </button>
+                    </div>
+                    {% if query %}
+                        <div class="mt-2 flex items-center space-x-2 text-xs text-slate-500 dark:text-zinc-400">
+                            <span>Showing server filter for <strong>"{{ query }}"</strong></span>
+                            <a href="{% url 'core:docs' %}" class="text-blue-600 dark:text-sky-400 font-semibold hover:underline">Clear filter</a>
+                        </div>
+                    {% endif %}
+                </form>
+            </div>
+        </section>
+
+        <!-- Quick ID Reference Strip -->
+        <section class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3" aria-label="Workspace Identifier Reference">
+            <div class="rounded-2xl border border-slate-200 dark:border-zinc-800/80 bg-white dark:bg-[#0b1120] p-4">
+                <span class="font-mono text-xs font-bold px-2 py-0.5 rounded bg-blue-50 dark:bg-blue-950/70 text-blue-700 dark:text-sky-300">26457C</span>
+                <div class="mt-2 text-xs font-bold text-slate-900 dark:text-zinc-100">Contributor ID</div>
+                <div class="text-[11px] text-slate-500 dark:text-zinc-400">Dual login &amp; @mentions</div>
+            </div>
+            <div class="rounded-2xl border border-slate-200 dark:border-zinc-800/80 bg-white dark:bg-[#0b1120] p-4">
+                <span class="font-mono text-xs font-bold px-2 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300">619347</span>
+                <div class="mt-2 text-xs font-bold text-slate-900 dark:text-zinc-100">6-Digit Task</div>
+                <div class="text-[11px] text-slate-500 dark:text-zinc-400">Kanban &amp; sprint work item</div>
+            </div>
+            <div class="rounded-2xl border border-slate-200 dark:border-zinc-800/80 bg-white dark:bg-[#0b1120] p-4">
+                <span class="font-mono text-xs font-bold px-2 py-0.5 rounded bg-rose-50 dark:bg-rose-950/70 text-rose-700 dark:text-rose-300">B-882316</span>
+                <div class="mt-2 text-xs font-bold text-slate-900 dark:text-zinc-100">Defect Code</div>
+                <div class="text-[11px] text-slate-500 dark:text-zinc-400">Sev 1–4 bug triage</div>
+            </div>
+            <div class="rounded-2xl border border-slate-200 dark:border-zinc-800/80 bg-white dark:bg-[#0b1120] p-4">
+                <span class="font-mono text-xs font-bold px-2 py-0.5 rounded bg-indigo-50 dark:bg-indigo-950/70 text-indigo-700 dark:text-indigo-300">CR-619347</span>
+                <div class="mt-2 text-xs font-bold text-slate-900 dark:text-zinc-100">Code Review</div>
+                <div class="text-[11px] text-slate-500 dark:text-zinc-400">GitHub PR lifecycle</div>
+            </div>
+            <div class="rounded-2xl border border-slate-200 dark:border-zinc-800/80 bg-white dark:bg-[#0b1120] p-4 col-span-2 sm:col-span-1">
+                <span class="font-mono text-xs font-bold px-2 py-0.5 rounded bg-amber-50 dark:bg-amber-950/70 text-amber-700 dark:text-amber-300">meet-k7xp-2m9q</span>
+                <div class="mt-2 text-xs font-bold text-slate-900 dark:text-zinc-100">Meeting Room</div>
+                <div class="text-[11px] text-slate-500 dark:text-zinc-400">Standups &amp; 1-on-1 calls</div>
+            </div>
+        </section>
+
+        <!-- Categorized Documentation Grid -->
+        {% if grouped_docs %}
+            <div class="space-y-10">
+                {% for category, cat_docs in grouped_docs %}
+                    <section class="space-y-4">
+                        <div class="flex items-center justify-between border-b border-slate-200 dark:border-zinc-800/80 pb-2.5">
+                            <h2 class="text-sm font-extrabold uppercase tracking-wider text-slate-500 dark:text-zinc-400">{{ category }}</h2>
+                            <span class="text-xs font-mono text-slate-400 dark:text-zinc-500">{{ cat_docs|length }} guide{{ cat_docs|length|pluralize }}</span>
+                        </div>
+
+                        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                            {% for item in cat_docs %}
+                                <a href="{% url 'core:docs_detail' slug=item.slug %}"
+                                   x-show="!docSearch || '{{ item.search_text|escapejs }}'.includes(docSearch.toLowerCase())"
+                                   class="group rounded-2xl border border-slate-200 dark:border-zinc-800/80 bg-white dark:bg-[#0b1120] p-6 flex flex-col justify-between space-y-4 hover:border-blue-500/60 dark:hover:border-sky-400/50 hover:shadow-lg hover:shadow-blue-500/5 transition-all">
+                                    <div class="space-y-2.5">
+                                        <div class="flex items-center justify-between text-[11px] font-semibold text-slate-400 dark:text-zinc-500">
+                                            <span class="uppercase tracking-wider text-blue-600 dark:text-sky-400">{{ item.category }}</span>
+                                            <span>{{ item.reading_minutes }} min read</span>
+                                        </div>
+                                        <h3 class="text-base font-bold text-slate-900 dark:text-zinc-100 group-hover:text-blue-600 dark:group-hover:text-sky-400 transition-colors">
+                                            {{ item.title }}
+                                        </h3>
+                                        <p class="text-xs text-slate-600 dark:text-zinc-400 leading-relaxed line-clamp-3">
+                                            {{ item.description }}
+                                        </p>
+                                    </div>
+                                    <div class="pt-3 border-t border-slate-100 dark:border-zinc-800/70 flex items-center justify-between text-xs font-semibold text-blue-600 dark:text-sky-400">
+                                        <span>Read guide</span>
+                                        <span class="group-hover:translate-x-1 transition-transform">&rarr;</span>
+                                    </div>
+                                </a>
+                            {% endfor %}
+                        </div>
+                    </section>
+                {% endfor %}
+            </div>
+        {% else %}
+            <div class="rounded-3xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#0b1120] p-12 text-center space-y-3">
+                <p class="text-base font-bold text-slate-900 dark:text-zinc-100">No documentation guides matched "{{ query }}".</p>
+                <p class="text-xs text-slate-500 dark:text-zinc-400">Try searching for tasks, bugs, Contributor ID, RBAC, time tracking, or Meet Hub.</p>
+                <div class="pt-2">
+                    <a href="{% url 'core:docs' %}" class="inline-flex items-center px-4 py-2 rounded-xl text-xs font-bold bg-blue-600 text-white hover:bg-blue-500 transition-colors">
+                        Show All Guides
+                    </a>
+                </div>
+            </div>
+        {% endif %}
+
+        {% if user.is_authenticated %}
+            <section class="rounded-2xl border border-slate-200 dark:border-zinc-800/80 bg-white dark:bg-[#0b1120] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                {% if user.has_internal_docs_access %}
+                    <div>
+                        <div class="text-xs font-bold text-indigo-600 dark:text-indigo-400">Authorized Internal Engineering Docs</div>
+                        <p class="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">Your account has permission to open internal architecture specifications, database schemas, and runbooks.</p>
+                    </div>
+                    <a href="{% url 'core:internal_docs' %}" class="px-4 py-2 rounded-xl text-xs font-bold bg-indigo-600 hover:bg-indigo-500 text-white transition-colors shrink-0">
+                        Open Internal Docs &rarr;
+                    </a>
+                {% else %}
+                    <div>
+                        <div class="text-xs font-bold text-slate-800 dark:text-zinc-200">Need Internal Engineering Documentation?</div>
+                        <p class="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
+                            {% if pending_internal_req %}
+                                Your access request is currently <strong class="text-amber-600 dark:text-amber-400">Pending Administrator Review</strong>.
+                            {% else %}
+                                Architecture and engineering specs are restricted. You can raise a request for Administrator approval.
+                            {% endif %}
+                        </p>
+                    </div>
+                    <a href="{% url 'core:request_internal_docs' %}" class="px-4 py-2 rounded-xl text-xs font-bold border border-indigo-200 dark:border-indigo-800 text-indigo-600 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 transition-colors shrink-0">
+                        {% if pending_internal_req %}View Request Status{% else %}Request Internal Docs Access{% endif %}
+                    </a>
+                {% endif %}
+            </section>
+        {% endif %}
+    </main>
+
+    <footer class="border-t border-slate-200 dark:border-zinc-800/80 py-6 text-center text-xs text-slate-500 dark:text-zinc-500">
+        AetherSpace User Documentation &bull; Auto-synced from curated Markdown guides
+    </footer>
+</div>
+{% endblock %}

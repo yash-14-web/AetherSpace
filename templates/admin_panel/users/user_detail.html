@@ -52,6 +52,10 @@
                         <span class="px-2 py-0.5 rounded-full text-[10px] font-bold {% if target_user.is_active %}bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 border border-emerald-200 dark:border-emerald-800/60{% else %}bg-rose-50 dark:bg-rose-950/60 text-rose-600 border border-rose-200 dark:border-rose-800/60{% endif %}">
                             {% if target_user.is_active %}Active Login{% else %}Disabled Login{% endif %}
                         </span>
+
+                        <span class="px-2 py-0.5 rounded-full text-[10px] font-bold {% if target_user.has_internal_docs_access %}bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800/60{% else %}bg-slate-100 dark:bg-zinc-800 text-slate-500 dark:text-zinc-400 border border-slate-200 dark:border-zinc-700{% endif %}">
+                            Internal Docs: {% if target_user.has_internal_docs_access %}Enabled{% else %}Public Only{% endif %}
+                        </span>
                     </div>
                 </div>
             </div>
@@ -81,6 +85,16 @@
                         class="text-xs px-3 py-1.5 rounded-lg font-bold border transition-colors {% if target_user.is_active %}border-rose-200 dark:border-rose-800 text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40{% else %}border-emerald-200 dark:border-emerald-800 text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/40{% endif %}">
                     {% if target_user.is_active %}Deactivate Account{% else %}Activate Account{% endif %}
                 </button>
+
+                {% if not target_user.is_admin_role %}
+                    <form method="POST" action="{% url 'admin_panel:toggle_internal_docs_access' user_id=target_user.id %}" class="inline">
+                        {% csrf_token %}
+                        <button type="submit"
+                                class="text-xs px-3 py-1.5 rounded-lg font-bold border transition-colors {% if target_user.can_access_internal_docs %}border-indigo-300 dark:border-indigo-700 bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-900/60{% else %}border-slate-200 dark:border-zinc-700 text-slate-600 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-800{% endif %}">
+                            {% if target_user.can_access_internal_docs %}Revoke Internal Docs{% else %}Grant Internal Docs{% endif %}
+                        </button>
+                    </form>
+                {% endif %}
             </div>
         </div>
     </div>
@@ -257,6 +271,18 @@
                         <option value="ADMIN" {% if target_user.role == 'ADMIN' %}selected{% endif %}>Platform Admin</option>
                     </select>
                 </div>
+
+                <label class="flex items-start space-x-2.5 p-3 rounded-xl border border-slate-200 dark:border-zinc-800 bg-slate-50/70 dark:bg-[#0c1322] cursor-pointer">
+                    <input type="checkbox"
+                           name="can_access_internal_docs"
+                           value="true"
+                           {% if target_user.can_access_internal_docs %}checked{% endif %}
+                           class="mt-0.5 rounded border-slate-300 dark:border-zinc-700 text-indigo-600 focus:ring-indigo-500">
+                    <span class="text-xs text-slate-700 dark:text-zinc-300 leading-relaxed">
+                        <strong class="block text-slate-900 dark:text-zinc-100">Grant Internal Engineering Docs Access</strong>
+                        Allow this user to see the Internal Docs option and read <code class="font-mono text-[11px]">/internal-docs/</code>. Leave unchecked for Public Docs only.
+                    </span>
+                </label>
 
                 <div class="flex justify-end space-x-2 pt-2 border-t border-slate-100 dark:border-zinc-800">
                     <button type="button" @click="approveModalOpen = false" class="aether-button-secondary text-xs px-3 py-1.5">Cancel</button>

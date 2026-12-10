@@ -267,6 +267,7 @@
                                             id: '{{ req.id }}',
                                             requester: '{{ req.user.email }}',
                                             action: '{{ req.get_action_display }}',
+                                            action_code: '{{ req.action }}',
                                             workspace: '{{ req.workspace.name|default:'Global' }}',
                                             duration: '{{ req.requested_duration }}'
                                         })"
@@ -414,7 +415,7 @@
                         to perform <strong class="text-purple-600 dark:text-purple-400" x-text="selectedRequest.action"></strong> in <span x-text="selectedRequest.workspace"></span>.
                     </p>
 
-                    <div>
+                    <div x-show="selectedRequest.action_code !== 'docs.internal'">
                         <label class="block font-semibold text-slate-700 dark:text-zinc-300 mb-1">Grant Expiration Window</label>
                         <select name="duration" class="w-full text-xs rounded-lg bg-slate-50 dark:bg-zinc-800 border border-slate-300 dark:border-zinc-700 p-2 text-slate-900 dark:text-zinc-100 focus:ring-2 focus:ring-purple-500 focus:outline-none">
                             <option value="1_HOUR" selected>1 Hour</option>
@@ -422,6 +423,9 @@
                             <option value="TODAY">Until Midnight Today</option>
                             <option value="ONE_TIME">One-Time Action (30 mins)</option>
                         </select>
+                    </div>
+                    <div x-show="selectedRequest.action_code === 'docs.internal'" class="p-3 rounded-lg bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800/60 text-indigo-800 dark:text-indigo-200 text-xs">
+                        Approving enables <strong>Internal Engineering Docs</strong> access on this user's account until revoked from User Details.
                     </div>
 
                     <div>

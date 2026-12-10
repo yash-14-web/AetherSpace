@@ -50,6 +50,7 @@ class AccessRequestAction(models.TextChoices):
     CALENDAR_CREATE = 'calendar.create', _('Create Event')
     MEETING_CREATE = 'meeting.create', _('Schedule Meeting')
     WORKSPACE_ACCESS = 'workspace.access', _('Workspace Access')
+    DOCS_INTERNAL = 'docs.internal', _('Internal Engineering Docs Access')
     CUSTOM = 'custom', _('Custom Action')
 
 

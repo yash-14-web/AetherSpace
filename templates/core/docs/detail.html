@@ -1,0 +1,162 @@
+{% extends 'base.html' %}
+{% load static %}
+
+{% block title %}{{ title }}{% endblock %}
+
+{% block extra_head %}
+{% include 'core/docs/_doc_prose_styles.html' %}
+{% endblock %}
+
+{% block layout %}
+<div class="min-h-screen flex flex-col bg-slate-50 text-slate-900 dark:bg-[#050811] dark:text-zinc-100"
+     x-data="{
+         mobileNavOpen: false,
+         sidebarFilter: '',
+         leftOpen: localStorage.getItem('aether_docs_left_open') !== 'false',
+         rightOpen: localStorage.getItem('aether_docs_right_open') !== 'false',
+         toggleLeft() {
+             this.leftOpen = !this.leftOpen;
+             localStorage.setItem('aether_docs_left_open', this.leftOpen);
+         },
+         toggleRight() {
+             this.rightOpen = !this.rightOpen;
+             localStorage.setItem('aether_docs_right_open', this.rightOpen);
+         },
+         toggleWideMode() {
+             const wide = !(this.leftOpen || this.rightOpen);
+             this.leftOpen = wide;
+             this.rightOpen = wide;
+             localStorage.setItem('aether_docs_left_open', this.leftOpen);
+             localStorage.setItem('aether_docs_right_open', this.rightOpen);
+         }
+     }">
+    {% include 'core/docs/_public_header.html' %}
+
+    <!-- Mobile Sub-Bar for Guide Drawer -->
+    <div class="lg:hidden border-b border-slate-200 dark:border-zinc-800/80 bg-white dark:bg-[#090d16] px-4 py-2.5 flex items-center justify-between">
+        <button type="button" @click="mobileNavOpen = !mobileNavOpen"
+                class="inline-flex items-center space-x-2 text-xs font-bold text-slate-700 dark:text-zinc-200">
+            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"/>
+            </svg>
+            <span>Browse Guides</span>
+        </button>
+        <span class="text-[11px] font-semibold text-blue-600 dark:text-sky-400 truncate max-w-[180px]">{{ doc.title }}</span>
+    </div>
+
+    <div class="flex-1 w-full max-w-[1680px] mx-auto px-4 sm:px-6 lg:px-8 py-6 lg:py-8 flex flex-col lg:flex-row items-start gap-6">
+        <!-- Left Sidebar: Collapsible Categorized Guide Navigation -->
+        <aside :class="mobileNavOpen ? 'block w-full' : (leftOpen ? 'hidden lg:block lg:w-[240px] lg:shrink-0' : 'hidden')"
+               class="lg:sticky lg:top-24 lg:self-start lg:max-h-[calc(100vh-7rem)] lg:overflow-y-auto space-y-5 bg-white dark:bg-[#0b1120] lg:bg-transparent lg:dark:bg-transparent p-4 lg:p-0 rounded-2xl lg:rounded-none border border-slate-200 dark:border-zinc-800 lg:border-0">
+            <div>
+                <input type="search"
+                       x-model="sidebarFilter"
+                       placeholder="Filter guides..."
+                       aria-label="Filter guides in sidebar"
+                       class="w-full px-3 py-2 rounded-xl text-xs bg-white dark:bg-[#0b1120] border border-slate-200 dark:border-zinc-800 text-slate-800 dark:text-zinc-200 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/40">
+            </div>
+
+            <nav class="space-y-5" aria-label="Documentation Sections">
+                {% for category, cat_docs in grouped_docs %}
+                    <div class="space-y-1.5">
+                        <div class="px-2.5 text-[10px] font-extrabold uppercase tracking-wider text-slate-400 dark:text-zinc-500">
+                            {{ category }}
+                        </div>
+                        <ul class="space-y-1">
+                            {% for item in cat_docs %}
+                                <li x-show="!sidebarFilter || '{{ item.title|escapejs }} {{ item.category|escapejs }}'.toLowerCase().includes(sidebarFilter.toLowerCase())">
+                                    <a href="{% url 'core:docs_detail' slug=item.slug %}"
+                                       class="block px-3 py-2 rounded-xl text-xs font-medium transition-colors {% if item.slug == doc.slug %}bg-blue-600 text-white font-bold shadow-sm{% else %}text-slate-600 dark:text-zinc-400 hover:bg-slate-200/60 dark:hover:bg-zinc-800/70 hover:text-slate-900 dark:hover:text-zinc-100{% endif %}">
+                                        {{ item.title }}
+                                    </a>
+                                </li>
+                            {% endfor %}
+                        </ul>
+                    </div>
+                {% endfor %}
+            </nav>
+        </aside>
+
+        <!-- Center Article Body (Automatically Expands When Sidebars Collapse) -->
+        <article id="main-content" class="flex-1 min-w-0 w-full rounded-3xl border border-slate-200 dark:border-zinc-800/80 bg-white dark:bg-[#0b1120] p-6 sm:p-10 shadow-sm space-y-6">
+            <div class="flex flex-wrap items-center justify-between gap-3 pb-5 border-b border-slate-100 dark:border-zinc-800/80 text-xs">
+                <div class="flex flex-wrap items-center gap-2 text-slate-500 dark:text-zinc-400">
+                    <button type="button" @click="toggleLeft()"
+                            class="hidden lg:inline-flex items-center space-x-1.5 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-zinc-700/80 bg-slate-50 dark:bg-zinc-900/70 text-slate-700 dark:text-zinc-300 hover:border-blue-500/50 transition-colors"
+                            :title="leftOpen ? 'Collapse left sidebar' : 'Show left sidebar'">
+                        <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h10M4 18h16"/>
+                        </svg>
+                        <span x-text="leftOpen ? 'Hide Sidebar' : 'Show Sidebar'"></span>
+                    </button>
+                    <a href="{% url 'core:docs' %}" class="hover:text-blue-600 dark:hover:text-sky-400 font-semibold">Docs</a>
+                    <span>/</span>
+                    <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-blue-50 dark:bg-blue-950/70 text-blue-700 dark:text-sky-300 border border-blue-200 dark:border-blue-800/60">
+                        {{ doc.category }}
+                    </span>
+                </div>
+                <div class="flex flex-wrap items-center gap-2.5 text-[11px] text-slate-400 dark:text-zinc-500 font-mono">
+                    <span>{{ doc.reading_minutes }} min read</span>
+                    <span>&bull;</span>
+                    <span>Updated {{ doc.updated_at|date:"d M Y" }}</span>
+                    <button type="button" @click="toggleRight()"
+                            class="hidden lg:inline-flex items-center px-2 py-1 rounded-lg font-sans text-[11px] font-semibold border border-slate-200 dark:border-zinc-700/80 text-slate-600 dark:text-zinc-300 hover:border-blue-500/50 transition-colors"
+                            x-text="rightOpen ? 'Hide Outline' : 'Show Outline'"></button>
+                    <button type="button" @click="toggleWideMode()"
+                            class="hidden lg:inline-flex items-center px-2.5 py-1 rounded-lg font-sans text-[11px] font-bold border border-blue-200 dark:border-blue-800/60 bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-sky-300 hover:bg-blue-100 dark:hover:bg-blue-900/60 transition-colors"
+                            x-text="(leftOpen || rightOpen) ? 'Wide View' : 'Restore Sidebars'"></button>
+                </div>
+            </div>
+
+            <div class="aether-doc-prose">
+                {{ doc.html_content }}
+            </div>
+
+            <!-- Previous / Next Navigation Cards -->
+            <div class="pt-8 mt-8 border-t border-slate-200 dark:border-zinc-800/80 grid grid-cols-1 sm:grid-cols-2 gap-4">
+                {% if prev_doc %}
+                    <a href="{% url 'core:docs_detail' slug=prev_doc.slug %}"
+                       class="rounded-2xl border border-slate-200 dark:border-zinc-800 p-4 hover:border-blue-500/60 transition-colors">
+                        <div class="text-[11px] font-semibold text-slate-400 dark:text-zinc-500">&larr; Previous</div>
+                        <div class="text-sm font-bold text-slate-900 dark:text-zinc-100 mt-1">{{ prev_doc.title }}</div>
+                    </a>
+                {% else %}
+                    <div></div>
+                {% endif %}
+
+                {% if next_doc %}
+                    <a href="{% url 'core:docs_detail' slug=next_doc.slug %}"
+                       class="rounded-2xl border border-slate-200 dark:border-zinc-800 p-4 text-right hover:border-blue-500/60 transition-colors">
+                        <div class="text-[11px] font-semibold text-slate-400 dark:text-zinc-500">Next &rarr;</div>
+                        <div class="text-sm font-bold text-slate-900 dark:text-zinc-100 mt-1">{{ next_doc.title }}</div>
+                    </a>
+                {% endif %}
+            </div>
+        </article>
+
+        <!-- Right Sticky Sidebar: Collapsible On This Page TOC -->
+        <aside :class="rightOpen ? 'hidden lg:block lg:w-[200px] lg:shrink-0' : 'hidden'"
+               class="lg:sticky lg:top-24 lg:self-start space-y-3">
+            <div class="rounded-2xl border border-slate-200 dark:border-zinc-800/80 bg-white dark:bg-[#0b1120] p-4 space-y-3">
+                <div class="text-[10px] font-extrabold uppercase tracking-wider text-slate-400 dark:text-zinc-500">
+                    On this page
+                </div>
+                {% if doc.toc %}
+                    <ul class="space-y-1.5 text-xs">
+                        {% for heading in doc.toc %}
+                            <li>
+                                <a href="#{{ heading.id }}"
+                                   class="block py-1 text-slate-600 dark:text-zinc-400 hover:text-blue-600 dark:hover:text-sky-400 transition-colors {% if heading.level == 3 %}pl-3 text-[11px]{% else %}font-medium{% endif %}">
+                                    {{ heading.name }}
+                                </a>
+                            </li>
+                        {% endfor %}
+                    </ul>
+                {% else %}
+                    <p class="text-[11px] text-slate-400 dark:text-zinc-500">Overview guide</p>
+                {% endif %}
+            </div>
+        </aside>
+    </div>
+</div>
+{% endblock %}
