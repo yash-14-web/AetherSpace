@@ -32,7 +32,7 @@ flowchart TB
     FileValidation -->|Store Metadata Only| PostgresMetadata
     FileValidation -->|Stream Binary via Secret Key| SupabaseStorageBucket
     
-    SecretKeys -.->|Injected via Server Environment Variables| DjangoApplicationSecurity
+    SecretKeys -.->|"Injected via Server Env Vars"| SessionAuth
     
-    BrowserClient -.x|Blocked: Direct access without server mediation| PostgresMetadata
-    BrowserClient -.x|Blocked: No secret key in JS / No direct DB access| SecretBoundary
+    BrowserClient -.->|"Blocked: No direct DB access"| PostgresMetadata
+    BrowserClient -.->|"Blocked: No secrets in browser JS"| SecretKeys

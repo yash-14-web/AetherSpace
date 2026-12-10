@@ -67,3 +67,12 @@ Provides platform-level governance, user registration approval queues, immutable
 
 ## 14. Future Work
 * Automated daily pg_dump cron jobs dispatched to encrypted S3 cloud buckets.
+
+## 15. Internal Engineering Documentation
+* Internal documentation is served from `/internal-docs/` after the per-user access check in `core.views`.
+* Mermaid fenced code blocks are rendered as interactive diagrams. The Markdown renderer recognizes Mermaid language classes case-insensitively, and the detail page upgrades any remaining Mermaid code fences before rendering.
+
+## 16. Platform Support Requests Triage (`/admin-panel/support/`)
+* **URLs**: `/admin-panel/support/` (`admin_panel:support_requests`) and `/admin-panel/support/<ticket_code>/` (`admin_panel:support_request_detail`).
+* **Views**: `admin_panel/views.py` (`support_requests_list`, `support_request_detail`), gated strictly by `@platform_admin_required`.
+* **Capabilities**: Search, Category/Status/Priority filters, public Administrator Responses, strictly isolated Private Administrator Notes (`SupportInternalNote`, never emailed or displayed to requesters), Resolution Summary, manual GitHub Issue URL escalation (`github.com` HTTPS validated), and `AuditLog` + `SupportActivity` tracking.

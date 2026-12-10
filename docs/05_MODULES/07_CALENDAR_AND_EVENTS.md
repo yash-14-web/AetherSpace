@@ -57,9 +57,10 @@ Provides time-based operational coordination, standalone calendar events, team m
 ## 11. Error States & Edge Cases
 * End time before start time -> Form validation error: "End time cannot precede start time."
 * Deleting linked task -> Event retains its record; `linked_task` is set to NULL.
+* Unassigned user visiting `/calendar/` (`calendar_router`) -> Uses `resolve_user_active_workspace_or_raise()`; redirects Admins/Managers to `workspaces:create` and renders HTTP `403 Access Restricted` (`errors/403.html`) for Contributors without any active workspace.
 
 ## 12. Tests & Verification Evidence
-* `calendars/tests.py`: Unit tests for event lifecycle, attendee RSVP transitions, and cross-entity linkages.
+* `calendars/tests.py`: Unit tests for event lifecycle, attendee RSVP transitions, cross-entity linkages, and unassigned-user `403` / `workspaces:create` routing (`CalendarZeroWorkspaceAccessTests`).
 
 ## 13. Known Limitations
 * External iCal / Google Calendar two-way synchronization is not currently connected.

@@ -30,7 +30,7 @@ chat.routing.websocket_urlpatterns + meetings.routing.websocket_urlpatterns
   | `end` | `call_id` | Either peer hangs up call. | Updates DB status to `ENDED`; broadcasts `call_ended`. |
 * **Server Broadcast Events**:
   - `call_incoming`: Triggers synthesized Web Audio ringtone and incoming call modal on callee's browser.
-  - `call_accepted`: Closes ringing modal and redirects both browsers to `/meetings/w/<slug>/room/<code/>`.
+  - `call_accepted`: Closes ringing modal and redirects the active call-owner tab to `/meetings/w/<slug>/room/<code/>` (protected by `sessionStorage` + `BroadcastChannel` multi-tab ownership guard in `incoming_call_modal.html`).
   - `call_declined` / `call_cancelled` / `call_missed`: Plays busy tone and dismisses modals.
   - `call_error`: Shows warning notice on outgoing modal for 3.0s prior to dismissal.
 

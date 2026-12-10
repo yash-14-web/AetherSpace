@@ -78,3 +78,31 @@ This document records the chronological development phases, engineering delivera
   - Release & Verification Policy (`docs/decisions/RELEASE_AND_VERIFICATION_POLICY.md`).
   - Updated `README.md` and `AGENTS.md` with clear maintenance instructions.
 * **Status**: Complete, verified against active codebase.
+
+---
+
+## 6. Phase 5: Analytics Dashboards, Time Tracking Redesign & Email Hardening (Nov 2026)
+
+* **Key Deliverables**:
+  - **Workspace & Master Dashboards**: Added 7-week Deliverables Throughput charts, Sprint Velocity, and Active Workload metrics (`workspaces/views.py`).
+  - **Time Tracking Redesign**: Rebuilt stopwatch cockpit with live circular SVG timer, manual entry modal, 9 effort categories, task/defect linking, and CSV export (`timetracking/tests.py`, `tests/e2e/timetracking_redesign.spec.ts`).
+  - **Email & Token Security**: Configured Brevo SMTP relay with safe `CleanConsoleEmailBackend` development fallback, `SITE_URL` absolute links, and `PASSWORD_RESET_TIMEOUT = 86400` (24-hour cryptographic token expiration).
+  - **Calendar & Files RBAC Guard (`M1.8`)**: Hardened `calendar_router` and `files_router` to fail closed (`403 Forbidden`) when users lack active workspace access.
+
+---
+
+## 7. Phase 6: Meet Hub JaaS, Multi-Tab Call Hardening, 3D Landing & Hybrid Docs (Dec 2026)
+
+* **Key Deliverables**:
+  - **8x8 JaaS Integration & Multi-Tab Call Ownership Guard**: Implemented RS256 JWT generation (`meetings/test_jaas.py`), multi-tab call ownership locking in `templates/components/incoming_call_modal.html`, and Jitsi `pollTimer` cleanup in `templates/meetings/meeting_room.html` (`91` passing tests across `meetings.test_calls`, `meetings.tests`, `meetings.test_jaas`).
+  - **3D WebGL Landing Page Redesign (`M0.6`)**: Replaced static marketing landing page with a Three.js interactive spatial world (`static/js/landing.js`), 3D product showcase tabs, live Time Tracking cockpit visual, and editorial feature storytelling (`25` passing tests in `core.tests`).
+  - **Hybrid Documentation Architecture**: Separated public user guides (`docs_public/*.md` rendered automatically at `/docs/`) from internal engineering documentation (`docs/**/*.md` rendered cleanly inside `/internal-docs/` with per-user `can_access_internal_docs` gating), and synced schema/env/release docs (`M6`).
+
+---
+
+## 8. Phase 7: Public Legal & Support System, Workspace Routing & Phase 0 Baseline (Dec 2026)
+
+* **Key Deliverables**:
+  - **Public Editorial Pages (`/privacy/`, `/terms/`, `/contact/`)**: Added Privacy Policy, Terms of Service (MIT License attribution, effective date updated to **December 31, 2026**), and Contact & Support pages; wired footer, registration legal consent, login assistance, and error-page support links.
+  - **Native Support System (`SUP-####`)**: Implemented `SupportRequest`, `SupportResponse`, `SupportInternalNote`, and `SupportActivity` (`core.0004`, `0005` Supabase RLS lockdown, `0006` optional `workspace` FK), `/support/my-requests/` with in-app follow-up replies, `/admin-panel/support/`, shared transactional helper (`core/support_service.py`), `/workspaces/w/<slug>/support/` workspace-admin triage isolation, and dedicated Workspace-Admin-only email alerts via Brevo (`notifications/email_service.py`).
+  - **Phase 0 Sanitization & Tracker Reconciliation (10 Dec 2026)**: Anonymized landing demo identities/screenshot, cleaned personal `DEFAULT_FROM_EMAIL` fallbacks and hardcoded webhook token fallback, reconciled unified **52-item tracker** (`13` Implemented / `25.0%`, `3` In Progress, `36` Not Started, `0` Blocked; `5` unresolved P0 blockers + `M6.3` QA gate), and documented pending `tasks.0011` migration (`choices`-only).

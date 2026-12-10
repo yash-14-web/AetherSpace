@@ -49,9 +49,14 @@ docs/
 ├── 13_ENVIRONMENT_VARIABLES.md             Authoritative inventory of configuration settings
 ├── 14_GLOSSARY.md                          Platform terminology and domain definitions
 ├── 15_DOCUMENTATION_AUDIT.md               Verification audit, test execution records, and gap registers
+├── 16_DEVELOPMENT_AND_ENHANCEMENT_TRACKER.md Phased 2-developer roadmap, ownership tracks, and milestone checklist
 ├── diagrams/                               Mermaid architecture, data, and sequence source files (.mmd)
 └── decisions/                              Architecture Decision Records (ADRs) & Release Policy
+
+docs_public/                                Curated public user-facing documentation (.md -> /docs/)
 ```
+
+> **Note on Legacy Drafts**: Earlier blueprint drafts dated `05-09-2026` (`00_PROJECT_BLUEPRINT.md`, `02_ARCHITECTURE.md`, `04_SECURITY_RBAC.md`, etc.) are superseded by the numbered `01_`–`16_` specification suite above.
 
 ---
 
@@ -60,9 +65,10 @@ docs/
 * **Backend Framework**: Python 3.12+ / 3.13 / Django 4.2 LTS / Django Channels 4
 * **ASGI Server**: Daphne 4.x (HTTP + WebSockets)
 * **Authoritative Database**: PostgreSQL 15+ hosted on Supabase Cloud (`DATABASE_URL`)
-* **File Storage**: Supabase Cloud Object Storage (`aetherspace-storage` bucket)
-* **Real-Time Conferencing**: Hybrid WebRTC via Jitsi Meet External API (`meet.jit.si` / `8x8.vc` JaaS)
-* **Frontend Architecture**: Django Server-Side Templates + Tailwind CSS + Alpine.js
+* **File Storage**: Supabase Cloud Object Storage (configurable via `SUPABASE_STORAGE_BUCKET`, defaults to `'Aether Space 1'` in `settings.py`; recommended explicit `.env` bucket e.g. `aetherspace-storage`)
+* **Real-Time Conferencing**: Hybrid WebRTC via Jitsi Meet External API (`meet.jit.si` / `8x8.vc` JaaS with RS256 JWT)
+* **Frontend Architecture**: Django Server-Side Templates + Tailwind CSS + Alpine.js + Three.js (public 3D landing)
+* **Documentation Architecture**: Standalone Public User Docs (`docs_public/*.md` -> `/docs/`) + Standalone Internal Engineering Docs (`docs/**/*.md` -> `/internal-docs/`, gated by per-user `can_access_internal_docs` via Account Approval or `GlobalAccessRequest`)
 * **Identity Model**: Custom `accounts.User` with UUID primary keys and 5-digit Contributor IDs (`#####C`)
 * **Release Gate**: Meet Hub is currently **Gated under Coming Soon** (`ModuleStatus.STATUS_COMING_SOON`) pending owner live two-user manual verification.
 

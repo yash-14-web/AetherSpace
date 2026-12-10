@@ -1431,7 +1431,7 @@ A feature is done when:
 - [x] Teammate Public Profile view (`/profile/u/<uuid>/`)
 - [x] Server-side permissions & workspace isolation
 - [x] Playwright E2E spec (`tests/e2e/profile/profile_module.spec.ts`)
-- [ ] Owner verification
+- [x] Owner verification
 
 ## Settings
 
@@ -4757,5 +4757,156 @@ Refined the Time Tracking & Logs dashboard usability and resolved all 4 manual t
 - `npm.cmd run build:css`: Tailwind CSS build finished successfully with 0 errors.
 - **Zero Schema Migrations**: Maintained strict database invariance using existing `TaskComment.metadata` JSON fields.
 
+---
+
+# MODULE COMPLETION: Master Dashboard Redesign & Sidebar Sync
+
+## 1. Summary of Delivered Changes
+1. **Master Dashboard Executive Command Center (`templates/workspaces/master_dashboard.html`, `workspaces/views.py:master_dashboard`)**:
+   - **Executive Header**: Clean multi-workspace icon (no boxed `MD` initials), portfolio summary with distinct colleague counts, and quick action links (`New Workspace`, `Meet Hub`, `Global Bug Radar`).
+   - **5-Card Global KPI Matrix**: Real database aggregations for Workspaces (Admin/Manager split), Active Tasks (% in sprint), Open Bugs (Sev 1/Sev 2 counts), Code Reviews, and Meetings (including `total_meetings` and `next_meeting`, previously unrendered).
+   - **Cross-Workspace Telemetry (3 Charts with Power BI Hover Tooltips & Right-Aligned Y-Axis)**:
+     - *Cross-Workspace Workload Benchmark* comparing Tasks, Bugs, and Reviews per project.
+     - *Portfolio Stream Ratio* interactive SVG donut ring and clickable stream bars.
+     - *Global Engineering Deliverables Throughput* 7-week rolling Mon–Sun bar chart across all accessible workspaces.
+   - **Interactive Workspace Portfolio Grid**: Role filter tabs, live name search, `identity_badge.html` logos/icons, active sprint progress strips, symmetrical 4-pillar metric breakdown (`Tasks`, `Bugs`, `Reviews`, `Team`), and storage utilization.
+   - **Cross-Workspace Action Radar & Operations Rail**: Tabbed Critical Defect Queue, Pending Code Reviews, and Multi-Project Pulse alongside Today's Calls Across Workspaces and Global Storage Portfolio.
+   - **Security & Performance**: Replaced nested counting with O(1) grouped queries, deduplicated `total_members` across shared workspaces, and serialized chart JSON via `|json_script`.
+2. **Sidebar & Context Synchronization (`templates/components/sidebar.html`, `workspaces/context_processors.py`)**:
+   - Removed duplicate literal `+` in sidebar link (`<span>New Workspace</span>` alongside SVG `+` icon).
+   - Synchronized `user_workspaces` in `workspace_context` so platform admins/superusers see all active workspaces in "MY WORKSPACES" and the top workspace switcher, matching `master_dashboard`.
+
+## 2. Automated Verification Evidence
+- `npm.cmd run build:css`: Tailwind CSS compiled cleanly (`styles.css` minified in 5.2s).
+- `python manage.py check`: **0 issues (0 silenced)**.
+- `python manage.py test workspaces.tests.MasterDashboardRedesignTests workspaces.tests.WorkspaceRBACAndIsolationTest tests.test_phase18_audit`: **33 passed, 0 failed (58.625s, exit code 0)**.
+
+---
+
+# MODULE COMPLETION: Email Delivery Hardening, Deep-Link Fixes & 24h Token Expiration
+
+## 1. Summary of Delivered Changes
+1. **Fixed Broken Email Deep-Link Routes (`notifications/email_service.py`, `admin_panel/email_preview.py`)**:
+   - Corrected `send_task_assigned_email` CTA path from `/tasks/w/<slug>/t/<task_code>/` to `/tasks/w/<slug>/<task_code>/` (matching `tasks/urls.py`).
+   - Corrected `send_bug_assigned_email` CTA path from `/bugs/w/<slug>/b/<bug_code>/` to `/bugs/w/<slug>/<bug_code>/` (matching `bugs/urls.py`).
+   - Updated preview samples in `admin_panel/email_preview.py` to use valid detail routes.
+2. **24-Hour Expiration & Token Security (`aetherspace/settings.py`, `accounts/tokens.py`)**:
+   - Configured `PASSWORD_RESET_TIMEOUT = int(os.environ.get('PASSWORD_RESET_TIMEOUT', 86400))` (24 hours), aligning both password reset tokens (`default_token_generator`) and email verification tokens (`AccountVerificationTokenGenerator`) with the 24-hour expiration notice in the email templates.
+   - Included `user.email` in `AccountVerificationTokenGenerator._make_hash_value` so changing an account email immediately invalidates earlier verification links.
+3. **Completed Missing Email Triggers & Production Token Gating (`accounts/views.py`, `admin_panel/views.py`, `workspaces/views.py`)**:
+   - Wrapped `accounts.views.register_view` user/profile creation in `transaction.atomic()` and wired initial `send_email_verification_email` dispatch upon registration.
+   - Updated `admin_panel.views.resend_invitation` to rotate the invitation token, extend expiration by 7 days, and dispatch `send_workspace_invitation_email`.
+   - Gated raw `reset_url`, `verify_url`, `invite_url`, and reset-URL info logs behind `settings.DEBUG` so live security tokens are never exposed in UI/session/flash messages when `DEBUG=False`.
+4. **Environment & Deployment Configuration (`.env.example`, `render.yaml`, `docs/05_MODULES/09_NOTIFICATIONS.md`)**:
+   - Added `SITE_URL`, `PASSWORD_RESET_TIMEOUT`, and Brevo SMTP configuration placeholders (`EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_USE_TLS`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`, `DEFAULT_FROM_EMAIL`) to `render.yaml` and `.env.example`.
+
+## 2. Automated Verification Evidence
+- `python manage.py check`: **0 issues (0 silenced)**.
+- `python manage.py test notifications.test_email accounts.tests admin_panel.tests tests.test_phase18_gap_audit workspaces.tests.WorkspaceRBACAndIsolationTest`: **181 passed, 0 failed (205.041s, exit code 0)**.
+
+---
+
+# MODULE COMPLETION: Meet Hub Audit Remediation, Join by Code/Link & Call Privacy Isolation
+
+## 1. Summary of Delivered Fixes & Features
+1. **Join with Code or Link (`meetings/urls.py`, `meetings/views.py`, `meetings/forms.py`, `templates/meetings/meet_hub.html`, `templates/meetings/meeting_join.html`, `templates/components/sidebar.html`)**:
+   - Exposed a **Join with a Meeting Code or Link** quick bar on Meet Hub and added **Join with Code / Link** to the sidebar.
+   - Added global shortcuts `/meetings/join/` (`meeting_join_global`) and `/meetings/room/<meeting_code>/` (`meeting_room_global`).
+   - Fixed Tab 2 (`meeting_link`) form submission, cross-workspace link resolution across active memberships, regex support for fallback codes, and custom `display_name` session persistence.
+2. **Chat Call Isolation & Dashboard Separation (`meetings/services.py`, `meetings/consumers.py`, `workspaces/views.py`, `templates/meetings/meeting_history.html`)**:
+   - Excluded `CHAT_CALL`, `channel`, and `CallSession` records from Master Dashboard and Workspace Dashboard (`get_meethub_meetings_base_queryset`) so only Scheduled and Instant meetings appear.
+   - Enforced `user_can_access_meeting()` across room, join, detail, ping/end APIs, and `MeetingSignalingConsumer` so 3rd-party teammates cannot enter private 1-on-1 or private channel calls.
+   - Upgraded Meeting History & Logs with **Scheduled & Instant** vs privacy-scoped **My Chat & 1-on-1 Calls** tabs, accurate `total_participants_count`, **Join Call** CTA on live meetings, and direct workspace member 1-on-1 call icons.
+3. **Bug Fixes, Room WebSocket & Lifecycle Controls (`meetings/views.py`, `templates/meetings/meeting_room.html`, `meeting_detail.html`, `meeting_edit.html`, `meeting_start.html`, `meeting_schedule.html`, `meeting_room_status.html`)**:
+   - Fixed **Cancel Meeting** 500 `TemplateDoesNotExist` (`meeting_confirm_cancel.html`), Detail **End Call** (`action=end` hidden input), **Re-open Meeting** flow (`meeting_reopen_view`), and **RSVP** Accept/Decline (`meeting_rsvp_view`).
+   - Wired pre-join Camera/Mic toggles and `is_audio_only` into Jitsi `startWithAudioMuted`/`startWithVideoMuted`.
+   - Connected `meeting_room.html` to `ws/meetings/<slug>/<meeting_code>/`, added host participant removal controls, fixed `navigator.sendBeacon` CSRF via `FormData`, removed fake Dial-in PIN / recording / project placeholders, and enabled full rescheduling & invitee management in `meeting_edit_view`.
+
+## 2. Automated Verification Evidence
+- `npm.cmd run build:css`: Tailwind CSS compiled cleanly (`Done in 3716ms`).
+- `python manage.py check`: **0 issues (0 silenced)**.
+- `python manage.py test meetings.tests meetings.test_calls meetings.test_jaas meetings.test_presence tests.test_meeting_webrtc_signaling workspaces.tests.MasterDashboardRedesignTests workspaces.tests.WorkspaceRBACAndIsolationTest`: **131 passed, 0 failed (131.299s, exit code 0)**.
+
+---
+
+# MODULE COMPLETION: Milestone 1.8 — Global Router 403 Guard (Calendar, Files, Meet Hub)
+
+## 1. Summary of Delivered Changes
+- Added `resolve_user_active_workspace_or_raise(request, module_label)` in `workspaces/permissions.py` as a single shared entry-router resolver:
+  - Returns the active session workspace or first active workspace membership when available.
+  - Redirects unassigned Platform Admins / Managers to `workspaces:create`.
+  - Raises `PermissionDenied` (rendering HTTP `403` via `templates/errors/403.html` with a clear *"You are not assigned to any workspace yet"* message) for unassigned Contributors.
+- Eliminated the `500 NoReverseMatch` (`workspaces:workspace_list`) crashes in `calendars/views.py:calendar_router` and `files/views.py:files_router`, and aligned `meetings/views.py:meet_router` and `meeting_join_global_view` to the same rule (`FINDING-BL-01`, `FINDING-BL-02`, Tracker `M1.8`).
+- Added automated test coverage (`CalendarZeroWorkspaceAccessTests`, `FilesZeroWorkspaceAccessTests`, and `MeetHubAuditFixesTests.test_unassigned_contributor_gets_403_on_meet_router_and_global_join`) and updated `docs/16_DEVELOPMENT_AND_ENHANCEMENT_TRACKER.md` plus Module 06/07/08 docs.
+
+## 2. Automated Verification Evidence
+- `python manage.py check`: **0 issues (0 silenced)**.
+- `python manage.py test calendars.tests files.tests meetings.tests.MeetHubAuditFixesTests`: **47 passed, 0 failed (74.586s, exit code 0)**.
+
+---
+
+# MODULE COMPLETION: Next-Generation 3D Landing Page (`templates/core/landing.html`)
+
+## 1. Summary of Delivered Changes
+- Implemented the owner-approved Three.js 3D landing page redesign in `templates/core/landing.html` backed by `static/css/landing.css`, `static/js/landing.js`, and curated visual assets in `static/images/landing/` (`arch-studio.jpg`, `task-detail-real.png`).
+- **3D WebGL Spatial World:** Full-viewport Three.js (`three@0.147.0` UMD with automatic 2D Canvas fallback) deep obsidian scene featuring undulating 3D horizon wave grids, orbital gyroscope rings, and 950 depth stars responsive to pointer and scroll depth.
+- **Interactive Product Storytelling & Auth Integration:** Floating obsidian navbar, layered 3D Hero stage with live mode switching (`Workspace Overview`, `Tasks & Code Review`, `Chat & Meet Hub`), 8-node **Interactive 3D Workspace Ecosystem** with accessible grid fallback, real `T-156656` UI showcase + interactive sprint board, severity-filtered Defect Queue, 5-gate Code Review verifier, unified Chat/Meet Hub window, interactive circular Time Tracking stopwatch cockpit, 6-stage morphing Engineering Lifecycle pipeline, interactive About architectural accordion, and live Django route bindings (`accounts:login`, `accounts:register`, `core:about`).
+- Updated `core/tests.py` (`CoreViewsTest.test_landing_page_renders_successfully`) to assert the updated hero, Three.js canvas, and live Django auth/about routes.
+
+## 2. Automated Verification Evidence
+- `python manage.py check`: **0 issues (0 silenced)**.
+- `python manage.py test core.tests --keepdb`: **25 passed, 0 failed (19.543s, exit code 0)**.
+
+---
+
+# MODULE COMPLETION: Hybrid Public & Admin-Only Documentation System + Docs Audit Sync
+
+## 1. Summary of Delivered Changes
+- **Documentation Audit & Cleanup (`M6.1`, `M6.2`)**:
+  - Sanitized `docs/13_ENVIRONMENT_VARIABLES.md` and `.env.example` (removed hardcoded SMTP login / personal email placeholders, documented `SITE_URL`, `PASSWORD_RESET_TIMEOUT`, `EMAIL_TIMEOUT`, `EMAIL_USE_SSL`, `SUPABASE_STORAGE_READY`, and `'Aether Space 1'` default bucket).
+  - Updated `docs/03_DATABASE_SCHEMA.md` with the 8 missing relational/attachment models (`WorkspaceInvitation`, `WorkspaceAccessRequest`, `TaskAttachment`, `BugAttachment`, `MeetingInvite`, `CalendarEventAttachment`, `FileComment`, `FileActivity`).
+  - Synced `docs/15_DOCUMENTATION_AUDIT.md`, `docs/12_RELEASE_HISTORY_AND_PHASES.md`, `docs/00_DOCUMENTATION_INDEX.md`, `docs/01_PRODUCT_OVERVIEW.md`, `docs/05_MODULES/00_MODULE_INDEX.md`, and `docs/06_API_AND_WEBSOCKETS.md` (including JaaS RS256 status and multi-tab call ownership guard).
+- **Hybrid Markdown-to-HTML Engine (`core/docs_engine.py`)**:
+  - Reads `.md` files dynamically from disk (`markdown` + `bleach` XSS sanitization + heading anchor IDs + Table of Contents extraction + path-traversal protection) so Markdown edits update rendered HTML pages automatically.
+- **Public User Documentation Hub (`core:docs`, `core:docs_detail`)**:
+  - Created 8 curated user guides in `docs_public/*.md` (`01-getting-started.md` through `08-shortcuts-and-faq.md`) rendered at `/docs/` and `/docs/<slug>/` (`templates/core/docs/index.html`, `detail.html`).
+  - Wired live links in `templates/core/landing.html` (footer **Documentation** link), `templates/components/header.html` (public nav + user dropdown).
+- **Standalone Internal HTML Docs & Per-User Access Governance (`core:internal_docs`, `internal_docs_detail`, `request_internal_docs`, `accounts.User.can_access_internal_docs`, `workspaces.AccessRequestAction.DOCS_INTERNAL`)**:
+  - Moved Internal Engineering Docs into its own standalone HTML portal at `/internal-docs/` and `/internal-docs/<path:doc_path>/` (`templates/core/internal_docs/index.html`, `detail.html`, `access_required.html`, `_internal_header.html`, Mermaid diagrams with case-insensitive server detection and a browser fallback for unwrapped fences, and right TOC), with `/admin-panel/docs/` redirecting cleanly.
+  - Added per-user gating (`User.can_access_internal_docs` + `User.has_internal_docs_access` property, `accounts/migrations/0005_user_can_access_internal_docs.py`): Platform Admins can grant access during **Account Approval** (`approve_user` checkbox), toggle it anytime on **User Details** (`admin_panel:toggle_internal_docs_access`), or approve user-submitted **Internal Docs Access Requests** (`GlobalAccessRequest(action='docs.internal')`, `workspaces/migrations/0010_alter_globalaccessrequest_action.py`) in `/admin-panel/requests/`.
+  - UI navigation (`Internal Docs` option in headers/menus/docs index) is visible **only** to Platform Admins and explicitly granted users; everyone else sees only Public Documentation (`/docs/`) and receives a `403` Request Access gate if visiting `/internal-docs/`.
+
+---
+
+# MODULE COMPLETION: Phase 1 Public Pages, MIT License & Native Support System
+
+## 1. Summary of Delivered Changes
+- **Public Legal & Contact Pages (`core/views.py`, `core/urls.py`, `templates/core/public_base.html`, `privacy.html`, `terms.html`, `contact.html`)**:
+  - Implemented `/privacy/` (`core:privacy`) and `/terms/` (`core:terms`) reflecting confirmed operator details (`AetherSpace Administration — Yaswanth Munagoti`, planned effective date `January 1, 2027`, India internal-team scope), pre-deletion `.xlsx` workspace backup behavior (`admin_panel/backup_service.py`), verified-only retention rules, and verbatim repository MIT `LICENSE` (`Copyright (c) 2026 Yaswanth Munagoti`) distinguishing source-code licensing from hosted instance access.
+  - Implemented `/contact/` (`core:contact`) supporting both unauthenticated guests (optional Contributor ID) and auto-populated authenticated contributors across 6 categories, horizontal underline inputs, honeypot spam protection, duplicate throttling, IP/email rate limiting (`429`), and collision-safe `SUP-####` ticket generation (`core/forms.py`).
+- **Native Support Data Models & Supabase Security Lockdown (`core/models.py`, `core/migrations/0004_*`, `0005_*`)**:
+  - Added `SupportRequest`, `SupportResponse`, `SupportInternalNote` (isolated internal notes table), and `SupportActivity`, plus `0005_support_tables_rls_lockdown` enabling PostgreSQL RLS and revoking `anon`/`authenticated` Data API privileges on all 58 Django-managed tables (`tests/test_supabase_database_security_lockdown.py`).
+- **Requester & Master Admin Support Consoles (`templates/core/my_support_requests.html`, `admin_panel/views.py`, `templates/admin_panel/support_requests.html`, `support_detail.html`)**:
+  - Added `/support/my-requests/` (`core:my_support_requests`) strictly scoped to `requester=request.user`, paginated, and isolated from Admin-only `SupportInternalNote` and priority fields.
+  - Added `/admin-panel/support/` and `/admin-panel/support/<ticket_code>/` under `@platform_admin_required` (`templates/admin_panel/partials/admin_tree.html`) with search/category/status/priority filters, public replies, strictly private internal notes, manual `https://github.com/...` Issue URL escalation, resolution summary, and `AuditLog` + `SupportActivity` tracking.
+- **Centralized Email Engine Integration (`notifications/models.py`, `notifications/email_service.py`, `templates/emails/support_*.html/.txt`)**:
+  - Reused `send_notification_email`, `EmailDeliveryLog`, `CleanConsoleEmailBackend`, and `emails/base_email.html` for all 5 transactional events (`SUPPORT_CONFIRMATION`, `SUPPORT_ADMIN_ALERT`, `SUPPORT_STATUS_UPDATE`, `SUPPORT_ADMIN_RESPONSE`, `SUPPORT_RESOLVED`), keeping private admin notes strictly un-emailed and ensuring SMTP failures never discard saved requests.
+- **Navigation & Auth Placeholder Cleanup**:
+  - Replaced landing footer `"Soon"` placeholders (`templates/core/landing.html`), wired Registration consent links (`templates/accounts/register.html`) to open `/terms/` & `/privacy/` in new tabs without losing typed form inputs, routed `base_error.html` `"Contact support"` to `core:contact`, added `Account & Access Assistance` to `login.html`, added `My Support Requests` & `Contact & Support` to `components/header.html`, added MIT License notice to `about.html`, and removed personal/placeholder credentials (`yaswanth`, `admin@aetherspace.dev`) from auth form placeholders (`login.html`, `register.html`, `verification.html`).
+
+### Recent Follow-Up Enhancements (Project / Workspace Support Routing & Non-Reply Notice)
+- **Left Global Sidebar Rail Entry**: Added a dedicated `Support & Help` link to `/support/my-requests/` (`core:my_support_requests`) directly on `templates/components/sidebar.html` (pre-populating `?ws={{ workspace.slug }}` when inside a workspace) so authenticated users can open or raise support requests in one click without using the top-right profile dropdown.
+- **Optional Project / Workspace Selector & Dedicated Admin Email Routing**:
+  - Added optional `workspace` ForeignKey on `SupportRequest` (`core/models.py`, migration `core.0006_supportrequest_workspace_and_more`).
+  - Added user-scoped **Project / Workspace** dropdown to `SupportRequestForm` (`core/forms.py`) and `/contact/` (`templates/core/contact.html`) for authenticated users (restricted strictly to the user's active workspaces, never exposing workspace names to unauthenticated guests, and supporting `?workspace=<slug>` pre-selection).
+  - Updated `_resolve_support_admin_recipients` and `send_support_admin_alert_email` (`notifications/email_service.py`) so workspace-scoped tickets (both initial submissions and requester follow-ups) route alert emails **only to active Workspace Admins** (`WorkspaceRole.ADMIN` / fallback owner) of that specific workspace instead of all Platform Administrators.
+  - Added Workspace filter/column to `/admin-panel/support/`, Workspace badges in `/support/my-requests/`, shared transactional triage helper (`core/support_service.py`), and workspace-isolated triage routes `/workspaces/w/<slug>/support/` (`@workspace_admin_required`) so Workspace Admins who are not global Platform Admins can review tickets directly from their alert email link.
+- **In-App Follow-Up Replies (`RequesterReplyForm`)**: Added a `Post Follow-Up Reply` form inside `templates/core/my_support_requests.html` backed by `my_support_requests_view` (`core/views.py`), with strict anti-IDOR ownership validation, automatic reopening of `RESOLVED` tickets to `OPEN`, `CLOSED`-ticket reply rejection with visible error feedback, and admin email alerts (`send_support_admin_alert_email(..., followup_message=...)`).
+- **Automated Notification Non-Reply Notice**: Added explicit `"automated notification — please do not reply directly to this email"` instructions across requester support email templates (`templates/emails/support_*.{html,txt}`).
+
+## 2. Automated Verification Evidence
+- Applied migrations `core.0004_supportrequest_supportresponse_supportinternalnote_and_more`, `core.0005_support_tables_rls_lockdown`, and `core.0006_supportrequest_workspace_and_more` cleanly against Supabase PostgreSQL.
+- `python manage.py check`: **0 issues (0 silenced)**.
+- `python manage.py test core.tests_support core.tests tests.test_supabase_database_security_lockdown`: **56 passed, 0 failed (32.467s, exit code 0)**.
 
 

@@ -8,19 +8,19 @@ This index registers all operational and collaboration modules in AetherSpace, t
 
 | Index | Module Document | Subsystem / App | Lifecycle Status | Primary Dependencies |
 |:---:|---|---|---|---|
-| **01** | [01_WORKSPACES_AND_MEMBERS.md](file:///c:/Data%20Science%20and%20Gen%20Ai%20projects/AetherSpace/docs/05_MODULES/01_WORKSPACES_AND_MEMBERS.md) | `workspaces` | **Implemented and Tested** | `accounts` |
-| **02** | [02_DASHBOARDS.md](file:///c:/Data%20Science%20and%20Gen%20Ai%20projects/AetherSpace/docs/05_MODULES/02_DASHBOARDS.md) | `workspaces`, `admin_panel` | **Implemented and Tested** | `tasks`, `bugs`, `meetings`, `chat` |
-| **03** | [03_TASK_MANAGEMENT.md](file:///c:/Data%20Science%20and%20Gen%20Ai%20projects/AetherSpace/docs/05_MODULES/03_TASK_MANAGEMENT.md) | `tasks` | **Implemented and Tested** | `workspaces`, `accounts`, `timetracking` |
-| **04** | [04_BUG_MANAGEMENT.md](file:///c:/Data%20Science%20and%20Gen%20Ai%20projects/AetherSpace/docs/05_MODULES/04_BUG_MANAGEMENT.md) | `bugs` | **Implemented and Tested** | `workspaces`, `tasks`, `files` |
-| **05** | [05_CHAT_AND_MESSAGING.md](file:///c:/Data%20Science%20and%20Gen%20Ai%20projects/AetherSpace/docs/05_MODULES/05_CHAT_AND_MESSAGING.md) | `chat` | **Implemented and Tested** | `workspaces`, `accounts`, `channels` |
-| **06** | [06_MEET_HUB.md](file:///c:/Data%20Science%20and%20Gen%20Ai%20projects/AetherSpace/docs/05_MODULES/06_MEET_HUB.md) | `meetings` | **Implemented & Gated (Coming Soon)** | `workspaces`, `channels`, Jitsi Engine |
-| **07** | [07_CALENDAR_AND_EVENTS.md](file:///c:/Data%20Science%20and%20Gen%20Ai%20projects/AetherSpace/docs/05_MODULES/07_CALENDAR_AND_EVENTS.md) | `calendars` | **Implemented and Tested** | `workspaces`, `tasks`, `bugs`, `meetings` |
-| **08** | [08_FILES_AND_ATTACHMENTS.md](file:///c:/Data%20Science%20and%20Gen%20Ai%20projects/AetherSpace/docs/05_MODULES/08_FILES_AND_ATTACHMENTS.md) | `files` | **Implemented and Tested** | `workspaces`, Supabase Storage |
-| **09** | [09_NOTIFICATIONS.md](file:///c:/Data%20Science%20and%20Gen%20Ai%20projects/AetherSpace/docs/05_MODULES/09_NOTIFICATIONS.md) | `notifications` | **Implemented and Tested** | `accounts`, `workspaces` |
-| **10** | [10_TIME_TRACKING.md](file:///c:/Data%20Science%20and%20Gen%20Ai%20projects/AetherSpace/docs/05_MODULES/10_TIME_TRACKING.md) | `timetracking` | **Implemented, Redesigned & 100% E2E Verified** | `workspaces`, `tasks`, `accounts` |
-| **11** | [11_PROFILE_AND_PEOPLE.md](file:///c:/Data%20Science%20and%20Gen%20Ai%20projects/AetherSpace/docs/05_MODULES/11_PROFILE_AND_PEOPLE.md) | `accounts` | **Implemented and Tested** | `accounts`, `workspaces` |
-| **12** | [12_ADMINISTRATION.md](file:///c:/Data%20Science%20and%20Gen%20Ai%20projects/AetherSpace/docs/05_MODULES/12_ADMINISTRATION.md) | `admin_panel` | **Implemented and Tested** | `accounts`, `core`, all apps |
-| **13** | [13_SETTINGS_AND_THEMES.md](file:///c:/Data%20Science%20and%20Gen%20Ai%20projects/AetherSpace/docs/05_MODULES/13_SETTINGS_AND_THEMES.md) | `user_settings` | **Implemented and Tested** | `accounts` |
+| **01** | [01_WORKSPACES_AND_MEMBERS.md](01_WORKSPACES_AND_MEMBERS.md) | `workspaces` | **Implemented and Tested** | `accounts` |
+| **02** | [02_DASHBOARDS.md](02_DASHBOARDS.md) | `workspaces`, `admin_panel` | **Implemented and Tested** | `tasks`, `bugs`, `meetings`, `chat` |
+| **03** | [03_TASK_MANAGEMENT.md](03_TASK_MANAGEMENT.md) | `tasks` | **Implemented and Tested** | `workspaces`, `accounts`, `timetracking` |
+| **04** | [04_BUG_MANAGEMENT.md](04_BUG_MANAGEMENT.md) | `bugs` | **Implemented and Tested** | `workspaces`, `tasks`, `files` |
+| **05** | [05_CHAT_AND_MESSAGING.md](05_CHAT_AND_MESSAGING.md) | `chat` | **Implemented and Tested** | `workspaces`, `accounts`, `channels` |
+| **06** | [06_MEET_HUB.md](06_MEET_HUB.md) | `meetings` | **Implemented, JaaS-Enabled & Policy-Gated** | `workspaces`, `channels`, Jitsi/JaaS Engine |
+| **07** | [07_CALENDAR_AND_EVENTS.md](07_CALENDAR_AND_EVENTS.md) | `calendars` | **Implemented and Tested** | `workspaces`, `tasks`, `bugs`, `meetings` |
+| **08** | [08_FILES_AND_ATTACHMENTS.md](08_FILES_AND_ATTACHMENTS.md) | `files` | **Implemented and Tested** | `workspaces`, Supabase Storage |
+| **09** | [09_NOTIFICATIONS.md](09_NOTIFICATIONS.md) | `notifications` | **Implemented and Tested** | `accounts`, `workspaces` |
+| **10** | [10_TIME_TRACKING.md](10_TIME_TRACKING.md) | `timetracking` | **Implemented, Redesigned & 100% E2E Verified** | `workspaces`, `tasks`, `accounts` |
+| **11** | [11_PROFILE_AND_PEOPLE.md](11_PROFILE_AND_PEOPLE.md) | `accounts` | **Implemented and Tested** | `accounts`, `workspaces` |
+| **12** | [12_ADMINISTRATION.md](12_ADMINISTRATION.md) | `admin_panel` | **Implemented and Tested** | `accounts`, `core`, all apps |
+| **13** | [13_SETTINGS_AND_THEMES.md](13_SETTINGS_AND_THEMES.md) | `user_settings` | **Implemented and Tested** | `accounts` |
 
 ---
 

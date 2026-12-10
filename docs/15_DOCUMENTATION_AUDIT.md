@@ -14,7 +14,8 @@ This report summarizes the forensic documentation audit conducted across the Aet
   - 2 governance policy documents in `docs/decisions/`.
   - Updated root `README.md` and `AGENTS.md`.
 * **System Health Check**: `python manage.py check` reports **0 issues (0 silenced)**.
-* **Active Operational Gates**: Meet Hub is designated as **Gated under Coming Soon** (`ModuleStatus.STATUS_COMING_SOON`) by policy; application-level enforcement verified in `check_meetings_maintenance()`. **Audit Finding**: In the connected remote Supabase PostgreSQL database, the `ModuleStatus` record for `meetings` currently has `status='AVAILABLE'`. Autonomous remote database modification is prohibited by safety policy; project owner activation in the remote database or Admin Panel is required to enforce the gate on the live deployment.
+* **Active Operational Gates & Owner Decisions (Dec 10, 2026)**: Meet Hub requires successful **multi-party manual verification** prior to general launch, while preserving existing **one-to-one DM calling**. Live Supabase `core_modulestatus` currently holds `status='AVAILABLE'` across all 8 modules; owner gate confirmation (`DEP-GATE`) is tracked for pre-launch alignment.
+* **Phase 0 Reconciled Baseline**: **52 unique work items** (`13` Implemented / `25.0%`, `3` In Progress, `36` Not Started, `0` Blocked); **5 unresolved P0 implementation blockers** + `M6.3` live QA gate; pending `tasks/migrations/0011_alter_taskcomment_system_event_type.py` (`choices`-only); live Supabase Storage bucket mismatch verified (`'Aether Space 1'` active with files vs `'aetherspace-storage'` empty in `render.yaml`). No post-launch deferrals approved yet.
 
 ---
 
@@ -27,14 +28,16 @@ This report summarizes the forensic documentation audit conducted across the Aet
 | **Agile Tasks & Sprints** | **Implemented and Tested** | 100% Passing | Verified |
 | **Bug Tracking & Triage** | **Implemented and Tested** | 100% Passing | Verified |
 | **Team Chat & DMs** | **Implemented and Tested** | 100% Passing | Verified |
-| **Meet Hub Conferencing** | **Implemented & Gated (Policy) / Pending DB Gate Activation** | 57/57 Passing (Verified) | **Unverified (Requires Owner Verification)** |
+| **Meet Hub Conferencing** | **Implemented, JaaS-Enabled & Policy-Gated / Live-Call Hardened** | `meetings` + `test_calls` + `test_jaas` passing | 1-on-1 DM calling verified; **multi-party room verification required before launch** |
+| **Native Support & Public Pages** | **Implemented & Automated Tests Passing (`/privacy/`, `/terms/`, `/contact/`, `SUP-####`)** | `core.tests_support` + `core.tests` + RLS tests passing (`56` tests) | Live owner E2E walkthrough & Brevo workspace-routing QA pending |
 | **Calendar & Milestones** | **Implemented and Tested** | 100% Passing | Verified |
 | **Files & Supabase Storage**| **Implemented and Tested** | 100% Passing | Verified |
 | **Time Tracking & Labor** | **Implemented and Tested** | 100% Passing | Verified |
 | **Notifications & Email Audit**| **Implemented and Tested** | 100% Passing | Verified |
 | **System Administration** | **Implemented and Tested** | 100% Passing | Verified |
 | **Settings & Themes** | **Implemented and Tested** | 100% Passing | Verified |
-| **JaaS (8x8) Integration** | **Planned / Unimplemented** | Architecture Audited | Pending Implementation (Future Phase) |
+| **JaaS (8x8) Integration** | **Implemented & Tested (RS256 JWT + Config Mode)** | `meetings/test_jaas.py` Passing | Live config verified; multi-party rollout pending |
+| **Hybrid Documentation Hub** | **Standalone Public (`/docs/`) + Per-User Gated Standalone Internal (`/internal-docs/`)** | `core/tests.py` + `admin_panel/tests.py` | Verified via `docs_public/` & `docs/` renderers + `can_access_internal_docs` |
 
 ---
 

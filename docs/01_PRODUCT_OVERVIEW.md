@@ -2,7 +2,7 @@
 
 ## 1. Product Vision & Mission
 
-**AetherSpace** is a unified team collaboration and agile execution workspace platform designed specifically for agile product engineering teams of **5 to 15 members**.
+**AetherSpace** is a unified team collaboration and agile execution workspace platform designed specifically for **small, focused product engineering teams**.
 
 Small, fast-moving software teams frequently struggle with fragmented software stacks:
 - **Jira** for tasks and sprints (heavyweight, complex configuration, high latency)

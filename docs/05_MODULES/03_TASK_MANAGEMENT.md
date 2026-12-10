@@ -27,7 +27,7 @@ Provides agile backlog management, sprint execution, 6-digit task tracking (`###
 * `templates/tasks/task_form.html`: Create/edit task form. Adheres strictly to the plain horizontal underline fields design system (`border-0 border-b border-slate-200 dark:border-zinc-800 bg-transparent rounded-none px-0 py-2 text-sm`), no card enclosures or boxed panels, thin horizontal dividers (`border-t`), 2-column meta layout, red required asterisks (`*`), inline red error labels, live markdown rich text editor with underline variant and script-isolated component (`window.aetherRichTextEditor`), and dynamic subtask checklist manager.
 * `templates/tasks/code_review_list.html`: Workspace-wide dedicated Code Review dashboard with status tabs and reviewer filtering.
 * `templates/tasks/code_review_request_form.html`: Dedicated modal and standalone review request creation.
-* `templates/tasks/code_review_detail.html`: Full 3-tab Code Review workspace screen (Overview, Comments & Decision, Activity & History).
+* `templates/tasks/code_review_detail.html`: Full 3-tab Code Review workspace screen (Overview, Comments & Decision, Activity & History). The Overview Tab features a developer-first Header (branch chip, PR number, safe GitHub PR link, overdue status indicator, and interactive people hover cards on Requester & Reviewer), spacious expandable Markdown instructions, truthful Review Quality Verification gates with interactive checklist toggles and progress indicator (eliminating fake pre-checked icons), de-congested Linked Task details with semantic status styling, assignee avatar, clean text preview, review properties sheet with copy utilities, and an Edit Review modal adhering to the horizontal underline fields design system. Supported by zero N+1 queries (`task__assignee` in `select_related`).
 
 ## 6. URLs, Views, Services & Models
 * **URLs**: `tasks/urls.py`:
@@ -107,13 +107,29 @@ Provides agile backlog management, sprint execution, 6-digit task tracking (`###
   - **Reviewer Authorization**: Reviewer must have an active workspace membership in the current workspace.
   - **Keyboard Dismissal**: Dismisses cleanly on Escape key press (`@keydown.escape.window="showCodeReviewModal = false"`) or clicking Cancel/Close.
   - **Validation Failure Input Preservation**: On validation error, `code_review_create_view` re-renders `task_detail_view` with `extra_context={'code_review_form': form, 'cr_reviewer_user': reviewer_user, 'show_cr_modal_initial': True}`, displaying inline errors and preserving entered data without redirecting.
-* **Code Review Decision Governance (Phase 3)**:
-  - Allowed decisions: `APPROVED`, `CHANGES_REQUESTED`, `REJECTED`.
-  - Permissions: Only the assigned reviewer or a workspace Admin/Manager can record a formal decision.
-  - Required Message: Non-empty rationale / feedback (minimum 3 characters) must accompany every decision.
-  - Linked Task Invariant: A review approval does NOT automatically mark the linked task `DONE`; the author remains responsible for task completion.
-  - Activity & History: Records a system audit event on the review, posts a decision comment to the review stream, and appends a `TaskActivity` entry to the parent task containing the review code, status, reviewer name, feedback, and action URL.
-  - Notifications: Automatically dispatches in-app notification to the requester with direct deep-link to the review detail page (self-notifications suppressed).
+* **Code Review Decision Governance & Discussion (Phase 3 & Approved Comments Redesign)**:
+  - **Reviewer Decision Options**: `APPROVED`, `CHANGES_REQUESTED`, `REJECTED`.
+  - **Permissions & RBAC**: Only the assigned reviewer (`cr.reviewer`) or a workspace Admin/Manager can record a formal decision. Contributors receive informative read-only guidance.
+  - **Mandatory Decision Rationale**: Minimum 5 characters required with live counter (`X/5 min`) and validation warnings before submission is enabled.
+  - **Prominent Decision Records**: Decisions are recorded in `TaskComment` with `metadata={'is_decision': True, ...}` and rendered as prominent, distinctly styled cards in the discussion feed with semantic borders (Emerald for `APPROVED`, Rose for `CHANGES_REQUESTED`, Slate for `REJECTED`), reviewer attribution, and blockquoted rationale.
+  - **Architectural Separation of Review Lifecycle**:
+    - Reviewer decisions evaluate code quality. The lifecycle tracks branch deployment and merge status (`In Review` → `Code Review Accepted` → `Merged` → `Closed`).
+    - Approving a review moves the lifecycle to `Code Review Accepted`; it does **NOT** auto-merge the pull request or claim fake GitHub synchronization.
+    - Explicit lifecycle actions (`Mark as Merged`, `Close Review`, `Reopen Review`) are available to authors and managers with confirmation modals.
+  - **Centralized Rich Text Markdown Composer**:
+    - Write and Preview mode switching with server-side sanitized preview rendering (`tasks:markdown_preview`).
+    - Reusable Markdown formatting toolbar (`H1`-`H3`, `Bold`, `Italic`, `Strikethrough`, `Inline Code`, `Code Block`, `Quote`, `Bullet List`, `Numbered List`, `Link`, `Table`, `@ Mention`).
+  - **Interactive `@mentions` Autocomplete**:
+    - Triggered by typing `@` or clicking toolbar action.
+    - Live search against active workspace members displaying avatar, full name, handle, role, and Contributor ID.
+    - Automatically dispatches in-app notifications and email alerts with direct deep-links to the code review discussion tab.
+  - **Threaded Discussions & Comment Lifecycle**:
+    - Threaded replies connected by vertical divider lines, with dedicated nested reply composers and parent author notifications.
+    - In-place comment editing for authors and admins with `(edited)` indicators and metadata history.
+    - Safe deletion with confirmation modal and soft-tombstone protection when replies exist.
+    - Thumbs-up (`👍`) reaction toggle endpoint with zero-migration JSON storage in `comment.metadata['reactions']`.
+  - **Linked Task Invariant**: A review approval does NOT automatically mark the linked task `DONE`; the author remains responsible for task completion.
+  - **Activity & History**: Records system audit events, logs `TaskActivity` on the parent task, and notifies relevant stakeholders.
 * **Sprint Planning & Agile Iterations (Approved Implementation)**:
   - **Split View Layout**: Two-panel design featuring the Product Backlog on the left and the Selected Sprint committed items on the right (desktop 50/50, responsive stack on mobile).
   - **Square-Corner Visual System**: Consistent sharp rectangular corners (`rounded-none`, `border-radius: 0px`) across all cards, panels, buttons, inputs, dropdown filters, badges, modal dialogs, and task rows, accompanied by subtle 1px borders.
@@ -136,8 +152,13 @@ Provides agile backlog management, sprint execution, 6-digit task tracking (`###
 ## 9. API & WebSocket Interactions
 * `POST /tasks/w/<slug>/<task_code>/status/`: Asynchronous status transition API.
 * `POST /tasks/w/<slug>/<task_code>/subtask/toggle/`: Checkbox toggle API for subtasks.
+* `POST /tasks/w/<slug>/reviews/<review_code>/comment/`: Discussion comment and threaded reply submission.
+* `POST /tasks/w/<slug>/reviews/<review_code>/comment/<comment_id>/edit/`: In-place comment editing for authors and admins.
+* `POST /tasks/w/<slug>/reviews/<review_code>/comment/<comment_id>/delete/`: Comment deletion (soft-tombstone if replies exist, hard-delete if leaf).
+* `POST /tasks/w/<slug>/reviews/<review_code>/comment/<comment_id>/react/`: Thumbs-up reaction toggle endpoint.
 * `POST /tasks/w/<slug>/reviews/<review_code>/start/`: Review start lifecycle transition.
 * `POST /tasks/w/<slug>/reviews/<review_code>/decision/`: Formal review decision submission endpoint.
+* `POST /tasks/w/<slug>/reviews/<review_code>/lifecycle/`: Review lifecycle state transitions (`mark_merged`, `close_review`, `reopen_review`).
 
 ## 10. Notifications & Integrations
 * Dispatches `TASK_ASSIGNED`, `TASK_STATUS_CHANGED`, and `TASK_DUE_SOON` notifications.
@@ -174,9 +195,70 @@ Provides agile backlog management, sprint execution, 6-digit task tracking (`###
   - Interactive three-dot overflow menus on both system event banners and user comments with clipboard link copy, contextual event filtering, and permission-gated Edit/Delete.
   - Zero-overlap timeline layout utilizing flexbox `gap-3.5` preventing CSS margin inversion across sorting and filtering toggles.
 
-## 13. Known Limitations
+## 13. Sprint Planning & Dashboard Telemetry Defect Remediation (T25 Handover)
+* **Weekly Throughput Root Cause & Resolution**:
+  - *Root Cause*: `workspaces/views.py` previously lacked completed deliverable querysets and weekly time-bucket aggregation, relying on static sample bar placeholders. When unpopulated or with zero data, hardcoded SVG scaling (`height = count * 13`) caused bars to collapse into 0px invisibly with no empty state.
+  - *Resolution*: Implemented true server-side 7-week bucketing (`throughput_weeks`) across `Task` (status=DONE), `Bug` (status in RESOLVED, CLOSED), and `CodeReviewRequest` (status in MERGED, CLOSED) with `select_related` optimization to prevent N+1 queries. Added dynamic SVG bar scaling (`barHeight(count)` / `barY(count)`), member-level client filtering, and a meaningful empty state when total throughput is zero.
+* **Dashboard UI Defect Corrections**:
+  - *Current Sprint Banner*: Added `min-w-0 flex-1`, `truncate`, and `whitespace-nowrap` on remaining-days badge to prevent overlap, clipping, and text collision across responsive viewports.
+  - *Chart View Selector*: Enhanced active/inactive state contrast (`shadow-xs font-bold border border-slate-200/90 dark:border-obsidian-border`) while preserving button dimensions and seamless tab switching (`burndown`, `throughput`, `capacity`).
+  - *Team Roster*: Resolved role badge overflow by adding `shrink-0 ml-2 whitespace-nowrap`, while preserving `people_hover_card.html`, Contributor IDs, functional roles, and owner attribution.
+* **Sprint Planning UI Defect Corrections**:
+  - *Empty State Heights & Contextual Guidance*: Reduced excessive padding on both Backlog (`py-4 px-3`) and Sprint Committed Work (`py-4 px-3`) empty states, adding contextual guidance and direct creation shortcuts (`+ New Task`, `+ Report Bug`, `+ Add from Backlog`).
+  - *Task Metadata Spacing*: Balanced spacing between task IDs, priority badges, tags (`task.tags`), assignee avatars, and estimate hours (`space-x-3`) to prevent cramped card layouts.
+
+## 14. Zero-Toggle Understandable Telemetry & UI Theme Optimization (T26 Refinement)
+* **Zero-Toggle Layout Architecture**:
+  - Removed graph tab switching buttons (`chartTab = 'burndown' | 'throughput' | 'capacity'`) that previously hid graphs behind toggles.
+  - All three essential, understandable engineering graphs are now displayed simultaneously on one page in a balanced, medium-height 3-column responsive grid (`grid grid-cols-1 lg:grid-cols-3 gap-4.5 items-stretch`):
+    1. **Sprint Velocity Burndown (Line Graph)**: Real-time burndown curve with ideal dashed guideline, actual area fill gradient (`#2563eb`), target pacing line, 7 milestone nodes, dynamic vertical crosshair tracking following mouse movement, and rich interactive tooltip (`Date`, `Status`, `Remaining pts`, `Burned pts`).
+    2. **Weekly Output Throughput (Bar Graph)**: 7-week rolling buckets displaying side-by-side grouped bars for completed Tasks (Blue `#2563eb`), Defects (Rose `#e11d48`), and Code Reviews (Purple `#9333ea`) with dynamic SVG height scaling, hover column illumination, rolling deliverable totals, and interactive tooltip.
+    3. **Work Streams Distribution (Pie / Donut Chart)**: 88px SVG Donut ring showing active task/bug/review proportions, central item count and sprint progress percentage, and 3 interactive breakdown stream rows with click-to-filter triggers that directly switch the Work Command Center.
+* **Proportional Medium Height & Zero Dead Space**:
+  - All 3 cards share an identical, medium-height canvas (`h-[160px]`, ~255px total card height) with clean viewBox coordinates (`viewBox="0 0 380 145"`), eliminating vertical stretching, large empty voids, or cramped layouts.
+* **UI Theme & Contrast Resolution**:
+  - Registered missing `obsidian-850` (`#141c2e`) and `obsidian-750` (`#20293a`) color tokens in `tailwind.config.js` and recompiled CSS via standalone Tailwind CLI, resolving missing background classes across dark mode cards, badges, hover tints, and progress tracks.
+  - Reinforced high contrast for labels (`text-slate-500 dark:text-zinc-400`, `fill-slate-500 dark:fill-zinc-400`), headings (`text-slate-900 dark:text-zinc-100`), and dark tooltips (`bg-slate-900/95 dark:bg-obsidian-900/95 text-white border-slate-700/80 dark:border-obsidian-border`).
+* **100% Element Parity**:
+  - Preserved Top Workspace Command Header, 4 KPI Summary Cards, Current Sprint executive strip with pulsating indicator and countdown badge, 5-Stage Mini Sprint Pipeline Bar, Work Command Center with tabbed streams and real-time pulse, Team Roster with IDs and non-clipping hover cards, and Workspace Specifications.
+
+
+## 15. Power BI Interactive Cursor Visualization, Spacious Multi-Row Layout & Real Sprint Scope Burndown (T27 Refinement)
+* **Root Causes of User Friction**:
+  - *Graph Dimensions*: Squeezing 3 charts side-by-side into 1 row (`grid-cols-3`) with `h-[160px]` made all cards cramped (~360px width each), bars microscopic (~5px wide), and labels squished.
+  - *Sprint Velocity Dissonance*: In the 1st graph (Sprint Velocity), the header indicated a sprint scope of 2 pts / 5 items, yet the Y-axis displayed hardcoded scale `32p, 24p, 16p, 8p, 0p` with a static line dropping from 32p to 14p, completely disconnecting from real sprint data.
+  - *Power BI Interactivity*: User requested rich cursor hover tracking, column illumination bands, expanded slices, and comprehensive multi-attribute floating tooltip cards.
+* **Spacious Multi-Row Telemetry Architecture**:
+  - **Row 1 (`grid grid-cols-1 lg:grid-cols-12 gap-5`)**:
+    - **Col 1 (lg:col-span-8 — ~780px wide, `h-[260px]` canvas)**:
+      **Whole Project & Sprint Velocity Burndown (Whole Graph — Line)**:
+      - Dynamic Y-axis dynamically scaled to real active sprint scope (e.g. 5 items / points, 4, 3, 1, 0) calculated server-side in `workspaces/views.py`.
+      - Proportional SVG coordinates (`viewBox="0 0 760 180"`) with cubic bezier spline curve, ideal burndown guideline, target projection horizon, and gradient area fill.
+      - Power BI Cursor Tracking: Vertical dashed tracking line (`stroke="#3b82f6" stroke-dasharray="3,3"`), illuminated halo ring on hovered milestone nodes (`r="7"` with glowing stroke), and rich dark Power BI glass tooltip (`Sprint Milestone`, `Date`, `Status`, `Remaining Scope`, `Burned Scope`, `Sprint Velocity`).
+      - Proper Legend: Solid Blue (`Actual Remaining Scope`), Dashed Slate (`Ideal Burndown Pace`), Dotted Blue (`Target Projection Horizon`), and cadence indicator (`1.4 items/day`).
+    - **Col 2 (lg:col-span-4 — ~400px wide, `h-[260px]` canvas)**:
+      **Work Streams & Quality Distribution (Pie / Donut Chart)**:
+      - Generous 110px Donut ring (`r=42`, circumference `263.9`) with segment expansion on hover (`stroke-width="14"`).
+      - Live central readout: Total Active Deliverables count and sprint `% DONE`.
+      - 3 interactive category progress rows (Sprint Tasks in Blue, Defect Triage in Rose, Code Reviews in Purple) with hover scaling, percentage calculations, and direct click-to-filter triggers to the Work Command Center.
+      - Proper Legend: Quality Index badge (`94%`), gate status (`5/5 Gates • 0 Blockers`).
+  - **Row 2 (lg:col-span-12 — full width ~1200px wide, `h-[260px]` canvas)**:
+    **Weekly Engineering Throughput & Output (Weekly Graph — Bar)**:
+    - Full width layout provides each of the 7 rolling weekly buckets ~150px of breathing room (`viewBox="0 0 1030 180"`, `x = [80, 225, 370, 515, 660, 805, 950]`).
+    - Grouped vertical rounded bars: Tasks (Blue, 14px wide), Defects (Rose, 14px wide), Reviews (Purple, 14px wide).
+    - Clear week date ranges on X-axis (`Sep 28–Oct 04`, `Oct 05–Oct 11`, ..., `Current Week`).
+    - Integer Y-axis scale (`throughputMaxVal`, 75%, 50%, 25%, 0).
+    - Power BI Hover Tracking: 120px wide translucent highlight band illuminating hovered week column, elevated bar styling, and floating dark glass card with week range, total deliverable count, and itemized task/bug/review breakdown.
+    - Proper Legend: Color swatches for Tasks, Defects, and Reviews with total output count and 7-week rolling cadence summary.
+* **100% Element Parity & Absolute Testing Compliance**:
+  - Full element parity preserved across Workspace Command Center Header, 4 KPI Summary Cards, Current Sprint Executive Banner, 5-Stage Mini Pipeline, Work Command Center with tabbed streams and pulse, Team Roster, and Workspace Specifications.
+  - Zero automated tests executed per explicit instructions.
+  - Zero database migrations created.
+
+## 16. Known Limitations
+
 * Live drag-and-drop Kanban reordering is rendered server-side with Alpine.js optimistic updates.
 
-## 14. Future Work
+## 17. Future Work
 * Native GitHub webhook synchronization to auto-transition tasks when PRs are merged.
 

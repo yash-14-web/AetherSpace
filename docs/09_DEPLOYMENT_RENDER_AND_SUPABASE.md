@@ -9,8 +9,8 @@ This document details the production deployment architecture, cloud service conf
 AetherSpace is engineered to run sustainably on **free-tier friendly cloud services**:
 - **Application Runtime**: Render Cloud Web Service (Free Tier, Oregon region).
 - **Relational Database**: PostgreSQL 15+ hosted on Supabase Cloud.
-- **Object Storage**: Supabase Cloud Object Storage (`aetherspace-storage` bucket).
-- **Media Engine**: Jitsi Meet External API (currently configured to public `meet.jit.si`; `8x8.vc` JaaS integration is planned for a future release).
+- **Object Storage**: Supabase Cloud Object Storage (note: live Supabase inspection verified `'Aether Space 1'` actively holds workspace/task objects while `'aetherspace-storage'` exists empty; `render.yaml` specifies `aetherspace-storage` — reconcile target bucket env var before production go-live).
+- **Media Engine**: Jitsi Meet External API supporting both public `meet.jit.si` and configured `8x8.vc` JaaS with RS256 JWT authentication (`settings.py`).
 
 ```mermaid
 flowchart TB
@@ -36,7 +36,8 @@ flowchart TB
     DaphneContainer --> WhiteNoise
     DaphneContainer -->|DATABASE_URL (SSL Required)| PostgresDB
     DaphneContainer -->|REST API (HTTPS)| StorageBucket
-    Browser <-->|WebRTC Audio/Video| JitsiEngine
+    Browser -->|WebRTC Audio/Video| JitsiEngine
+    JitsiEngine -->|Media Stream| Browser
 ```
 
 ---
@@ -61,10 +62,11 @@ The repository contains an authoritative `render.yaml` specification and `Procfi
   ```
 * **Health Check Path**: `/`
 
-### 2.2 Free-Tier Sleep & Spin-Down Behavior
-* Render free instances spin down after 15 minutes of inactivity.
-* The first incoming HTTP request wakes the instance, incurring an initial 30–50 second cold-start latency.
-* Daphne initializes cleanly upon wake-up; SQLite is **prohibited**, ensuring that spin-downs cause zero data loss since all state lives in Supabase PostgreSQL.
+### 2.2 Free-Tier Sleep, Spin-Down & Heartbeat Policy
+* Render free instances spin down after **15 minutes** without inbound HTTP or WebSocket traffic (`750` free instance hours/month per workspace).
+* The first incoming HTTP request wakes the instance with a ~45–60 second cold start.
+* **Approved Heartbeat & Reconnect Policy (Dec 10, 2026)**: Allow the application to sleep naturally when idle rather than keeping hidden tabs pinging overnight; optimize redundant heartbeats and improve WebSocket cold-start reconnection resilience while **preserving essential presence and incoming call functionality** (no artificial keep-alive services).
+* Daphne initializes cleanly upon wake-up; SQLite is **prohibited** in production, ensuring spin-downs cause zero relational data loss since state lives in Supabase PostgreSQL. Note: `chat.MessageAttachment` local disk migration (`M3.1`) and `tasks.0011` (`choices`-only) remain pre-launch remediation targets.
 
 ---
 

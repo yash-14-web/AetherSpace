@@ -108,6 +108,15 @@ erDiagram
   - `maintenance_explanation` (`TextField(blank=True)`)
   - `updated_by` (`ForeignKey(User, null=True, on_delete=SET_NULL)`)
 
+### 2.4 `core.SupportRequest` & Related Support Models
+* **App**: `core`
+* **Purpose**: Native platform-level support system (`/contact/`, `/support/my-requests/`, `/admin-panel/support/`), distinct from project-level `bugs.Bug`.
+* **Models**:
+  - `SupportRequest`: `id` (`UUIDField`), `ticket_code` (`CharField`, unique, `SUP-####`), `requester` (`ForeignKey(User, null=True)`), `workspace` (`ForeignKey('workspaces.Workspace', null=True)` — optional project routing target), `full_name`, `email`, `contributor_id`, `category`, `status` (`OPEN`/`IN_PROGRESS`/`RESOLVED`/`CLOSED`), `priority` (Admin-only `LOW`/`MEDIUM`/`HIGH`/`CRITICAL`), `subject`, `description`, `resolution_summary`, `github_issue_url`, `submitted_ip`, timestamps.
+  - `SupportResponse`: Requester-visible Administrator replies (`support_request`, `author`, `author_label`, `message`, `created_at`).
+  - `SupportInternalNote`: Strictly Admin-only internal triage notes (`support_request`, `author`, `note`, `created_at`); never exposed to requesters or emails.
+  - `SupportActivity`: Ticket lifecycle activity timeline (`support_request`, `actor`, `action`, `created_at`).
+
 ---
 
 ## 3. Workspaces & Access Control (`workspaces`)
@@ -295,3 +304,18 @@ erDiagram
 | **`EmailDeliveryLog`** | `notifications` | Outbound email audit | `recipient_email`, `event_type`, `status` (`SENT`, `FAILED`) |
 | **`AuditLog`** | `admin_panel` | Immutable system audit | `actor`, `action`, `target_type`, `workspace`, `metadata` |
 | **`AdminAlert`** | `admin_panel` | System alerts | `workspace`, `severity`, `category`, `is_resolved` |
+
+---
+
+## 9. Additional Relational & Attachment Models (`M6.1` Sync)
+
+| Model | Application | Purpose | Key Relational Pointers |
+|---|---|---|---|
+| **`WorkspaceInvitation`** | `workspaces` | Email/role workspace invitations | `workspace`, `email`, `role`, `invited_by`, `status` |
+| **`WorkspaceAccessRequest`** | `workspaces` | Pending access requests from non-members (e.g. 403 flow) | `workspace`, `user`, `message`, `status` |
+| **`TaskAttachment`** | `tasks` | Links `StoredFile` assets to 6-digit tasks | `task`, `file`, `created_at` |
+| **`BugAttachment`** | `bugs` | Links `StoredFile` assets to `B-######` defects | `bug`, `file`, `created_at` |
+| **`MeetingInvite`** | `meetings` | Invitee records for scheduled workspace meetings | `meeting`, `user`, `status`, `created_at` |
+| **`CalendarEventAttachment`** | `calendars` | Links `StoredFile` assets to calendar events/agendas | `event`, `file`, `created_at` |
+| **`FileComment`** | `files` | Threaded discussion comments on `StoredFile` | `file`, `author`, `comment`, `created_at` |
+| **`FileActivity`** | `files` | Audit trail of file uploads, downloads, versions, and shares | `file`, `actor`, `action`, `details`, `created_at` |

@@ -53,9 +53,10 @@ Provides centralized asset management, hierarchical folder organization, file ve
 ## 11. Error States & Edge Cases
 * Exceeding storage quota -> `ValidationError: "Workspace storage quota exceeded. Upgrade quota or link external URLs."`
 * Corrupted file download -> Returns `404 Not Found` if object is missing from storage bucket.
+* Unassigned user visiting `/files/` (`files_router`) -> Uses `resolve_user_active_workspace_or_raise()`; redirects Admins/Managers to `workspaces:create` and renders HTTP `403 Access Restricted` (`errors/403.html`) for Contributors without any active workspace.
 
 ## 12. Tests & Verification Evidence
-* `files/tests.py`: Unit tests for file upload validation, folder hierarchy, versioning, quota calculation, and trash recovery.
+* `files/tests.py`: Unit tests for file upload validation, folder hierarchy, versioning, quota calculation, trash recovery, and unassigned-user `403` / `workspaces:create` routing (`FilesZeroWorkspaceAccessTests`).
 
 ## 13. Known Limitations
 * Direct browser-to-bucket S3 presigned URL uploads are not currently enabled; uploads pass through the Django backend proxy to enforce server-side quota checks.

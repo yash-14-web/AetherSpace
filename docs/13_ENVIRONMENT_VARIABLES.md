@@ -19,7 +19,8 @@ This document provides the authoritative inventory of all configuration variable
 | **`SUPABASE_URL`** | Base URL for Supabase API (`https://<ref>.supabase.co`). | `None` | All | **Yes** | No | Used for cloud storage REST client. |
 | **`SUPABASE_PUBLISHABLE_KEY`**| Supabase public anonymous API key. | `sb_publishable_placeholder` | All | **Yes** | No | Safe for client-side context if needed. |
 | **`SUPABASE_SECRET_KEY`** | Supabase service-role secret key. | `sb_secret_placeholder` | All | **Yes** | **YES** | **Backend only**. Never expose to browser JavaScript. |
-| **`SUPABASE_STORAGE_BUCKET`**| Supabase storage bucket name for file uploads. | `aetherspace-storage` | All | No | No | Defaults to `aetherspace-storage`. |
+| **`SUPABASE_STORAGE_BUCKET`**| Supabase storage bucket name for file uploads. | `Aether Space 1` | All | No | No | Set explicitly in `.env` (e.g. `aetherspace-storage`). |
+| **`SUPABASE_STORAGE_READY`**| Enables Supabase upload client readiness flag. | `true` | All | No | No | Set `false` to disable remote uploads during tests. |
 | **`JITSI_DOMAIN`** | Hostname of the Jitsi Meet server. | `meet.jit.si` | All | No | No | Active in `settings.py`. Switch to self-hosted domain or `8x8.vc` when JaaS is deployed. |
 | **`JITSI_MEET_ENABLED`**| Master toggle for Jitsi conferencing interface. | `True` | All | No | No | Active in `settings.py`. |
 | **`JITSI_APP_ID`** | Legacy placeholder string for App ID. | `""` | All | No | No | Active in `settings.py` as stub; not currently consumed in room naming or JWT logic. |
@@ -32,9 +33,13 @@ This document provides the authoritative inventory of all configuration variable
 | **`EMAIL_HOST`** | Outbound SMTP server hostname. | `smtp-relay.brevo.com` | Prod / Dev | No | No | Brevo SMTP relay host. |
 | **`EMAIL_PORT`** | Outbound SMTP server port. | `587` | Prod / Dev | No | No | Standard STARTTLS port. |
 | **`EMAIL_USE_TLS`** | Whether to use STARTTLS encryption. | `True` | Prod / Dev | No | No | Enabled for port 587. |
-| **`EMAIL_HOST_USER`** | SMTP username / login. | `b92dd5001@smtp-brevo.com` | Prod / Dev | No | No | Brevo SMTP account login identifier. |
-| **`EMAIL_HOST_PASSWORD`**| SMTP master key / password. | `None` | Prod / Dev | No | **YES** | Brevo SMTP relay master key. Stored in local `.env` and Render secrets. |
-| **`DEFAULT_FROM_EMAIL`** | Sender email address for system notifications. | `AetherSpace <yaswanthmunagoti@gmail.com>`| All | No | No | Displayed in email headers. |
+| **`EMAIL_USE_SSL`** | Whether to use implicit SSL encryption. | `False` | Prod / Dev | No | No | Typically used for port 465 when TLS is disabled. |
+| **`EMAIL_TIMEOUT`** | SMTP socket timeout in seconds. | `10` | Prod / Dev | No | No | Prevents worker stalls during slow SMTP responses. |
+| **`EMAIL_HOST_USER`** | SMTP username / login. | `""` (env required for SMTP) | Prod / Dev | No | No | Brevo SMTP login identifier stored strictly in `.env` / Render secrets. |
+| **`EMAIL_HOST_PASSWORD`**| SMTP master key / password. | `""` | Prod / Dev | No | **YES** | Brevo SMTP relay master key. Stored in local `.env` and Render secrets. |
+| **`DEFAULT_FROM_EMAIL`** | Sender email address for system notifications. | `AetherSpace <noreply@example.com>` | All | No | No | Override in `.env` with your verified sender identity. |
+| **`SITE_URL`** | Base origin URL used in absolute email CTA and reset links. | `http://127.0.0.1:8000` | All | **Yes** (Prod) | No | Trailing slash stripped automatically in `settings.py`. |
+| **`PASSWORD_RESET_TIMEOUT`** | Cryptographic link expiration lifetime in seconds. | `86400` (24h) | All | No | No | Governs password reset and verification token expiry. |
 
 ---
 
@@ -71,5 +76,7 @@ EMAIL_PORT=587
 EMAIL_USE_TLS=True
 EMAIL_HOST_USER=your-brevo-smtp-login
 EMAIL_HOST_PASSWORD=your-brevo-smtp-key
-DEFAULT_FROM_EMAIL=AetherSpace <yaswanthmunagoti@gmail.com>
+DEFAULT_FROM_EMAIL=AetherSpace <noreply@example.com>
+SITE_URL=http://127.0.0.1:8000
+PASSWORD_RESET_TIMEOUT=86400
 ```

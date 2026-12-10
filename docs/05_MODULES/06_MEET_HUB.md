@@ -11,9 +11,9 @@ Provides standup video conferencing, audio calls, in-chat calling, and screen sh
 ---
 
 ## 2. Implementation & Verification Status
-* **Backend Architecture**: **Implemented and Tested (Verified)**: 77/77 backend unit tests passing in `meetings` (including full JaaS RS256 JWT token generation, cryptographic validation, room routing, call sessions, and WebSocket signaling consumers).
-* **Hardware & Audio Media**: **Unverified** (Live microphone/camera streaming across two separate physical devices awaits owner verification).
-* **Release Gate**: **Gated in Code / Pending Remote DB Record Update** (`check_meetings_maintenance()` enforces gating when `ModuleStatus` is `COMING_SOON` or `MAINTENANCE`; connected remote DB currently holds `AVAILABLE`).
+* **Backend Architecture**: **Implemented and Tested (Verified)**: Backend unit tests passing in `meetings` (including full JaaS RS256 JWT token generation, cryptographic validation, room routing, call sessions, and WebSocket signaling consumers).
+* **Hardware & Audio Media**: **1-on-1 DM Calling Verified; Multi-Party Scheduled Rooms Pending** — Owner manually verified 1-on-1 calling inside Chat (to be preserved intact); **Meet Hub launch requires successful multi-party manual verification**.
+* **Release Gate**: **Policy-Gated Pending Multi-Party Verification** (`check_meetings_maintenance()` enforces gating when `ModuleStatus` is `COMING_SOON` or `MAINTENANCE`; connected remote Supabase `core_modulestatus` currently holds `'AVAILABLE'`).
 * **JaaS (8x8) Integration**: **Implemented and Tested (Verified)**: Server-side RS256 JWT signing, tenant App ID room prefixing (`${JAAS_APP_ID}/${room_name}`), moderator privilege claims (`context.user.moderator`), anti-fallback security isolation, placeholder key detection, and companion workspace navigation.
 
 ---
@@ -151,6 +151,18 @@ AetherSpace includes a production-grade 8x8 JaaS integration that eliminates mee
    - `validate_jaas_credentials()` and `_is_placeholder_key_id()` detect unconfigured placeholder strings (such as `your_api_key_id`), providing clear administrative diagnostics.
 6. **Workspace Companion Navigation**:
    - Embedded navigation drawer (`workspace_nav`) allows active meeting participants to view tasks, project details, calendar, and chat without interrupting their audio/video connection.
+7. **Join with Code/Link & Privacy Isolation**:
+   - Meet Hub and the sidebar expose `meetings:meeting_join`, alongside global shortcuts `/meetings/join/` and `/meetings/room/<meeting_code>/`. Cross-workspace meeting links route authorized active members directly to the target workspace room.
+   - `meet_router` and `meeting_join_global_view` use `resolve_user_active_workspace_or_raise()` so Contributors with zero workspaces receive HTTP `403 Access Restricted` rather than redirecting into `workspaces:create`.
+   - `user_can_access_meeting()` enforces 1-on-1 `CallSession` isolation (caller & recipient only) and Channel call isolation across room views, join, detail, signaling APIs, and WebSockets.
+   - `get_meethub_meetings_base_queryset()` excludes `CHAT_CALL`, `channel`, and `CallSession` records from Meet Hub, Master Dashboard, and Workspace Dashboard. Meeting History defaults to Scheduled & Instant meetings (`scope=meetings`) and offers a privacy-scoped `My Chat & 1-on-1 Calls` view (`scope=chat_calls`) showing only calls the current user participated in.
+8. **Room Lifecycle, RSVP & Moderation**:
+   - Pre-join camera/microphone switches and `is_audio_only` map to Jitsi `startWithAudioMuted` / `startWithVideoMuted`.
+   - Scheduled meetings support full editing/rescheduling (`meeting_edit_view`), invitee RSVP (`Accept` / `Decline` via `meeting_rsvp_view`), cancellation (`meeting_confirm_cancel.html`), and host re-opening (`meeting_reopen_view`).
+   - `meeting_room.html` connects to `ws/meetings/<slug>/<meeting_code>/` for instant end/kick updates and uses CSRF-tokenized `FormData` with `navigator.sendBeacon` on tab close.
+9. **Multi-Tab 1-on-1 Call Ownership Guard**:
+   - `globalCallManager()` in `templates/components/incoming_call_modal.html` tracks `ownedCallId` / `sessionStorage('aether_owned_call_id')` per browser tab so only the single tab that initiated or accepted a 1-on-1 call redirects to `/meetings/w/<slug>/room/<code>/` on `call_accepted` (background tabs close the modal with a toast instead of opening duplicate JaaS participant sessions).
+   - `meeting_room.html` clears its Jitsi `pollTimer` inside the `load` and `error` listeners with `{ once: true }` so media initialization never overlaps.
 
 ---
 

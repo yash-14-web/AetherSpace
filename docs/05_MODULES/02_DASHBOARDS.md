@@ -11,11 +11,18 @@ Provides high-altitude executive visibility and operational focus across three t
 * **Evidence**: `workspaces/views.py` (`master_dashboard_view`, `workspace_dashboard_view`), `admin_panel/views.py`.
 
 ## 3. Main User Workflows
-1. **Master Dashboard (`/workspaces/dashboard/`)**:
-   - Aggregates tasks, open bugs, and upcoming meetings across *all* workspaces the user belongs to.
-   - Displays workspace quick-switcher cards with member count, storage usage, and active sprint progress.
+1. **Master Dashboard (`/workspaces/master/`, `/workspaces/dashboard/`)**:
+   - **Executive Command Header**: Multi-workspace portfolio summary showing active workspaces, distinct colleagues, and quick actions (`New Workspace`, `Meet Hub`, `Global Bug Radar`).
+   - **5-Card Global KPI Matrix**: Aggregates Workspaces (Admin/Manager breakdown), Active Tasks (% in active sprints), Open Bugs (Sev 1/Sev 2 breakdown), Code Reviews (pending PRs), and Meetings (scheduled/live & next call).
+   - **Cross-Workspace Telemetry & Charts**:
+     - *Cross-Workspace Workload Benchmark*: Grouped bar chart comparing active tasks, open bugs, and pending reviews across accessible projects with Power BI hover tooltips and right-aligned Y-axis labels.
+     - *Portfolio Stream Ratio*: Interactive donut ring and clickable progress bars breaking down active tasks, bugs, and reviews.
+     - *Global 7-Week Deliverables Throughput*: Full-width rolling Mon–Sun bar chart aggregating completed tasks, resolved bugs, and merged code reviews across all accessible workspaces using local timezone (`Asia/Kolkata`) date bounds.
+   - **Interactive Workspace Portfolio Grid**: Role filter chips (`All`, `Admin`, `Manager`, `Contributor`), live name filter, authentic workspace identity badges (`identity_badge.html`), active sprint progress strips, 4-pillar metric breakdown (`Tasks`, `Bugs`, `Reviews`, `Team`), and storage utilization.
+   - **Cross-Workspace Action Radar & Operations Rail**: Tabbed Defect Queue, Pending Code Reviews, and Multi-Project Pulse alongside Today's Calls Across Workspaces and Global Storage Portfolio.
 2. **Workspace Dashboard (`/workspaces/w/<slug>/`)**:
    - Displays Active Sprint banner, progress percentage, and burndown metrics.
+   - Displays **Weekly Engineering Throughput & Output** (7-week rolling completed deliverables) and **Contributor Activity & Delivery Breakdown (Bar)** (per-contributor Tasks, Bugs, and Code Reviews split by Raised, In Progress, and Done).
    - Lists "My Assigned Tasks" (TODO, In Progress, Code Review) with direct stopwatch triggers.
    - Lists "Critical Bugs" (Sev 1 / Sev 2) requiring immediate triage.
    - Shows "Today's Agenda & Meetings" and recent team channel activity.
@@ -39,9 +46,11 @@ Provides high-altitude executive visibility and operational focus across three t
 * **Models Utilized**: `Workspace`, `Task`, `Bug`, `Meeting`, `TimeEntry`, `StoredFile`, `AuditLog`.
 
 ## 7. Business Rules & Invariants
-* Master Dashboard strictly filters by `request.user`'s active `WorkspaceMembership` records; non-memberships are excluded.
-* Metrics are computed via database aggregations (`Count`, `Sum`) to avoid N+1 query overhead.
-* Blueprint Rule 18: Ordinary dashboard pages use vertically stacked section cards rather than cramped side-by-side grids.
+* Master Dashboard scopes workspaces to `request.user`'s active `WorkspaceMembership` records (or all active workspaces for Platform Admins / Superusers, synchronized with `workspace_context` for sidebar & switcher parity).
+* Distinct colleague counts deduplicate users belonging to multiple workspaces.
+* All metrics, chart telemetry, sprint progress strips, and action queues are aggregated in O(1) grouped queries using `Count`, `Sum`, and `Case/When` without N+1 loops or fabricated fallback metrics.
+* Data passed to frontend charts uses Django's XSS-safe `|json_script` tag rather than raw `|safe` interpolation.
+* Blueprint Rule 18: Stacked full-width modular sections preserve clean visual hierarchy in both Obsidian Dark and Clean Slate Light modes.
 
 ## 8. Database Relationships
 * Combines queries across `workspaces.Workspace`, `tasks.Task`, `bugs.Bug`, and `meetings.Meeting`.

@@ -29,9 +29,10 @@ flowchart TB
         JitsiSFU["Jitsi Media Bridge (meet.jit.si / 8x8.vc JaaS)"]
     end
 
-    Client -->|HTTPS| Daphne
+    HTML -->|HTTPS| Daphne
     WS -->|WSS| Daphne
-    Jitsi <-->|WebRTC SFU Media| JitsiSFU
+    Jitsi -->|WebRTC SFU Media| JitsiSFU
+    JitsiSFU -->|Live Audio/Video| Jitsi
     
     Daphne --> HTTPRouter
     Daphne --> WSRouter
@@ -40,7 +41,7 @@ flowchart TB
     WSRouter --> ORM
     
     ORM --> Postgres
-    HTTPRouter -->|File Uploads (HTTPS)| Storage
+    HTTPRouter -->|"File Uploads (HTTPS)"| Storage
 ```
 
 ---

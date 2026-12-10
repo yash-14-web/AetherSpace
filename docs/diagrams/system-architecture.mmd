@@ -48,7 +48,8 @@ flowchart TB
     BrowserUI -->|HTTPS Requests| ReverseProxy
     WebSocketClient -->|WSS Protocols| ReverseProxy
     GlobalModal -.->|DOM Events / WS| WebSocketClient
-    JitsiIframe <-->|WebRTC Media & Data| JitsiEngine
+    JitsiIframe -->|WebRTC Media & Data| JitsiEngine
+    JitsiEngine -->|SFU Stream| JitsiIframe
 
     ReverseProxy -->|Static Requests| StaticAssets
     ReverseProxy -->|Dynamic Traffic| DaphneServer
@@ -66,7 +67,7 @@ flowchart TB
     AuthStackWS --> MeetingSignalingWS
     GlobalCallWS <--> CallServices
 
-    BusinessServices <-->|psycopg2-binary / ORM| PostgresDB
-    ChatWS <-->|database_sync_to_async| PostgresDB
-    GlobalCallWS <-->|database_sync_to_async| PostgresDB
-    StorageService <-->|REST API (HTTPS)| SupabaseStorage
+    BusinessServices -->|psycopg2-binary / ORM| PostgresDB
+    ChatWS -->|database_sync_to_async| PostgresDB
+    GlobalCallWS -->|database_sync_to_async| PostgresDB
+    StorageService -->|REST API (HTTPS)| SupabaseStorage
