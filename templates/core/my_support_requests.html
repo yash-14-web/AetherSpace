@@ -1,0 +1,258 @@
+{% extends 'base.html' %}
+
+{% block title %}My Support Requests — AetherSpace{% endblock %}
+
+{% block content %}
+<div class="max-w-5xl mx-auto space-y-6 pb-16">
+    <!-- Top Header -->
+    <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-slate-200 dark:border-zinc-800 pb-4">
+        <div>
+            <div class="flex items-center text-xs text-slate-500 dark:text-zinc-400 space-x-2">
+                <a href="{% url 'workspaces:dashboard' %}" class="hover:text-aether-blue">Dashboard</a>
+                <span>/</span>
+                <span class="text-slate-900 dark:text-zinc-100 font-semibold">My Support Requests</span>
+            </div>
+            <h1 class="text-2xl font-bold text-slate-900 dark:text-zinc-50 tracking-tight mt-1">
+                My Support Requests
+            </h1>
+            <p class="text-xs text-slate-500 dark:text-zinc-400 mt-1">
+                Showing support requests submitted by your account{% if user.contributor_id %} (<span class="font-mono font-semibold text-aether-blue">{{ user.contributor_id }}</span>){% endif %}.
+            </p>
+        </div>
+
+        <a href="{% url 'core:contact' %}{% if active_workspace_slug %}?workspace={{ active_workspace_slug|urlencode }}{% endif %}" class="aether-button-primary px-4 py-2 text-xs font-semibold inline-flex items-center space-x-1.5">
+            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/>
+            </svg>
+            <span>New Support Request</span>
+        </a>
+    </div>
+
+    <!-- Search & Status Filter Bar -->
+    <form method="get" class="aether-card p-4 border border-slate-200 dark:border-zinc-800 flex flex-col sm:flex-row gap-3 items-stretch sm:items-end">
+        <div class="flex-1">
+            <label for="support-search" class="block text-[11px] font-semibold text-slate-500 dark:text-zinc-400 uppercase tracking-wider mb-1">
+                Search Requests
+            </label>
+            <input type="search" name="q" id="support-search" value="{{ query }}"
+                   placeholder="Search by ID (SUP-0001) or subject..."
+                   class="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-zinc-900 text-slate-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-aether-blue">
+        </div>
+
+        <div class="w-full sm:w-48">
+            <label for="support-status" class="block text-[11px] font-semibold text-slate-500 dark:text-zinc-400 uppercase tracking-wider mb-1">
+                Status
+            </label>
+            <select name="status" id="support-status"
+                    class="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-zinc-900 text-slate-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-aether-blue">
+                <option value="">All Statuses</option>
+                {% for val, label in status_choices %}
+                    <option value="{{ val }}" {% if status_filter == val %}selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+            </select>
+        </div>
+
+        <div class="flex items-center space-x-2">
+            <button type="submit" class="aether-button-primary px-4 py-2 text-xs font-semibold">Filter</button>
+            {% if query or status_filter %}
+                <a href="{% url 'core:my_support_requests' %}" class="aether-button-secondary px-3 py-2 text-xs font-medium">Reset</a>
+            {% endif %}
+        </div>
+    </form>
+
+    {% if page_obj.object_list %}
+        <!-- Requests Table (Vertically Stacked Above Detail Section) -->
+        <section class="aether-card border border-slate-200 dark:border-zinc-800 overflow-hidden">
+            <div class="overflow-x-auto">
+                <table class="w-full text-left text-xs border-collapse">
+                    <thead>
+                        <tr class="border-b border-slate-200 dark:border-zinc-800 bg-slate-50/70 dark:bg-zinc-900/50 text-slate-500 dark:text-zinc-400 uppercase tracking-wider text-[10px]">
+                            <th class="py-3 px-4">ID</th>
+                            <th class="py-3 px-4">Subject</th>
+                            <th class="py-3 px-4">Project / Workspace</th>
+                            <th class="py-3 px-4">Category</th>
+                            <th class="py-3 px-4">Status</th>
+                            <th class="py-3 px-4">Submitted</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-slate-100 dark:divide-zinc-800/70">
+                        {% for item in page_obj.object_list %}
+                            <tr class="hover:bg-slate-50 dark:hover:bg-zinc-800/40 transition-colors {% if selected_ticket and selected_ticket.id == item.id %}bg-blue-50/50 dark:bg-blue-950/20{% endif %}">
+                                <td class="py-3 px-4 font-mono font-bold text-aether-blue whitespace-nowrap">
+                                    <a href="?ticket={{ item.ticket_code }}{% if query %}&q={{ query|urlencode }}{% endif %}{% if status_filter %}&status={{ status_filter|urlencode }}{% endif %}" class="hover:underline">
+                                        {{ item.ticket_code }}
+                                    </a>
+                                </td>
+                                <td class="py-3 px-4 font-semibold text-slate-900 dark:text-zinc-100">
+                                    <a href="?ticket={{ item.ticket_code }}{% if query %}&q={{ query|urlencode }}{% endif %}{% if status_filter %}&status={{ status_filter|urlencode }}{% endif %}" class="hover:text-aether-blue">
+                                        {{ item.subject }}
+                                    </a>
+                                </td>
+                                <td class="py-3 px-4 whitespace-nowrap">
+                                    {% if item.workspace %}
+                                        <span class="px-2 py-0.5 rounded text-[10px] font-semibold bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300">
+                                            {{ item.workspace.name }}
+                                        </span>
+                                    {% else %}
+                                        <span class="text-slate-400 dark:text-zinc-500">Platform-Wide</span>
+                                    {% endif %}
+                                </td>
+                                <td class="py-3 px-4 text-slate-600 dark:text-zinc-300 whitespace-nowrap">
+                                    {{ item.get_category_display }}
+                                </td>
+                                <td class="py-3 px-4 whitespace-nowrap">
+                                    <span class="px-2 py-0.5 rounded-full text-[10px] font-bold
+                                        {% if item.status == 'OPEN' %}bg-blue-100 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300
+                                        {% elif item.status == 'IN_PROGRESS' %}bg-amber-100 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300
+                                        {% elif item.status == 'RESOLVED' %}bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300
+                                        {% else %}bg-slate-100 text-slate-600 dark:bg-zinc-800 dark:text-zinc-400{% endif %}">
+                                        {{ item.get_status_display }}
+                                    </span>
+                                </td>
+                                <td class="py-3 px-4 font-mono text-slate-500 dark:text-zinc-400 whitespace-nowrap">
+                                    {{ item.created_at|date:"M d, Y H:i" }}
+                                </td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+
+            {% if page_obj.has_other_pages %}
+                <div class="px-4 py-3 border-t border-slate-200 dark:border-zinc-800 flex items-center justify-between text-xs text-slate-500 dark:text-zinc-400">
+                    <span>Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
+                    <div class="flex items-center space-x-2">
+                        {% if page_obj.has_previous %}
+                            <a href="?page={{ page_obj.previous_page_number }}{% if query %}&q={{ query|urlencode }}{% endif %}{% if status_filter %}&status={{ status_filter|urlencode }}{% endif %}" class="px-2.5 py-1 rounded border border-slate-200 dark:border-zinc-700 hover:bg-slate-100 dark:hover:bg-zinc-800">Previous</a>
+                        {% endif %}
+                        {% if page_obj.has_next %}
+                            <a href="?page={{ page_obj.next_page_number }}{% if query %}&q={{ query|urlencode }}{% endif %}{% if status_filter %}&status={{ status_filter|urlencode }}{% endif %}" class="px-2.5 py-1 rounded border border-slate-200 dark:border-zinc-700 hover:bg-slate-100 dark:hover:bg-zinc-800">Next</a>
+                        {% endif %}
+                    </div>
+                </div>
+            {% endif %}
+        </section>
+
+        <!-- Selected Request Details (Stacked Cleanly Below) -->
+        {% if selected_ticket %}
+            <section class="aether-card p-6 border border-slate-200 dark:border-zinc-800 space-y-5">
+                <div class="flex flex-col sm:flex-row sm:items-start justify-between gap-3 border-b border-slate-200 dark:border-zinc-800 pb-4">
+                    <div>
+                        <div class="flex flex-wrap items-center gap-2">
+                            <span class="font-mono text-xs font-bold text-aether-blue">{{ selected_ticket.ticket_code }}</span>
+                            <span class="text-xs text-slate-400">&middot;</span>
+                            <span class="text-xs text-slate-500 dark:text-zinc-400">{{ selected_ticket.get_category_display }}</span>
+                            <span class="text-xs text-slate-400">&middot;</span>
+                            {% if selected_ticket.workspace %}
+                                <span class="px-2 py-0.5 rounded text-[11px] font-semibold bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300">Project: {{ selected_ticket.workspace.name }}</span>
+                            {% else %}
+                                <span class="text-xs text-slate-400 dark:text-zinc-500">Platform-Wide</span>
+                            {% endif %}
+                        </div>
+                        <h2 class="text-lg font-bold text-slate-900 dark:text-zinc-50 mt-1">{{ selected_ticket.subject }}</h2>
+                    </div>
+                    <div class="flex items-center space-x-2">
+                        <span class="px-2.5 py-1 rounded-full text-xs font-bold
+                            {% if selected_ticket.status == 'OPEN' %}bg-blue-100 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300
+                            {% elif selected_ticket.status == 'IN_PROGRESS' %}bg-amber-100 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300
+                            {% elif selected_ticket.status == 'RESOLVED' %}bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300
+                            {% else %}bg-slate-100 text-slate-600 dark:bg-zinc-800 dark:text-zinc-400{% endif %}">
+                            {{ selected_ticket.get_status_display }}
+                        </span>
+                        <span class="text-xs font-mono text-slate-400">{{ selected_ticket.created_at|date:"M d, Y H:i" }}</span>
+                    </div>
+                </div>
+
+                <div>
+                    <h3 class="text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-zinc-500 mb-1.5">Your Description</h3>
+                    <p class="text-sm text-slate-700 dark:text-zinc-300 whitespace-pre-line leading-relaxed">{{ selected_ticket.description }}</p>
+                </div>
+
+                <div class="border-t border-slate-200 dark:border-zinc-800 pt-4 space-y-3">
+                    <h3 class="text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-zinc-500">Conversation &amp; Administrator Responses</h3>
+                    {% for resp in selected_ticket.responses.all %}
+                        <div class="p-3.5 rounded-xl border-l-2 {% if resp.author_id == user.id %}border-emerald-500 bg-emerald-50/40 dark:bg-emerald-950/20{% else %}border-blue-500 bg-slate-50 dark:bg-zinc-900/70{% endif %} space-y-1">
+                            <div class="flex items-center justify-between text-[11px] text-slate-500 dark:text-zinc-400">
+                                <span class="font-semibold text-slate-800 dark:text-zinc-200">
+                                    {{ resp.author_label }}
+                                    {% if resp.author_id == user.id %}
+                                        <span class="ml-1 text-[10px] font-mono text-emerald-600 dark:text-emerald-400">(You)</span>
+                                    {% endif %}
+                                </span>
+                                <span class="font-mono">{{ resp.created_at|date:"M d, Y H:i" }}</span>
+                            </div>
+                            <p class="text-sm text-slate-700 dark:text-zinc-300 whitespace-pre-line">{{ resp.message }}</p>
+                        </div>
+                    {% empty %}
+                        <p class="text-xs text-slate-500 dark:text-zinc-400">No responses posted yet. You will be notified by email when AetherSpace Administration updates this ticket.</p>
+                    {% endfor %}
+                </div>
+
+                {% if selected_ticket.resolution_summary %}
+                    <div class="border-t border-slate-200 dark:border-zinc-800 pt-4">
+                        <h3 class="text-[11px] font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-400 mb-1.5">Resolution Summary</h3>
+                        <p class="text-sm text-slate-700 dark:text-zinc-200 whitespace-pre-line">{{ selected_ticket.resolution_summary }}</p>
+                    </div>
+                {% endif %}
+
+                <!-- Follow-Up Reply Form -->
+                <div class="border-t border-slate-200 dark:border-zinc-800 pt-4 space-y-3">
+                    <h3 class="text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-zinc-500">Post Follow-Up Reply</h3>
+                    {% if reply_form and reply_form.errors %}
+                        <div class="p-3 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 text-xs text-rose-700 dark:text-rose-300">
+                            {% for err in reply_form.non_field_errors %}<p>{{ err }}</p>{% endfor %}
+                            {% for err in reply_form.message.errors %}<p>{{ err }}</p>{% endfor %}
+                        </div>
+                    {% endif %}
+                    {% if selected_ticket.status == 'CLOSED' %}
+                        <p class="text-xs text-slate-500 dark:text-zinc-400">
+                            This support request is <strong>Closed</strong>. Need further help?
+                            <a href="{% url 'core:contact' %}" class="text-aether-blue font-semibold hover:underline">Submit a new request referencing {{ selected_ticket.ticket_code }}</a>.
+                        </p>
+                    {% else %}
+                        <form method="post" action="{% url 'core:my_support_requests' %}?ticket={{ selected_ticket.ticket_code }}" class="space-y-3">
+                            {% csrf_token %}
+                            <input type="hidden" name="ticket_code" value="{{ selected_ticket.ticket_code }}">
+                            <textarea name="message" rows="3" required
+                                      placeholder="Add a follow-up update for AetherSpace Administration (do not share passwords, tokens, or API keys)..."
+                                      class="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-zinc-900 text-slate-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-aether-blue">{{ reply_form.message.value|default:'' }}</textarea>
+                            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                                <span class="text-[11px] text-slate-500 dark:text-zinc-400">
+                                    {% if selected_ticket.workspace %}
+                                        Alerts only administrators of <strong>{{ selected_ticket.workspace.name }}</strong> directly in AetherSpace.
+                                    {% else %}
+                                        Alerts active Platform Administrators directly in AetherSpace.
+                                    {% endif %}
+                                    {% if selected_ticket.status == 'RESOLVED' %} Posting a follow-up reopens this ticket.{% endif %}
+                                </span>
+                                <button type="submit" class="aether-button-primary px-4 py-2 text-xs font-semibold">
+                                    Send Follow-Up &rarr;
+                                </button>
+                            </div>
+                        </form>
+                    {% endif %}
+                </div>
+            </section>
+        {% endif %}
+    {% else %}
+        <!-- Empty State -->
+        <div class="aether-card p-10 text-center border border-slate-200 dark:border-zinc-800 space-y-3">
+            <h2 class="text-base font-bold text-slate-900 dark:text-zinc-100">
+                {% if query or status_filter %}No matching support requests{% else %}No support requests submitted yet{% endif %}
+            </h2>
+            <p class="text-xs text-slate-500 dark:text-zinc-400 max-w-md mx-auto">
+                {% if query or status_filter %}
+                    Try clearing your search or status filters.
+                {% else %}
+                    Need help with AetherSpace, workspace access, or reporting a platform issue? Submit a request anytime.
+                {% endif %}
+            </p>
+            <div class="pt-1">
+                <a href="{% url 'core:contact' %}" class="aether-button-primary px-4 py-2 text-xs font-semibold inline-block">
+                    Contact &amp; Support
+                </a>
+            </div>
+        </div>
+    {% endif %}
+</div>
+{% endblock %}

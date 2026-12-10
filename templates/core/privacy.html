@@ -1,0 +1,264 @@
+{% extends 'core/public_base.html' %}
+
+{% block title %}Privacy Policy — AetherSpace{% endblock %}
+
+{% block public_content %}
+{% with public_nav='privacy' %}
+<section class="page-hero">
+  <div class="container">
+    <div class="breadcrumb">
+      <a href="{% url 'core:landing' %}">Home</a>
+      <span aria-hidden="true">/</span>
+      <span>Privacy Policy</span>
+    </div>
+    <span class="page-kicker">LEGAL &amp; DATA TRANSPARENCY</span>
+    <h1 class="page-title">Privacy Policy</h1>
+    <p class="page-lead">
+      Explains how AetherSpace—an independently developed internal team collaboration platform administered by <strong>AetherSpace Administration (Yaswanth Munagoti)</strong>—handles account data, workspaces, uploaded files, support requests, and sessions.
+    </p>
+
+    <div class="meta-strip">
+      <div class="meta-item">
+        <strong>Administration</strong>
+        <span>AetherSpace Administration (Yaswanth Munagoti)</span>
+      </div>
+      <div class="meta-item">
+        <strong>Effective Date</strong>
+        <span>December 31, 2026</span>
+      </div>
+      <div class="meta-item">
+        <strong>Operating Scope</strong>
+        <span>Internal Team Collaboration &middot; India</span>
+      </div>
+    </div>
+
+    <div class="editorial-note">
+      <strong>Scope Note:</strong> AetherSpace is not operated as a commercial SaaS business and does not publish personal email addresses or fabricated corporate addresses. Data retention statements below reflect verified implemented behavior, including manual Admin <span class="mono">.xlsx</span> workspace backup exports.
+    </div>
+  </div>
+</section>
+
+<section class="legal-section">
+  <div class="container">
+    <div class="mobile-toc-wrap">
+      <button type="button" class="mobile-toc-btn" id="mobile-toc-btn" aria-expanded="false" aria-controls="mobile-toc-panel">
+        <span>Jump to Section (13)</span>
+        <span class="mono" style="color:var(--accent-cyan-soft);">+</span>
+      </button>
+      <div class="mobile-toc-panel" id="mobile-toc-panel">
+        <ul class="toc-list">
+          <li><a href="#p-01" class="toc-link is-active"><span class="toc-num">01</span>Introduction and Scope</a></li>
+          <li><a href="#p-02" class="toc-link"><span class="toc-num">02</span>Information Collected</a></li>
+          <li><a href="#p-03" class="toc-link"><span class="toc-num">03</span>Account &amp; Contributor Info</a></li>
+          <li><a href="#p-04" class="toc-link"><span class="toc-num">04</span>Workspace &amp; Collaboration Data</a></li>
+          <li><a href="#p-05" class="toc-link"><span class="toc-num">05</span>Tasks, Bugs, Reviews &amp; Support</a></li>
+          <li><a href="#p-06" class="toc-link"><span class="toc-num">06</span>Uploaded Files &amp; Attachments</a></li>
+          <li><a href="#p-07" class="toc-link"><span class="toc-num">07</span>Cookies &amp; Session Management</a></li>
+          <li><a href="#p-08" class="toc-link"><span class="toc-num">08</span>Storage &amp; Third-Party Providers</a></li>
+          <li><a href="#p-09" class="toc-link"><span class="toc-num">09</span>Security &amp; Access Controls</a></li>
+          <li><a href="#p-10" class="toc-link"><span class="toc-num">10</span>Data Retention &amp; Backups</a></li>
+          <li><a href="#p-11" class="toc-link"><span class="toc-num">11</span>Privacy Rights &amp; Requests</a></li>
+          <li><a href="#p-12" class="toc-link"><span class="toc-num">12</span>Changes to This Policy</a></li>
+          <li><a href="#p-13" class="toc-link"><span class="toc-num">13</span>Contact &amp; Native Support</a></li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="legal-layout">
+      <aside class="legal-toc" aria-label="Privacy policy sections">
+        <div class="toc-heading">Contents</div>
+        <ul class="toc-list">
+          <li><a href="#p-01" class="toc-link is-active"><span class="toc-num">01</span>Introduction and Scope</a></li>
+          <li><a href="#p-02" class="toc-link"><span class="toc-num">02</span>Information Collected</a></li>
+          <li><a href="#p-03" class="toc-link"><span class="toc-num">03</span>Account &amp; Contributor Info</a></li>
+          <li><a href="#p-04" class="toc-link"><span class="toc-num">04</span>Workspace &amp; Collaboration Data</a></li>
+          <li><a href="#p-05" class="toc-link"><span class="toc-num">05</span>Tasks, Bugs, Reviews &amp; Support</a></li>
+          <li><a href="#p-06" class="toc-link"><span class="toc-num">06</span>Uploaded Files &amp; Attachments</a></li>
+          <li><a href="#p-07" class="toc-link"><span class="toc-num">07</span>Cookies &amp; Session Management</a></li>
+          <li><a href="#p-08" class="toc-link"><span class="toc-num">08</span>Storage &amp; Third-Party Providers</a></li>
+          <li><a href="#p-09" class="toc-link"><span class="toc-num">09</span>Security &amp; Access Controls</a></li>
+          <li><a href="#p-10" class="toc-link"><span class="toc-num">10</span>Data Retention &amp; Backups</a></li>
+          <li><a href="#p-11" class="toc-link"><span class="toc-num">11</span>Privacy Rights &amp; Requests</a></li>
+          <li><a href="#p-12" class="toc-link"><span class="toc-num">12</span>Changes to This Policy</a></li>
+          <li><a href="#p-13" class="toc-link"><span class="toc-num">13</span>Contact &amp; Native Support</a></li>
+        </ul>
+
+        <div class="toc-actions">
+          <a href="{% url 'core:terms' %}" class="toc-utility-link"><span>Read Terms of Service</span><span>&rarr;</span></a>
+          <a href="{% url 'core:contact' %}" class="toc-utility-link"><span>Open Contact &amp; Support</span><span>&rarr;</span></a>
+        </div>
+      </aside>
+
+      <article class="legal-prose">
+        <section class="legal-clause" id="p-01">
+          <span class="clause-num">SECTION 01</span>
+          <h2>Introduction and Scope</h2>
+          <p>
+            AetherSpace is an independently developed internal team collaboration platform administered by <strong>AetherSpace Administration (Yaswanth Munagoti)</strong>, based in India. This Privacy Policy describes what information is processed when you visit public routes, submit support requests, register a contributor account, or collaborate inside authorized workspaces.
+          </p>
+          <p>
+            While AetherSpace's software source code is open-source under the MIT License (<span class="mono">Copyright &copy; 2026 Yaswanth Munagoti</span>), the MIT License grants no authorization to access a hosted AetherSpace instance, private workspace data, or other users' accounts.
+          </p>
+        </section>
+
+        <section class="legal-clause" id="p-02">
+          <span class="clause-num">SECTION 02</span>
+          <h2>Information Collected</h2>
+          <p>
+            AetherSpace collects only the information needed to authenticate users, isolate workspaces, coordinate software projects, and process platform support requests:
+          </p>
+          <div class="spec-rows">
+            <div class="spec-row">
+              <div class="spec-key">Provided by You</div>
+              <div class="spec-val">Registration details, profile fields, tasks, bugs, code reviews, messages, calendar RSVPs, uploaded workspace files, and Support Request details (<span class="mono">/contact/</span>).</div>
+            </div>
+            <div class="spec-row">
+              <div class="spec-key">System-Generated</div>
+              <div class="spec-val">Unique 5-digit Contributor IDs (<span class="mono">#####C</span>), work item IDs, support request IDs (<span class="mono">SUP-####</span>), Django session/CSRF cookies, audit logs, and email delivery logs.</div>
+            </div>
+            <div class="spec-row">
+              <div class="spec-key">Local Browser Preferences</div>
+              <div class="spec-val">Light/dark theme preference (<span class="mono">color-theme</span>) and sidebar collapse preference stored locally in your browser.</div>
+            </div>
+          </div>
+        </section>
+
+        <section class="legal-clause" id="p-03">
+          <span class="clause-num">SECTION 03</span>
+          <h2>Account and Contributor Information</h2>
+          <p>
+            During registration, AetherSpace collects your full name, email address, and password. Passwords are stored exclusively as salted <span class="mono">PBKDF2PasswordHasher</span> hashes and are never logged in audit trails or email logs.
+          </p>
+          <ul class="legal-list">
+            <li><strong>Contributor IDs:</strong> Each account receives a unique 6-character identifier (<span class="mono">#####C</span>) used for sign-in, mentions, and search-first direct messaging lookup.</li>
+            <li><strong>Admin Approval Gate:</strong> Self-registered accounts start in <span class="mono">PENDING</span> status until reviewed and approved by Platform Administrators.</li>
+          </ul>
+        </section>
+
+        <section class="legal-clause" id="p-04">
+          <span class="clause-num">SECTION 04</span>
+          <h2>Workspace and Collaboration Data</h2>
+          <p>
+            Workspaces enforce server-side multi-tenant isolation via Admin, Manager, and Contributor memberships (plus time-bounded Temporary Access Grants). Users outside a workspace cannot list, view, or modify that workspace's data.
+          </p>
+        </section>
+
+        <section class="legal-clause" id="p-05">
+          <span class="clause-num">SECTION 05</span>
+          <h2>Tasks, Bugs, Code Reviews, Comms &amp; Support Requests</h2>
+          <p>
+            Engineering records (tasks, subtasks, stopwatch entries, <span class="mono">B-######</span> defects, <span class="mono">CR-######</span> PR reviews, channels, direct messages, and Meet Hub room metadata) are stored in PostgreSQL and attributed to the acting Contributor.
+          </p>
+          <p>
+            When you submit a platform enquiry through the native Contact &amp; Support System (<span class="mono">/contact/</span>), AetherSpace stores your full name, email address, optional Contributor ID, category, subject, description, and generated ticket ID (<span class="mono">SUP-####</span>). Administrator triage actions, public responses, and internal private notes are recorded for administration; <strong>private administrator notes are strictly internal and never disclosed or emailed to requesters</strong>. Attachments are excluded from the support form, and users must not submit passwords, tokens, or API keys.
+          </p>
+        </section>
+
+        <section class="legal-clause" id="p-06">
+          <span class="clause-num">SECTION 06</span>
+          <h2>Uploaded Files and Attachments</h2>
+          <p>
+            Workspace file uploads validate quotas, extensions, and MIME rules. Raw binary files are never stored inside PostgreSQL; binaries stream to isolated Supabase Storage while PostgreSQL retains metadata, folder hierarchy, and SHA-256 checksums. Authenticated permission checks guard downloads.
+          </p>
+        </section>
+
+        <section class="legal-clause" id="p-07">
+          <span class="clause-num">SECTION 07</span>
+          <h2>Cookies and Session Management</h2>
+          <p>
+            AetherSpace uses essential Django session cookies and CSRF protection cookies solely for login state, WebSocket authentication, and form security. No third-party advertising trackers are used. Changing your password invalidates existing active sessions.
+          </p>
+        </section>
+
+        <section class="legal-clause" id="p-08">
+          <span class="clause-num">SECTION 08</span>
+          <h2>Data Storage and Third-Party Service Providers</h2>
+          <div class="spec-rows">
+            <div class="spec-row">
+              <div class="spec-key">Supabase (PostgreSQL &amp; Storage)</div>
+              <div class="spec-val">Stores relational workspace, account, and support data alongside isolated binary object storage buckets.</div>
+            </div>
+            <div class="spec-row">
+              <div class="spec-key">Render</div>
+              <div class="spec-val">Hosts the Daphne ASGI web server and HTTPS reverse proxy.</div>
+            </div>
+            <div class="spec-row">
+              <div class="spec-key">Configured SMTP Relay</div>
+              <div class="spec-val">Dispatches transactional account and support email notifications via Django's centralized <span class="mono">notifications.email_service</span> (logging delivery status in <span class="mono">EmailDeliveryLog</span> without secrets).</div>
+            </div>
+            <div class="spec-row">
+              <div class="spec-key">Jitsi / 8&times;8 JaaS &amp; GitHub Links</div>
+              <div class="spec-val">External WebRTC conferencing rooms when joined in Meet Hub, and external GitHub repository URLs linked in code reviews or manually escalated by Admins.</div>
+            </div>
+          </div>
+        </section>
+
+        <section class="legal-clause" id="p-09">
+          <span class="clause-num">SECTION 09</span>
+          <h2>Security and Workspace Access Controls</h2>
+          <p>
+            Protections implemented in the codebase include server-side workspace decorators, Platform Admin role guards, Django ORM parameterized queries, <span class="mono">bleach</span> HTML sanitization, safe redirect checks, HTTPS/HSTS production cookie flags, and keeping Supabase service-role keys strictly server-side. AetherSpace does not claim commercial compliance certifications or client-side zero-knowledge encryption.
+          </p>
+        </section>
+
+        <section class="legal-clause" id="p-10">
+          <span class="clause-num">SECTION 10</span>
+          <h2>Data Retention, Backups &amp; Deletion</h2>
+          <h3>Verified Existing Behavior</h3>
+          <ul class="legal-list">
+            <li><strong>Soft Deletion Flags:</strong> Chat messages use an <span class="mono">is_deleted</span> flag and workspace files use <span class="mono">is_trashed</span> until permanently purged by authorized Administrators.</li>
+            <li><strong>Pre-Deletion Excel Backup (<span class="mono">.xlsx</span>):</strong> Before deleting a workspace, Platform Administrators can download a multi-sheet <span class="mono">.xlsx</span> backup covering workspace metadata, members, modules, tasks, bugs, sprints, code reviews, calendar events, meetings, notifications, time entries, and file metadata (raw binary files and workspace chat messages are strictly excluded from <span class="mono">.xlsx</span> exports).</li>
+            <li><strong>Active Database &amp; Audit Records:</strong> Account profiles, tasks, bugs, support requests, audit logs, and <span class="mono">EmailDeliveryLog</span> records persist in PostgreSQL unless manually deleted or purged by Administrators.</li>
+            <li><strong>Session Termination:</strong> Password resets and password changes revoke active session state immediately.</li>
+          </ul>
+          <h3>Unsupported / Future Retention Policies</h3>
+          <p>
+            Automated timed deletion schedules (for example, auto-purging inactive accounts, deleted attachments, closed support tickets, or audit logs after fixed days) are <strong>not currently implemented in code</strong> and are left open for future consideration rather than promised here.
+          </p>
+        </section>
+
+        <section class="legal-clause" id="p-11">
+          <span class="clause-num">SECTION 11</span>
+          <h2>User Privacy Rights and Requests</h2>
+          <p>
+            Contributors may update profile settings inside their account or submit account access, correction, export, or removal requests to AetherSpace Administration via the native <a href="{% url 'core:contact' %}?category=SECURITY_PRIVACY" class="inline-link">Contact &amp; Support</a> page under <em>Security &amp; Privacy Concern</em>.
+          </p>
+        </section>
+
+        <section class="legal-clause" id="p-12">
+          <span class="clause-num">SECTION 12</span>
+          <h2>Changes to the Privacy Policy</h2>
+          <p>
+            Updates reflecting verified architectural or operational changes will update this page and its effective date once approved by AetherSpace Administration.
+          </p>
+        </section>
+
+        <section class="legal-clause" id="p-13">
+          <span class="clause-num">SECTION 13</span>
+          <h2>Contact Information (Native Support Channel)</h2>
+          <p>
+            To avoid publishing personal email addresses, privacy and security enquiries are handled through the native AetherSpace Contact &amp; Support System:
+          </p>
+          <div class="spec-rows">
+            <div class="spec-row">
+              <div class="spec-key">Primary Channel</div>
+              <div class="spec-val"><a href="{% url 'core:contact' %}?category=SECURITY_PRIVACY" class="inline-link">/contact/ &mdash; Native Contact &amp; Support Form</a></div>
+            </div>
+            <div class="spec-row">
+              <div class="spec-key">Administrative Body</div>
+              <div class="spec-val">AetherSpace Administration (Yaswanth Munagoti) &middot; India</div>
+            </div>
+            {% if user.is_authenticated %}
+              <div class="spec-row">
+                <div class="spec-key">Authenticated Tracking</div>
+                <div class="spec-val"><a href="{% url 'core:my_support_requests' %}" class="inline-link">My Support Requests Portal</a></div>
+              </div>
+            {% endif %}
+          </div>
+        </section>
+      </article>
+    </div>
+  </div>
+</section>
+{% endwith %}
+{% endblock %}

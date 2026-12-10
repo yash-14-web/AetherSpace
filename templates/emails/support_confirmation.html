@@ -1,0 +1,50 @@
+{% extends 'emails/base_email.html' %}
+
+{% block email_content %}
+  <span class="badge badge-blue">Support Confirmation</span>
+  <h1>Support Request Received: {{ support_request.ticket_code }}</h1>
+  <p>Hello <strong>{{ recipient_name }}</strong>,</p>
+  <p>
+    Your support request has been logged with AetherSpace Administration. Please keep your reference ID below for your records.
+  </p>
+
+  <table border="0" cellpadding="0" cellspacing="0" width="100%" role="presentation" class="metadata-card">
+    <tr>
+      <td class="metadata-label">Request ID</td>
+      <td class="metadata-value" style="font-family: monospace; color: #2563eb;">{{ support_request.ticket_code }}</td>
+    </tr>
+    <tr>
+      <td class="metadata-label">Category</td>
+      <td class="metadata-value">{{ support_request.get_category_display }}</td>
+    </tr>
+    <tr>
+      <td class="metadata-label">Project / Workspace</td>
+      <td class="metadata-value">{% if support_request.workspace %}{{ support_request.workspace.name }}{% else %}Platform-Wide (General){% endif %}</td>
+    </tr>
+    <tr>
+      <td class="metadata-label">Current Status</td>
+      <td class="metadata-value">{{ support_request.get_status_display }}</td>
+    </tr>
+    <tr>
+      <td class="metadata-label" style="border-bottom: none;">Subject</td>
+      <td class="metadata-value" style="border-bottom: none;">{{ support_request.subject }}</td>
+    </tr>
+  </table>
+
+  <div class="quote-box">
+    <strong>Automated Notification — Please Do Not Reply to This Email:</strong><br>
+    Replies sent directly to this email are not monitored by AetherSpace.
+    {% if is_authenticated_requester %}
+      Sign in and post follow-ups inside <strong>My Support Requests</strong> so all Administrators can see your update.
+    {% else %}
+      To follow up, submit a new message on <strong>/contact/</strong> referencing <strong>{{ support_request.ticket_code }}</strong>.
+    {% endif %}
+    Never share passwords, tokens, or API keys.
+  </div>
+
+  {% if is_authenticated_requester %}
+    {% include 'emails/base/button.html' with action_url=action_url cta_label="View My Support Requests" btn_color="#2563eb" %}
+  {% else %}
+    {% include 'emails/base/button.html' with action_url=action_url cta_label="Return to Contact & Support" btn_color="#2563eb" %}
+  {% endif %}
+{% endblock %}

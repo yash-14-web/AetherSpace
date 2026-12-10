@@ -1,0 +1,320 @@
+{% extends 'core/public_base.html' %}
+
+{% block title %}Contact &amp; Support — AetherSpace{% endblock %}
+
+{% block public_content %}
+{% with public_nav='contact' %}
+<section class="page-hero">
+  <div class="container">
+    <div class="breadcrumb">
+      <a href="{% url 'core:landing' %}">Home</a>
+      <span aria-hidden="true">/</span>
+      <span>Contact &amp; Support</span>
+    </div>
+    <span class="page-kicker">NATIVE AETHERSPACE SUPPORT SYSTEM</span>
+    <h1 class="page-title">Contact &amp; Platform Support</h1>
+    <p class="page-lead">
+      Report platform issues, login or approval lockouts, workspace access problems, feature suggestions, or security &amp; privacy concerns directly to AetherSpace Administration.
+    </p>
+  </div>
+</section>
+
+<section class="contact-band">
+  <div class="container">
+    <div class="contact-grid">
+      <!-- Left: Support Channels & Docs Shortcut -->
+      <div>
+        <h2 style="margin:0 0 16px;font-size:1.25rem;font-weight:700;letter-spacing:-0.02em;">How Support Works</h2>
+
+        <div class="channel-list">
+          <div class="channel-item">
+            <div class="channel-head">
+              <h3 class="channel-title">Platform Issues</h3>
+              <span class="channel-tag">SUP-####</span>
+            </div>
+            <p class="channel-desc">Report AetherSpace errors (<span class="mono">ERR-500</span>), broken UI workflows, or notification glitches. Verified defects may be escalated manually by Administrators.</p>
+            <button type="button" class="channel-action" data-select-category="PLATFORM_ISSUE">Report a platform issue &rarr;</button>
+          </div>
+
+          <div class="channel-item">
+            <div class="channel-head">
+              <h3 class="channel-title">Account &amp; Login Assistance</h3>
+              <span class="channel-tag">Guest Friendly</span>
+            </div>
+            <p class="channel-desc">Locked out, awaiting <span class="mono">PENDING</span> registration approval, or forgot your Contributor ID? Submit without signing in.</p>
+            <button type="button" class="channel-action" data-select-category="ACCOUNT_LOGIN">Get login help &rarr;</button>
+          </div>
+
+          <div class="channel-item">
+            <div class="channel-head">
+              <h3 class="channel-title">Workspace &amp; Access Assistance</h3>
+              <span class="channel-tag">RBAC &amp; Quotas</span>
+            </div>
+            <p class="channel-desc">Questions about workspace role scope, Internal Docs requests, or multi-workspace navigation permissions.</p>
+            <button type="button" class="channel-action" data-select-category="WORKSPACE_ACCESS">Request access help &rarr;</button>
+          </div>
+
+          <div class="channel-item">
+            <div class="channel-head">
+              <h3 class="channel-title">Security &amp; Privacy Concerns</h3>
+              <span class="channel-tag">Private Handling</span>
+            </div>
+            <p class="channel-desc">Report security vulnerabilities or data privacy requests discreetly—handled internally without publishing public GitHub issues.</p>
+            <button type="button" class="channel-action" data-select-category="SECURITY_PRIVACY">Submit private concern &rarr;</button>
+          </div>
+        </div>
+
+        <div class="docs-shortcut-strip">
+          <div>
+            <div style="font-weight:700;font-size:0.94rem;color:var(--text-primary);">Check Public Documentation First</div>
+            <div style="font-size:0.83rem;color:var(--text-muted);">Guides for Tasks, Sprints, Bug Triage, Code Reviews, and Chat.</div>
+          </div>
+          <a href="{% url 'core:docs' %}" class="btn btn-secondary btn-sm">Public Docs &rarr;</a>
+        </div>
+
+        <div style="margin-top:18px;display:flex;gap:18px;flex-wrap:wrap;font-size:0.82rem;">
+          <a href="{% url 'core:privacy' %}" class="inline-link">Privacy Policy</a>
+          <a href="{% url 'core:terms' %}" class="inline-link">Terms of Service</a>
+          {% if is_authed %}
+            <a href="{% url 'core:my_support_requests' %}" class="inline-link">My Support Requests &rarr;</a>
+          {% endif %}
+        </div>
+      </div>
+
+      <!-- Right: Native Horizontal-Underline Support Request Form -->
+      <div class="contact-form-panel" id="enquiry-form" style="scroll-margin-top:96px;">
+        {% if submitted_ticket %}
+          <div class="contact-success" role="status" aria-live="polite">
+            <div class="success-kicker">SUPPORT REQUEST SUBMITTED</div>
+            <div class="ticket-code-hero">{{ submitted_ticket.ticket_code }}</div>
+            <h2 style="margin:0 0 8px;font-size:1.35rem;">Your request has been logged</h2>
+            <p style="color:var(--text-secondary);font-size:0.9rem;margin:0 0 10px;">
+              <strong>{{ submitted_ticket.category }}:</strong> {{ submitted_ticket.subject }} (Status: Open)
+              {% if submitted_ticket.workspace_name %}
+                <span style="display:inline-block;margin-left:6px;padding:2px 8px;border-radius:999px;font-size:0.75rem;border:1px solid var(--border-subtle);color:var(--text-primary);">Project: {{ submitted_ticket.workspace_name }}</span>
+              {% endif %}
+            </p>
+            <p style="color:var(--text-muted);font-size:0.84rem;margin:0 0 18px;">
+              {% if submitted_ticket.is_authenticated %}
+                A confirmation email has been queued, and you can track Administrator responses inside <strong>My Support Requests</strong>.
+              {% else %}
+                A confirmation email has been queued to your submitted address, and updates will be sent via email. Ticket IDs are reference labels only.
+              {% endif %}
+            </p>
+            <div style="display:flex;gap:10px;flex-wrap:wrap;">
+              {% if is_authed %}
+                <a href="{% url 'core:my_support_requests' %}?ticket={{ submitted_ticket.ticket_code }}" class="btn btn-primary btn-sm">Open My Support Requests &rarr;</a>
+              {% endif %}
+              <a href="{% url 'core:contact' %}" class="btn btn-secondary btn-sm">Submit Another Request</a>
+            </div>
+          </div>
+        {% endif %}
+
+        <h2 class="form-intro-title">Submit a Support Request</h2>
+        <p class="form-intro-sub">
+          {% if is_authed %}
+            Signed in as <strong>{{ user.full_name|default:user.email }}</strong>{% if user.contributor_id %} (<span class="mono">{{ user.contributor_id }}</span>){% endif %}. Your account details are attached automatically.
+          {% else %}
+            No account login required—Contributor ID is optional so guests and locked-out users can reach Administration.
+          {% endif %}
+        </p>
+
+        <form method="post" action="{% url 'core:contact' %}#enquiry-form" class="underline-form" novalidate>
+          {% csrf_token %}
+
+          <!-- Honeypot Spam Trap -->
+          <div class="honeypot-field" aria-hidden="true">
+            <label for="{{ form.website.id_for_label }}">Website</label>
+            {{ form.website }}
+          </div>
+
+          {% if form.non_field_errors %}
+            <div class="server-error-banner" role="alert">
+              {% for err in form.non_field_errors %}
+                <div>{{ err }}</div>
+              {% endfor %}
+            </div>
+          {% endif %}
+
+          <div class="form-row-2">
+            <div class="underline-field">
+              <label for="{{ form.full_name.id_for_label }}" class="underline-label"><span>Full Name</span><span>Required</span></label>
+              <input type="text"
+                     name="{{ form.full_name.html_name }}"
+                     id="{{ form.full_name.id_for_label }}"
+                     value="{{ form.full_name.value|default:'' }}"
+                     placeholder="Alex Rivera"
+                     autocomplete="name"
+                     class="underline-input"
+                     {% if is_authed %}readonly{% endif %}
+                     required>
+              {% if form.full_name.errors %}
+                <span class="field-error-msg">{{ form.full_name.errors.0 }}</span>
+              {% endif %}
+            </div>
+
+            <div class="underline-field">
+              <label for="{{ form.email.id_for_label }}" class="underline-label"><span>Email Address</span><span>Required</span></label>
+              <input type="email"
+                     name="{{ form.email.html_name }}"
+                     id="{{ form.email.id_for_label }}"
+                     value="{{ form.email.value|default:'' }}"
+                     placeholder="name@example.com"
+                     autocomplete="email"
+                     class="underline-input"
+                     {% if is_authed %}readonly{% endif %}
+                     required>
+              {% if form.email.errors %}
+                <span class="field-error-msg">{{ form.email.errors.0 }}</span>
+              {% endif %}
+            </div>
+          </div>
+
+          <div class="form-row-2">
+            <div class="underline-field">
+              <label for="{{ form.contributor_id.id_for_label }}" class="underline-label"><span>Contributor ID</span><span>Optional for Guests</span></label>
+              <input type="text"
+                     name="{{ form.contributor_id.html_name }}"
+                     id="{{ form.contributor_id.id_for_label }}"
+                     value="{{ form.contributor_id.value|default:'' }}"
+                     placeholder="Optional (e.g. 12345C)"
+                     autocomplete="off"
+                     class="underline-input mono"
+                     {% if is_authed and user.contributor_id %}readonly{% endif %}>
+              {% if form.contributor_id.errors %}
+                <span class="field-error-msg">{{ form.contributor_id.errors.0 }}</span>
+              {% endif %}
+            </div>
+
+            <div class="underline-field">
+              <label for="{{ form.category.id_for_label }}" class="underline-label"><span>Request Category</span><span>Required</span></label>
+              <select name="{{ form.category.html_name }}" id="{{ form.category.id_for_label }}" class="underline-select" required>
+                <option value="">Select category...</option>
+                {% for val, label in form.fields.category.choices %}
+                  {% if val %}
+                    <option value="{{ val }}" {% if form.category.value == val %}selected{% endif %}>{{ label }}</option>
+                  {% endif %}
+                {% endfor %}
+              </select>
+              {% if form.category.errors %}
+                <span class="field-error-msg">{{ form.category.errors.0 }}</span>
+              {% endif %}
+            </div>
+          </div>
+
+          {% if is_authed %}
+          <div class="underline-field">
+            <label for="{{ form.workspace.id_for_label }}" class="underline-label">
+              <span>Project / Workspace</span>
+              <span>Optional &middot; Alerts Only Selected Workspace Admins</span>
+            </label>
+            <select name="{{ form.workspace.html_name }}" id="{{ form.workspace.id_for_label }}" class="underline-select">
+              <option value="">Platform-Wide / General (All Platform Admins)</option>
+              {% for ws in form.fields.workspace.queryset %}
+                <option value="{{ ws.pk }}" {% if form.workspace.value|stringformat:"s" == ws.pk|stringformat:"s" %}selected{% endif %}>{{ ws.name }}</option>
+              {% endfor %}
+            </select>
+            {% if form.workspace.errors %}
+              <span class="field-error-msg">{{ form.workspace.errors.0 }}</span>
+            {% endif %}
+          </div>
+          {% endif %}
+
+          <div class="underline-field">
+            <label for="{{ form.subject.id_for_label }}" class="underline-label"><span>Subject</span><span>Required</span></label>
+            <input type="text"
+                   name="{{ form.subject.html_name }}"
+                   id="{{ form.subject.id_for_label }}"
+                   value="{{ form.subject.value|default:'' }}"
+                   placeholder="Concise summary of the issue or question"
+                   class="underline-input"
+                   required>
+            {% if form.subject.errors %}
+              <span class="field-error-msg">{{ form.subject.errors.0 }}</span>
+            {% endif %}
+          </div>
+
+          <div class="underline-field">
+            <label for="{{ form.description.id_for_label }}" class="underline-label"><span>Description</span><span>No Attachments</span></label>
+            <textarea name="{{ form.description.html_name }}"
+                      id="{{ form.description.id_for_label }}"
+                      class="underline-textarea"
+                      placeholder="Include steps to reproduce, error ID (e.g. ERR-500-...), or workspace context..."
+                      required>{{ form.description.value|default:'' }}</textarea>
+            {% if form.description.errors %}
+              <span class="field-error-msg">{{ form.description.errors.0 }}</span>
+            {% endif %}
+          </div>
+
+          <div class="form-security-note">
+            <strong>Security Reminder:</strong> Never include passwords, session tokens, or API keys in support requests. By submitting, you acknowledge our <a href="{% url 'core:privacy' %}" class="inline-link">Privacy Policy</a>.
+          </div>
+
+          <div class="form-footer-bar">
+            <span style="font-size:0.78rem;color:var(--text-muted);">Assigns collision-safe <span class="mono">SUP-####</span> reference ID</span>
+            <button type="submit" class="btn btn-primary">Submit Support Request &rarr;</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- FAQ Accordion -->
+<section class="faq-section" aria-labelledby="faq-heading">
+  <div class="container">
+    <div class="faq-layout">
+      <div>
+        <span class="page-kicker">SUPPORT FAQ</span>
+        <h2 class="faq-heading" id="faq-heading">Frequently Asked Questions</h2>
+        <p style="margin:0;font-size:0.9rem;color:var(--text-secondary);">
+          Quick guidance on native support tickets, login recovery, workspace bug tracking vs platform support, and MIT licensing.
+        </p>
+      </div>
+
+      <div class="faq-list">
+        <div class="faq-item is-open">
+          <button type="button" class="faq-trigger" aria-expanded="true">
+            <span>What is the difference between Support Requests (SUP-####) and Workspace Bugs (B-######)?</span>
+            <span class="faq-icon" aria-hidden="true">+</span>
+          </button>
+          <div class="faq-panel">
+            Workspace Bugs (<span class="mono">B-######</span>) track software defects inside a team's active engineering project. Platform Support Requests (<span class="mono">SUP-####</span>) cover problems with AetherSpace itself—login lockouts, Admin approvals, permission issues, or platform bugs.
+          </div>
+        </div>
+
+        <div class="faq-item">
+          <button type="button" class="faq-trigger" aria-expanded="false">
+            <span>Can I look up a guest ticket publicly using just the SUP-#### ID?</span>
+            <span class="faq-icon" aria-hidden="true">+</span>
+          </button>
+          <div class="faq-panel">
+            No. Support request IDs never act as access credentials, and there is no unauthenticated lookup endpoint by ticket ID. Guests receive status and reply notifications via email, while signed-in users view their own tickets inside <strong>My Support Requests</strong>.
+          </div>
+        </div>
+
+        <div class="faq-item">
+          <button type="button" class="faq-trigger" aria-expanded="false">
+            <span>Can I report login problems if my account is still PENDING approval?</span>
+            <span class="faq-icon" aria-hidden="true">+</span>
+          </button>
+          <div class="faq-panel">
+            Yes. The <span class="mono">/contact/</span> form accepts submissions without authentication and makes Contributor ID optional so pending or locked-out contributors can reach AetherSpace Administration.
+          </div>
+        </div>
+
+        <div class="faq-item">
+          <button type="button" class="faq-trigger" aria-expanded="false">
+            <span>Are platform defects automatically pushed to GitHub Issues?</span>
+            <span class="faq-icon" aria-hidden="true">+</span>
+          </button>
+          <div class="faq-panel">
+            No. Administrators review each report first and manually escalate verified non-security product defects to GitHub Issues when appropriate—never copying private requester emails or confidential workspace data.
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+{% endwith %}
+{% endblock %}

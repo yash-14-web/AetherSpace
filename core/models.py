@@ -142,3 +142,216 @@ class ModuleStatus(models.Model):
 
         return result
 
+
+import uuid
+import secrets
+from django.utils.translation import gettext_lazy as _
+
+
+class SupportCategory(models.TextChoices):
+    PLATFORM_ISSUE = 'PLATFORM_ISSUE', _('Platform Issue')
+    ACCOUNT_LOGIN = 'ACCOUNT_LOGIN', _('Account & Login Assistance')
+    WORKSPACE_ACCESS = 'WORKSPACE_ACCESS', _('Workspace & Access Assistance')
+    FEATURE_REQUEST = 'FEATURE_REQUEST', _('Feature Request')
+    SECURITY_PRIVACY = 'SECURITY_PRIVACY', _('Security & Privacy Concern')
+    GENERAL_FEEDBACK = 'GENERAL_FEEDBACK', _('General Feedback')
+
+
+class SupportStatus(models.TextChoices):
+    OPEN = 'OPEN', _('Open')
+    IN_PROGRESS = 'IN_PROGRESS', _('In Progress')
+    RESOLVED = 'RESOLVED', _('Resolved')
+    CLOSED = 'CLOSED', _('Closed')
+
+
+class SupportPriority(models.TextChoices):
+    LOW = 'LOW', _('Low')
+    MEDIUM = 'MEDIUM', _('Medium')
+    HIGH = 'HIGH', _('High')
+    CRITICAL = 'CRITICAL', _('Critical')
+
+
+def generate_unique_support_code():
+    """
+    Generate a collision-safe human-readable support ticket ID (SUP-0001).
+    Checks existing database rows and falls back to random 4-digit candidates if needed.
+    Ticket codes are identifiers only and never act as authorization credentials.
+    """
+    existing_codes = SupportRequest.objects.filter(
+        ticket_code__startswith='SUP-'
+    ).values_list('ticket_code', flat=True)
+
+    max_num = 0
+    for code in existing_codes:
+        suffix = code.replace('SUP-', '', 1)
+        if suffix.isdigit():
+            val = int(suffix)
+            if val > max_num:
+                max_num = val
+
+    candidate_num = max_num + 1
+    for offset in range(50):
+        candidate = f"SUP-{candidate_num + offset:04d}"
+        if not SupportRequest.objects.filter(ticket_code=candidate).exists():
+            return candidate
+
+    for _ in range(100):
+        rand_num = secrets.randbelow(90000) + 10000
+        candidate = f"SUP-{rand_num}"
+        if not SupportRequest.objects.filter(ticket_code=candidate).exists():
+            return candidate
+
+    return f"SUP-{uuid.uuid4().hex[:6].upper()}"
+
+
+class SupportRequest(models.Model):
+    """
+    Platform-level support request submitted via /contact/.
+    Supports both unauthenticated guests and authenticated contributors.
+    Strictly distinct from workspace-level bug tracking (B-######).
+    """
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    ticket_code = models.CharField(max_length=16, unique=True, db_index=True, blank=True)
+    requester = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='support_requests',
+    )
+    workspace = models.ForeignKey(
+        'workspaces.Workspace',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='support_requests',
+        help_text=_("Optional project workspace this request belongs to. Routes alerts only to that workspace's admins."),
+    )
+    full_name = models.CharField(max_length=150)
+    email = models.EmailField(db_index=True)
+    contributor_id = models.CharField(max_length=12, blank=True, default='')
+    category = models.CharField(
+        max_length=32,
+        choices=SupportCategory.choices,
+        default=SupportCategory.PLATFORM_ISSUE,
+        db_index=True,
+    )
+    status = models.CharField(
+        max_length=20,
+        choices=SupportStatus.choices,
+        default=SupportStatus.OPEN,
+        db_index=True,
+    )
+    priority = models.CharField(
+        max_length=20,
+        choices=SupportPriority.choices,
+        default=SupportPriority.MEDIUM,
+        db_index=True,
+        help_text=_("Assigned internally by Platform Administrators."),
+    )
+    subject = models.CharField(max_length=200)
+    description = models.TextField()
+    resolution_summary = models.TextField(blank=True, default='')
+    github_issue_url = models.URLField(max_length=500, blank=True, default='')
+    submitted_ip = models.GenericIPAddressField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    resolved_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ['-created_at']
+        indexes = [
+            models.Index(fields=['requester', '-created_at']),
+            models.Index(fields=['workspace', '-created_at']),
+            models.Index(fields=['status', 'priority', '-created_at']),
+            models.Index(fields=['category', 'status']),
+            models.Index(fields=['email', '-created_at']),
+        ]
+
+    def __str__(self):
+        return f"{self.ticket_code} — {self.subject}"
+
+
+class SupportResponse(models.Model):
+    """
+    Requester-visible public Administrator response on a SupportRequest.
+    """
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    support_request = models.ForeignKey(
+        SupportRequest,
+        on_delete=models.CASCADE,
+        related_name='responses',
+    )
+    author = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='support_responses',
+    )
+    author_label = models.CharField(max_length=120, default='AetherSpace Administration')
+    message = models.TextField()
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        ordering = ['created_at']
+
+    def __str__(self):
+        return f"Response on {self.support_request.ticket_code} at {self.created_at}"
+
+
+class SupportInternalNote(models.Model):
+    """
+    Strictly internal Administrator triage note.
+    Never exposed to requesters or included in requester emails.
+    """
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    support_request = models.ForeignKey(
+        SupportRequest,
+        on_delete=models.CASCADE,
+        related_name='internal_notes',
+    )
+    author = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='support_internal_notes',
+    )
+    note = models.TextField()
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        ordering = ['-created_at']
+
+    def __str__(self):
+        return f"Internal note on {self.support_request.ticket_code}"
+
+
+class SupportActivity(models.Model):
+    """
+    Basic administrative and lifecycle activity history for a SupportRequest.
+    """
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    support_request = models.ForeignKey(
+        SupportRequest,
+        on_delete=models.CASCADE,
+        related_name='activities',
+    )
+    actor = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='support_activities',
+    )
+    action = models.CharField(max_length=255)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        ordering = ['-created_at']
+
+    def __str__(self):
+        return f"[{self.support_request.ticket_code}] {self.action}"
+
+

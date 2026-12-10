@@ -46,6 +46,11 @@ class EmailEventType(models.TextChoices):
     ACCESS_REQUEST_APPROVED = 'ACCESS_REQUEST_APPROVED', _('Access Request Approved')
     ACCESS_REQUEST_REJECTED = 'ACCESS_REQUEST_REJECTED', _('Access Request Rejected')
     MENTION = 'MENTION', _('Mention')
+    SUPPORT_CONFIRMATION = 'SUPPORT_CONFIRMATION', _('Support Request Confirmation')
+    SUPPORT_ADMIN_ALERT = 'SUPPORT_ADMIN_ALERT', _('New Support Request Admin Alert')
+    SUPPORT_STATUS_UPDATE = 'SUPPORT_STATUS_UPDATE', _('Support Status Update')
+    SUPPORT_ADMIN_RESPONSE = 'SUPPORT_ADMIN_RESPONSE', _('Support Administrator Response')
+    SUPPORT_RESOLVED = 'SUPPORT_RESOLVED', _('Support Request Resolved')
     GENERAL = 'GENERAL', _('General')
 
 

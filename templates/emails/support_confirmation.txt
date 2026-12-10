@@ -1,0 +1,13 @@
+Hello {{ recipient_name }},
+
+Your support request has been received by AetherSpace Administration.
+
+Request ID: {{ support_request.ticket_code }}
+Project / Workspace: {% if support_request.workspace %}{{ support_request.workspace.name }}{% else %}Platform-Wide (General){% endif %}
+Category: {{ support_request.get_category_display }}
+Status: {{ support_request.get_status_display }}
+Subject: {{ support_request.subject }}
+
+Note: This is an automated notification — please do not reply directly to this email.
+For your security, never share passwords, API keys, or authentication tokens.
+{% if is_authenticated_requester %}Reply inside My Support Requests so all Administrators see your update: {{ site_url }}/support/my-requests/{% else %}To follow up, submit a message on {{ site_url }}/contact/ referencing {{ support_request.ticket_code }}.{% endif %}

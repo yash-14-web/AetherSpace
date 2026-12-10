@@ -1,0 +1,135 @@
+{% extends 'base.html' %}
+
+{% block title %}Workspace Support Requests — {{ workspace.name }} — AetherSpace{% endblock %}
+
+{% block content %}
+<div class="max-w-5xl mx-auto space-y-6 pb-16">
+    <!-- Breadcrumbs & Header -->
+    <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-slate-200 dark:border-zinc-800 pb-4">
+        <div>
+            <div class="flex items-center text-xs text-slate-500 dark:text-zinc-400 space-x-2">
+                <a href="{% url 'workspaces:workspace_dashboard' slug=workspace.slug %}" class="hover:text-aether-blue">{{ workspace.name }}</a>
+                <span>/</span>
+                <span class="text-slate-900 dark:text-zinc-100 font-semibold">Workspace Support Requests</span>
+            </div>
+            <h1 class="text-2xl font-bold text-slate-900 dark:text-zinc-50 tracking-tight mt-1">
+                {{ workspace.name }} — Support Requests
+            </h1>
+            <p class="text-xs text-slate-500 dark:text-zinc-400 mt-1">
+                Support requests routed specifically to administrators of <strong>{{ workspace.name }}</strong>.
+            </p>
+        </div>
+
+        <a href="{% url 'workspaces:settings' slug=workspace.slug %}" class="aether-button-secondary px-3.5 py-2 text-xs font-semibold">
+            Workspace Settings
+        </a>
+    </div>
+
+    <!-- Search & Filters -->
+    <form method="get" class="aether-card p-4 border border-slate-200 dark:border-zinc-800 grid grid-cols-1 sm:grid-cols-4 gap-3 items-end">
+        <div class="sm:col-span-2">
+            <label for="ws-support-q" class="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">Search</label>
+            <input type="search" name="q" id="ws-support-q" value="{{ query }}"
+                   placeholder="SUP-####, subject, requester..."
+                   class="w-full px-3 py-2 text-xs rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-zinc-900 text-slate-900 dark:text-zinc-100">
+        </div>
+
+        <div>
+            <label for="ws-support-status" class="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">Status</label>
+            <select name="status" id="ws-support-status" class="w-full px-3 py-2 text-xs rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-zinc-900 text-slate-900 dark:text-zinc-100">
+                <option value="">All Statuses</option>
+                {% for val, label in status_choices %}
+                    <option value="{{ val }}" {% if status_filter == val %}selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+            </select>
+        </div>
+
+        <div class="flex items-center space-x-2">
+            <button type="submit" class="aether-button-primary px-4 py-2 text-xs font-semibold">Filter</button>
+            {% if query or status_filter %}
+                <a href="{% url 'workspaces:support_requests' slug=workspace.slug %}" class="aether-button-secondary px-3 py-2 text-xs font-medium">Reset</a>
+            {% endif %}
+        </div>
+    </form>
+
+    <!-- Table -->
+    <div class="aether-card border border-slate-200 dark:border-zinc-800 overflow-hidden">
+        {% if page_obj.object_list %}
+            <div class="overflow-x-auto">
+                <table class="w-full text-left text-xs border-collapse">
+                    <thead>
+                        <tr class="border-b border-slate-200 dark:border-zinc-800 bg-slate-50/70 dark:bg-zinc-900/50 text-slate-500 dark:text-zinc-400 uppercase tracking-wider text-[10px]">
+                            <th class="py-3 px-4">ID</th>
+                            <th class="py-3 px-4">Subject &amp; Category</th>
+                            <th class="py-3 px-4">Requester</th>
+                            <th class="py-3 px-4">Status</th>
+                            <th class="py-3 px-4">Created</th>
+                            <th class="py-3 px-4 text-right">Action</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-slate-100 dark:divide-zinc-800/70">
+                        {% for req in page_obj.object_list %}
+                            <tr class="hover:bg-slate-50 dark:hover:bg-zinc-800/40 transition-colors">
+                                <td class="py-3 px-4 font-mono font-bold text-aether-blue whitespace-nowrap">
+                                    <a href="{% url 'workspaces:support_request_detail' slug=workspace.slug ticket_code=req.ticket_code %}" class="hover:underline">
+                                        {{ req.ticket_code }}
+                                    </a>
+                                </td>
+                                <td class="py-3 px-4">
+                                    <a href="{% url 'workspaces:support_request_detail' slug=workspace.slug ticket_code=req.ticket_code %}" class="font-semibold text-slate-900 dark:text-zinc-100 hover:text-aether-blue">
+                                        {{ req.subject }}
+                                    </a>
+                                    <div class="text-[11px] text-slate-500 dark:text-zinc-400">{{ req.get_category_display }}</div>
+                                </td>
+                                <td class="py-3 px-4">
+                                    <div class="font-medium text-slate-800 dark:text-zinc-200">{{ req.full_name }}</div>
+                                    <div class="text-[11px] text-slate-500 dark:text-zinc-400 font-mono">{{ req.email }}</div>
+                                </td>
+                                <td class="py-3 px-4 whitespace-nowrap">
+                                    <span class="px-2 py-0.5 rounded-full text-[10px] font-bold
+                                        {% if req.status == 'OPEN' %}bg-blue-100 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300
+                                        {% elif req.status == 'IN_PROGRESS' %}bg-amber-100 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300
+                                        {% elif req.status == 'RESOLVED' %}bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300
+                                        {% else %}bg-slate-100 text-slate-600 dark:bg-zinc-800 dark:text-zinc-400{% endif %}">
+                                        {{ req.get_status_display }}
+                                    </span>
+                                </td>
+                                <td class="py-3 px-4 font-mono text-slate-500 dark:text-zinc-400 whitespace-nowrap">
+                                    {{ req.created_at|date:"M d, Y H:i" }}
+                                </td>
+                                <td class="py-3 px-4 text-right whitespace-nowrap">
+                                    <a href="{% url 'workspaces:support_request_detail' slug=workspace.slug ticket_code=req.ticket_code %}"
+                                       class="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-zinc-700 hover:border-aether-blue text-slate-700 dark:text-zinc-200 font-semibold">
+                                        Review &rarr;
+                                    </a>
+                                </td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+
+            {% if page_obj.has_other_pages %}
+                <div class="px-4 py-3 border-t border-slate-200 dark:border-zinc-800 flex items-center justify-between text-xs text-slate-500 dark:text-zinc-400">
+                    <span>Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
+                    <div class="flex items-center space-x-2">
+                        {% if page_obj.has_previous %}
+                            <a href="?page={{ page_obj.previous_page_number }}{% if query %}&q={{ query|urlencode }}{% endif %}{% if status_filter %}&status={{ status_filter|urlencode }}{% endif %}" class="px-2.5 py-1 rounded border border-slate-200 dark:border-zinc-700">Previous</a>
+                        {% endif %}
+                        {% if page_obj.has_next %}
+                            <a href="?page={{ page_obj.next_page_number }}{% if query %}&q={{ query|urlencode }}{% endif %}{% if status_filter %}&status={{ status_filter|urlencode }}{% endif %}" class="px-2.5 py-1 rounded border border-slate-200 dark:border-zinc-700">Next</a>
+                        {% endif %}
+                    </div>
+                </div>
+            {% endif %}
+        {% else %}
+            <div class="p-10 text-center space-y-2">
+                <h2 class="text-sm font-bold text-slate-900 dark:text-zinc-100">No support requests for {{ workspace.name }}</h2>
+                <p class="text-xs text-slate-500 dark:text-zinc-400">
+                    {% if query or status_filter %}Try clearing your search or status filter.{% else %}Support requests targeting {{ workspace.name }} will appear here.{% endif %}
+                </p>
+            </div>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}

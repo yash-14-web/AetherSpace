@@ -1,0 +1,10 @@
+Hello {{ recipient_name }},
+
+The status of your AetherSpace support request ({{ support_request.ticket_code }}) has been updated.
+
+Previous Status: {{ previous_status }}
+Updated Status: {{ new_status }}
+Subject: {{ support_request.subject }}
+
+This is an automated notification — please do not reply directly to this email.
+{% if is_authenticated_requester %}Reply or view details in My Support Requests: {{ site_url }}/support/my-requests/{% else %}Follow up on Contact & Support referencing {{ support_request.ticket_code }}: {{ site_url }}/contact/{% endif %}

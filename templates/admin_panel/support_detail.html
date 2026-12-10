@@ -1,0 +1,218 @@
+{% extends 'admin_panel/base_admin.html' %}
+
+{% block admin_content %}
+<div class="space-y-6 max-w-4xl">
+    <!-- Top Back Link & Ticket Metadata -->
+    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <a href="{% url 'admin_panel:support_requests' %}" class="text-xs font-semibold text-purple-600 dark:text-purple-400 hover:underline">
+            &larr; Back to Support Requests Queue
+        </a>
+        <div class="flex items-center space-x-2">
+            <span class="px-2.5 py-0.5 rounded text-xs font-bold
+                {% if ticket.priority == 'CRITICAL' %}bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300
+                {% elif ticket.priority == 'HIGH' %}bg-orange-100 text-orange-700 dark:bg-orange-950/60 dark:text-orange-300
+                {% elif ticket.priority == 'MEDIUM' %}bg-sky-100 text-sky-700 dark:bg-sky-950/60 dark:text-sky-300
+                {% else %}bg-slate-100 text-slate-600 dark:bg-zinc-800 dark:text-zinc-400{% endif %}">
+                Priority: {{ ticket.get_priority_display }}
+            </span>
+            <span class="px-2.5 py-0.5 rounded-full text-xs font-bold
+                {% if ticket.status == 'OPEN' %}bg-blue-100 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300
+                {% elif ticket.status == 'IN_PROGRESS' %}bg-amber-100 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300
+                {% elif ticket.status == 'RESOLVED' %}bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300
+                {% else %}bg-slate-100 text-slate-600 dark:bg-zinc-800 dark:text-zinc-400{% endif %}">
+                {{ ticket.get_status_display }}
+            </span>
+        </div>
+    </div>
+
+    <!-- 1. Request Overview & Description -->
+    <section class="aether-card p-6 border border-slate-200 dark:border-zinc-800 space-y-4">
+        <div class="border-b border-slate-200 dark:border-zinc-800 pb-4">
+            <div class="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-zinc-400">
+                <span class="font-mono font-bold text-purple-600 dark:text-purple-400">{{ ticket.ticket_code }}</span>
+                <span>&middot;</span>
+                <span>{{ ticket.get_category_display }}</span>
+                <span>&middot;</span>
+                {% if ticket.workspace %}
+                    <span class="px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300 font-semibold text-[11px]">Workspace: {{ ticket.workspace.name }}</span>
+                {% else %}
+                    <span class="text-slate-400 dark:text-zinc-500">Platform-Wide</span>
+                {% endif %}
+                <span>&middot;</span>
+                <span class="font-mono">{{ ticket.created_at|date:"M d, Y H:i" }}</span>
+            </div>
+            <h2 class="text-xl font-bold text-slate-900 dark:text-zinc-50 mt-1">{{ ticket.subject }}</h2>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs bg-slate-50 dark:bg-zinc-900/60 p-3.5 rounded-xl border border-slate-200/70 dark:border-zinc-800">
+            <div>
+                <span class="text-slate-400 uppercase font-bold text-[10px] block">Requester</span>
+                <span class="font-semibold text-slate-800 dark:text-zinc-200">{{ ticket.full_name }}</span>
+                <span class="text-slate-500 dark:text-zinc-400 font-mono block">{{ ticket.email }}</span>
+            </div>
+            <div>
+                <span class="text-slate-400 uppercase font-bold text-[10px] block">Account Context</span>
+                {% if ticket.requester %}
+                    <span class="font-mono text-aether-blue font-semibold">Authenticated ({{ ticket.contributor_id|default:"No CID" }})</span>
+                {% elif ticket.contributor_id %}
+                    <span class="font-mono text-amber-600 dark:text-amber-400">Unauthenticated · Entered CID: {{ ticket.contributor_id }}</span>
+                {% else %}
+                    <span class="text-slate-500 dark:text-zinc-400">Guest (Unauthenticated)</span>
+                {% endif %}
+            </div>
+        </div>
+
+        <div>
+            <h3 class="text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-zinc-500 mb-1.5">Submitted Description</h3>
+            <p class="text-sm text-slate-700 dark:text-zinc-300 whitespace-pre-line leading-relaxed">{{ ticket.description }}</p>
+        </div>
+
+        {% if ticket.github_issue_url %}
+            <div class="pt-2 border-t border-slate-200 dark:border-zinc-800 text-xs">
+                <span class="text-slate-400 uppercase font-bold text-[10px] mr-2">Manual GitHub Issue:</span>
+                <a href="{{ ticket.github_issue_url }}" target="_blank" rel="noopener noreferrer" class="font-mono text-blue-600 dark:text-blue-400 hover:underline">
+                    {{ ticket.github_issue_url }} &nearr;
+                </a>
+            </div>
+        {% endif %}
+    </section>
+
+    <!-- 2. Triage, Response & Escalation Form -->
+    <section class="aether-card p-6 border border-slate-200 dark:border-zinc-800 space-y-4">
+        <h3 class="text-base font-bold text-slate-900 dark:text-zinc-50">Triage, Response &amp; Escalation</h3>
+
+        {% if form.errors %}
+            <div class="p-3 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 text-xs text-rose-700 dark:text-rose-300 space-y-1">
+                {% for field, errs in form.errors.items %}
+                    <div><strong>{{ field|title }}:</strong> {{ errs.0 }}</div>
+                {% endfor %}
+            </div>
+        {% endif %}
+
+        <form method="post" class="space-y-4">
+            {% csrf_token %}
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                    <label for="id_status" class="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1">Status</label>
+                    <select name="status" id="id_status" class="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-zinc-900 text-slate-900 dark:text-zinc-100">
+                        {% for val, label in status_choices %}
+                            <option value="{{ val }}" {% if form.status.value == val %}selected{% endif %}>{{ label }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+
+                <div>
+                    <label for="id_priority" class="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1">Administrator Priority</label>
+                    <select name="priority" id="id_priority" class="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-zinc-900 text-slate-900 dark:text-zinc-100">
+                        {% for val, label in priority_choices %}
+                            <option value="{{ val }}" {% if form.priority.value == val %}selected{% endif %}>{{ label }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+            </div>
+
+            <div>
+                <label for="id_github_issue_url" class="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1">
+                    Optional GitHub Issue URL <span class="font-normal text-slate-400">(Manual Escalation Only)</span>
+                </label>
+                <input type="url" name="github_issue_url" id="id_github_issue_url"
+                       value="{{ form.github_issue_url.value|default:'' }}"
+                       placeholder="https://github.com/yash-14-web/AetherSpace/issues/..."
+                       class="w-full px-3 py-2 text-xs font-mono rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-zinc-900 text-slate-900 dark:text-zinc-100">
+                <p class="text-[11px] text-slate-500 dark:text-zinc-400 mt-1">
+                    Manually escalate verified technical defects only. Never copy requester details or confidential workspace data; handle security vulnerabilities privately.
+                </p>
+            </div>
+
+            <div>
+                <label for="id_public_response" class="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1">
+                    Public Administrator Response <span class="font-normal text-blue-500">(Visible to requester &amp; triggers response email)</span>
+                </label>
+                <textarea name="public_response" id="id_public_response" rows="3"
+                          placeholder="Write a reply for the requester..."
+                          class="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-zinc-900 text-slate-900 dark:text-zinc-100">{{ form.public_response.value|default:'' }}</textarea>
+            </div>
+
+            <div>
+                <label for="id_private_note" class="block text-xs font-semibold text-amber-700 dark:text-amber-400 mb-1">
+                    Private Administrator Note <span class="font-normal">(Strictly internal &mdash; never emailed or shown to requester)</span>
+                </label>
+                <textarea name="private_note" id="id_private_note" rows="2"
+                          placeholder="Add internal triage note..."
+                          class="w-full px-3 py-2 text-sm rounded-lg border border-amber-300/70 dark:border-amber-800/70 bg-amber-50/40 dark:bg-amber-950/20 text-slate-900 dark:text-zinc-100">{{ form.private_note.value|default:'' }}</textarea>
+            </div>
+
+            <div>
+                <label for="id_resolution_summary" class="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1">
+                    Resolution Summary <span class="font-normal text-slate-400">(Visible to requester when Resolved)</span>
+                </label>
+                <textarea name="resolution_summary" id="id_resolution_summary" rows="2"
+                          placeholder="Summarize resolution once fixed..."
+                          class="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-zinc-900 text-slate-900 dark:text-zinc-100">{{ form.resolution_summary.value|default:'' }}</textarea>
+            </div>
+
+            <div class="pt-1 flex justify-end">
+                <button type="submit" class="px-5 py-2.5 rounded-lg text-xs font-semibold bg-purple-600 hover:bg-purple-500 text-white shadow-sm">
+                    Save Triage Update
+                </button>
+            </div>
+        </form>
+    </section>
+
+    <!-- 3. Ticket Conversation & Public Responses -->
+    <section class="aether-card p-6 border border-slate-200 dark:border-zinc-800 space-y-3">
+        <h3 class="text-sm font-bold text-slate-900 dark:text-zinc-100">Ticket Conversation &amp; Administrator Responses</h3>
+        {% for resp in ticket.responses.all %}
+            <div class="p-3.5 rounded-xl border-l-2 {% if ticket.requester_id and resp.author_id == ticket.requester_id %}border-emerald-500 bg-emerald-50/40 dark:bg-emerald-950/20{% else %}border-blue-500 bg-slate-50 dark:bg-zinc-900/70{% endif %} space-y-1">
+                <div class="flex items-center justify-between text-[11px] text-slate-500 dark:text-zinc-400">
+                    <span class="font-semibold text-slate-800 dark:text-zinc-200">
+                        {{ resp.author_label }}
+                        {% if ticket.requester_id and resp.author_id == ticket.requester_id %}
+                            <span class="ml-1 text-[10px] font-mono text-emerald-600 dark:text-emerald-400">(Requester Follow-Up)</span>
+                        {% endif %}
+                    </span>
+                    <span class="font-mono">{{ resp.created_at|date:"M d, Y H:i" }}</span>
+                </div>
+                <p class="text-sm text-slate-700 dark:text-zinc-300 whitespace-pre-line">{{ resp.message }}</p>
+            </div>
+        {% empty %}
+            <p class="text-xs text-slate-500 dark:text-zinc-400">No responses or follow-ups posted yet.</p>
+        {% endfor %}
+    </section>
+
+    <!-- 4. Strictly Internal Admin Notes -->
+    <section class="aether-card p-6 border border-amber-200/70 dark:border-amber-900/50 space-y-3">
+        <div class="flex items-center justify-between">
+            <h3 class="text-sm font-bold text-amber-700 dark:text-amber-400">Private Administrator Notes</h3>
+            <span class="text-[10px] font-mono uppercase px-2 py-0.5 rounded bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300">Internal Only</span>
+        </div>
+        {% for note in ticket.internal_notes.all %}
+            <div class="p-3.5 rounded-xl border-l-2 border-amber-500 bg-amber-50/40 dark:bg-amber-950/20 space-y-1">
+                <div class="flex items-center justify-between text-[11px] text-amber-700/80 dark:text-amber-400/80">
+                    <span class="font-semibold">{{ note.author.full_name|default:"Administrator" }}</span>
+                    <span class="font-mono">{{ note.created_at|date:"M d, Y H:i" }}</span>
+                </div>
+                <p class="text-sm text-slate-700 dark:text-zinc-200 whitespace-pre-line">{{ note.note }}</p>
+            </div>
+        {% empty %}
+            <p class="text-xs text-slate-500 dark:text-zinc-400">No private internal notes recorded.</p>
+        {% endfor %}
+    </section>
+
+    <!-- 5. Basic Activity History -->
+    <section class="aether-card p-6 border border-slate-200 dark:border-zinc-800 space-y-3">
+        <h3 class="text-sm font-bold text-slate-900 dark:text-zinc-100">Activity History</h3>
+        <ul class="divide-y divide-slate-100 dark:divide-zinc-800/70 text-xs">
+            {% for act in ticket.activities.all %}
+                <li class="py-2 flex items-center justify-between gap-3">
+                    <span class="text-slate-700 dark:text-zinc-300">{{ act.action }}</span>
+                    <span class="font-mono text-slate-400 whitespace-nowrap">{{ act.created_at|date:"M d, Y H:i" }}</span>
+                </li>
+            {% empty %}
+                <li class="py-2 text-slate-400">No activity recorded.</li>
+            {% endfor %}
+        </ul>
+    </section>
+</div>
+{% endblock %}

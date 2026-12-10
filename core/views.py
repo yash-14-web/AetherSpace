@@ -1,10 +1,40 @@
-from django.shortcuts import render, redirect
+from datetime import timedelta
+from django.shortcuts import render, redirect, get_object_or_404
+from django.contrib import messages
 from django.contrib.auth.decorators import login_required
-from django.http import HttpResponseBadRequest, HttpResponseForbidden, HttpResponseNotFound, HttpResponseServerError, JsonResponse
+from django.core.paginator import Paginator
+from django.db import IntegrityError, transaction
+from django.http import HttpResponseBadRequest, HttpResponseForbidden, HttpResponseNotFound, HttpResponseServerError, Http404, JsonResponse
 from django.db.models import Q
 from django.urls import reverse
+from django.utils import timezone
 
-from workspaces.models import Workspace, WorkspaceMembership, MembershipStatus
+from admin_panel.permissions import get_client_ip
+from core.docs_engine import (
+    get_public_docs,
+    get_public_doc_by_slug,
+    get_internal_docs,
+    get_internal_doc_by_path,
+)
+from core.forms import RequesterReplyForm, SupportRequestForm
+from core.models import (
+    SupportActivity,
+    SupportCategory,
+    SupportRequest,
+    SupportResponse,
+    SupportStatus,
+    generate_unique_support_code,
+)
+from core.utils import redirect_to_login_with_next
+from notifications.email_service import (
+    send_support_admin_alert_email,
+    send_support_confirmation_email,
+)
+
+from workspaces.models import (
+    Workspace, WorkspaceMembership, MembershipStatus,
+    GlobalAccessRequest, AccessRequestAction, AccessRequestUrgency, AccessRequestStatus,
+)
 from tasks.models import Task
 from bugs.models import Bug
 from files.models import StoredFile
@@ -27,6 +57,442 @@ def about_view(request):
     return render(request, 'core/about.html', {
         'title': 'About AetherSpace — High-Performance Team Collaboration',
     })
+
+
+def privacy_view(request):
+    """Public Privacy Policy page (/privacy/)."""
+    return render(request, 'core/privacy.html', {
+        'title': 'Privacy Policy — AetherSpace',
+    })
+
+
+def terms_view(request):
+    """Public Terms of Service & MIT License page (/terms/)."""
+    return render(request, 'core/terms.html', {
+        'title': 'Terms of Service — AetherSpace',
+    })
+
+
+def _resolve_initial_support_category(raw_category):
+    if not raw_category:
+        return ''
+    clean = raw_category.strip()
+    valid_keys = {c[0] for c in SupportCategory.choices}
+    if clean in valid_keys:
+        return clean
+    label_to_key = {str(label).lower(): key for key, label in SupportCategory.choices}
+    return label_to_key.get(clean.lower(), '')
+
+
+def contact_view(request):
+    """
+    Public & authenticated Native Contact & Support portal (/contact/).
+    Enforces rate limiting, honeypot spam protection, duplicate throttling,
+    collision-safe SUP-#### generation, and non-blocking centralized email dispatch.
+    """
+    submitted_ticket = request.session.pop('last_support_ticket', None)
+    is_authed = request.user.is_authenticated
+
+    initial_data = {}
+    if is_authed:
+        initial_data = {
+            'full_name': request.user.full_name or request.user.username or request.user.email,
+            'email': request.user.email,
+            'contributor_id': getattr(request.user, 'contributor_id', '') or '',
+        }
+    req_cat = _resolve_initial_support_category(request.GET.get('category', ''))
+    if req_cat:
+        initial_data['category'] = req_cat
+
+    http_status = 200
+    if request.method == 'POST':
+        post_data = request.POST.copy()
+        if is_authed:
+            post_data['full_name'] = (request.user.full_name or post_data.get('full_name') or request.user.email).strip()
+            post_data['email'] = request.user.email
+            post_data['contributor_id'] = getattr(request.user, 'contributor_id', '') or ''
+
+        form = SupportRequestForm(post_data, user=request.user)
+        if form.is_valid():
+            client_ip = get_client_ip(request)
+            now = timezone.now()
+            window_15m = now - timedelta(minutes=15)
+            window_5m = now - timedelta(minutes=5)
+            sub_email = form.cleaned_data['email']
+            sub_subject = form.cleaned_data['subject']
+
+            ip_count = SupportRequest.objects.filter(submitted_ip=client_ip, created_at__gte=window_15m).count()
+            email_count = SupportRequest.objects.filter(email__iexact=sub_email, created_at__gte=window_15m).count()
+            dup_exists = SupportRequest.objects.filter(
+                email__iexact=sub_email,
+                subject__iexact=sub_subject,
+                created_at__gte=window_5m,
+            ).exists()
+
+            if ip_count >= 5 or email_count >= 4:
+                form.add_error(
+                    None,
+                    "Too many support requests submitted recently. Please wait a few minutes before submitting again.",
+                )
+                http_status = 429
+            elif dup_exists:
+                form.add_error(
+                    None,
+                    "A support request with this subject was already submitted recently. Please wait before resending.",
+                )
+                http_status = 400
+            else:
+                ticket = None
+                for _attempt in range(5):
+                    try:
+                        with transaction.atomic():
+                            ticket = form.save(commit=False)
+                            ticket.ticket_code = generate_unique_support_code()
+                            ticket.submitted_ip = client_ip
+                            if is_authed:
+                                ticket.requester = request.user
+                            ticket.save()
+                            ws_note = f" [{ticket.workspace.name}]" if ticket.workspace_id else ""
+                            SupportActivity.objects.create(
+                                support_request=ticket,
+                                actor=request.user if is_authed else None,
+                                action=f"Support request {ticket.ticket_code} submitted via /contact/{ws_note}",
+                            )
+                        break
+                    except IntegrityError:
+                        ticket = None
+                        continue
+
+                if ticket is None:
+                    form.add_error(None, "Unable to allocate a support ticket ID right now. Please try again.")
+                    http_status = 500
+                else:
+                    # Centralized email notifications must never lose an accepted support request
+                    try:
+                        send_support_confirmation_email(ticket)
+                    except Exception:
+                        pass
+                    try:
+                        send_support_admin_alert_email(ticket)
+                    except Exception:
+                        pass
+
+                    request.session['last_support_ticket'] = {
+                        'ticket_code': ticket.ticket_code,
+                        'category': ticket.get_category_display(),
+                        'subject': ticket.subject,
+                        'workspace_name': ticket.workspace.name if ticket.workspace else '',
+                        'is_authenticated': is_authed,
+                    }
+                    return redirect('core:contact')
+        else:
+            http_status = 400
+    else:
+        form = SupportRequestForm(initial=initial_data, user=request.user)
+        req_ws_slug = request.GET.get('workspace', '').strip()
+        if is_authed and req_ws_slug and 'workspace' in form.fields:
+            matched_ws = form.fields['workspace'].queryset.filter(slug=req_ws_slug).first()
+            if matched_ws:
+                form.initial['workspace'] = matched_ws.pk
+
+    return render(request, 'core/contact.html', {
+        'title': 'Contact & Support — AetherSpace',
+        'form': form,
+        'submitted_ticket': submitted_ticket,
+        'is_authed': is_authed,
+    }, status=http_status)
+
+
+@login_required
+def my_support_requests_view(request):
+    """
+    Authenticated requester portal (/support/my-requests/).
+    Strictly isolated to requests submitted by request.user; excludes Admin-only notes & priority.
+    Supports posting requester follow-up replies directly inside open/resolved threads.
+    """
+    q = request.GET.get('q', '').strip()
+    status_filter = request.GET.get('status', '').strip()
+    active_workspace_slug = request.GET.get('ws', '').strip()
+    selected_code = (request.GET.get('ticket') or request.POST.get('ticket_code') or '').strip().upper()
+
+    reply_form = None
+    if request.method == 'POST':
+        reply_form = RequesterReplyForm(request.POST)
+        if reply_form.is_valid():
+            target_code = reply_form.cleaned_data['ticket_code']
+            ticket = get_object_or_404(
+                SupportRequest.objects.select_related('workspace'),
+                ticket_code=target_code,
+                requester=request.user,
+            )
+            if ticket.status == SupportStatus.CLOSED:
+                reply_form.add_error(
+                    None,
+                    "Closed requests cannot accept new replies. Please submit a new support request referencing this ID.",
+                )
+            else:
+                reopened = ticket.status == SupportStatus.RESOLVED
+                msg_text = reply_form.cleaned_data['message']
+                author_name = request.user.full_name or request.user.username or request.user.email
+                if getattr(request.user, 'contributor_id', ''):
+                    author_name = f"{author_name} ({request.user.contributor_id})"
+
+                with transaction.atomic():
+                    resp_obj = SupportResponse.objects.create(
+                        support_request=ticket,
+                        author=request.user,
+                        author_label=author_name,
+                        message=msg_text,
+                    )
+                    if reopened:
+                        ticket.status = SupportStatus.OPEN
+                        ticket.save(update_fields=['status', 'updated_at'])
+                        SupportActivity.objects.create(
+                            support_request=ticket,
+                            actor=request.user,
+                            action="Requester posted a follow-up reply (ticket reopened to Open)",
+                        )
+                    else:
+                        SupportActivity.objects.create(
+                            support_request=ticket,
+                            actor=request.user,
+                            action="Requester posted a follow-up reply",
+                        )
+
+                try:
+                    send_support_admin_alert_email(ticket, followup_message=resp_obj.message)
+                except Exception:
+                    pass
+
+                messages.success(request, f"Follow-up reply posted on {ticket.ticket_code}.")
+                return redirect(f"{reverse('core:my_support_requests')}?ticket={ticket.ticket_code}")
+
+    base_qs = SupportRequest.objects.filter(
+        requester=request.user,
+    ).select_related('workspace').prefetch_related('responses').order_by('-created_at')
+
+    filtered_qs = base_qs
+    if status_filter and status_filter in dict(SupportStatus.choices):
+        filtered_qs = filtered_qs.filter(status=status_filter)
+    if q:
+        filtered_qs = filtered_qs.filter(
+            Q(ticket_code__icontains=q) |
+            Q(subject__icontains=q) |
+            Q(description__icontains=q)
+        )
+
+    paginator = Paginator(filtered_qs, 12)
+    page_obj = paginator.get_page(request.GET.get('page'))
+
+    selected_ticket = None
+    if selected_code:
+        selected_ticket = base_qs.filter(ticket_code=selected_code).first()
+    if selected_ticket is None and page_obj.object_list:
+        selected_ticket = page_obj.object_list[0]
+
+    if reply_form is None and selected_ticket:
+        reply_form = RequesterReplyForm(initial={'ticket_code': selected_ticket.ticket_code})
+
+    return render(request, 'core/my_support_requests.html', {
+        'title': 'My Support Requests — AetherSpace',
+        'page_obj': page_obj,
+        'selected_ticket': selected_ticket,
+        'reply_form': reply_form,
+        'status_choices': SupportStatus.choices,
+        'status_filter': status_filter,
+        'active_workspace_slug': active_workspace_slug,
+        'query': q,
+        'total_count': base_qs.count(),
+    })
+
+
+def _group_docs_by_category(docs):
+    grouped = {}
+    for doc in docs:
+        grouped.setdefault(doc.category, []).append(doc)
+    return list(grouped.items())
+
+
+def docs_index_view(request):
+    """Public User Documentation Hub auto-rendered from `docs_public/*.md`."""
+    query = request.GET.get('q', '').strip()
+    all_docs = get_public_docs()
+    matching_docs = get_public_docs(query=query) if query else all_docs
+    pending_internal_req = None
+    if request.user.is_authenticated and not getattr(request.user, 'has_internal_docs_access', False):
+        pending_internal_req = GlobalAccessRequest.objects.filter(
+            user=request.user,
+            action=AccessRequestAction.DOCS_INTERNAL,
+            status=AccessRequestStatus.PENDING,
+        ).first()
+    return render(request, 'core/docs/index.html', {
+        'title': 'Documentation — AetherSpace User & Team Guides',
+        'query': query,
+        'docs': matching_docs,
+        'all_docs': all_docs,
+        'grouped_docs': _group_docs_by_category(matching_docs),
+        'total_guides': len(all_docs),
+        'pending_internal_req': pending_internal_req,
+    })
+
+
+def docs_detail_view(request, slug):
+    """Individual public documentation guide page auto-rendered from Markdown."""
+    doc, prev_doc, next_doc, all_docs = get_public_doc_by_slug(slug)
+    if doc is None:
+        raise Http404("Documentation guide not found.")
+    return render(request, 'core/docs/detail.html', {
+        'title': f"{doc.title} — AetherSpace Docs",
+        'doc': doc,
+        'prev_doc': prev_doc,
+        'next_doc': next_doc,
+        'all_docs': all_docs,
+        'grouped_docs': _group_docs_by_category(all_docs),
+    })
+
+
+def _render_internal_docs_access_required(request, status_code=403):
+    """Render access-gate page where unauthorized users can raise an Internal Docs request."""
+    pending_request = GlobalAccessRequest.objects.filter(
+        user=request.user,
+        action=AccessRequestAction.DOCS_INTERNAL,
+        status=AccessRequestStatus.PENDING,
+    ).order_by('-created_at').first()
+
+    latest_request = pending_request or GlobalAccessRequest.objects.filter(
+        user=request.user,
+        action=AccessRequestAction.DOCS_INTERNAL,
+    ).order_by('-created_at').first()
+
+    return render(request, 'core/internal_docs/access_required.html', {
+        'title': 'Internal Documentation Access Required — AetherSpace',
+        'pending_request': pending_request,
+        'latest_request': latest_request,
+    }, status=status_code)
+
+
+def internal_docs_index_view(request):
+    """Standalone Internal Engineering Docs portal gated by per-user Admin permission."""
+    if not request.user.is_authenticated:
+        return redirect_to_login_with_next(request)
+    if not getattr(request.user, 'has_internal_docs_access', False):
+        return _render_internal_docs_access_required(request, status_code=403)
+
+    query = request.GET.get('q', '').strip()
+    all_docs = get_internal_docs()
+    filtered_docs = get_internal_docs(query=query) if query else all_docs
+    return render(request, 'core/internal_docs/index.html', {
+        'title': 'Internal Engineering Docs — AetherSpace',
+        'query': query,
+        'docs': filtered_docs,
+        'all_docs': all_docs,
+        'grouped_docs': _group_docs_by_category(filtered_docs),
+        'total_docs': len(all_docs),
+    })
+
+
+def internal_docs_detail_view(request, doc_path):
+    """Standalone HTML viewer rendering internal `docs/**/*.md` files for authorized users."""
+    if not request.user.is_authenticated:
+        return redirect_to_login_with_next(request)
+    if not getattr(request.user, 'has_internal_docs_access', False):
+        return _render_internal_docs_access_required(request, status_code=403)
+
+    doc = get_internal_doc_by_path(doc_path)
+    if doc is None:
+        raise Http404("Internal engineering document not found.")
+
+    all_docs = get_internal_docs()
+    prev_doc = None
+    next_doc = None
+    for idx, item in enumerate(all_docs):
+        if item.rel_path == doc.rel_path:
+            prev_doc = all_docs[idx - 1] if idx > 0 else None
+            next_doc = all_docs[idx + 1] if idx + 1 < len(all_docs) else None
+            break
+
+    return render(request, 'core/internal_docs/detail.html', {
+        'title': f"{doc.title} — Internal Docs",
+        'doc': doc,
+        'prev_doc': prev_doc,
+        'next_doc': next_doc,
+        'all_docs': all_docs,
+        'grouped_docs': _group_docs_by_category(all_docs),
+    })
+
+
+@login_required
+def request_internal_docs_access_view(request):
+    """Allow an approved AetherSpace user to raise a request for Internal Engineering Docs access."""
+    from django.contrib import messages
+    from accounts.models import UserRole
+
+    if getattr(request.user, 'has_internal_docs_access', False):
+        return redirect('core:internal_docs')
+
+    if request.method == 'POST':
+        existing_pending = GlobalAccessRequest.objects.filter(
+            user=request.user,
+            action=AccessRequestAction.DOCS_INTERNAL,
+            status=AccessRequestStatus.PENDING,
+        ).first()
+        if existing_pending:
+            messages.info(request, "You already have a pending Internal Engineering Docs request awaiting Admin review.")
+            return redirect('core:request_internal_docs')
+
+        reason = request.POST.get('reason', '').strip()
+        urgency = request.POST.get('urgency', AccessRequestUrgency.NORMAL).strip().upper()
+        if urgency not in AccessRequestUrgency.values:
+            urgency = AccessRequestUrgency.NORMAL
+
+        if len(reason) < 5:
+            messages.error(request, "Please provide a brief reason (at least 5 characters) explaining why you need Internal Engineering Docs access.")
+            return _render_internal_docs_access_required(request, status_code=400)
+
+        access_req = GlobalAccessRequest.objects.create(
+            user=request.user,
+            workspace=None,
+            action=AccessRequestAction.DOCS_INTERNAL,
+            target_resource_id='/internal-docs/',
+            reason=reason,
+            urgency=urgency,
+            status=AccessRequestStatus.PENDING,
+        )
+
+        try:
+            from admin_panel.services import AuditLogService
+            from admin_panel.permissions import get_client_ip
+            AuditLogService.log(
+                action='INTERNAL_DOCS_ACCESS_REQUESTED',
+                actor=request.user,
+                target_type='GlobalAccessRequest',
+                target_id=str(access_req.id),
+                target_repr=f"{request.user.email} -> docs.internal",
+                ip_address=get_client_ip(request),
+                metadata={'urgency': urgency},
+            )
+        except Exception:
+            pass
+
+        try:
+            from notifications.models import Notification, NotificationCategory, NotificationType
+            admins = User.objects.filter(role=UserRole.ADMIN, is_active=True)
+            for admin_user in admins:
+                Notification.objects.create(
+                    recipient=admin_user,
+                    actor=request.user,
+                    category=NotificationCategory.SYSTEM,
+                    notification_type=NotificationType.GENERAL,
+                    title="Internal Docs Access Requested",
+                    body=f"{request.user.full_name or request.user.email} ({request.user.contributor_id}) requested access to Internal Engineering Docs. Review in Admin Panel -> Access Requests.",
+                )
+        except Exception:
+            pass
+
+        messages.success(request, "Your request for Internal Engineering Docs access has been submitted to Platform Administrators.")
+        return redirect('core:request_internal_docs')
+
+    return _render_internal_docs_access_required(request, status_code=200)
 
 
 @login_required

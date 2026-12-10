@@ -1,0 +1,190 @@
+{% extends 'admin_panel/base_admin.html' %}
+
+{% block admin_content %}
+<div class="space-y-6">
+    <!-- Lightweight Summary Metrics -->
+    <div class="grid grid-cols-2 sm:grid-cols-4 gap-4">
+        <div class="aether-card p-4 border border-slate-200 dark:border-zinc-800">
+            <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-zinc-500">Open</div>
+            <div class="text-2xl font-black text-blue-600 dark:text-blue-400 mt-1">{{ counts.open }}</div>
+        </div>
+        <div class="aether-card p-4 border border-slate-200 dark:border-zinc-800">
+            <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-zinc-500">In Progress</div>
+            <div class="text-2xl font-black text-amber-600 dark:text-amber-400 mt-1">{{ counts.in_progress }}</div>
+        </div>
+        <div class="aether-card p-4 border border-slate-200 dark:border-zinc-800">
+            <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-zinc-500">High / Critical</div>
+            <div class="text-2xl font-black text-rose-600 dark:text-rose-400 mt-1">{{ counts.critical_high }}</div>
+        </div>
+        <div class="aether-card p-4 border border-slate-200 dark:border-zinc-800">
+            <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-zinc-500">Resolved</div>
+            <div class="text-2xl font-black text-emerald-600 dark:text-emerald-400 mt-1">{{ counts.resolved }}</div>
+        </div>
+    </div>
+
+    <!-- Search & Filters -->
+    <form method="get" class="aether-card p-4 border border-slate-200 dark:border-zinc-800 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 items-end">
+        <div class="lg:col-span-2">
+            <label for="admin-support-q" class="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">Search</label>
+            <input type="search" name="q" id="admin-support-q" value="{{ query }}"
+                   placeholder="SUP-####, subject, workspace, name, email..."
+                   class="w-full px-3 py-2 text-xs rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-zinc-900 text-slate-900 dark:text-zinc-100">
+        </div>
+
+        <div>
+            <label for="admin-support-ws" class="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">Workspace</label>
+            <select name="workspace" id="admin-support-ws" class="w-full px-3 py-2 text-xs rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-zinc-900 text-slate-900 dark:text-zinc-100">
+                <option value="">All Scopes</option>
+                <option value="__platform__" {% if workspace_filter == '__platform__' %}selected{% endif %}>Platform-Wide</option>
+                {% for ws in workspace_choices %}
+                    <option value="{{ ws.pk }}" {% if workspace_filter == ws.pk|stringformat:"s" %}selected{% endif %}>{{ ws.name }}</option>
+                {% endfor %}
+            </select>
+        </div>
+
+        <div>
+            <label for="admin-support-cat" class="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">Category</label>
+            <select name="category" id="admin-support-cat" class="w-full px-3 py-2 text-xs rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-zinc-900 text-slate-900 dark:text-zinc-100">
+                <option value="">All Categories</option>
+                {% for val, label in category_choices %}
+                    <option value="{{ val }}" {% if category_filter == val %}selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+            </select>
+        </div>
+
+        <div>
+            <label for="admin-support-status" class="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">Status</label>
+            <select name="status" id="admin-support-status" class="w-full px-3 py-2 text-xs rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-zinc-900 text-slate-900 dark:text-zinc-100">
+                <option value="">All Statuses</option>
+                {% for val, label in status_choices %}
+                    <option value="{{ val }}" {% if status_filter == val %}selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+            </select>
+        </div>
+
+        <div class="flex items-end space-x-2">
+            <div class="flex-1">
+                <label for="admin-support-priority" class="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">Priority</label>
+                <select name="priority" id="admin-support-priority" class="w-full px-3 py-2 text-xs rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-zinc-900 text-slate-900 dark:text-zinc-100">
+                    <option value="">All</option>
+                    {% for val, label in priority_choices %}
+                        <option value="{{ val }}" {% if priority_filter == val %}selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <button type="submit" class="px-3.5 py-2 rounded-lg text-xs font-semibold bg-purple-600 hover:bg-purple-500 text-white">Filter</button>
+            {% if query or category_filter or status_filter or priority_filter or workspace_filter %}
+                <a href="{% url 'admin_panel:support_requests' %}" class="px-3 py-2 rounded-lg text-xs border border-slate-200 dark:border-zinc-700 text-slate-600 dark:text-zinc-300">Reset</a>
+            {% endif %}
+        </div>
+    </form>
+
+    <!-- Support Request Table -->
+    <div class="aether-card border border-slate-200 dark:border-zinc-800 overflow-hidden">
+        {% if page_obj.object_list %}
+            <div class="overflow-x-auto">
+                <table class="w-full text-left text-xs border-collapse">
+                    <thead>
+                        <tr class="border-b border-slate-200 dark:border-zinc-800 bg-slate-50/70 dark:bg-zinc-900/50 text-slate-500 dark:text-zinc-400 uppercase tracking-wider text-[10px]">
+                            <th class="py-3 px-4">ID</th>
+                            <th class="py-3 px-4">Subject &amp; Category</th>
+                            <th class="py-3 px-4">Workspace</th>
+                            <th class="py-3 px-4">Requester</th>
+                            <th class="py-3 px-4">Priority</th>
+                            <th class="py-3 px-4">Status</th>
+                            <th class="py-3 px-4">Created</th>
+                            <th class="py-3 px-4 text-right">Action</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-slate-100 dark:divide-zinc-800/70">
+                        {% for req in page_obj.object_list %}
+                            <tr class="hover:bg-slate-50 dark:hover:bg-zinc-800/40 transition-colors">
+                                <td class="py-3 px-4 font-mono font-bold text-purple-600 dark:text-purple-400 whitespace-nowrap">
+                                    <a href="{% url 'admin_panel:support_request_detail' ticket_code=req.ticket_code %}" class="hover:underline">
+                                        {{ req.ticket_code }}
+                                    </a>
+                                </td>
+                                <td class="py-3 px-4">
+                                    <a href="{% url 'admin_panel:support_request_detail' ticket_code=req.ticket_code %}" class="font-semibold text-slate-900 dark:text-zinc-100 hover:text-purple-500">
+                                        {{ req.subject }}
+                                    </a>
+                                    <div class="text-[11px] text-slate-500 dark:text-zinc-400">{{ req.get_category_display }}</div>
+                                </td>
+                                <td class="py-3 px-4 whitespace-nowrap">
+                                    {% if req.workspace %}
+                                        <span class="px-2 py-0.5 rounded text-[10px] font-semibold bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300">
+                                            {{ req.workspace.name }}
+                                        </span>
+                                    {% else %}
+                                        <span class="text-[11px] text-slate-400 dark:text-zinc-500">Platform-Wide</span>
+                                    {% endif %}
+                                </td>
+                                <td class="py-3 px-4">
+                                    <div class="font-medium text-slate-800 dark:text-zinc-200">{{ req.full_name }}</div>
+                                    <div class="text-[11px] text-slate-500 dark:text-zinc-400 font-mono">
+                                        {{ req.email }}{% if req.contributor_id %} &middot; {{ req.contributor_id }}{% else %} &middot; Guest{% endif %}
+                                    </div>
+                                </td>
+                                <td class="py-3 px-4 whitespace-nowrap">
+                                    <span class="px-2 py-0.5 rounded text-[10px] font-bold
+                                        {% if req.priority == 'CRITICAL' %}bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300
+                                        {% elif req.priority == 'HIGH' %}bg-orange-100 text-orange-700 dark:bg-orange-950/60 dark:text-orange-300
+                                        {% elif req.priority == 'MEDIUM' %}bg-sky-100 text-sky-700 dark:bg-sky-950/60 dark:text-sky-300
+                                        {% else %}bg-slate-100 text-slate-600 dark:bg-zinc-800 dark:text-zinc-400{% endif %}">
+                                        {{ req.get_priority_display }}
+                                    </span>
+                                </td>
+                                <td class="py-3 px-4 whitespace-nowrap">
+                                    <span class="px-2 py-0.5 rounded-full text-[10px] font-bold
+                                        {% if req.status == 'OPEN' %}bg-blue-100 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300
+                                        {% elif req.status == 'IN_PROGRESS' %}bg-amber-100 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300
+                                        {% elif req.status == 'RESOLVED' %}bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300
+                                        {% else %}bg-slate-100 text-slate-600 dark:bg-zinc-800 dark:text-zinc-400{% endif %}">
+                                        {{ req.get_status_display }}
+                                    </span>
+                                </td>
+                                <td class="py-3 px-4 font-mono text-slate-500 dark:text-zinc-400 whitespace-nowrap">
+                                    {{ req.created_at|date:"M d, Y H:i" }}
+                                </td>
+                                <td class="py-3 px-4 text-right whitespace-nowrap">
+                                    <a href="{% url 'admin_panel:support_request_detail' ticket_code=req.ticket_code %}"
+                                       class="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-zinc-700 hover:border-purple-500 text-slate-700 dark:text-zinc-200 font-semibold">
+                                        Review &rarr;
+                                    </a>
+                                </td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+
+            {% if page_obj.has_other_pages %}
+                <div class="px-4 py-3 border-t border-slate-200 dark:border-zinc-800 flex items-center justify-between text-xs text-slate-500 dark:text-zinc-400">
+                    <span>Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
+                    <div class="flex items-center space-x-2">
+                        {% if page_obj.has_previous %}
+                            <a href="?page={{ page_obj.previous_page_number }}{% if query %}&q={{ query|urlencode }}{% endif %}{% if category_filter %}&category={{ category_filter|urlencode }}{% endif %}{% if status_filter %}&status={{ status_filter|urlencode }}{% endif %}{% if priority_filter %}&priority={{ priority_filter|urlencode }}{% endif %}"
+                               class="px-2.5 py-1 rounded border border-slate-200 dark:border-zinc-700">Previous</a>
+                        {% endif %}
+                        {% if page_obj.has_next %}
+                            <a href="?page={{ page_obj.next_page_number }}{% if query %}&q={{ query|urlencode }}{% endif %}{% if category_filter %}&category={{ category_filter|urlencode }}{% endif %}{% if status_filter %}&status={{ status_filter|urlencode }}{% endif %}{% if priority_filter %}&priority={{ priority_filter|urlencode }}{% endif %}"
+                               class="px-2.5 py-1 rounded border border-slate-200 dark:border-zinc-700">Next</a>
+                        {% endif %}
+                    </div>
+                </div>
+            {% endif %}
+        {% else %}
+            <div class="p-10 text-center space-y-2">
+                <h2 class="text-sm font-bold text-slate-900 dark:text-zinc-100">No support requests found</h2>
+                <p class="text-xs text-slate-500 dark:text-zinc-400">
+                    {% if query or category_filter or status_filter or priority_filter %}
+                        Try adjusting or clearing your filters.
+                    {% else %}
+                        Submitted requests from /contact/ will appear here for triage.
+                    {% endif %}
+                </p>
+            </div>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}

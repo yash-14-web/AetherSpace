@@ -1,0 +1,11 @@
+Hello {{ recipient_name }},
+
+{{ author_label|default:"AetherSpace Administration" }} posted a response on support request {{ support_request.ticket_code }}:
+
+"{{ response_message }}"
+
+Current Status: {{ support_request.get_status_display }}
+Subject: {{ support_request.subject }}
+
+This is an automated notification — please do not reply directly to this email.
+{% if is_authenticated_requester %}Reply inside My Support Requests: {{ site_url }}/support/my-requests/{% else %}Follow up on Contact & Support referencing {{ support_request.ticket_code }}: {{ site_url }}/contact/{% endif %}

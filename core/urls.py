@@ -6,6 +6,15 @@ app_name = 'core'
 urlpatterns = [
     path('', views.landing, name='landing'),
     path('about/', views.about_view, name='about'),
+    path('privacy/', views.privacy_view, name='privacy'),
+    path('terms/', views.terms_view, name='terms'),
+    path('contact/', views.contact_view, name='contact'),
+    path('support/my-requests/', views.my_support_requests_view, name='my_support_requests'),
+    path('docs/', views.docs_index_view, name='docs'),
+    path('docs/<slug:slug>/', views.docs_detail_view, name='docs_detail'),
+    path('internal-docs/', views.internal_docs_index_view, name='internal_docs'),
+    path('internal-docs/request/', views.request_internal_docs_access_view, name='request_internal_docs'),
+    path('internal-docs/<path:doc_path>/', views.internal_docs_detail_view, name='internal_docs_detail'),
     
     # Global Navigation Shell destinations
     path('calendar/', views.calendar_view, name='calendar'),

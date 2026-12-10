@@ -1,0 +1,12 @@
+{% if is_followup %}Requester Follow-Up Posted on {{ support_request.ticket_code }}{% else %}New Support Request Requires Triage{% endif %}
+
+Request ID: {{ support_request.ticket_code }}
+Project / Workspace: {% if support_request.workspace %}{{ support_request.workspace.name }}{% else %}Platform-Wide (General){% endif %}
+Category: {{ support_request.get_category_display }}
+Requester: {{ support_request.full_name }} ({{ support_request.email }}){% if support_request.contributor_id %} [{{ support_request.contributor_id }}]{% else %} [Guest]{% endif %}
+Subject: {{ support_request.subject }}
+
+{% if is_followup %}Follow-Up Message:{% else %}Summary:{% endif %}
+{% if is_followup %}{{ followup_message }}{% else %}{{ support_request.description }}{% endif %}
+
+Review in Console: {{ site_url }}{{ action_url }}

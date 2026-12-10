@@ -1,0 +1,12 @@
+Hello {{ recipient_name }},
+
+AetherSpace Administration has marked support request {{ support_request.ticket_code }} as Resolved.
+
+Category: {{ support_request.get_category_display }}
+Subject: {{ support_request.subject }}
+{% if support_request.resolution_summary %}
+Resolution Summary:
+{{ support_request.resolution_summary }}
+{% endif %}
+This is an automated notification — please do not reply directly to this email.
+{% if is_authenticated_requester %}View or reopen in My Support Requests: {{ site_url }}/support/my-requests/{% else %}Contact & Support: {{ site_url }}/contact/{% endif %}
