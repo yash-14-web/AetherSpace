@@ -106,9 +106,28 @@ class ModuleStatus(models.Model):
             return f"{self.name} is temporarily unavailable while we complete improvements."
         return default_msg
 
+    def save(self, *args, **kwargs):
+        super().save(*args, **kwargs)
+        self.invalidate_cache()
+
+    def delete(self, *args, **kwargs):
+        super().delete(*args, **kwargs)
+        self.invalidate_cache()
+
+    @classmethod
+    def invalidate_cache(cls):
+        try:
+            from django.core.cache import caches
+            caches['local'].delete('aetherspace:module_statuses:v1')
+        except Exception:
+            pass
+
     @classmethod
     def get_status_obj(cls, module_key):
-        """Retrieve status record for module, returning an in-memory fallback if not found in database."""
+        """
+        Retrieve authoritative module status record from the database so maintenance
+        enforcement never relies on stale process-local cache values.
+        """
         try:
             return cls.objects.filter(module_key=module_key).first()
         except Exception:
@@ -123,8 +142,31 @@ class ModuleStatus(models.Model):
         return obj.is_available
 
     @classmethod
-    def get_all_statuses(cls):
-        """Return a dictionary of {module_key: ModuleStatus} for fast template / middleware lookup."""
+    def get_all_statuses(cls, request=None, use_cache=False):
+        """
+        Return a dictionary of {module_key: ModuleStatus} for middleware, views, and templates.
+        Reuses request._module_statuses within the same HTTP request for zero staleness.
+        Non-enforcement display callers may explicitly pass use_cache=True (used for
+        unauthenticated public pages only) to reuse a short-lived process-local summary.
+        """
+        if request is not None:
+            cached_req = getattr(request, '_module_statuses', None)
+            if cached_req is not None:
+                return cached_req
+
+        import sys
+        use_local_cache = use_cache and ('test' not in sys.argv)
+        if use_local_cache:
+            try:
+                from django.core.cache import caches
+                cached_map = caches['local'].get('aetherspace:module_statuses:v1')
+                if cached_map is not None:
+                    if request is not None:
+                        request._module_statuses = cached_map
+                    return cached_map
+            except Exception:
+                pass
+
         result = {}
         for key, name in cls.MODULE_CHOICES:
             result[key] = cls(
@@ -137,9 +179,17 @@ class ModuleStatus(models.Model):
         try:
             for obj in cls.objects.all():
                 result[obj.module_key] = obj
+            if use_local_cache:
+                try:
+                    from django.core.cache import caches
+                    caches['local'].set('aetherspace:module_statuses:v1', result, timeout=30)
+                except Exception:
+                    pass
         except Exception:
             pass
 
+        if request is not None:
+            request._module_statuses = result
         return result
 
 

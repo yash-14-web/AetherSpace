@@ -49,17 +49,27 @@ def task_list_view(request, slug):
     workspace = request.workspace
     membership = request.membership
 
-    # Base queryset for this workspace
-    tasks_qs = Task.objects.filter(workspace=workspace).select_related('assignee', 'reporter', 'sprint_ref')
+    # Base queryset for this workspace (prefetch assignee/reporter profiles to prevent N+1s)
+    tasks_qs = Task.objects.filter(workspace=workspace).select_related(
+        'assignee', 'assignee__profile', 'reporter', 'reporter__profile', 'sprint_ref'
+    )
 
-    # Metrics summary for filter chips
+    # Metrics summary for filter chips (Single conditional aggregate query)
+    status_agg = tasks_qs.aggregate(
+        total=Count('id'),
+        todo=Count('id', filter=Q(status=TaskStatus.TODO)),
+        in_progress=Count('id', filter=Q(status=TaskStatus.IN_PROGRESS)),
+        code_review=Count('id', filter=Q(status=TaskStatus.CODE_REVIEW)),
+        testing=Count('id', filter=Q(status=TaskStatus.TESTING)),
+        done=Count('id', filter=Q(status=TaskStatus.DONE)),
+    )
     status_counts = {
-        'total': tasks_qs.count(),
-        'todo': tasks_qs.filter(status=TaskStatus.TODO).count(),
-        'in_progress': tasks_qs.filter(status=TaskStatus.IN_PROGRESS).count(),
-        'code_review': tasks_qs.filter(status=TaskStatus.CODE_REVIEW).count(),
-        'testing': tasks_qs.filter(status=TaskStatus.TESTING).count(),
-        'done': tasks_qs.filter(status=TaskStatus.DONE).count(),
+        'total': status_agg['total'] or 0,
+        'todo': status_agg['todo'] or 0,
+        'in_progress': status_agg['in_progress'] or 0,
+        'code_review': status_agg['code_review'] or 0,
+        'testing': status_agg['testing'] or 0,
+        'done': status_agg['done'] or 0,
     }
 
     # Sprints belonging to this workspace
@@ -138,10 +148,19 @@ def task_list_view(request, slug):
         tasks_page = paginator.page(paginator.num_pages)
 
     # Workspace team members for assignee filter
-    active_members = WorkspaceMembership.objects.filter(
-        workspace=workspace,
-        status=MembershipStatus.ACTIVE
-    ).select_related('user')
+    active_members = list(
+        WorkspaceMembership.objects.filter(
+            workspace=workspace,
+            status=MembershipStatus.ACTIVE
+        ).select_related('user', 'user__profile')
+    )
+
+    # Batch-resolve rendered task & header user availability (1 Redis MGET + <=2 SQL queries)
+    from core.cache_utils import attach_users_availability
+    page_users = [request.user] + [m.user for m in active_members]
+    for t in tasks_page:
+        page_users.extend([t.assignee, t.reporter])
+    attach_users_availability(page_users)
 
     context = {
         'workspace': workspace,
@@ -924,6 +943,10 @@ def code_review_status_update_view(request, slug, review_id):
     try:
         update_code_review_status(code_review=cr, actor=request.user, new_status=new_status)
         messages.success(request, f"Code Review {cr.review_code} status updated to {cr.get_status_display()}.")
+    except PermissionDenied as e:
+        return HttpResponseForbidden(str(e))
+    except ValidationError as e:
+        messages.error(request, e.message if hasattr(e, 'message') else str(e))
     except Exception as e:
         logger.exception("Cannot update code review status for %s: %s", review_id, e)
         messages.error(request, "Cannot update code review status. An unexpected error occurred.")
@@ -3158,43 +3181,28 @@ def task_attachment_upload_view(request, slug, task_code):
         return redirect(f"{reverse('tasks:task_detail', kwargs={'slug': slug, 'task_code': task.task_code})}?tab=attachments")
 
     try:
-        import mimetypes
-        original_name = file_obj.name
-        checksum = compute_sha256(file_obj)
-        mime_type, _ = mimetypes.guess_type(original_name)
-        mime_type = mime_type or file_obj.content_type or 'application/octet-stream'
-        category = detect_file_category(original_name, mime_type)
+        from django.db import transaction
+        from django.core.exceptions import ValidationError
+        from files.services import store_private_workspace_file
 
-        storage_path = SupabaseStorageService.upload_file(
-            file_obj=file_obj,
-            workspace_id=workspace.id,
-            filename=original_name,
-            content_type=mime_type
-        )
+        with transaction.atomic():
+            stored_file = store_private_workspace_file(
+                workspace=workspace,
+                uploaded_by=request.user,
+                file_obj=file_obj,
+                description=f"Attached to task #{task.task_code}",
+            )
+            TaskAttachment.objects.create(task=task, file=stored_file)
+            TaskActivity.objects.create(
+                task=task,
+                actor=request.user,
+                action=TaskActivity.Action.UPDATED,
+                message=f"Attached file '{stored_file.original_name}' ({stored_file.formatted_size})"
+            )
 
-        stored_file = StoredFile.objects.create(
-            workspace=workspace,
-            uploaded_by=request.user,
-            name=original_name,
-            original_name=original_name,
-            storage_path=storage_path,
-            mime_type=mime_type,
-            category=category,
-            size_bytes=file_obj.size,
-            checksum=checksum,
-            description=f"Attached to task #{task.task_code}"
-        )
-
-        TaskAttachment.objects.create(task=task, file=stored_file)
-
-        TaskActivity.objects.create(
-            task=task,
-            actor=request.user,
-            action=TaskActivity.Action.UPDATED,
-            message=f"Attached file '{original_name}' ({stored_file.formatted_size})"
-        )
-
-        messages.success(request, f"File '{original_name}' uploaded successfully.")
+        messages.success(request, f"File '{stored_file.original_name}' uploaded successfully.")
+    except ValidationError as e:
+        messages.error(request, "; ".join(e.messages) if hasattr(e, 'messages') else str(e))
     except Exception as e:
         logger.exception("File upload failed for task %s: %s", getattr(task, 'id', None), e)
         messages.error(request, "File upload failed. An unexpected error occurred.")
@@ -3221,15 +3229,21 @@ def task_attachment_delete_view(request, slug, task_code, attachment_id):
         from django.core.exceptions import PermissionDenied
         raise PermissionDenied("You do not have permission to delete this attachment.")
 
-    file_name = attachment.file.name
-    attachment.delete()
+    from django.db import transaction
+    from files.services import cleanup_unreferenced_attachment_file
 
-    TaskActivity.objects.create(
-        task=task,
-        actor=request.user,
-        action=TaskActivity.Action.UPDATED,
-        message=f"Removed attachment '{file_name}'"
-    )
+    stored_file = attachment.file
+    file_name = stored_file.name
+    with transaction.atomic():
+        attachment.delete()
+        cleanup_unreferenced_attachment_file(stored_file)
+
+        TaskActivity.objects.create(
+            task=task,
+            actor=request.user,
+            action=TaskActivity.Action.UPDATED,
+            message=f"Removed attachment '{file_name}'"
+        )
 
     messages.success(request, f"Attachment '{file_name}' removed.")
     return redirect(f"{reverse('tasks:task_detail', kwargs={'slug': slug, 'task_code': task.task_code})}?tab=attachments")
@@ -4002,7 +4016,15 @@ def sprint_quick_create_task_view(request, slug):
 
     assignee = None
     if assignee_id:
-        assignee = User.objects.filter(id=assignee_id).first()
+        member = WorkspaceMembership.objects.select_related('user').filter(
+            workspace=workspace,
+            user_id=assignee_id,
+            status=MembershipStatus.ACTIVE,
+        ).first()
+        if not member:
+            messages.error(request, "Selected assignee must be an active member of this workspace.")
+            return redirect('tasks:sprint_planning', slug=slug)
+        assignee = member.user
 
     sprint_ref = None
     sprint_name = 'Backlog'
@@ -4018,17 +4040,21 @@ def sprint_quick_create_task_view(request, slug):
         except ValueError:
             pass
 
-    task = create_task(
-        workspace=workspace,
-        reporter=request.user,
-        title=title,
-        status=TaskStatus.TODO,
-        priority=priority,
-        assignee=assignee,
-        sprint=sprint_name,
-        sprint_ref=sprint_ref,
-        estimated_hours=estimated_hours
-    )
+    try:
+        task = create_task(
+            workspace=workspace,
+            reporter=request.user,
+            title=title,
+            status=TaskStatus.TODO,
+            priority=priority,
+            assignee=assignee,
+            sprint=sprint_name,
+            sprint_ref=sprint_ref,
+            estimated_hours=estimated_hours
+        )
+    except ValidationError as e:
+        messages.error(request, e.message if hasattr(e, 'message') else str(e))
+        return redirect('tasks:sprint_planning', slug=slug)
 
     messages.success(request, f"Created task #{task.task_code}: {task.title}")
     return redirect('tasks:sprint_planning', slug=slug)

@@ -19,6 +19,11 @@ Ensure the following tools are installed on your workstation:
 
 ## 2. Step-by-Step Installation
 
+Follow these five steps to configure your virtual environment, secrets, Supabase connection, and Daphne ASGI runtime cleanly.
+
+<details markdown="1">
+<summary>Technical Reference: PowerShell Environment Setup, Migrations & Daphne Commands</summary>
+
 ### Step 1: Open Terminal in Project Directory
 On Windows, open PowerShell or Command Prompt in the repository folder:
 ```powershell
@@ -52,9 +57,10 @@ Copy-Item .env.example .env
 Open `.env` in your code editor and populate the required keys:
 ```ini
 # Django Core Settings
-DJANGO_SECRET_KEY=local-dev-secret-key-change-in-production
+DJANGO_SECRET_KEY=replace-with-strong-random-secret-key
 DJANGO_DEBUG=True
-ALLOWED_HOSTS=localhost,127.0.0.1,.onrender.com
+ALLOWED_HOSTS=localhost,127.0.0.1
+CSRF_TRUSTED_ORIGINS=http://localhost:8000,http://127.0.0.1:8000
 
 # Database Connection (Supabase PostgreSQL or Local Postgres)
 DATABASE_URL=postgresql://postgres:[YOUR-PASSWORD]@[YOUR-HOST]:5432/postgres
@@ -63,7 +69,7 @@ DATABASE_URL=postgresql://postgres:[YOUR-PASSWORD]@[YOUR-HOST]:5432/postgres
 SUPABASE_URL=https://[YOUR-PROJECT-REF].supabase.co
 SUPABASE_PUBLISHABLE_KEY=sb_publishable_placeholder
 SUPABASE_SECRET_KEY=sb_secret_placeholder
-SUPABASE_STORAGE_BUCKET=aetherspace-storage
+SUPABASE_STORAGE_BUCKET=Aether Space 1
 ```
 
 > [!IMPORTANT]
@@ -141,6 +147,8 @@ python manage.py test tasks bugs
 ```
 
 ---
+
+</details>
 
 ## 5. Common Local Setup Failures & Troubleshooting
 

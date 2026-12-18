@@ -6,38 +6,45 @@ This document details the production deployment architecture, cloud service conf
 
 ## 1. Cloud Architecture Overview
 
-AetherSpace is engineered to run sustainably on **free-tier friendly cloud services**:
-- **Application Runtime**: Render Cloud Web Service (Free Tier, Oregon region).
-- **Relational Database**: PostgreSQL 15+ hosted on Supabase Cloud.
-- **Object Storage**: Supabase Cloud Object Storage (note: live Supabase inspection verified `'Aether Space 1'` actively holds workspace/task objects while `'aetherspace-storage'` exists empty; `render.yaml` specifies `aetherspace-storage` — reconcile target bucket env var before production go-live).
-- **Media Engine**: Jitsi Meet External API supporting both public `meet.jit.si` and configured `8x8.vc` JaaS with RS256 JWT authentication (`settings.py`).
+AetherSpace runs cleanly on free-tier-capable cloud services tuned for small teams (5–15 users). For step-by-step free vs. paid tier comparisons and setup checklists, see `docs/guides/01` through `05`.
+
+- **Application Runtime**: Render Cloud Web Service (Singapore region, Daphne ASGI + WhiteNoise, 1 worker while `REDIS_CHANNEL_LAYER_ENABLED=False`).
+- **Relational Database**: PostgreSQL 15+ hosted on Supabase Cloud Mumbai (`ap-south-1`).
+- **Object Storage**: Two Supabase buckets: private workspace bucket `aetherspace-private` (`20 MB` cap, short-lived signed URLs, transactional `PendingStorageDeletion` outbox) and public branding bucket `'Aether Space 1'` (logos/avatars only).
+- **Cache & Auth Throttling**: Upstash Redis (`AWS Singapore`, TLS `rediss://`, `500k` commands/mo free tier).
+- **Email & Video**: Brevo SMTP (`300/day` free cap, `72h` signed RSVP links) + Jitsi Meet / 8x8 JaaS (`25` free MAUs/month with RS256 JWTs).
 
 ```mermaid
 flowchart TB
-    Browser["Client Browser (HTTPS/WSS)"]
-    
-    subgraph Render["Render Cloud (Free Tier)"]
+    Browser["Client Browser (HTTPS / WSS)"]
+
+    subgraph Render["Render Singapore (Free or Starter)"]
         LoadBalancer["Render Edge Router & SSL"]
-        DaphneContainer["Daphne Web Service ($PORT)"]
+        DaphneContainer["Daphne ASGI Service"]
         WhiteNoise["WhiteNoise Static Engine"]
     end
-    
-    subgraph Supabase["Supabase Cloud Infrastructure"]
-        PostgresDB[("PostgreSQL 15+ (Port 5432 / Pooler)")]
-        StorageBucket[("Storage Bucket: aetherspace-storage")]
+
+    subgraph Supabase["Supabase Mumbai Infrastructure"]
+        PostgresDB[("PostgreSQL 15+ & RLS")]
+        PrivateBucket[("Private Bucket: aetherspace-private")]
+        PublicBucket[("Public Branding: Aether Space 1")]
     end
-    
-    subgraph External["Third-Party Media"]
-        JitsiEngine["Jitsi Meet Media SFU"]
+
+    subgraph External["Upstash Redis, Brevo SMTP & Jitsi/8x8"]
+        Redis["Upstash Redis (TLS rediss://)"]
+        Brevo["Brevo SMTP Relay"]
+        JitsiEngine["8x8 JaaS / Jitsi Media SFU"]
     end
 
     Browser -->|HTTPS / WSS| LoadBalancer
     LoadBalancer --> DaphneContainer
     DaphneContainer --> WhiteNoise
-    DaphneContainer -->|DATABASE_URL (SSL Required)| PostgresDB
-    DaphneContainer -->|REST API (HTTPS)| StorageBucket
-    Browser -->|WebRTC Audio/Video| JitsiEngine
-    JitsiEngine -->|Media Stream| Browser
+    DaphneContainer -->|DATABASE_URL SSL| PostgresDB
+    DaphneContainer -->|Private Signed URLs| PrivateBucket
+    DaphneContainer -->|Public Branding| PublicBucket
+    DaphneContainer -->|Cache & Rate Limits| Redis
+    DaphneContainer -->|SMTP| Brevo
+    Browser -->|WebRTC Media| JitsiEngine
 ```
 
 ---
@@ -46,27 +53,27 @@ flowchart TB
 
 The repository contains an authoritative `render.yaml` specification and `Procfile`:
 
-### 2.1 `render.yaml` Parameters
+### 2.1 `render.yaml` Parameters & Verified Plan Constraints
 * **Service Type**: `web`
 * **Environment**: `python`
-* **Region**: `oregon`
-* **Plan**: `free`
+* **Region**: `singapore` (`render.yaml`)
+* **Plan**: `free` (`512 MB RAM`, `<1 CPU`, `750` free instance hours/month per workspace; Hobby workspace includes **`5 GB/month` outbound bandwidth**)
+
+<details markdown="1">
+<summary>Technical Reference: Render Build & Start Commands</summary>
+
 * **Python Version**: `3.13.2`
-* **Build Command**:
-  ```bash
-  pip install -r requirements.txt && python manage.py collectstatic --noinput && python manage.py migrate
-  ```
-* **Start Command**:
-  ```bash
-  daphne -b 0.0.0.0 -p $PORT aetherspace.asgi:application
-  ```
-* **Health Check Path**: `/`
+* **Build Command**: `pip install -r requirements.txt && python manage.py collectstatic --noinput && python manage.py migrate`
+* **Start Command**: `daphne -b 0.0.0.0 -p $PORT aetherspace.asgi:application`
+* **Health Check Path**: `/` (`WhiteNoise` `CompressedManifestStaticFilesStorage` with `STATIC_ASSET_VERSION`)
+
+</details>
 
 ### 2.2 Free-Tier Sleep, Spin-Down & Heartbeat Policy
 * Render free instances spin down after **15 minutes** without inbound HTTP or WebSocket traffic (`750` free instance hours/month per workspace).
 * The first incoming HTTP request wakes the instance with a ~45–60 second cold start.
-* **Approved Heartbeat & Reconnect Policy (Dec 10, 2026)**: Allow the application to sleep naturally when idle rather than keeping hidden tabs pinging overnight; optimize redundant heartbeats and improve WebSocket cold-start reconnection resilience while **preserving essential presence and incoming call functionality** (no artificial keep-alive services).
-* Daphne initializes cleanly upon wake-up; SQLite is **prohibited** in production, ensuring spin-downs cause zero relational data loss since state lives in Supabase PostgreSQL. Note: `chat.MessageAttachment` local disk migration (`M3.1`) and `tasks.0011` (`choices`-only) remain pre-launch remediation targets.
+* **Approved Heartbeat & Reconnect Policy (Dec 10, 2026)**: Allow the application to sleep naturally when idle rather than keeping hidden tabs pinging overnight; optimize redundant heartbeats (`120s` interval, skipped while global WebSocket is open, `60s` Redis write debounce) and maintain WebSocket cold-start reconnection resilience while **preserving essential presence and incoming call functionality** (no artificial keep-alive services).
+* Daphne initializes cleanly upon wake-up; SQLite is **prohibited** in production, ensuring spin-downs cause zero relational data loss since all relational state resides in Supabase PostgreSQL and binary assets reside in private Supabase Storage (`aetherspace-private`, `M3.1` Owner Verified & Closed). Note that Supabase Free projects **auto-pause after 1 week of zero database traffic** (`500 MB` DB, `1 GB` Storage, `50 MB` single upload cap, `5 GB` egress, max `2` active projects/org).
 
 ---
 
@@ -81,12 +88,9 @@ The repository contains an authoritative `render.yaml` specification and `Procfi
 4. `DB_CONNECT_TIMEOUT` is configured to `60` seconds to accommodate network latency during cold starts.
 
 ### 3.2 Storage Bucket Setup
-1. In the Supabase Dashboard, navigate to **Storage -> New Bucket**.
-2. Name the bucket: `aetherspace-storage`.
-3. Set bucket access to **Public** (or configure authenticated download proxies).
-4. Configure Allowed MIME Types:
-   `image/*, application/pdf, text/*, application/zip, application/msword, application/vnd.openxmlformats-officedocument.*`.
-5. Max file size: 25 MB per object.
+1. Maintain **`aetherspace-private`** (private, `public=False`, `20 MB` max file size) for all workspace files, historical versions, task attachments, bug evidence, and chat uploads.
+2. Maintain **`Aether Space 1`** solely for public workspace logos and user avatars.
+3. Periodically run `python manage.py process_pending_deletions` (or trigger via scheduled external job on Render Free tier) to clear `PendingStorageDeletion` outbox records.
 
 ### 3.3 Security & API Keys
 * `SUPABASE_URL`: `https://[PROJECT-REF].supabase.co`
@@ -97,21 +101,33 @@ The repository contains an authoritative `render.yaml` specification and `Procfi
 
 ## 4. Production Environment Variables (Render Dashboard)
 
-Configure the following environment variables in the Render Dashboard under **Environment**:
+Configure all production secrets and origin flags exclusively through the Render Environment dashboard rather than committing them to version control.
+
+<details markdown="1">
+<summary>Technical Reference: Required Production Environment Variables Matrix</summary>
 
 | Variable Name | Example Value / Purpose | Required |
 |---|---|:---:|
-| `DJANGO_DEBUG` | `False` | Yes |
-| `DJANGO_SECRET_KEY` | Generate via Render "Generate Value" | Yes |
-| `ALLOWED_HOSTS` | `.onrender.com,localhost,127.0.0.1` | Yes |
-| `CSRF_TRUSTED_ORIGINS` | `https://*.onrender.com` | Yes |
+| `DJANGO_DEBUG` | `False` | Yes *(defaults to `False` in `settings.py`)* |
+| `DJANGO_SECRET_KEY` | Generate via Render "Generate Value" | Yes *(required for normal execution)* |
+| `ALLOWED_HOSTS` | Exact Render hostname(s) (`sync: false` in `render.yaml`, no wildcards or `.onrender.com`) | Yes |
+| `CSRF_TRUSTED_ORIGINS` | Exact origin(s) with `https://` (`sync: false` in `render.yaml`, no wildcards) | Yes |
+| `USE_X_FORWARDED_HOST` | `True` (default when `DJANGO_DEBUG=False` for Render reverse proxy & client IP throttling) | No |
 | `DATABASE_URL` | `postgresql://postgres:[PW]@[HOST]:5432/postgres?sslmode=require` | Yes |
 | `CONN_MAX_AGE` | `0` | Yes |
 | `DB_CONNECT_TIMEOUT` | `60` | Yes |
 | `SUPABASE_URL` | `https://[REF].supabase.co` | Yes |
 | `SUPABASE_PUBLISHABLE_KEY` | `sb_publishable_...` | Yes |
 | `SUPABASE_SECRET_KEY` | `sb_secret_...` | Yes |
-| `SUPABASE_STORAGE_BUCKET`| `aetherspace-storage` | Yes |
+| `SUPABASE_STORAGE_BUCKET`| `Aether Space 1` (public logos/avatars) | Yes |
+| `SUPABASE_PRIVATE_BUCKET`| `aetherspace-private` (private files & attachments) | Yes |
+| `SUPABASE_SIGNED_URL_TTL`| `60` | No |
+| `REDIS_URL` | Upstash TLS `rediss://...` URI | Recommended |
+| `REDIS_CACHE_ENABLED` | `True` (when `REDIS_URL` configured) | No |
+| `REDIS_CHANNEL_LAYER_ENABLED` | `False` (single ASGI worker initial default) | No |
+| `DEFAULT_FROM_EMAIL` | Explicit verified Brevo sender identity (placeholders rejected when `DEBUG=False`) | Yes |
+
+</details>
 
 ---
 
@@ -134,4 +150,4 @@ Once Render reports "Service is live":
 3. **Authentication**: Log in with administrator account at `/auth/login/`.
 4. **WebSocket Handshake**: Open a Chat channel or Meeting page — verify WebSocket handshake completes with HTTP 101 Switching Protocols.
 5. **Database Persistence**: Create a test task `619347` — verify task persists after a page reload.
-6. **File Storage**: Upload an avatar or task attachment — verify object appears in Supabase `aetherspace-storage` bucket.
+6. **File Storage**: Upload an avatar (verify in `Aether Space 1`) and a workspace file or task attachment (verify private upload in `aetherspace-private` + authorized signed download).

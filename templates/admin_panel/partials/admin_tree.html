@@ -181,6 +181,20 @@
             </svg>
             <span>Module Status</span>
         </a>
+        <a href="{% url 'admin_panel:meet_governance' %}" 
+           class="flex items-center space-x-2 px-2.5 py-1.5 text-xs font-semibold rounded-lg transition-colors {% if active_section == 'meet_governance' %}bg-purple-50 dark:bg-purple-950/60 text-purple-700 dark:text-purple-300 font-bold{% else %}text-slate-700 dark:text-zinc-300 hover:bg-slate-200/60 dark:hover:bg-zinc-800/60{% endif %}">
+            <svg class="w-4 h-4 text-slate-400 {% if active_section == 'meet_governance' %}text-purple-500{% endif %}" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z"/>
+            </svg>
+            <span>Meet Governance</span>
+        </a>
+        <a href="{% url 'admin_panel:email_preview_index' %}" 
+           class="flex items-center space-x-2 px-2.5 py-1.5 text-xs font-semibold rounded-lg transition-colors {% if active_section == 'emails' %}bg-purple-50 dark:bg-purple-950/60 text-purple-700 dark:text-purple-300 font-bold{% else %}text-slate-700 dark:text-zinc-300 hover:bg-slate-200/60 dark:hover:bg-zinc-800/60{% endif %}">
+            <svg class="w-4 h-4 text-slate-400 {% if active_section == 'emails' %}text-purple-500{% endif %}" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"/>
+            </svg>
+            <span>Email Previews</span>
+        </a>
         <a href="{% url 'core:internal_docs' %}"
            class="flex items-center space-x-2 px-2.5 py-1.5 text-xs font-semibold rounded-lg transition-colors text-slate-700 dark:text-zinc-300 hover:bg-slate-200/60 dark:hover:bg-zinc-800/60">
             <svg class="w-4 h-4 text-slate-400 {% if active_section == 'docs' %}text-purple-500{% endif %}" fill="none" viewBox="0 0 24 24" stroke="currentColor">

@@ -1,365 +1,258 @@
 {% extends 'base.html' %}
 {% load static %}
 
-{% block title %}About AetherSpace — Team Collaboration & Agile Workspace{% endblock %}
+{% block title %}About AetherSpace — Team Collaboration &amp; Agile Workspace{% endblock %}
 
-{% block sidebar %}
-    <!-- Public About page uses full-width container -->
+{% block extra_head %}
+<link rel="stylesheet" href="{% static 'css/about_orbit.css' %}">
 {% endblock %}
 
-{% block content %}
-<div class="max-w-7xl mx-auto space-y-20 py-8 sm:py-12 px-4 sm:px-6 lg:px-8">
+{% block layout %}
+<div class="orbit-about-root">
+  <div class="atmosphere" aria-hidden="true"></div>
+  <canvas id="world" class="world" aria-hidden="true"></canvas>
 
-    <!-- 1. Hero Header -->
-    <header class="text-center space-y-5 max-w-4xl mx-auto pt-4">
-        <div class="inline-flex items-center space-x-2 px-3.5 py-1.5 rounded-full text-xs font-semibold bg-blue-50 dark:bg-blue-950/60 text-aether-blue border border-blue-200 dark:border-blue-900/50 uppercase tracking-wider">
-            <span class="w-2 h-2 rounded-full bg-blue-500 animate-pulse"></span>
-            <span>Platform Overview & Architecture</span>
+  <header class="nav">
+    <div class="wrap">
+      <nav class="nav-inner" aria-label="Main navigation">
+        <a class="brand" href="{% url 'core:landing' %}">
+          <img src="{% static 'images/logo.png' %}" alt="AetherSpace logo">
+          <span>AetherSpace</span>
+        </a>
+        <div class="navlinks" id="navLinks">
+          <a href="{% url 'core:landing' %}#features">Features</a>
+          <a href="#architecture">Solutions</a>
+          <a href="{% url 'core:docs' %}">Docs</a>
+          <a href="{% url 'core:about' %}" aria-current="page">About</a>
         </div>
-        <h1 class="text-4xl sm:text-6xl font-black tracking-tight text-slate-900 dark:text-zinc-50 leading-tight">
-            Built for Focused Teams.<br>
-            Engineered for <span class="bg-gradient-to-r from-blue-600 via-indigo-500 to-cyan-400 bg-clip-text text-transparent">Agile Execution.</span>
-        </h1>
-        <p class="text-base sm:text-lg text-slate-600 dark:text-zinc-400 font-normal leading-relaxed max-w-2xl mx-auto">
-            AetherSpace brings the best of Jira, Slack, Notion, and Google Meet into a single, cohesive, lightweight platform designed specifically for agile teams of 5–15 members.
-        </p>
-        <div class="pt-2 flex flex-wrap items-center justify-center gap-4">
-            {% if user.is_authenticated %}
-                <a href="{% url 'workspaces:dashboard' %}" class="aether-button-primary px-6 py-2.5 text-xs font-semibold shadow-xl shadow-blue-500/25 flex items-center space-x-2">
-                    <span>Go to Dashboard</span>
-                    <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14 5l7 7m0 0l-7 7m7-7H3"/>
-                    </svg>
-                </a>
-            {% else %}
-                <a href="{% url 'accounts:register' %}" class="aether-button-primary px-6 py-2.5 text-xs font-semibold shadow-xl shadow-blue-500/25 flex items-center space-x-2">
-                    <span>Register as Contributor</span>
-                    <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14 5l7 7m0 0l-7 7m7-7H3"/>
-                    </svg>
-                </a>
-                <a href="{% url 'accounts:login' %}" class="aether-button-secondary px-6 py-2.5 text-xs font-semibold">
-                    Sign In with Contributor ID
-                </a>
-            {% endif %}
+        <div class="nav-actions">
+          <button type="button" id="theme" class="btn icon" aria-label="Switch theme" title="Switch theme">&#x2600;</button>
+          {% if user.is_authenticated %}
+            <a class="btn primary" href="{% url 'workspaces:dashboard' %}">Go to Dashboard</a>
+          {% else %}
+            <a class="btn ghost" href="{% url 'accounts:login' %}">Sign In</a>
+            <a class="btn primary" href="{% url 'accounts:register' %}">Create Account</a>
+          {% endif %}
+          <button type="button" class="menu-toggle" aria-label="Toggle navigation" aria-expanded="false" aria-controls="navLinks">&#x2630;</button>
         </div>
-    </header>
+      </nav>
+    </div>
+  </header>
 
-    <!-- 2. Core Mission & Philosophy -->
-    <section class="grid grid-cols-1 md:grid-cols-3 gap-6">
-        <div class="aether-card p-6 space-y-3 border border-slate-200 dark:border-zinc-800 shadow-sm hover:border-blue-500/40 transition-colors">
-            <div class="w-10 h-10 rounded-xl bg-blue-50 dark:bg-blue-950/60 text-aether-blue flex items-center justify-center">
-                <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/>
-                </svg>
-            </div>
-            <h3 class="text-base font-bold text-slate-900 dark:text-zinc-100">Zero Tool Fatigue</h3>
-            <p class="text-xs text-slate-600 dark:text-zinc-400 leading-relaxed">
-                Small engineering teams waste hours switching between disconnected issue trackers, chat apps, file drives, and video conferencing tools. AetherSpace unifies your entire workflow into one unified interface.
-            </p>
-        </div>
-
-        <div class="aether-card p-6 space-y-3 border border-slate-200 dark:border-zinc-800 shadow-sm hover:border-indigo-500/40 transition-colors">
-            <div class="w-10 h-10 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 text-indigo-500 flex items-center justify-center">
-                <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/>
-                </svg>
-            </div>
-            <h3 class="text-base font-bold text-slate-900 dark:text-zinc-100">Strong Governance & RBAC</h3>
-            <p class="text-xs text-slate-600 dark:text-zinc-400 leading-relaxed">
-                Every user is verified via a unique 5-digit Contributor ID (<code class="text-blue-500 dark:text-blue-400 font-mono">#####C</code>) and vetted through an Admin approval process before gaining system access.
-            </p>
-        </div>
-
-        <div class="aether-card p-6 space-y-3 border border-slate-200 dark:border-zinc-800 shadow-sm hover:border-emerald-500/40 transition-colors">
-            <div class="w-10 h-10 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-500 flex items-center justify-center">
-                <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/>
-                </svg>
-            </div>
-            <h3 class="text-base font-bold text-slate-900 dark:text-zinc-100">Workspace Isolation</h3>
-            <p class="text-xs text-slate-600 dark:text-zinc-400 leading-relaxed">
-                Projects and workspaces are strictly isolated. Workspace-level memberships ensure contributors only see the tasks, bugs, chat channels, and files they are explicitly authorized to access.
-            </p>
-        </div>
+  <main class="wrap" id="top">
+    <section class="hero">
+      <span class="eyebrow">About AetherSpace</span>
+      <h1>Built for focused teams.<br><span class="gradient">Engineered for agile execution.</span></h1>
+      <p>One connected workspace for small software teams to plan projects, build with context, collaborate, and ship together.</p>
+      <div class="hero-actions">
+        {% if user.is_authenticated %}
+          <a class="btn primary" href="{% url 'workspaces:dashboard' %}">Open Workspace Dashboard <span aria-hidden="true">&rarr;</span></a>
+          <a class="btn" href="{% url 'core:docs' %}">Browse Documentation</a>
+        {% else %}
+          <a class="btn primary" href="{% url 'accounts:register' %}">Register as Contributor <span aria-hidden="true">&rarr;</span></a>
+          <a class="btn" href="{% url 'accounts:login' %}">Sign In with Contributor ID</a>
+        {% endif %}
+      </div>
+      <div class="hero-controls">
+        <button type="button" class="motion" id="motion" aria-pressed="false">&#x23F8; Pause motion</button>
+      </div>
     </section>
 
-    <!-- 3. Contributor ID & Onboarding Architecture (Phase 15 Highlight) -->
-    <section class="rounded-3xl border border-blue-500/20 dark:border-blue-500/30 bg-blue-50/50 dark:bg-gradient-to-br dark:from-blue-950/20 dark:via-zinc-900/60 dark:to-obsidian-950 p-6 sm:p-8 lg:p-10 space-y-8 shadow-sm">
-        <div class="max-w-3xl space-y-2">
-            <div class="inline-flex items-center space-x-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-blue-500/10 dark:bg-blue-500/20 text-blue-600 dark:text-blue-400 border border-blue-500/30 uppercase tracking-wider">
-                <span>Account Lifecycle & Governance</span>
-            </div>
-            <h2 class="text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-white">
-                The Contributor ID Architecture (<span class="font-mono text-blue-600 dark:text-blue-400">#####C</span>)
-            </h2>
-            <p class="text-xs sm:text-sm text-slate-600 dark:text-zinc-400 leading-relaxed">
-                AetherSpace uses an authoritative ID convention and human verification protocol to guarantee workspace integrity.
-            </p>
+    <section class="section architecture" id="architecture" aria-labelledby="archHeading">
+      {% include 'core/_architecture_visual.html' %}
+
+      <div class="arch-copy">
+        <span class="eyebrow">Platform architecture</span>
+        <h2 id="archHeading">Less tool switching.<br><span class="gradient">More meaningful work.</span></h2>
+        <p>Designed for focused engineering teams of 5&ndash;15 members. Explore the principles that connect people, permissions and workspace data.</p>
+        <div class="accordion" id="accordion">
+          <div class="accordion-item">
+            <button type="button" class="accordion-trigger" aria-expanded="true" aria-controls="principle0" data-index="0">Contributor ID &amp; Admin Approval<span aria-hidden="true">&minus;</span></button>
+            <div class="accordion-panel" id="principle0">Each account receives a unique Contributor ID. Registration and account review are distinct steps before approved platform access.</div>
+          </div>
+          <div class="accordion-item">
+            <button type="button" class="accordion-trigger" aria-expanded="false" aria-controls="principle1" data-index="1">Role-Based Access Control<span aria-hidden="true">+</span></button>
+            <div class="accordion-panel" id="principle1" hidden>Global platform permissions and workspace membership roles are separate. A manager who creates a workspace becomes its workspace admin, not a Platform Admin.</div>
+          </div>
+          <div class="accordion-item">
+            <button type="button" class="accordion-trigger" aria-expanded="false" aria-controls="principle2" data-index="2">Workspace Tenant Isolation<span aria-hidden="true">+</span></button>
+            <div class="accordion-panel" id="principle2" hidden>Workspace access depends on active membership and resource permissions. Private work and conversations are not intended to appear in unrelated workspaces.</div>
+          </div>
+          <div class="accordion-item">
+            <button type="button" class="accordion-trigger" aria-expanded="false" aria-controls="principle3" data-index="3">Storage &amp; Quota Governance<span aria-hidden="true">+</span></button>
+            <div class="accordion-panel" id="principle3" hidden>Platform Admins control seat and storage limits. Active memberships occupy seats; trashed files still count toward storage until physical cleanup.</div>
+          </div>
         </div>
-
-        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-            <!-- Step 1 -->
-            <div class="aether-card p-6 space-y-3 relative overflow-hidden flex flex-col justify-between transition-all duration-200 hover:-translate-y-1 hover:shadow-md border-l-4 border-l-blue-500">
-                <div class="space-y-3">
-                    <div class="flex items-center justify-between">
-                        <span class="w-8 h-8 rounded-xl bg-blue-600 text-white font-black text-xs flex items-center justify-center shadow-sm">1</span>
-                        <span class="text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400">Step 1</span>
-                    </div>
-                    <h4 class="text-base font-bold text-slate-900 dark:text-zinc-100">Registration</h4>
-                    <p class="text-xs text-slate-600 dark:text-zinc-400 leading-relaxed">
-                        The user registers with name, username, email, and password. System assigns default role <code class="text-blue-500 font-mono font-semibold">CONTRIBUTOR</code>.
-                    </p>
-                </div>
-                <div class="pt-2 text-[11px] font-semibold text-blue-600 dark:text-blue-400 flex items-center space-x-1">
-                    <span>Instant creation</span>
-                    <span>&rarr;</span>
-                </div>
-            </div>
-
-            <!-- Step 2 -->
-            <div class="aether-card p-6 space-y-3 relative overflow-hidden flex flex-col justify-between transition-all duration-200 hover:-translate-y-1 hover:shadow-md border-l-4 border-l-indigo-500">
-                <div class="space-y-3">
-                    <div class="flex items-center justify-between">
-                        <span class="w-8 h-8 rounded-xl bg-indigo-600 text-white font-black text-xs flex items-center justify-center shadow-sm">2</span>
-                        <span class="text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400">Step 2</span>
-                    </div>
-                    <h4 class="text-base font-bold text-slate-900 dark:text-zinc-100">ID Generation</h4>
-                    <p class="text-xs text-slate-600 dark:text-zinc-400 leading-relaxed">
-                        A unique 5-digit Contributor ID is automatically generated (e.g. <span class="font-mono font-extrabold text-indigo-600 dark:text-indigo-400">26457C</span>) with collision handling.
-                    </p>
-                </div>
-                <div class="pt-2 text-[11px] font-semibold text-indigo-600 dark:text-indigo-400 flex items-center space-x-1">
-                    <span>Authoritative ID</span>
-                    <span>&rarr;</span>
-                </div>
-            </div>
-
-            <!-- Step 3 -->
-            <div class="aether-card p-6 space-y-3 relative overflow-hidden flex flex-col justify-between transition-all duration-200 hover:-translate-y-1 hover:shadow-md border-l-4 border-l-amber-500">
-                <div class="space-y-3">
-                    <div class="flex items-center justify-between">
-                        <span class="w-8 h-8 rounded-xl bg-amber-500 text-white font-black text-xs flex items-center justify-center shadow-sm">3</span>
-                        <span class="text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded bg-amber-50 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400 animate-pulse">In Review</span>
-                    </div>
-                    <h4 class="text-base font-bold text-slate-900 dark:text-zinc-100">Pending Review</h4>
-                    <p class="text-xs text-slate-600 dark:text-zinc-400 leading-relaxed">
-                        The user sees a dedicated Pending Approval screen. Account status is set to <span class="text-amber-500 font-bold">PENDING</span> until vetted by management.
-                    </p>
-                </div>
-                <div class="pt-2 text-[11px] font-semibold text-amber-600 dark:text-amber-400 flex items-center space-x-1">
-                    <span>Security check</span>
-                    <span>&rarr;</span>
-                </div>
-            </div>
-
-            <!-- Step 4 -->
-            <div class="aether-card p-6 space-y-3 relative overflow-hidden flex flex-col justify-between transition-all duration-200 hover:-translate-y-1 hover:shadow-md border-l-4 border-l-emerald-500">
-                <div class="space-y-3">
-                    <div class="flex items-center justify-between">
-                        <span class="w-8 h-8 rounded-xl bg-emerald-600 text-white font-black text-xs flex items-center justify-center shadow-sm">4</span>
-                        <span class="text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400">Step 4</span>
-                    </div>
-                    <h4 class="text-base font-bold text-slate-900 dark:text-zinc-100">Admin Approval</h4>
-                    <p class="text-xs text-slate-600 dark:text-zinc-400 leading-relaxed">
-                        Admins or Managers approve the user via Admin Panel. Contributor can now sign in using their Contributor ID + Password.
-                    </p>
-                </div>
-                <div class="pt-2 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 flex items-center space-x-1">
-                    <span>Login activated</span>
-                    <span>&check;</span>
-                </div>
-            </div>
+        <div class="actions">
+          {% if user.is_authenticated %}
+            <a class="btn primary" href="{% url 'workspaces:dashboard' %}">Open Workspace</a>
+          {% else %}
+            <a class="btn primary" href="{% url 'accounts:register' %}">Request Workspace Access</a>
+          {% endif %}
+          <a class="btn" href="#roles">Explore permissions &rarr;</a>
         </div>
+      </div>
     </section>
 
-    <!-- 4. Core Modules Deep Dive -->
-    <section class="space-y-10">
-        <div class="text-center space-y-2 max-w-2xl mx-auto">
-            <h2 class="text-3xl font-extrabold text-slate-900 dark:text-zinc-50">Core Platform Modules</h2>
-            <p class="text-xs sm:text-sm text-slate-600 dark:text-zinc-400">Everything needed to plan, build, ship, and coordinate.</p>
-        </div>
-
-        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            <!-- Tasks -->
-            <div class="aether-card p-6 space-y-3 border border-slate-200 dark:border-zinc-800 hover:border-blue-500/40 transition-colors">
-                <div class="flex items-center justify-between">
-                    <div class="w-9 h-9 rounded-lg bg-blue-50 dark:bg-blue-950/60 text-aether-blue flex items-center justify-center font-mono font-bold text-xs">
-                        #
-                    </div>
-                    <span class="text-[10px] font-mono px-2 py-0.5 rounded bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-300 font-bold">6-Digit IDs (619347)</span>
-                </div>
-                <h3 class="text-base font-bold text-slate-900 dark:text-zinc-100">Agile Task Management</h3>
-                <p class="text-xs text-slate-600 dark:text-zinc-400 leading-relaxed">
-                    Interactive Kanban board, sprint cycles, priority scoring, assignee filters, and automated audit logging. Tasks feature safe non-colliding numeric IDs.
-                </p>
-            </div>
-
-            <!-- Bugs -->
-            <div class="aether-card p-6 space-y-3 border border-slate-200 dark:border-zinc-800 hover:border-rose-500/40 transition-colors">
-                <div class="flex items-center justify-between">
-                    <div class="w-9 h-9 rounded-lg bg-rose-50 dark:bg-rose-950/60 text-rose-500 flex items-center justify-center font-mono font-bold text-xs">
-                        B-
-                    </div>
-                    <span class="text-[10px] font-mono px-2 py-0.5 rounded bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-300 font-bold">Prefix IDs (B-882316)</span>
-                </div>
-                <h3 class="text-base font-bold text-slate-900 dark:text-zinc-100">Bug & Defect Tracking</h3>
-                <p class="text-xs text-slate-600 dark:text-zinc-400 leading-relaxed">
-                    Capture reproduction steps, severity levels (Critical, High, Medium, Low), environment specs, and direct resolution tracking with associated task links.
-                </p>
-            </div>
-
-            <!-- Meetings -->
-            <div class="aether-card p-6 space-y-3 border border-slate-200 dark:border-zinc-800 hover:border-indigo-500/40 transition-colors">
-                <div class="flex items-center justify-between">
-                    <div class="w-9 h-9 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 text-indigo-500 flex items-center justify-center">
-                        <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z"/>
-                        </svg>
-                    </div>
-                    <span class="text-[10px] font-mono px-2 py-0.5 rounded bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-300 font-bold">WebRTC / Meet</span>
-                </div>
-                <h3 class="text-base font-bold text-slate-900 dark:text-zinc-100">Meet Hub & Live Audio/Video</h3>
-                <p class="text-xs text-slate-600 dark:text-zinc-400 leading-relaxed">
-                    HD video conferences with synchronized Raise Hand state, host moderation and participant ejection, floating reaction dock, and real-time Web Speech live captions.
-                </p>
-            </div>
-
-            <!-- Chat -->
-            <div class="aether-card p-6 space-y-3 border border-slate-200 dark:border-zinc-800 hover:border-emerald-500/40 transition-colors">
-                <div class="flex items-center justify-between">
-                    <div class="w-9 h-9 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 text-emerald-500 flex items-center justify-center">
-                        <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"/>
-                        </svg>
-                    </div>
-                    <span class="text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-300 font-bold">Search-First DMs</span>
-                </div>
-                <h3 class="text-base font-bold text-slate-900 dark:text-zinc-100">Real-Time Team Chat</h3>
-                <p class="text-xs text-slate-600 dark:text-zinc-400 leading-relaxed">
-                    Topic channels, 1-on-1 direct messages with strict search-first user filtering (query by Contributor ID, username, or name), and emoji reactions.
-                </p>
-            </div>
-
-            <!-- Files -->
-            <div class="aether-card p-6 space-y-3 border border-slate-200 dark:border-zinc-800 hover:border-cyan-500/40 transition-colors">
-                <div class="flex items-center justify-between">
-                    <div class="w-9 h-9 rounded-lg bg-cyan-50 dark:bg-cyan-950/60 text-cyan-500 flex items-center justify-center">
-                        <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z"/>
-                        </svg>
-                    </div>
-                    <span class="text-[10px] font-mono px-2 py-0.5 rounded bg-cyan-50 dark:bg-cyan-950/60 text-cyan-600 dark:text-cyan-300 font-bold">Supabase Storage</span>
-                </div>
-                <h3 class="text-base font-bold text-slate-900 dark:text-zinc-100">Files & Assets</h3>
-                <p class="text-xs text-slate-600 dark:text-zinc-400 leading-relaxed">
-                    Secure workspace asset drawers. File binaries are securely stored in Supabase Storage with zero database bloat and strict access validation.
-                </p>
-            </div>
-
-            <!-- Calendar & Agenda -->
-            <div class="aether-card p-6 space-y-3 border border-slate-200 dark:border-zinc-800 hover:border-amber-500/40 transition-colors">
-                <div class="flex items-center justify-between">
-                    <div class="w-9 h-9 rounded-lg bg-amber-50 dark:bg-amber-950/60 text-amber-500 flex items-center justify-center">
-                        <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/>
-                        </svg>
-                    </div>
-                    <span class="text-[10px] font-mono px-2 py-0.5 rounded bg-amber-50 dark:bg-amber-950/60 text-amber-600 dark:text-amber-300 font-bold">Sprint Sync</span>
-                </div>
-                <h3 class="text-base font-bold text-slate-900 dark:text-zinc-100">Calendar & Agenda</h3>
-                <p class="text-xs text-slate-600 dark:text-zinc-400 leading-relaxed">
-                    Synchronize sprint deadlines, daily standups, milestone reviews, and team calendars with instant cross-workspace event visibility.
-                </p>
-            </div>
-        </div>
+    <section class="section" aria-label="Design principles">
+      <div class="benefits">
+        <article class="benefit">
+          <div class="iconmark" aria-hidden="true">&#x21AF;</div>
+          <h3>One connected workflow</h3>
+          <p>Tasks, defects, reviews, conversations and files stay together, so your team spends less time switching between tools.</p>
+        </article>
+        <article class="benefit">
+          <div class="iconmark" aria-hidden="true">&#x25EB;</div>
+          <h3>Clear governance</h3>
+          <p>Contributor identities, approval flows and scoped roles give teams a clear understanding of who can do what.</p>
+        </article>
+        <article class="benefit">
+          <div class="iconmark" aria-hidden="true">&#x229E;</div>
+          <h3>Workspace isolation</h3>
+          <p>Membership and resource-level permissions help keep project information within the right team.</p>
+        </article>
+      </div>
     </section>
 
-    <!-- 5. System Roles & RBAC Matrix -->
-    <section class="aether-card p-8 border border-slate-200 dark:border-zinc-800 space-y-6">
-        <div class="space-y-1">
-            <h3 class="text-xl font-bold text-slate-900 dark:text-zinc-100">Role-Based Access Control (RBAC)</h3>
-            <p class="text-xs text-slate-500 dark:text-zinc-400">AetherSpace separates System-level permissions from Workspace-level memberships.</p>
+    <section class="section" id="identity">
+      <div class="lifecycle">
+        <div class="section-heading">
+          <span class="eyebrow">Account lifecycle</span>
+          <h2>From registration to <span class="gradient">approved access.</span></h2>
+          <p>A predictable onboarding flow built around your unique 5-digit Contributor ID, ending in C.</p>
         </div>
-
-        <div class="overflow-x-auto">
-            <table class="w-full text-left text-xs border-collapse">
-                <thead>
-                    <tr class="border-b border-slate-200 dark:border-zinc-800 text-slate-400 font-semibold uppercase tracking-wider text-[10px]">
-                        <th class="py-3 px-4">Role</th>
-                        <th class="py-3 px-4">Scope</th>
-                        <th class="py-3 px-4">Capabilities</th>
-                        <th class="py-3 px-4">Dashboards</th>
-                    </tr>
-                </thead>
-                <tbody class="divide-y divide-slate-100 dark:divide-zinc-800/60 text-slate-700 dark:text-zinc-300">
-                    <tr>
-                        <td class="py-3 px-4 font-bold text-blue-600 dark:text-blue-400">Admin</td>
-                        <td class="py-3 px-4">Global Platform</td>
-                        <td class="py-3 px-4">User review & approval, role promotion, workspace creation, seat allocation, audit logs.</td>
-                        <td class="py-3 px-4 font-mono text-[11px]">Admin Panel, Master, Workspace</td>
-                    </tr>
-                    <tr>
-                        <td class="py-3 px-4 font-bold text-indigo-600 dark:text-indigo-400">Manager</td>
-                        <td class="py-3 px-4">Multi-Workspace</td>
-                        <td class="py-3 px-4">Direct team additions, sprint management, meeting moderation, participant ejection, project details.</td>
-                        <td class="py-3 px-4 font-mono text-[11px]">Master Dashboard, Workspace</td>
-                    </tr>
-                    <tr>
-                        <td class="py-3 px-4 font-bold text-emerald-600 dark:text-emerald-400">Contributor</td>
-                        <td class="py-3 px-4">Assigned Workspaces</td>
-                        <td class="py-3 px-4">Create & manage assigned tasks/bugs, join meetings, chat in channels, upload files.</td>
-                        <td class="py-3 px-4 font-mono text-[11px]">Workspace Dashboard</td>
-                    </tr>
-                </tbody>
-            </table>
+        <div class="steps">
+          <article class="step">
+            <span class="step-mark">1</span>
+            <h3>Registration</h3>
+            <p>Create an account with your name, email and password. New accounts start with the Contributor role.</p>
+          </article>
+          <article class="step">
+            <span class="step-mark">2</span>
+            <h3>Contributor ID</h3>
+            <p>A unique identifier is generated, for example <span class="tag">26457C</span>.</p>
+          </article>
+          <article class="step">
+            <span class="step-mark">3</span>
+            <h3>Pending review</h3>
+            <p>Complete the required account verification and wait for account review.</p>
+          </article>
+          <article class="step">
+            <span class="step-mark">4</span>
+            <h3>Platform approval</h3>
+            <p>Once approved, sign in and access the workspaces you are authorized to join.</p>
+          </article>
         </div>
+      </div>
     </section>
 
-    <!-- 5b. Open-Source License (MIT) & Governance -->
-    <section class="aether-card p-8 border border-slate-200 dark:border-zinc-800 space-y-4">
-        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-            <div>
-                <h3 class="text-xl font-bold text-slate-900 dark:text-zinc-100">Open-Source Software License (MIT)</h3>
-                <p class="text-xs text-slate-500 dark:text-zinc-400">
-                    Independently developed for internal team collaboration by AetherSpace Administration (Yaswanth Munagoti).
-                </p>
-            </div>
-            <span class="text-[11px] font-mono px-2.5 py-1 rounded bg-blue-50 dark:bg-blue-950/60 text-aether-blue border border-blue-200 dark:border-blue-800/60 font-semibold self-start sm:self-auto">
-                MIT License
-            </span>
-        </div>
-        <p class="text-xs sm:text-sm text-slate-600 dark:text-zinc-400 leading-relaxed">
-            AetherSpace's software source code is licensed under the MIT License (<strong>Copyright &copy; 2026 Yaswanth Munagoti</strong>). Software licensing rights do not grant authorization to access any hosted AetherSpace instance, private workspace data, or other users' accounts.
-        </p>
-        <div class="flex flex-wrap items-center gap-4 text-xs font-semibold pt-1">
-            <a href="{% url 'core:terms' %}#t-09" class="text-aether-blue hover:underline">Read Full MIT Clause &rarr;</a>
-            <a href="{% url 'core:privacy' %}" class="text-aether-blue hover:underline">Privacy Policy &rarr;</a>
-            <a href="{% url 'core:contact' %}" class="text-aether-blue hover:underline">Contact &amp; Support &rarr;</a>
-        </div>
+    <section class="section" id="modules">
+      <div class="section-heading center">
+        <span class="eyebrow">Product ecosystem</span>
+        <h2>Eight modules. <span class="gradient">One workspace.</span></h2>
+        <p>Everything needed to plan, build, ship and coordinate.</p>
+      </div>
+      <div class="modules">
+        <article class="tile"><span class="iconmark" aria-hidden="true">&#x25A5;</span><h3>Task Management</h3><p>Plan work with sprints, priorities, assignees, subtasks and task history.</p></article>
+        <article class="tile"><span class="iconmark" aria-hidden="true">!</span><h3>Bug Tracking</h3><p>Record defects, reproduction details, severity and resolution in project context.</p></article>
+        <article class="tile"><span class="iconmark" aria-hidden="true">&langle;/&rangle;</span><h3>Code Reviews</h3><p>Link pull requests, request a reviewer and track review decisions.</p></article>
+        <article class="tile"><span class="iconmark" aria-hidden="true">&#x25A3;</span><h3>Meet Hub</h3><p>Start or schedule meetings, share room codes and coordinate audio/video calls.</p></article>
+        <article class="tile"><span class="iconmark" aria-hidden="true">&middot;&middot;&middot;</span><h3>Team Chat</h3><p>Talk in channels or direct messages, share links and collaborate in context.</p></article>
+        <article class="tile"><span class="iconmark" aria-hidden="true">&#x25A4;</span><h3>Files &amp; Assets</h3><p>Keep project files, attachments and versions organized within workspace limits.</p></article>
+        <article class="tile"><span class="iconmark" aria-hidden="true">&#x25A6;</span><h3>Calendar &amp; Agenda</h3><p>Coordinate events, sprint deadlines, meetings and attendee responses.</p></article>
+        <article class="tile"><span class="iconmark" aria-hidden="true">&#x25F7;</span><h3>Time Tracking</h3><p>Record work sessions and understand time spent on your tasks.</p></article>
+      </div>
     </section>
 
-    <!-- 6. Call to Action Banner -->
-    <section class="relative rounded-3xl border border-blue-500/40 bg-gradient-to-r from-slate-900 via-slate-950 to-blue-950 text-white p-8 sm:p-12 shadow-2xl overflow-hidden text-center sm:text-left flex flex-col sm:flex-row items-center justify-between gap-6">
-        <div class="space-y-2">
-            <h3 class="text-2xl sm:text-3xl font-black tracking-tight text-white">Experience AetherSpace Today</h3>
-            <p class="text-xs sm:text-sm text-slate-300">Ready to boost your team's velocity with a clean, focused agile workspace?</p>
+    <section class="section" id="roles">
+      <div class="section-heading">
+        <span class="eyebrow">Access and governance</span>
+        <h2>The right access. <span class="gradient">The right scope.</span></h2>
+        <p>Platform authority is separate from workspace administration.</p>
+      </div>
+      <div class="table-shell">
+        <div class="table-scroll">
+          <table class="roles">
+            <thead>
+              <tr><th>Role</th><th>Scope</th><th>Key responsibilities</th><th>Dashboards</th></tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><span class="role-name">Platform Admin</span></td>
+                <td>Global platform</td>
+                <td>Account approvals, role governance, workspace quota allocation, Meet governance and audit oversight.</td>
+                <td>Admin Panel, Master, Workspace</td>
+              </tr>
+              <tr>
+                <td><span class="role-name manager">Global Manager</span></td>
+                <td>Authorized workspaces</td>
+                <td>Create workspaces and coordinate work within granted memberships. No global Admin Panel access.</td>
+                <td>Master, Workspace</td>
+              </tr>
+              <tr>
+                <td><span class="role-name workspace">Workspace Admin</span></td>
+                <td>Specific workspace</td>
+                <td>Manage workspace members, invitations, channels and settings; seat and storage limits are read-only.</td>
+                <td>Workspace; Master if eligible</td>
+              </tr>
+              <tr>
+                <td><span class="role-name contributor">Contributor</span></td>
+                <td>Assigned workspaces</td>
+                <td>Collaborate on assigned work, defects, meetings, conversations and permitted files.</td>
+                <td>Workspace; Master if multi-workspace</td>
+              </tr>
+            </tbody>
+          </table>
         </div>
-        <div class="flex items-center space-x-3 shrink-0">
-            {% if user.is_authenticated %}
-                <a href="{% url 'workspaces:dashboard' %}" class="aether-button-primary px-6 py-2.5 text-xs font-semibold shadow-lg shadow-blue-500/25">
-                    Open Dashboard
-                </a>
-            {% else %}
-                <a href="{% url 'accounts:register' %}" class="aether-button-primary px-6 py-2.5 text-xs font-semibold shadow-lg shadow-blue-500/25">
-                    Register Now
-                </a>
-                <a href="{% url 'accounts:login' %}" class="aether-button-secondary px-6 py-2.5 text-xs font-semibold border-slate-700 bg-slate-900/80 text-slate-200">
-                    Contributor Sign In
-                </a>
-            {% endif %}
-        </div>
+        <p class="role-note">Workspace roles are granted per membership. Global and workspace permissions do not automatically replace each other.</p>
+      </div>
     </section>
 
+    <section class="section" id="license">
+      <div class="license">
+        <div>
+          <h2>Open-source software. <span class="gradient">Responsible access.</span></h2>
+          <p>AetherSpace source code is provided under the MIT License (Copyright &copy; 2026 Yaswanth Munagoti). Software licensing rights do not grant authorization to access hosted instances, private workspace data, or other users&rsquo; accounts.</p>
+          <div class="license-links">
+            <a class="textlink" href="{% url 'core:terms' %}">Terms &amp; MIT License &nearr;</a>
+            <a class="textlink" href="{% url 'core:privacy' %}">Privacy Policy &nearr;</a>
+            <a class="textlink" href="{% url 'core:contact' %}">Contact &amp; Support &nearr;</a>
+          </div>
+        </div>
+        <span class="tag">MIT License</span>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="cta">
+        <img src="{% static 'images/logo.png' %}" alt="AetherSpace logo">
+        <h2>Your team. Your workflow.<br><span class="gradient">Your AetherSpace.</span></h2>
+        <p>Bring your team, projects and conversations into one connected workspace.</p>
+        <div class="hero-actions">
+          {% if user.is_authenticated %}
+            <a class="btn primary" href="{% url 'workspaces:dashboard' %}">Go to Dashboard &rarr;</a>
+          {% else %}
+            <a class="btn primary" href="{% url 'accounts:register' %}">Register Now &rarr;</a>
+            <a class="btn" href="{% url 'accounts:login' %}">Contributor Sign In</a>
+          {% endif %}
+        </div>
+      </div>
+    </section>
+
+    <footer class="footer">
+      <a class="brand" href="#top"><img src="{% static 'images/logo.png' %}" alt="AetherSpace logo">AetherSpace</a>
+      <span>&copy; 2026 Yaswanth Munagoti</span>
+      <div class="links">
+        <a href="{% url 'core:about' %}">About</a>
+        <a href="{% url 'core:docs' %}">Docs</a>
+        <a href="{% url 'core:privacy' %}">Privacy</a>
+        <a href="{% url 'core:contact' %}">Support</a>
+      </div>
+    </footer>
+  </main>
 </div>
+{% endblock %}
+
+{% block extra_js %}
+<script src="{% static 'js/about_orbit.js' %}" defer></script>
 {% endblock %}

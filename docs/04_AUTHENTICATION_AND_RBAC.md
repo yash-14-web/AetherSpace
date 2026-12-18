@@ -24,22 +24,23 @@ Users can authenticate using either their **Contributor ID** or their **Email ad
 
 ```mermaid
 stateDiagram-v2
-    [*] --> PENDING: User self-registers via /auth/register/
-    PENDING --> APPROVED: Platform Admin approves (/admin-panel/approvals/)
-    PENDING --> REJECTED: Platform Admin rejects with optional reason
+    [*] --> PENDING: "User self-registers via /auth/register/"
+    PENDING --> APPROVED: "Platform Admin approves (/admin-panel/users/)"
+    PENDING --> REJECTED: "Platform Admin rejects with optional reason"
     
-    APPROVED --> SUSPENDED: Platform Admin suspends due to policy breach
-    SUSPENDED --> APPROVED: Platform Admin reinstates
+    APPROVED --> SUSPENDED: "Platform Admin suspends due to policy breach"
+    SUSPENDED --> APPROVED: "Platform Admin reinstates"
     
-    APPROVED --> [*]: Normal platform participation
-    REJECTED --> [*]: Account purged / denied
+    APPROVED --> [*]: "Normal platform participation"
+    REJECTED --> [*]: "Account purged or denied"
 ```
 
 ### State Machine Rules
-1. **Self-Registration**: New registrations default to `approval_status = PENDING`.
-2. **Access Barrier**: A user whose `approval_status == PENDING` cannot access any workspace, task, chat, or API. When attempting to log in, they are redirected to `/auth/pending-approval/`.
-3. **Approval Action**: When an Administrator clicks "Approve", `approval_status` transitions to `APPROVED`, `approved_by` records the admin user, and `approved_at` stores the timestamp.
-4. **Superuser Bypass**: Django superusers automatically bypass `PENDING` status upon creation.
+1. **Self-Registration**: New registrations default to `PENDING` until an Administrator reviews and approves the account.
+2. **Access Barrier**: A pending account cannot enter workspaces, tasks, chat, or APIs and is redirected cleanly to the pending-approval notice upon sign-in.
+3. **Approval Action**: Approving a pending user transitions status to `APPROVED` and records the reviewing administrator and timestamp.
+4. **Admin Self-Lockout Protection & Role Demotion**: Administrators cannot self-approve, self-reject, self-deactivate, or self-demote (the final active Administrator is always protected). Demoting an Admin automatically revokes staff and superuser flags.
+5. **Superuser Bypass**: Django superusers automatically bypass the `PENDING` queue upon creation.
 
 ---
 
@@ -85,8 +86,9 @@ Defined in `workspaces/decorators.py`:
 | **Approve / Suspend Users** | ✅ Yes | ❌ No | ❌ No | ❌ No |
 | **System Audit Logs & Backups** | ✅ Yes | ❌ No | ❌ No | ❌ No |
 | **Module Maintenance Toggles** | ✅ Yes | ❌ No | ❌ No | ❌ No |
-| **Edit Workspace Settings / Quotas**| ✅ Yes | ✅ Yes | ❌ No | ❌ No |
-| **Invite Workspace Members** | ✅ Yes | ✅ Yes | ❌ No | ❌ No |
+| **Edit Workspace Quotas (Seats & Storage MB)** (`M1.5-01`) | ✅ Yes | ❌ No *(Read-Only)* | ❌ No | ❌ No |
+| **Edit Workspace Settings, Branding & Modules** | ✅ Yes | ✅ Yes *(Own)* | ❌ No | ❌ No |
+| **Invite / Remove Workspace Members** | ✅ Yes | ✅ Yes *(Own)* | ❌ No | ❌ No |
 | **Create Sprints & Reassign Work** | ✅ Yes | ✅ Yes | ✅ Yes | ❌ No |
 | **Create Tasks (`task.create`)** | ✅ Yes | ✅ Yes | ✅ Yes | ❌ No (Request Needed) |
 | **Edit Tasks (`task.edit`)** | ✅ Yes | ✅ Yes | ✅ Yes | ✅ Yes (Assigned/Reported) |
@@ -112,7 +114,7 @@ When a Contributor needs to perform a privileged action without permanent role e
 
 ## 6. Security Guarantees & Verification Evidence
 
-* **Server-Side Enforcement**: All permission evaluations occur in Python view code and WebSocket consumers (`validate_meeting_access`, `can_post`). Hidden UI buttons never act as security boundaries.
+* **Server-Side Enforcement**: All permission evaluations occur in Python view code and WebSocket consumers (`validate_meeting_access`, `can_post`). Hidden UI buttons never act as security boundaries. Workspace Managers cannot assign the `ADMIN` role via `direct_add_member`, and demoting a Platform Administrator in `update_user_role` / `User.save()` consistently revokes `is_staff` and `is_superuser`.
 * **Session Security**:
   - `SESSION_COOKIE_HTTPONLY = True`: Blocks JavaScript access to session cookies.
   - `CSRF_COOKIE_HTTPONLY = False`: Allows Alpine.js / fetch headers to read `csrftoken`.
@@ -121,3 +123,23 @@ When a Contributor needs to perform a privileged action without permanent role e
   - `tests/test_audit_fixes.py`: Validates RBAC enforcement on admin endpoints.
   - `workspaces/tests.py`: Validates cross-workspace isolation and access requests.
   - `meetings/tests.py`: Validates host-only privileges on meeting termination.
+
+---
+
+## Authentication Throttling, POST Logout & Upstash Redis Integration (`SEC-01`, `SEC-03`, `SEC-04`)
+
+* **Atomic Auth Throttling (`SEC-01`):** `core/cache_utils.py:check_auth_rate_limit()` enforces independent IP and account sliding-window throttling on `login_view` (`5 / 900s`), `register_view` (`5 / 3600s`), `forgot_password_view` (`3 / 900s`), `verify_email_confirm_view` (`5 / 900s`), and `verification_view` resend (`3 / 900s`) using atomic `add()` + `incr()` and trusted-proxy IP extraction (`X-Forwarded-For` honored only when `USE_X_FORWARDED_HOST` is enabled), raising `RateLimitExceeded` (HTTP `429` with `Retry-After`) and falling back to `caches['local']` (`LocMemCache`) on Redis outage without silent bypass.
+* **POST-Only Logout (`SEC-03`):** `accounts/views.py:logout_view` requires `@require_POST`; `templates/components/header.html` and `templates/workspaces/no_workspaces.html` submit CSRF-protected `POST` forms.
+* **Quota-Conscious Upstash Redis (`SEC-04`):** `aetherspace/settings.py` wires native `django.core.cache.backends.redis.RedisCache` via `REDIS_URL` + `REDIS_CACHE_ENABLED` (default `True` when `REDIS_URL` is set) separately from `REDIS_CHANNEL_LAYER_ENABLED` (default `False`, retaining `InMemoryChannelLayer` initially). Presence writes in `UserActivityMiddleware` are debounced (`60s` per worker, `360s` TTL), browser/WS heartbeats run at `120s` (with HTTP heartbeat skipped when global call WS is open), and `get_users_availability_map()` batches reads via `cache.get_many()`.
+* **Production Hardening (`SEC-04`):** `USE_X_FORWARDED_HOST` is gated behind `DEBUG=False` / env, `FileHandler` logging is `DEBUG`-only (console-only in prod), `SESSION_COOKIE_HTTPONLY = True`, `SESSION_COOKIE_SAMESITE = 'Lax'`, and `render.yaml` targets `singapore` alongside Upstash AWS Singapore & Supabase Mumbai.
+* **Orbit 3D Authentication UI (`ASP-PROP-AUTH-001`):** Login, Registration, and Password Recovery use interactive 3D orbital scenes, Light/Dark modes, and `prefers-reduced-motion` accessibility while retaining all forms, CSRF checks, Redis throttling, email verification, and RBAC guards.
+
+<details markdown="1">
+<summary>Technical Reference: Auth & RBAC Code Locations, Limits & Security Settings</summary>
+
+* **Identity & Backend (`accounts/`)**: `accounts/models.py` (`User`, `generate_unique_contributor_id()` using `secrets.randbelow(90000) + 10000`), `accounts/backends.py` (`ContributorOrEmailBackend`), `accounts/views.py` (`login_view`, `register_view`, `forgot_password_view`, `verify_email_confirm_view`, `verification_view`, `@require_POST logout_view`).
+* **Workspace Guard (`workspaces/decorators.py`)**: `@workspace_member_required` attaches `request.workspace` and `request.membership`; non-members receive `403 Forbidden` with `WorkspaceAccessRequest` workflow; unassigned `/calendar/`, `/files/`, and `/meetings/` requests fail closed cleanly for Contributors.
+* **Throttling Limits (`core/cache_utils.py`)**: Login (`5/900s`), Registration (`5/3600s`), Password Reset (`3/900s`), Verification (`5/900s`), Verification Resend (`3/900s`); falls back safely to `caches['local']` during Redis outages.
+* **Orbit Templates & Assets**: `templates/accounts/_orbit_auth_scene.html`, `static/css/orbit_auth.css`, `static/js/orbit_auth.js`.
+
+</details>

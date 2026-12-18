@@ -102,7 +102,7 @@
           <span class="clause-num">SECTION 02</span>
           <h2>Account Registration and Approval</h2>
           <p>
-            New contributor accounts generate a unique 5-digit Contributor ID (<span class="mono">#####C</span>) and start in <span class="mono">PENDING</span> status. Access requires explicit approval by an authorized Platform Administrator; unverified or unauthorized registrations may be rejected.
+            New contributor accounts generate a unique 5-digit Contributor ID (<span class="mono">#####C</span>) and start in <span class="mono">PENDING</span> status. Onboarding requires completing mandatory one-time <strong>email address verification</strong> (via a 24-hour signed confirmation link) and explicit review/approval by an authorized Platform Administrator; unverified or unauthorized registrations may be rejected. Excessive failed sign-in, registration, verification, or password-reset requests trigger automatic HTTP <span class="mono">429</span> security cooldowns.
           </p>
         </section>
 
@@ -110,7 +110,7 @@
           <span class="clause-num">SECTION 03</span>
           <h2>Account Security and Responsibilities</h2>
           <p>
-            Keep your password, email verification links, and Contributor ID confidential. Never include passwords, API keys, or authentication tokens inside support requests. Report suspected compromise immediately via <a href="{% url 'core:contact' %}?category=SECURITY_PRIVACY" class="inline-link">Contact &amp; Support</a>.
+            Keep your password, email verification links, signed RSVP confirmation links, and Contributor ID confidential. Never include passwords, API keys, or authentication tokens inside support requests. Report suspected compromise immediately via <a href="{% url 'core:contact' %}?category=SECURITY_PRIVACY" class="inline-link">Contact &amp; Support</a>.
           </p>
         </section>
 
@@ -118,7 +118,7 @@
           <span class="clause-num">SECTION 04</span>
           <h2>Workspace Membership and Access Permissions</h2>
           <p>
-            Workspace access is partitioned per team and enforced server-side under <strong>Admin</strong>, <strong>Manager</strong>, and <strong>Contributor</strong> roles (plus time-bounded Temporary Access Grants). Attempting to bypass tenant isolation or access unauthorized routes is strictly prohibited.
+            Workspace access is partitioned per team and enforced server-side under <strong>Admin</strong>, <strong>Manager</strong>, and <strong>Contributor</strong> roles (plus time-bounded Temporary Access Grants). Only <strong>Platform Administrators</strong> may modify workspace seat limits and storage quotas; Workspace Admins inspect capacity metrics read-only. Only active workspace memberships consume allocated seats (pending invitations do not reserve capacity), unreviewed access requests expire after <strong>7 days</strong>, custom temporary grants run strictly between <strong>1 and 720 hours</strong>, and revoking a workspace membership ends workspace access immediately while preserving historical engineering records. Attempting to bypass tenant isolation or access unauthorized routes is strictly prohibited.
           </p>
         </section>
 
@@ -136,7 +136,7 @@
           <span class="clause-num">SECTION 06</span>
           <h2>User-Generated Content and Uploaded Files</h2>
           <p>
-            Contributors remain responsible for task records, bug descriptions, code review notes, messages, and files uploaded to Supabase Storage via workspace quotas. Support ticket attachments are excluded in Phase 1 unless separately approved.
+            Contributors remain responsible for task records, bug descriptions, code review notes, messages, and files uploaded to private Supabase Storage (<span class="mono">20 MB</span> per-file cap, served via short-lived authenticated signed URLs). Historical file versions, items in Trash, non-deleted chat attachments, and deleted files awaiting physical cleanup count toward workspace storage quotas until permanently purged; restoring files from Trash requires a verified POST action by the original uploader or an authorized content manager. Support ticket attachments remain excluded unless separately approved.
           </p>
         </section>
 
@@ -144,7 +144,13 @@
           <span class="clause-num">SECTION 07</span>
           <h2>Collaboration &amp; Native Support Guidelines</h2>
           <p>
-            Workspace chat, direct messages, and Meet Hub rooms support focused engineering teamwork. Platform-level problems, login lockouts, and access requests should be submitted through the native <a href="{% url 'core:contact' %}" class="inline-link">/contact/</a> Support System rather than unrelated project bug trackers.
+            Workspace chat, direct messages, Calendar events, Code Reviews, and Meet Hub rooms support focused engineering teamwork. Platform-level problems, login lockouts, and access requests should be submitted through the native <a href="{% url 'core:contact' %}" class="inline-link">/contact/</a> Support System rather than unrelated project bug trackers.
+          </p>
+          <p>
+            <strong>Code Review &amp; Email RSVP Rules:</strong> Pull Request Code Reviews (<span class="mono">CR-######</span>) enforce independent peer review&mdash;requesters and parent-task assignees cannot approve their own reviews regardless of role. Calendar &amp; Meet Hub email RSVP confirmation links are recipient-bound, expire after <strong>72 hours</strong>, and require explicit browser confirmation before changing attendance state.
+          </p>
+          <p>
+            <strong>Meet Acceptable Usage Policy:</strong> Automated meeting-room spam, intentional multi-tab MAU inflation, and abusive call conduct are prohibited. Confirmed violations reviewed manually by Platform Administrators may result in a temporary <strong>31-day</strong> restriction from Meet Hub and Chat audio/video calling (with automatic restoration on expiry and in-app appeal rights), while normal text messaging and other workspace modules remain accessible.
           </p>
         </section>
 
@@ -152,7 +158,7 @@
           <span class="clause-num">SECTION 08</span>
           <h2>GitHub and Third-Party Integrations</h2>
           <p>
-            Code Reviews reference external GitHub Pull Request URLs, and Meet Hub launches Jitsi / 8&times;8 JaaS WebRTC rooms. Platform Administrators may manually escalate verified product-level defects from internal Support Requests to GitHub Issues without automatically copying requester identities, emails, or confidential workspace data. Security vulnerabilities are tracked privately rather than published as public GitHub issues.
+            Code Reviews reference external GitHub Pull Request URLs, transactional notifications &amp; RSVP invitations dispatch via Brevo SMTP, ephemeral throttling/presence counters use Upstash Redis, and Meet Hub launches Jitsi / 8&times;8 JaaS WebRTC rooms. Platform Administrators may manually escalate verified product-level defects from internal Support Requests to GitHub Issues without automatically copying requester identities, emails, or confidential workspace data. Security vulnerabilities are tracked privately rather than published as public GitHub issues.
           </p>
         </section>
 
@@ -192,7 +198,7 @@ SOFTWARE.</pre>
           <span class="clause-num">SECTION 10</span>
           <h2>Service Availability and Limitations</h2>
           <p>
-            AetherSpace is provided on a free-tier, best-effort basis for internal team coordination without uptime SLAs or commercial warranties. Modules undergoing rollout verification (such as Meet Hub gating) or maintenance may be temporarily restricted. Support ticket IDs (<span class="mono">SUP-####</span>) serve as human-readable reference labels only and never function as authentication tokens.
+            AetherSpace is provided on a free-tier, best-effort basis for internal team coordination without uptime SLAs or commercial warranties. Platform Administrators may place specific modules under maintenance or rollout gating (<span class="mono">ModuleStatus</span>) temporarily when operational checks require it. Support ticket IDs (<span class="mono">SUP-####</span>) serve as human-readable reference labels only and never function as authentication tokens.
           </p>
         </section>
 

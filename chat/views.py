@@ -6,8 +6,11 @@ import uuid
 from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib.auth.decorators import login_required
 from django.contrib import messages
-from django.http import JsonResponse, HttpResponseForbidden
+from django.http import JsonResponse, HttpResponseForbidden, HttpResponseRedirect, HttpResponse, Http404, FileResponse
+from django.core.files.storage import default_storage
+from files.services import SupabaseStorageService
 from django.views.decorators.http import require_POST
+from django.db import transaction
 from django.db.models import Q, Max, Count
 from django.utils import timezone
 from django.contrib.auth import get_user_model
@@ -24,6 +27,10 @@ from .forms import ChannelForm, MessageForm
 from .services import (
     ensure_default_channels, get_or_create_dm_conversation,
     post_channel_message, post_direct_message,
+    edit_message, delete_message_for_everyone,
+    compute_message_receipt_summary, record_message_receipts,
+    serialize_chat_message, broadcast_chat_message,
+    broadcast_message_edited, broadcast_message_deleted, broadcast_receipt_updated,
     toggle_pin_message, toggle_reaction, mark_channel_as_read,
     is_default_channel, can_manage_channel, can_delete_channel,
     add_channel_member, remove_channel_member, leave_channel, delete_channel,
@@ -51,18 +58,19 @@ def get_chat_sidebar_context(workspace, user):
             Q(is_private=False) | Q(memberships__user=user)
         ).distinct().order_by('name')
 
-    # DM Conversations involving user
+    # DM Conversations involving user (prefetch messages + attachments to avoid N+1 queries)
     dm_conversations = DirectMessageConversation.objects.filter(
         workspace=workspace
     ).filter(
         Q(participant1=user) | Q(participant2=user)
-    ).select_related('participant1', 'participant2').prefetch_related('messages').order_by('-updated_at')
+    ).select_related('participant1', 'participant2').prefetch_related('messages__attachments').order_by('-updated_at')
 
     # Process DM items with other participant
     formatted_dms = []
     for dm in dm_conversations:
         other_user = dm.get_other_participant(user)
-        last_msg = dm.messages.order_by('-created_at').first()
+        msgs = list(dm.messages.all())
+        last_msg = max(msgs, key=lambda m: (m.created_at, str(m.id))) if msgs else None
         formatted_dms.append({
             'conversation': dm,
             'other_user': other_user,
@@ -194,26 +202,56 @@ def channel_view(request, slug, channel_slug):
     # Mark channel read for this user
     mark_channel_as_read(channel, user)
 
-    # Handle standard POST (WebSocket fallback & file uploads)
+    # Handle standard POST (WebSocket fallback, AJAX, & file uploads)
     if request.method == 'POST':
+        is_ajax = (
+            request.headers.get('x-requested-with') == 'XMLHttpRequest'
+            or 'application/json' in (request.headers.get('accept') or '')
+        )
         content = request.POST.get('content', '')
         files = request.FILES.getlist('files')
+        raw_cid = request.POST.get('client_msg_id', '').strip()
+        client_msg_id = raw_cid[:64] if raw_cid else None
         try:
-            post_channel_message(channel, user, content=content, files=files)
+            msg = post_channel_message(channel, user, content=content, files=files, client_msg_id=client_msg_id)
+            is_dup = getattr(msg, '_idempotent_duplicate', False)
+            msg = Message.objects.select_related('sender').prefetch_related(
+                'attachments', 'reactions', 'receipts__user'
+            ).get(id=msg.id)
+            if not is_dup:
+                transaction.on_commit(lambda m=msg, cid=client_msg_id: broadcast_chat_message(m, client_msg_id=cid))
+            if is_ajax:
+                return JsonResponse({
+                    'status': 'ok',
+                    'message': serialize_chat_message(msg, client_msg_id=client_msg_id),
+                })
             return redirect('chat:channel_view', slug=slug, channel_slug=channel_slug)
-        except (ValidationError, PermissionDenied) as e:
-            err_msg = e.messages[0] if hasattr(e, 'messages') else str(e)
+        except PermissionDenied as e:
+            err_msg = e.messages[0] if hasattr(e, 'messages') and e.messages else str(e)
+            if is_ajax:
+                return JsonResponse({'status': 'error', 'message': err_msg}, status=403)
+            messages.error(request, err_msg)
+        except ValidationError as e:
+            err_msg = e.messages[0] if hasattr(e, 'messages') and e.messages else str(e)
+            if is_ajax:
+                return JsonResponse({'status': 'error', 'message': err_msg}, status=400)
             messages.error(request, err_msg)
         except Exception as e:
             logger.exception("Failed to post channel message: %s", e)
+            if is_ajax:
+                return JsonResponse({'status': 'error', 'message': "Failed to send message. An unexpected error occurred."}, status=500)
             messages.error(request, "Failed to send message. An unexpected error occurred.")
 
-    # Fetch channel messages with attachments and reactions
-    messages_qs = list(channel.messages.filter(is_deleted=False).select_related(
+    # Fetch channel messages with attachments, reactions, and receipts
+    messages_qs = list(channel.messages.select_related(
         'sender', 'pinned_by'
     ).prefetch_related(
-        'attachments', 'reactions', 'reactions__user'
+        'attachments', 'reactions', 'reactions__user', 'receipts__user'
     ).order_by('created_at'))
+    for m in messages_qs:
+        summary = compute_message_receipt_summary(m)
+        m.receipt_status = summary['receipt_status']
+        m.seen_detail = summary['seen_detail']
 
     # Decorate consecutive messages from same sender within 5 minutes on same day
     prev_msg = None
@@ -295,25 +333,55 @@ def direct_message_view(request, slug, user_id):
     sidebar_ctx = get_chat_sidebar_context(workspace, current_user)
     conversation = get_or_create_dm_conversation(workspace, current_user, other_user)
 
-    # Handle standard POST (WebSocket fallback & file uploads)
+    # Handle standard POST (WebSocket fallback, AJAX, & file uploads)
     if request.method == 'POST':
+        is_ajax = (
+            request.headers.get('x-requested-with') == 'XMLHttpRequest'
+            or 'application/json' in (request.headers.get('accept') or '')
+        )
         content = request.POST.get('content', '')
         files = request.FILES.getlist('files')
+        raw_cid = request.POST.get('client_msg_id', '').strip()
+        client_msg_id = raw_cid[:64] if raw_cid else None
         try:
-            post_direct_message(conversation, current_user, content=content, files=files)
+            msg = post_direct_message(conversation, current_user, content=content, files=files, client_msg_id=client_msg_id)
+            is_dup = getattr(msg, '_idempotent_duplicate', False)
+            msg = Message.objects.select_related('sender').prefetch_related(
+                'attachments', 'reactions', 'receipts__user'
+            ).get(id=msg.id)
+            if not is_dup:
+                transaction.on_commit(lambda m=msg, cid=client_msg_id: broadcast_chat_message(m, client_msg_id=cid))
+            if is_ajax:
+                return JsonResponse({
+                    'status': 'ok',
+                    'message': serialize_chat_message(msg, client_msg_id=client_msg_id),
+                })
             return redirect('chat:direct_message', slug=slug, user_id=user_id)
-        except (ValidationError, PermissionDenied) as e:
-            err_msg = e.messages[0] if hasattr(e, 'messages') else str(e)
+        except PermissionDenied as e:
+            err_msg = e.messages[0] if hasattr(e, 'messages') and e.messages else str(e)
+            if is_ajax:
+                return JsonResponse({'status': 'error', 'message': err_msg}, status=403)
+            messages.error(request, err_msg)
+        except ValidationError as e:
+            err_msg = e.messages[0] if hasattr(e, 'messages') and e.messages else str(e)
+            if is_ajax:
+                return JsonResponse({'status': 'error', 'message': err_msg}, status=400)
             messages.error(request, err_msg)
         except Exception as e:
             logger.exception("Failed to post direct message: %s", e)
+            if is_ajax:
+                return JsonResponse({'status': 'error', 'message': "Failed to send message. An unexpected error occurred."}, status=500)
             messages.error(request, "Failed to send message. An unexpected error occurred.")
 
-    messages_qs = list(conversation.messages.filter(is_deleted=False).select_related(
+    messages_qs = list(conversation.messages.select_related(
         'sender', 'sender__profile', 'recipient', 'pinned_by'
     ).prefetch_related(
-        'attachments', 'reactions', 'reactions__user'
+        'attachments', 'reactions', 'reactions__user', 'receipts__user'
     ).order_by('created_at'))
+    for m in messages_qs:
+        summary = compute_message_receipt_summary(m)
+        m.receipt_status = summary['receipt_status']
+        m.seen_detail = summary['seen_detail']
 
     # Decorate consecutive messages from same sender within 5 minutes on same day
     prev_msg = None
@@ -794,56 +862,63 @@ def api_toggle_reaction(request, slug, message_id=None):
         return JsonResponse({'status': 'error', 'message': 'You do not have permission to react to this message.'}, status=403)
 
 
+def _build_incremental_messages_response(base_all_qs, since_id=None, limit=50):
+    """
+    Validate and apply a conversation-scoped message cursor (`since`) and return
+    chronologically ordered serialized messages with pagination (`has_more`).
+    """
+    qs = base_all_qs.filter(is_deleted=False).select_related('sender').prefetch_related(
+        'attachments', 'reactions', 'receipts__user'
+    )
+    if since_id:
+        try:
+            since_uuid = uuid.UUID(str(since_id).strip())
+        except (ValueError, TypeError, AttributeError):
+            return JsonResponse({'status': 'error', 'message': 'Invalid message cursor.'}, status=400)
+
+        since_anchor = base_all_qs.filter(id=since_uuid).values('id', 'created_at').first()
+        if not since_anchor:
+            return JsonResponse({'status': 'error', 'message': 'Message cursor not found in this conversation.'}, status=400)
+
+        qs = qs.filter(
+            Q(created_at__gt=since_anchor['created_at']) |
+            Q(created_at=since_anchor['created_at'], id__gt=since_anchor['id'])
+        ).exclude(id=since_anchor['id'])
+
+    rows = list(qs.order_by('created_at', 'id')[:limit + 1])
+    has_more = len(rows) > limit
+    rows = rows[:limit]
+
+    payload = {
+        'status': 'ok',
+        'messages': [serialize_chat_message(m) for m in rows],
+        'has_more': has_more,
+    }
+    if since_id:
+        payload['deleted_ids'] = [
+            str(mid) for mid in base_all_qs.filter(is_deleted=True).order_by('-created_at').values_list('id', flat=True)[:200]
+        ]
+
+    return JsonResponse(payload)
+
+
 @workspace_member_required
 def api_channel_messages(request, slug, channel_slug):
     """
-    JSON endpoint for message polling fallback if WebSocket is not supported.
+    JSON endpoint for reconnect recovery and polling fallback if WebSocket is unavailable.
     """
     channel = get_object_or_404(Channel, workspace=request.workspace, slug=channel_slug)
     if not channel.has_member(request.user):
         return JsonResponse({'status': 'error', 'message': 'Forbidden'}, status=403)
 
     since_id = request.GET.get('since')
-    qs = channel.messages.filter(is_deleted=False).select_related('sender').prefetch_related('attachments', 'reactions')
-    if since_id:
-        try:
-            since_msg = Message.objects.get(id=since_id)
-            qs = qs.filter(created_at__gt=since_msg.created_at)
-        except Message.DoesNotExist:
-            pass
-
-    msgs_data = []
-    for m in qs.order_by('created_at')[:50]:
-        sender_initial = (m.sender.full_name or m.sender.email)[:1].upper()
-        msgs_data.append({
-            'id': str(m.id),
-            'content': m.content,
-            'sender_id': str(m.sender.id),
-            'sender_name': m.sender.full_name or m.sender.email,
-            'sender_initial': sender_initial,
-            'created_at': m.created_at.strftime("%I:%M %p"),
-            'is_pinned': m.is_pinned,
-            'attachments': [
-                {
-                    'id': str(a.id),
-                    'file_name': a.file_name,
-                    'file_url': a.file.url if a.file else '#',
-                    'formatted_size': a.formatted_size,
-                    'is_image': a.is_image
-                } for a in m.attachments.all()
-            ],
-            'reactions': [
-                {'emoji': r.emoji, 'count': 1} for r in m.reactions.all()
-            ]
-        })
-
-    return JsonResponse({'status': 'ok', 'messages': msgs_data})
+    return _build_incremental_messages_response(channel.messages, since_id=since_id)
 
 
 @login_required
 def api_direct_messages(request, slug, user_id):
     """
-    JSON endpoint for direct message polling fallback if WebSocket is not supported.
+    JSON endpoint for DM reconnect recovery and polling fallback if WebSocket is unavailable.
     """
     workspace = get_object_or_404(Workspace, slug=slug)
     current_user = request.user
@@ -859,44 +934,11 @@ def api_direct_messages(request, slug, user_id):
 
     if not conversation:
         if membership:
-            return JsonResponse({'status': 'ok', 'messages': []})
+            return JsonResponse({'status': 'ok', 'messages': [], 'has_more': False})
         raise PermissionDenied("You do not have access to this conversation.")
 
     since_id = request.GET.get('since')
-    qs = conversation.messages.filter(is_deleted=False).select_related('sender').prefetch_related('attachments', 'reactions')
-    if since_id:
-        try:
-            since_msg = Message.objects.get(id=since_id)
-            qs = qs.filter(created_at__gt=since_msg.created_at)
-        except Message.DoesNotExist:
-            pass
-
-    msgs_data = []
-    for m in qs.order_by('created_at')[:50]:
-        sender_initial = (m.sender.full_name or m.sender.email)[:1].upper()
-        msgs_data.append({
-            'id': str(m.id),
-            'content': m.content,
-            'sender_id': str(m.sender.id),
-            'sender_name': m.sender.full_name or m.sender.email,
-            'sender_initial': sender_initial,
-            'created_at': m.created_at.strftime("%I:%M %p"),
-            'is_pinned': m.is_pinned,
-            'attachments': [
-                {
-                    'id': str(a.id),
-                    'file_name': a.file_name,
-                    'file_url': a.file.url if a.file else '#',
-                    'formatted_size': a.formatted_size,
-                    'is_image': a.is_image
-                } for a in m.attachments.all()
-            ],
-            'reactions': [
-                {'emoji': r.emoji, 'count': 1} for r in m.reactions.all()
-            ]
-        })
-
-    return JsonResponse({'status': 'ok', 'messages': msgs_data})
+    return _build_incremental_messages_response(conversation.messages, since_id=since_id)
 
 
 @workspace_member_required
@@ -950,3 +992,171 @@ def api_search_users(request, slug):
         })
 
     return JsonResponse({'status': 'ok', 'users': results})
+
+
+def _get_authorized_message_for_user(workspace_slug, message_id, user):
+    workspace = get_object_or_404(Workspace, slug=workspace_slug)
+    msg = get_object_or_404(
+        Message.objects.select_related('workspace', 'channel', 'conversation', 'sender')
+        .prefetch_related('attachments', 'reactions', 'receipts__user'),
+        id=message_id,
+        workspace=workspace,
+    )
+    if msg.channel:
+        if not msg.channel.has_member(user):
+            raise PermissionDenied("You do not have access to this channel.")
+    elif msg.conversation:
+        if not msg.conversation.has_participant(user):
+            raise PermissionDenied("You do not have access to this conversation.")
+    else:
+        raise PermissionDenied("Message has no valid conversation.")
+    return msg
+
+
+@login_required
+@require_POST
+def api_edit_message(request, slug, message_id):
+    """HTTP fallback endpoint for sender-only message editing."""
+    try:
+        msg = _get_authorized_message_for_user(slug, message_id, request.user)
+        if request.content_type and 'application/json' in request.content_type:
+            payload = json.loads(request.body.decode('utf-8') or '{}')
+            new_content = payload.get('content', '')
+        else:
+            new_content = request.POST.get('content', '')
+
+        edit_message(msg, request.user, new_content)
+        msg = Message.objects.select_related('sender', 'channel', 'conversation').prefetch_related(
+            'attachments', 'reactions', 'receipts__user'
+        ).get(id=msg.id)
+        transaction.on_commit(lambda m=msg: broadcast_message_edited(m))
+        return JsonResponse({'status': 'ok', 'message': serialize_chat_message(msg)})
+    except PermissionDenied as e:
+        return JsonResponse({'status': 'error', 'message': str(e)}, status=403)
+    except ValidationError as e:
+        err_msg = e.messages[0] if hasattr(e, 'messages') and e.messages else str(e)
+        return JsonResponse({'status': 'error', 'message': err_msg}, status=400)
+
+
+@login_required
+@require_POST
+def api_delete_message(request, slug, message_id):
+    """HTTP fallback endpoint for sender-only soft deletion for everyone."""
+    try:
+        msg = _get_authorized_message_for_user(slug, message_id, request.user)
+        delete_message_for_everyone(msg, request.user)
+        transaction.on_commit(lambda m=msg: broadcast_message_deleted(m))
+        return JsonResponse({
+            'status': 'ok',
+            'message_id': str(msg.id),
+            'is_deleted': True,
+            'deleted_at': msg.deleted_at.isoformat() if msg.deleted_at else None,
+        })
+    except PermissionDenied as e:
+        return JsonResponse({'status': 'error', 'message': str(e)}, status=403)
+    except ValidationError as e:
+        err_msg = e.messages[0] if hasattr(e, 'messages') and e.messages else str(e)
+        return JsonResponse({'status': 'error', 'message': err_msg}, status=400)
+
+
+@login_required
+@require_POST
+def api_ack_receipts(request, slug):
+    """Persist recipient-acknowledged Delivered and/or Seen receipts via HTTP."""
+    workspace = get_object_or_404(Workspace, slug=slug)
+    try:
+        payload = json.loads(request.body.decode('utf-8') or '{}')
+    except (ValueError, UnicodeDecodeError):
+        return JsonResponse({'status': 'error', 'message': 'Invalid JSON payload.'}, status=400)
+
+    message_ids = payload.get('message_ids') or []
+    kind = str(payload.get('kind') or '').strip().lower()
+    channel_id = payload.get('channel_id')
+    conversation_id = payload.get('conversation_id')
+
+    if kind not in ('delivered', 'seen'):
+        return JsonResponse({'status': 'error', 'message': 'Invalid receipt kind.'}, status=400)
+
+    try:
+        channel = None
+        conversation = None
+        if channel_id:
+            channel = get_object_or_404(Channel, id=channel_id, workspace=workspace)
+        elif conversation_id:
+            conversation = get_object_or_404(DirectMessageConversation, id=conversation_id, workspace=workspace)
+        else:
+            return JsonResponse({'status': 'error', 'message': 'Conversation target is required.'}, status=400)
+
+        updated_msgs = record_message_receipts(
+            request.user,
+            message_ids,
+            mark_delivered=(kind in ('delivered', 'seen')),
+            mark_seen=(kind == 'seen'),
+            channel=channel,
+            conversation=conversation,
+        )
+        for m in updated_msgs:
+            transaction.on_commit(lambda msg_obj=m: broadcast_receipt_updated(msg_obj))
+
+        updates = [
+            {'message_id': str(m.id), **compute_message_receipt_summary(m)}
+            for m in updated_msgs
+        ]
+        return JsonResponse({'status': 'ok', 'updates': updates})
+    except PermissionDenied as e:
+        return JsonResponse({'status': 'error', 'message': str(e)}, status=403)
+
+
+@login_required
+def attachment_download_view(request, slug, attachment_id):
+    """
+    Conversation-authorized attachment access endpoint.
+    Issues short-lived signed URLs for private cloud attachments and serves legacy
+    local attachments securely (never exposing direct /media/chat/ URLs).
+    """
+    workspace = get_object_or_404(Workspace, slug=slug)
+    att = get_object_or_404(
+        MessageAttachment.objects.select_related('message__workspace', 'message__channel', 'message__conversation'),
+        id=attachment_id,
+        message__workspace=workspace,
+    )
+    msg = att.message
+    if msg.is_deleted:
+        raise Http404("Attachment unavailable.")
+
+    if msg.channel:
+        if not msg.channel.has_member(request.user):
+            raise PermissionDenied("You do not have access to this channel attachment.")
+    elif msg.conversation:
+        if not msg.conversation.has_participant(request.user):
+            raise PermissionDenied("You do not have access to this conversation attachment.")
+    else:
+        raise PermissionDenied("Attachment has no authorized conversation.")
+
+    inline = request.GET.get('inline') == '1'
+
+    if att.storage_path:
+        bucket = att.storage_bucket or SupabaseStorageService.get_private_bucket()
+        signed_url = SupabaseStorageService.create_signed_url(
+            att.storage_path,
+            bucket=bucket,
+            download_name=None if inline else att.file_name,
+        )
+        if not signed_url:
+            return HttpResponse("Private storage is temporarily unavailable.", status=503)
+        resp = HttpResponseRedirect(signed_url)
+        resp['Cache-Control'] = 'private, no-store'
+        return resp
+
+    if att.file and att.file.name and default_storage.exists(att.file.name):
+        f_handle = default_storage.open(att.file.name, 'rb')
+        resp = FileResponse(
+            f_handle,
+            content_type=att.mime_type or 'application/octet-stream',
+            as_attachment=not inline,
+            filename=att.file_name,
+        )
+        resp['Cache-Control'] = 'private, no-store'
+        return resp
+
+    raise Http404("Attachment file not found.")

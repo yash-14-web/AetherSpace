@@ -64,6 +64,9 @@ erDiagram
 
 ---
 
+<details markdown="1">
+<summary>Technical Reference: Full Relational Schema & Model Data Dictionary (`accounts` through `admin_panel`)</summary>
+
 ## 2. Core & Identity Domain (`accounts`, `core`)
 
 ### 2.1 `accounts.User`
@@ -207,7 +210,7 @@ erDiagram
 ### 4.3 `tasks.Subtask` & `tasks.TaskActivity` & `tasks.TaskComment`
 * **Subtask**: `task`, `title`, `is_completed`, `order`.
 * **TaskActivity**: `task`, `actor`, `action`, `old_value`, `new_value`, `message`. Action choices: `CREATED`, `STATUS_CHANGED`, `ASSIGNED`, `PRIORITY_CHANGED`, `UPDATED`, `COMMENTED`, `BUG_LINKED`, `BUG_UNLINKED`. Used to record granular audit entries across task attributes (title, description, status, priority, assignee, due date, sprint, estimated hours, tags) and subtask lifecycle events.
-* **TaskComment**: `task`, `author`, `comment_type` (`USER`/`SYSTEM`), `content`, `metadata`.
+* **TaskComment**: `task`, `author`, `comment_type` (`USER`/`SYSTEM`), `system_event_type` (`TASK_CREATED`, `TASK_ASSIGNED`, `BUG_ATTACHED`, `BUG_DETACHED`, `CODE_REVIEW_REQUESTED`, `CODE_REVIEW_STATUS_CHANGED`, `REVIEWER_ASSIGNED`), `content`, `metadata`. *(Synchronized: `tasks/migrations/0011_alter_taskcomment_system_event_type.py` generated and applied to Supabase PostgreSQL on 2026-12-11 via `python manage.py migrate tasks 0011` as a `choices`-only `AlterField` producing 0 physical DDL changes).*
 
 ### 4.4 `tasks.CodeReviewRequest`
 * **App**: `tasks`
@@ -271,21 +274,31 @@ erDiagram
   - `host` (`ForeignKey(User, null=True, on_delete=SET_NULL)`)
   - `meeting_type` (`CharField(max_length=30)`) — `INSTANT`, `STANDUP`, `SPRINT_PLANNING`, `RETROSPECTIVE`, `CHAT_CALL`, `GENERAL`.
   - `status` (`CharField(max_length=20, default='SCHEDULED')`) — `SCHEDULED`, `LIVE`, `ENDED`, `CANCELLED`.
-  - `scheduled_start`, `scheduled_end`, `actual_start`, `actual_end` (`DateTimeField`)
+  - `scheduled_start`, `scheduled_end`, `actual_start`, `actual_end`, `empty_since` (`DateTimeField`, `empty_since` indexed & nullable for lazy 600s empty-room grace tracking)
   - `is_audio_only` (`BooleanField(default=False)`)
   - `channel` (`ForeignKey('chat.Channel', null=True, on_delete=SET_NULL)`)
 * **Property**: `jitsi_room_name` — Deterministic hash `AetherSpace_<slug>_<code>_<sha256>`.
 
 ### 7.2 `meetings.MeetingParticipant`
-* **Fields**: `meeting`, `user`, `role` (`HOST`/`ATTENDEE`), `joined_at`, `left_at`, `is_hand_raised`, `is_removed`.
+* **Fields**: `meeting`, `user`, `role` (`HOST`/`ATTENDEE`), `joined_at`, `left_at`, `is_hand_raised`, `is_removed`, `client_browser`, `client_os`, `client_device_type` (coarse admission labels, lazily purged after 90 days).
 
-### 7.3 `meetings.CallSession`
+### 7.4 `meetings.MeetAccessRestriction` / `MeetViolationLog` / `MeetAccessAppeal` / `MeetUsageAlertLog` *(Applied `meetings.0005` — RLS Enabled, `pg_policies=[]`, `anon`/`authenticated`/`PUBLIC` grants `[]`)*
+* **`MeetAccessRestriction`**: `user`, `status` (`RESTRICTED`/`RESTORED`/`EXPIRED`), `reason`, `evidence_reference`, `restricted_by`, `restricted_at`, `restricted_until` (31-day default), `lifted_at`, `lifted_by`, `lift_reason`, `restoration_notified_at`; partial unique constraint on active `RESTRICTED` per user.
+* **`MeetViolationLog`**: `user`, `workspace`, `meeting`, `violation_type`, `evidence_summary`, `evidence_metadata`, `status` (`PENDING`/`CONFIRMED`/`DISMISSED`), `reviewed_by`, `reviewed_at`.
+* **`MeetAccessAppeal`**: `restriction`, `user`, `message`, `status` (`PENDING`/`APPROVED`/`REJECTED`), `reviewed_by`, `decision_notes`, `reviewed_at`; partial unique constraint on `PENDING` per user.
+* **`MeetUsageAlertLog`**: `year_month`, `threshold` (`10/15/20/23/25`), `estimated_mau`, unique `(year_month, threshold)`.
+
+### 7.3 `meetings.CallSession` *(Partial Unique Constraints Added via `meetings.0006`)*
 * **Fields**:
   - `workspace`, `caller`, `recipient`, `meeting`, `conversation`, `channel`.
   - `call_mode`: `AUDIO`, `VIDEO`.
   - `status`: `RINGING`, `ACCEPTED`, `CONNECTED`, `DECLINED`, `MISSED`, `CANCELLED`, `ENDED`, `FAILED`.
   - `ended_reason`: `NORMAL`, `DECLINED`, `TIMEOUT`, `CANCELLED`, `BUSY`, `FAILED`.
   - `created_at`, `ringing_at`, `accepted_at`, `connected_at`, `ended_at`, `missed_at`.
+* **Constraints (`meetings.0006_callsession_active_constraints`)**:
+  - `uniq_active_call_per_caller` (`UNIQUE (caller_id) WHERE status IN ('RINGING', 'ACCEPTED', 'CONNECTED')`)
+  - `uniq_active_call_per_recipient` (`UNIQUE (recipient_id) WHERE status IN ('RINGING', 'ACCEPTED', 'CONNECTED')`)
+  - Cross-role collisions (`caller` in one session and `recipient` in another) are serialized at admission time via deterministic ordered `User.objects.select_for_update().order_by('id')` row locking inside `initiate_call_session()`.
 
 ---
 
@@ -294,8 +307,9 @@ erDiagram
 | Model | Application | Purpose | Key Relational Pointers |
 |---|---|---|---|
 | **`Folder`** | `files` | Nested folders | `workspace`, `parent` (self) |
-| **`StoredFile`** | `files` | Supabase metadata & external links | `workspace`, `folder`, `uploaded_by` |
-| **`FileVersion`** | `files` | Historical revisions | `file`, `uploaded_by`, `version_number` |
+| **`StoredFile`** | `files` | Supabase metadata & external links (`storage_bucket` applied via `files.0002`) | `workspace`, `folder`, `uploaded_by` |
+| **`FileVersion`** | `files` | Historical revisions (`storage_bucket` applied via `files.0002`) | `file`, `uploaded_by`, `version_number` |
+| **`PendingStorageDeletion`** | `files` | Durable failed-deletion outbox (`files.0002`–`files.0004` applied: `size_bytes`, `relrowsecurity=True`, `anon`/`authenticated` grants `[]`) | `workspace`, `bucket`, `storage_path`, `size_bytes`, `resolved_at` |
 | **`FileShare`** | `files` | User-to-user sharing | `file`, `shared_with`, `shared_by`, `access_level` |
 | **`CalendarEvent`** | `calendars` | Events & milestones | `workspace`, `linked_task`, `linked_bug`, `linked_meeting` |
 | **`CalendarEventAttendee`** | `calendars` | Event invitations | `event`, `user`, `status` (`INVITED`, `ACCEPTED`, etc.) |
@@ -319,3 +333,5 @@ erDiagram
 | **`CalendarEventAttachment`** | `calendars` | Links `StoredFile` assets to calendar events/agendas | `event`, `file`, `created_at` |
 | **`FileComment`** | `files` | Threaded discussion comments on `StoredFile` | `file`, `author`, `comment`, `created_at` |
 | **`FileActivity`** | `files` | Audit trail of file uploads, downloads, versions, and shares | `file`, `actor`, `action`, `details`, `created_at` |
+
+</details>

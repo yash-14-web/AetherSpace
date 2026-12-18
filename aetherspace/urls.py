@@ -32,10 +32,24 @@ urlpatterns = [
 ]
 
 from django.conf import settings
+from django.http import HttpResponseForbidden
 from django.views.static import serve
 from django.urls import re_path
 
+
+def _block_private_chat_media(request, path=''):
+    """Block direct unauthenticated/unscoped access to legacy /media/chat/ files even in DEBUG mode."""
+    return HttpResponseForbidden("Direct access to private chat attachments is forbidden.")
+
+
+def _block_private_workspace_media(request, path=''):
+    """Block direct unauthenticated/unscoped access to private /media/workspaces/ files even in DEBUG mode."""
+    return HttpResponseForbidden("Direct access to private workspace files is forbidden.")
+
+
 urlpatterns += [
+    re_path(r'^media/chat/(?P<path>.*)$', _block_private_chat_media),
+    re_path(r'^media/workspaces/(?P<path>.*)$', _block_private_workspace_media),
     re_path(r'^media/(?P<path>.*)$', serve, {'document_root': settings.MEDIA_ROOT}),
 ]
 

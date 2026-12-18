@@ -23,13 +23,17 @@ from chat.models import Channel, DirectMessageConversation
 from .models import (
     Meeting, MeetingParticipant, MeetingInvite,
     MeetingType, MeetingStatus, ParticipantRole,
-    CallSession, CallStatus, CallEndedReason
+    CallSession, CallStatus, CallEndedReason,
+    MeetAccessAppeal, MeetAppealStatus,
 )
+from .governance import check_user_meet_access, parse_client_metadata, submit_meet_appeal
 from .forms import StartMeetingForm, ScheduleMeetingForm, JoinMeetingForm
 from .services import (
     create_instant_meeting, create_chat_call, schedule_meeting,
     start_meeting, end_meeting, cancel_meeting,
+    sync_meeting_to_calendar,
     record_participant_join, record_participant_leave,
+    expire_meeting_if_grace_elapsed,
     initiate_call_session, accept_call_session, decline_call_session,
     cancel_call_session, timeout_call_session, mark_call_connected,
     generate_jaas_jwt, get_jaas_status, validate_jaas_credentials,
@@ -56,6 +60,25 @@ def check_meetings_maintenance(request, slug=None):
     return None
 
 
+def _render_meet_restricted(request, restriction):
+    pending_appeal = MeetAccessAppeal.objects.filter(
+        user=request.user, status=MeetAppealStatus.PENDING
+    ).first()
+    return render(request, 'meetings/meet_restricted.html', {
+        'restriction': restriction,
+        'pending_appeal': pending_appeal,
+    }, status=403)
+
+
+@login_required
+@require_POST
+def meeting_appeal_submit_view(request):
+    """Allow a restricted user to submit a single pending Meet access appeal."""
+    _, msg = submit_meet_appeal(request.user, request.POST.get('message', ''))
+    messages.info(request, msg)
+    return redirect('meetings:meet_router')
+
+
 @login_required
 def meet_router(request):
     """
@@ -80,41 +103,18 @@ def get_meethub_meetings_queryset(workspace):
 
 def cleanup_stale_meetings(workspace):
     """
-    Auto-close live meetings that have no active participants or have been abandoned.
-    - Stale participant presence: if a meeting hasn't received a heartbeat in >180s (and isn't brand new <120s),
-      all lingering participants with left_at IS NULL have left_at finalized to m.updated_at.
-    - Instant meetings and chat calls with 0 active participants are marked ENDED.
-    - Scheduled meetings with 0 active participants are marked ENDED if past scheduled_end.
-    - Abandoned meetings (>180s without heartbeat) are marked ENDED.
+    Lazily enforce the 180s participant heartbeat freshness window and the
+    600s empty-room grace period across LIVE meetings in a workspace.
+    No background workers or artificial keepalive requests are used.
     """
     now = timezone.now()
-    live_meetings = Meeting.objects.filter(workspace=workspace, status=MeetingStatus.LIVE)
-    for m in live_meetings:
-        time_since_creation = (now - m.created_at).total_seconds()
-        time_since_update = (now - m.updated_at).total_seconds()
-
-        # If a meeting has had no heartbeats for >180s and is not brand new (>120s):
-        # any participant whose left_at is still NULL has disconnected. Finalize their left_at.
-        if time_since_creation > 120 and time_since_update > 180:
-            m.participants.filter(left_at__isnull=True).update(left_at=m.updated_at)
-
-        active_participants = m.participants.filter(left_at__isnull=True).exists()
-
-        is_instant_or_chat = (
-            m.meeting_type in (MeetingType.INSTANT, MeetingType.CHAT_CALL) or
-            m.scheduled_start is None
-        )
-        is_past_scheduled_end = bool(m.scheduled_end and m.scheduled_end < now)
-        is_abandoned = (time_since_creation > 120 and time_since_update > 180)
-
-        if not active_participants or is_abandoned:
-            if is_instant_or_chat or is_past_scheduled_end or is_abandoned:
-                m.status = MeetingStatus.ENDED
-                m.actual_end = m.updated_at or now
-                if not m.actual_start:
-                    m.actual_start = m.created_at
-                m.save(update_fields=['status', 'actual_end', 'actual_start', 'updated_at'])
-                m.participants.filter(left_at__isnull=True).update(left_at=m.actual_end)
+    active_meetings = Meeting.objects.filter(
+        workspace=workspace,
+        status__in=[MeetingStatus.LIVE, MeetingStatus.SCHEDULED]
+    )
+    for m in active_meetings:
+        if m.status == MeetingStatus.LIVE or (m.scheduled_end and m.scheduled_end <= now):
+            expire_meeting_if_grace_elapsed(m, now=now)
 
 
 @workspace_member_required
@@ -123,6 +123,9 @@ def meet_hub_view(request, slug):
     Primary Meet Hub dashboard: live active calls, scheduled conferences,
     metric cards, and quick start/join controls matching Screen 1 reference design.
     """
+    meet_allowed, restriction = check_user_meet_access(request.user)
+    if not meet_allowed and restriction:
+        return _render_meet_restricted(request, restriction)
     workspace = request.workspace
     membership = request.membership
 
@@ -221,6 +224,9 @@ def meeting_start_view(request, slug):
     Instant meeting launcher view.
     Creates an immediate LIVE meeting and redirects user directly to the room.
     """
+    meet_allowed, restriction = check_user_meet_access(request.user)
+    if not meet_allowed and restriction:
+        return _render_meet_restricted(request, restriction)
     workspace = request.workspace
 
     maintenance_resp = check_meetings_maintenance(request, slug=workspace.slug)
@@ -244,21 +250,41 @@ def meeting_start_view(request, slug):
                 host=request.user,
                 title=title,
                 meeting_type=m_type,
-                is_audio_only=is_audio_only
+                is_audio_only=is_audio_only,
+                add_host_participant=False,
             )
             request.session[f'meeting_media_{meeting.meeting_code}'] = {
                 'video_muted': bool(is_audio_only or camera_off),
                 'audio_muted': bool(mic_off),
             }
-            return redirect('meetings:meeting_room', slug=workspace.slug, meeting_code=meeting.meeting_code)
+            start_url = reverse('meetings:meeting_start', kwargs={'slug': workspace.slug})
+            return redirect(f"{start_url}?created={meeting.meeting_code}")
     else:
         initial_title = f"{request.user.first_name or request.user.email.split('@')[0]}'s Quick Meeting"
         form = StartMeetingForm(initial={'title': initial_title})
+
+    created_meeting = None
+    shareable_url = None
+    created_code = _clean_code(request.GET.get('created', ''))
+    if created_code:
+        candidate = Meeting.objects.filter(
+            workspace=workspace,
+            meeting_code__iexact=created_code,
+        ).first()
+        if candidate and not expire_meeting_if_grace_elapsed(candidate):
+            candidate.refresh_from_db()
+            if candidate.status == MeetingStatus.LIVE:
+                created_meeting = candidate
+                shareable_url = request.build_absolute_uri(
+                    reverse('meetings:meeting_room_global', kwargs={'meeting_code': candidate.meeting_code})
+                )
 
     context = {
         'workspace': workspace,
         'membership': request.membership,
         'form': form,
+        'created_meeting': created_meeting,
+        'shareable_url': shareable_url,
     }
     return render(request, 'meetings/meeting_start.html', context)
 
@@ -326,10 +352,16 @@ def meeting_chat_call_view(request, slug, target_type=None, target_id=None, call
             conversation=conversation,
             is_audio_only=is_audio_only
         )
+    except PermissionError as e:
+        err_msg = str(e)
+        if request.headers.get('accept') == 'application/json' or request.headers.get('x-requested-with') == 'XMLHttpRequest':
+            return JsonResponse({'success': False, 'error': err_msg}, status=403)
+        messages.error(request, err_msg)
+        return redirect('meetings:meet_hub', slug=workspace.slug)
     except ValidationError as e:
         err_msg = e.message if hasattr(e, 'message') else str(e)
         if request.headers.get('accept') == 'application/json' or request.headers.get('x-requested-with') == 'XMLHttpRequest':
-            return JsonResponse({'success': False, 'error': err_msg}, status=400)
+            return JsonResponse({'success': False, 'error': err_msg}, status=409)
         messages.error(request, err_msg)
         return redirect('meetings:meet_hub', slug=workspace.slug)
 
@@ -380,6 +412,10 @@ def _resolve_accessible_meeting_for_user(raw_input, user, preferred_workspace=No
 
     if meeting.status == MeetingStatus.CANCELLED:
         return None, f"Meeting '{meeting.title}' was cancelled by the host."
+
+    if expire_meeting_if_grace_elapsed(meeting):
+        meeting.refresh_from_db()
+        return None, f"Meeting '{meeting.title}' has ended or its scheduled window has expired."
 
     return meeting, None
 
@@ -432,6 +468,9 @@ def meeting_join_view(request, slug):
     Join meeting by human-facing meeting code (e.g. meet-k7xp-2m9q) or pasted room URL.
     Supports cross-workspace links for workspaces the user belongs to.
     """
+    meet_allowed, restriction = check_user_meet_access(request.user)
+    if not meet_allowed and restriction:
+        return _render_meet_restricted(request, restriction)
     workspace = request.workspace
     maintenance_resp = check_meetings_maintenance(request, slug=workspace.slug)
     if maintenance_resp:
@@ -495,6 +534,10 @@ def meeting_room_view(request, slug, meeting_code):
         messages.error(request, f"Meeting '{clean_code}' was not found in this workspace.")
         return redirect('meetings:meet_hub', slug=workspace.slug)
 
+    meet_allowed, restriction = check_user_meet_access(request.user)
+    if not meet_allowed and restriction:
+        return _render_meet_restricted(request, restriction)
+
     allowed, denial_reason = user_can_access_meeting(meeting, request.user)
     if not allowed:
         messages.error(request, denial_reason)
@@ -511,6 +554,11 @@ def meeting_room_view(request, slug, meeting_code):
             'can_reopen': False
         })
 
+    # Check lazy 600s empty-room grace expiry or expired scheduled window before admitting
+    if meeting.status in (MeetingStatus.LIVE, MeetingStatus.SCHEDULED):
+        expire_meeting_if_grace_elapsed(meeting)
+        meeting.refresh_from_db()
+
     # If meeting was ended, check if user can re-open or view details
     if meeting.status == MeetingStatus.ENDED:
         is_host = (meeting.host == request.user or membership.can_manage_content)
@@ -523,8 +571,9 @@ def meeting_room_view(request, slug, meeting_code):
             'can_reopen': is_host
         })
 
-    # Auto-record join session
-    record_participant_join(meeting, request.user)
+    # Auto-record join session with coarse admission metadata (no fingerprinting)
+    client_meta = parse_client_metadata(request.META.get('HTTP_USER_AGENT', ''))
+    record_participant_join(meeting, request.user, client_meta=client_meta)
     mark_call_connected(meeting.meeting_code, request.user)
 
     is_host = (meeting.host == request.user or membership.can_manage_content)
@@ -687,7 +736,7 @@ def meeting_room_view(request, slug, meeting_code):
         'start_audio_muted': start_audio_muted,
         'start_video_muted': start_video_muted,
         'is_private_call': bool(meeting.meeting_type == MeetingType.CHAT_CALL or meeting.channel_id or CallSession.objects.filter(meeting=meeting).exists()),
-        'shareable_url': request.build_absolute_uri(reverse('meetings:meeting_room', kwargs={'slug': workspace.slug, 'meeting_code': meeting.meeting_code})),
+        'shareable_url': request.build_absolute_uri(reverse('meetings:meeting_room_global', kwargs={'meeting_code': meeting.meeting_code})),
     }
     return render(request, 'meetings/meeting_room.html', context)
 
@@ -697,6 +746,9 @@ def meeting_schedule_view(request, slug):
     """
     Schedule a future meeting with date/time picker, agenda, and invitees.
     """
+    meet_allowed, restriction = check_user_meet_access(request.user)
+    if not meet_allowed and restriction:
+        return _render_meet_restricted(request, restriction)
     workspace = request.workspace
     membership = request.membership
 
@@ -771,6 +823,10 @@ def meeting_detail_view(request, slug, meeting_code):
         messages.error(request, f"Meeting '{clean_code}' was not found in this workspace.")
         return redirect('meetings:meet_hub', slug=workspace.slug)
 
+    meet_allowed, restriction = check_user_meet_access(request.user)
+    if not meet_allowed and restriction:
+        return _render_meet_restricted(request, restriction)
+
     allowed, denial_reason = user_can_access_meeting(meeting, request.user)
     if not allowed:
         messages.error(request, denial_reason)
@@ -828,6 +884,12 @@ def meeting_edit_view(request, slug, meeting_code):
         duration_raw = request.POST.get('duration_minutes', '').strip()
 
         if title:
+            old_start = meeting.scheduled_start
+            old_end = meeting.scheduled_end
+            old_invitee_map = {
+                inv.user_id: inv.user
+                for inv in meeting.invites.select_related('user')
+            }
             update_fields = ['title', 'description', 'meeting_type', 'is_audio_only', 'updated_at']
             meeting.title = title
             meeting.description = description
@@ -848,28 +910,60 @@ def meeting_edit_view(request, slug, meeting_code):
                     messages.error(request, "Invalid scheduled date or time format.")
                     return redirect('meetings:meeting_edit', slug=workspace.slug, meeting_code=meeting.meeting_code)
 
-            meeting.save(update_fields=update_fields)
+            added_users = []
+            removed_users = []
+            remaining_users = []
+            from django.db import transaction
+            with transaction.atomic():
+                meeting.save(update_fields=update_fields)
 
-            # Sync invitees if submitted cleanly
-            submitted_invitees = request.POST.getlist('invitees')
-            if 'invitees_present' in request.POST:
-                eligible_users = WorkspaceMembership.objects.filter(
-                    workspace=workspace,
-                    status=MembershipStatus.ACTIVE,
-                    user_id__in=submitted_invitees
-                ).values_list('user_id', flat=True)
-                eligible_id_set = set(eligible_users)
-                meeting.invites.exclude(user_id__in=eligible_id_set).delete()
-                for uid in eligible_id_set:
-                    MeetingInvite.objects.get_or_create(meeting=meeting, user_id=uid)
+                # Sync invitees if submitted cleanly
+                submitted_invitees = request.POST.getlist('invitees')
+                if 'invitees_present' in request.POST:
+                    eligible_users = list(WorkspaceMembership.objects.filter(
+                        workspace=workspace,
+                        status=MembershipStatus.ACTIVE,
+                        user_id__in=submitted_invitees
+                    ).select_related('user'))
+                    eligible_id_set = {m.user_id for m in eligible_users}
+                    removed_ids = set(old_invitee_map.keys()) - eligible_id_set
+                    removed_users = [old_invitee_map[uid] for uid in removed_ids if uid != request.user.id]
+                    meeting.invites.exclude(user_id__in=eligible_id_set).delete()
+                    for m in eligible_users:
+                        _, created = MeetingInvite.objects.get_or_create(meeting=meeting, user_id=m.user_id)
+                        if m.user_id != request.user.id:
+                            if created and m.user_id not in old_invitee_map:
+                                added_users.append(m.user)
+                            else:
+                                remaining_users.append(m.user)
+                else:
+                    remaining_users = [u for uid, u in old_invitee_map.items() if uid != request.user.id]
 
-            try:
-                from notifications.email_service import send_meeting_status_email
-                for invite in meeting.invites.select_related('user'):
-                    if invite.user_id != request.user.id:
-                        send_meeting_status_email(meeting=meeting, recipient=invite.user, status_change='updated', actor=request.user)
-            except Exception:
-                pass
+                sync_meeting_to_calendar(meeting)
+
+                schedule_changed = (meeting.scheduled_start != old_start or meeting.scheduled_end != old_end)
+                edit_status = 'rescheduled' if schedule_changed else 'updated'
+
+                def _dispatch_meeting_edit_emails():
+                    try:
+                        from notifications.email_service import send_meeting_status_email
+                        for u in removed_users:
+                            send_meeting_status_email(meeting=meeting, recipient=u, status_change='removed', actor=request.user)
+                        for u in added_users:
+                            send_meeting_status_email(meeting=meeting, recipient=u, status_change='added', actor=request.user)
+                        for u in remaining_users:
+                            send_meeting_status_email(
+                                meeting=meeting,
+                                recipient=u,
+                                status_change=edit_status,
+                                actor=request.user,
+                                old_start=old_start if schedule_changed else None,
+                                old_end=old_end if schedule_changed else None,
+                            )
+                    except Exception:
+                        pass
+
+                transaction.on_commit(_dispatch_meeting_edit_emails)
 
             messages.success(request, "Meeting updated successfully.")
             return redirect('meetings:meeting_detail', slug=workspace.slug, meeting_code=meeting.meeting_code)
@@ -943,9 +1037,10 @@ def meeting_reopen_view(request, slug, meeting_code):
 
     meeting.status = MeetingStatus.LIVE
     meeting.actual_end = None
+    meeting.empty_since = None
     if not meeting.actual_start:
         meeting.actual_start = timezone.now()
-    meeting.save(update_fields=['status', 'actual_end', 'actual_start', 'updated_at'])
+    meeting.save(update_fields=['status', 'actual_end', 'actual_start', 'empty_since', 'updated_at'])
     record_participant_join(meeting, request.user)
 
     messages.success(request, f"Meeting '{meeting.title}' has been re-opened.")
@@ -962,6 +1057,10 @@ def meeting_rsvp_view(request, slug, meeting_code):
     clean_code = _clean_code(meeting_code)
     meeting = get_object_or_404(Meeting, workspace=workspace, meeting_code__iexact=clean_code)
 
+    meet_allowed, restriction = check_user_meet_access(request.user)
+    if not meet_allowed and restriction:
+        return _render_meet_restricted(request, restriction)
+
     allowed, denial_reason = user_can_access_meeting(meeting, request.user)
     if not allowed:
         return HttpResponseForbidden(denial_reason)
@@ -974,6 +1073,17 @@ def meeting_rsvp_view(request, slug, meeting_code):
     invite, _ = MeetingInvite.objects.get_or_create(meeting=meeting, user=request.user)
     invite.status = decision
     invite.save(update_fields=['status'])
+
+    from calendars.models import CalendarEvent, CalendarEventAttendee
+    for linked_ev in CalendarEvent.objects.filter(linked_meeting=meeting):
+        att, created = CalendarEventAttendee.objects.get_or_create(
+            event=linked_ev,
+            user=request.user,
+            defaults={'status': decision},
+        )
+        if not created and att.status != decision:
+            att.status = decision
+            att.save(update_fields=['status'])
 
     messages.success(
         request,
@@ -1015,7 +1125,11 @@ def meeting_history_view(request, slug):
     ).distinct()
 
     active_base_qs = my_chat_calls_qs if scope == 'chat_calls' else meethub_meetings
-    meetings_qs = active_base_qs.select_related('host', 'channel').prefetch_related('participants__user')
+    meetings_qs = active_base_qs.select_related('host', 'channel').prefetch_related(
+        'participants__user',
+        'call_sessions__caller',
+        'call_sessions__recipient',
+    )
 
     q = request.GET.get('q', '').strip()
     if q:
@@ -1102,9 +1216,23 @@ def meeting_ping_api(request, slug, meeting_code):
     if not meeting:
         return JsonResponse({'success': False, 'error': 'Meeting not found', 'status': 'ended'})
 
+    meet_allowed, restriction = check_user_meet_access(request.user)
+    if not meet_allowed and restriction:
+        return _render_meet_restricted(request, restriction)
+
     allowed, denial_reason = user_can_access_meeting(meeting, request.user)
     if not allowed:
         return JsonResponse({'success': False, 'error': denial_reason, 'status': 'forbidden'}, status=403)
+
+    # Enforce lazy 600s empty-room grace expiry before accepting heartbeats
+    if expire_meeting_if_grace_elapsed(meeting):
+        return JsonResponse({
+            'success': False,
+            'error': 'This meeting has ended.',
+            'status': 'ended',
+            'redirect_url': reverse('meetings:meet_hub', kwargs={'slug': workspace.slug}),
+        })
+    meeting.refresh_from_db()
 
     # Check if this user was removed by the host
     current_participant = MeetingParticipant.objects.filter(meeting=meeting, user=request.user).order_by('-joined_at').first()
@@ -1133,12 +1261,28 @@ def meeting_ping_api(request, slug, meeting_code):
             hand_raised = request.POST.get('hand_raised') in ['true', '1', True]
 
     if action == 'leave':
-        record_participant_leave(meeting, request.user)
-        # If host left or no participants remain, mark ended
-        if meeting.host == request.user or not meeting.participants.filter(left_at__isnull=True).exists():
+        record_participant_leave(meeting, request.user, start_grace_if_empty=True)
+        # Only 1-on-1 CallSession calls conclude immediately when either party leaves;
+        # regular/instant meetings use the 600s empty_since grace window.
+        if CallSession.objects.filter(meeting=meeting).exists():
             end_meeting(meeting, request.user)
+            channel_layer = get_channel_layer()
+            if channel_layer:
+                async_to_sync(channel_layer.group_send)(
+                    f"meeting_{meeting.id}",
+                    {
+                        "type": "room_call_ended",
+                        "message": f"{request.user.full_name or request.user.email} has ended the call.",
+                    }
+                )
+        else:
+            expire_meeting_if_grace_elapsed(meeting)
     else:
-        p = record_participant_join(meeting, request.user)
+        p = record_participant_join(
+            meeting,
+            request.user,
+            client_meta=parse_client_metadata(request.META.get('HTTP_USER_AGENT', '')),
+        )
         # Handle hand raise actions
         if action == 'raise_hand':
             p.is_hand_raised = True
@@ -1246,6 +1390,10 @@ def meeting_end_api(request, slug, meeting_code):
             return JsonResponse({'success': True, 'redirect_url': redirect_url, 'message': 'Meeting not found or already ended.'})
         return redirect(redirect_url)
 
+    meet_allowed, restriction = check_user_meet_access(request.user)
+    if not meet_allowed and restriction:
+        return _render_meet_restricted(request, restriction)
+
     allowed, denial_reason = user_can_access_meeting(meeting, request.user)
     if not allowed:
         return JsonResponse({'success': False, 'error': denial_reason}, status=403)
@@ -1299,8 +1447,8 @@ def meeting_end_api(request, slug, meeting_code):
     else:
         # Action is 'leave': Participant leaves conference
         # Check multi-tab presence
-        from django.core.cache import cache
-        active_sockets = cache.get(f"meeting_{meeting.id}_user_{request.user.id}_sockets", 0)
+        from core.cache_utils import safe_cache_get
+        active_sockets = safe_cache_get(f"meeting_{meeting.id}_user_{request.user.id}_sockets", 0) or 0
 
         # If user still has other active tabs or sockets in this meeting (e.g. Pop-out window),
         # do not mark them as left or end the meeting.
@@ -1333,35 +1481,22 @@ def meeting_end_api(request, slug, meeting_code):
             # For reload / refresh beacon (F5), preserve the meeting session so refreshing doesn't terminate it
             pass
         elif has_call_session:
-            # 1-on-1 direct call concludes when either participant leaves
+            # 1-on-1 direct call concludes when either participant leaves explicitly
             end_meeting(meeting, request.user)
+            channel_layer = get_channel_layer()
+            if channel_layer:
+                async_to_sync(channel_layer.group_send)(
+                    f"meeting_{meeting.id}",
+                    {
+                        "type": "room_call_ended",
+                        "message": f"{request.user.full_name or request.user.email} has ended the call.",
+                    }
+                )
             messages.success(request, f"Call '{meeting.title}' has ended.")
         else:
-            # Reconcile stale participants who abandoned the meeting (>180s without heartbeat)
-            now = timezone.now()
-            time_since_creation = (now - meeting.created_at).total_seconds()
-            time_since_update = (now - meeting.updated_at).total_seconds()
-            if time_since_creation > 120 and time_since_update > 180:
-                meeting.participants.filter(left_at__isnull=True).exclude(user=request.user).update(left_at=meeting.updated_at)
-
-            # Check remaining active participants in the meeting
-            remaining_active = meeting.participants.filter(left_at__isnull=True).exclude(user=request.user)
-            is_empty = not remaining_active.exists()
-            is_instant = (
-                meeting.meeting_type in (MeetingType.INSTANT, MeetingType.CHAT_CALL) or
-                meeting.scheduled_start is None
-            )
-
-            if is_empty and is_instant:
-                # All participants have left the instant meeting -> End meeting
-                end_meeting(meeting, request.user)
-            elif is_empty and meeting.host == request.user:
-                # Host was sole participant in scheduled meeting and left
-                end_meeting(meeting, request.user)
-            elif is_empty and (meeting.scheduled_end and meeting.scheduled_end <= timezone.now()):
-                # Scheduled meeting past its end time with no participants
-                end_meeting(meeting, request.user)
-
+            # Ensure empty_since was recorded only once when room became empty,
+            # and lazily expire only if the 600s grace window has already elapsed.
+            expire_meeting_if_grace_elapsed(meeting)
             messages.info(request, "You have left the meeting.")
 
     participant = meeting.participants.filter(user=request.user).order_by('-joined_at').first()
@@ -1427,7 +1562,12 @@ def call_initiate_api(request, slug):
             'room_url': room_url,
         })
     except ValidationError as e:
-        return JsonResponse({'success': False, 'error': e.message if hasattr(e, 'message') else str(e)}, status=400)
+        err_msg = e.message if hasattr(e, 'message') else str(e)
+        status_code = 409 if any(
+            kw in err_msg.lower()
+            for kw in ('already', 'busy', 'ringing', 'another call', 'active meeting')
+        ) else 400
+        return JsonResponse({'success': False, 'error': err_msg}, status=status_code)
     except PermissionError as e:
         return JsonResponse({'success': False, 'error': str(e)}, status=403)
     except Exception as e:
@@ -1493,12 +1633,25 @@ def call_cancel_api(request, slug, call_id):
 @workspace_member_required
 def call_status_api(request, slug, call_id):
     """
-    HTTP API to inspect current state of a CallSession.
+    HTTP API to inspect current state of a CallSession with server-authoritative TTLs.
     """
+    from .services import CALL_RINGING_TIMEOUT_SECONDS, CALL_ACCEPTED_JOIN_GRACE_SECONDS, reconcile_and_prune_stale_calls
     workspace = request.workspace
     session = get_object_or_404(CallSession, id=call_id, workspace=workspace)
     if request.user.id not in (session.caller_id, session.recipient_id):
         return HttpResponseForbidden("Not a participant in this call.")
+
+    reconcile_and_prune_stale_calls(request.user)
+    session.refresh_from_db()
+
+    now = timezone.now()
+    remaining_ttl = 0
+    if session.status == CallStatus.RINGING:
+        elapsed = (now - (session.ringing_at or session.created_at)).total_seconds()
+        remaining_ttl = max(0, int(round(CALL_RINGING_TIMEOUT_SECONDS - elapsed)))
+    elif session.status == CallStatus.ACCEPTED:
+        elapsed = (now - (session.accepted_at or session.created_at)).total_seconds()
+        remaining_ttl = max(0, int(round(CALL_ACCEPTED_JOIN_GRACE_SECONDS - elapsed)))
 
     room_url = reverse('meetings:meeting_room', kwargs={'slug': workspace.slug, 'meeting_code': session.meeting.meeting_code})
     return JsonResponse({
@@ -1507,6 +1660,9 @@ def call_status_api(request, slug, call_id):
         'ended_reason': session.ended_reason,
         'meeting_code': session.meeting.meeting_code,
         'room_url': room_url,
+        'timeout_seconds': CALL_RINGING_TIMEOUT_SECONDS,
+        'remaining_ttl_seconds': remaining_ttl,
+        'duration_display': session.meeting.duration_display if session.meeting else '—',
     })
 
 

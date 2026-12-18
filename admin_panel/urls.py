@@ -37,6 +37,7 @@ urlpatterns = [
 
     # 7. Member Management (Screen 65)
     path('members/', views.member_management, name='member_management'),
+    path('members/<uuid:membership_id>/revoke/', views.revoke_workspace_membership, name='revoke_workspace_membership'),
 
     # 8. Audit Logs (Screen 66)
     path('audit-logs/', views.audit_logs, name='audit_logs'),
@@ -90,5 +91,12 @@ urlpatterns = [
     # 19. Platform Support Requests Triage
     path('support/', views.support_requests_list, name='support_requests'),
     path('support/<str:ticket_code>/', views.support_request_detail, name='support_request_detail'),
+
+    # 20. Meet Service Governance & Analytics (ASP-PROP-MEET-001)
+    path('meet-governance/', views.meet_governance_dashboard, name='meet_governance'),
+    path('meet-governance/restrict/', views.meet_governance_restrict, name='meet_governance_restrict'),
+    path('meet-governance/restore/<uuid:restriction_id>/', views.meet_governance_restore, name='meet_governance_restore'),
+    path('meet-governance/violations/<uuid:violation_id>/decide/', views.meet_governance_violation_decide, name='meet_governance_violation_decide'),
+    path('meet-governance/appeals/<uuid:appeal_id>/decide/', views.meet_governance_appeal_decide, name='meet_governance_appeal_decide'),
 ]
 

@@ -1,0 +1,826 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AetherSpace Admin — Meet Service Governance (ASP-PROP-MEET-001)</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            obsidian: '#09090b',
+            carddark: '#18181b',
+            accent: '#2563eb'
+          }
+        }
+      }
+    }
+  </script>
+</head>
+<body class="min-h-screen bg-[#f8fafc] dark:bg-[#09090b] text-[#0f172a] dark:text-[#f4f4f5] antialiased transition-colors duration-200"
+      x-data="meetGovernanceApp()" x-init="init()">
+
+  <div class="min-h-screen flex flex-col lg:flex-row">
+
+    <!-- Admin Panel Left Sidebar -->
+    <aside class="w-full lg:w-64 shrink-0 border-b lg:border-b-0 lg:border-r border-[#e2e8f0] dark:border-zinc-800 bg-white dark:bg-[#09090b] flex flex-col">
+      <div class="px-5 h-14 border-b border-[#e2e8f0] dark:border-zinc-800 flex items-center justify-between">
+        <div class="flex items-center gap-2.5">
+          <div class="w-7 h-7 rounded-lg bg-[#2563eb] text-white flex items-center justify-center font-bold text-xs">A</div>
+          <div>
+            <div class="text-xs font-bold leading-tight">Platform Admin</div>
+            <div class="text-[10px] text-[#64748b] dark:text-[#a1a1aa]">ASP-PROP-MEET-001</div>
+          </div>
+        </div>
+        <button @click="toggleTheme()" class="px-2 py-1 rounded border border-[#e2e8f0] dark:border-zinc-800 text-[11px] font-medium hover:bg-slate-100 dark:hover:bg-zinc-900 transition">
+          <span x-text="darkMode ? 'Light' : 'Dark'"></span>
+        </button>
+      </div>
+
+      <nav class="p-3 space-y-1 text-xs flex-1 overflow-y-auto">
+        <div class="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-[#64748b] dark:text-[#a1a1aa]">Meet Governance</div>
+        <template x-for="item in navItems" :key="item.id">
+          <button @click="activeTab = item.id"
+                  :class="activeTab === item.id ? 'bg-[#2563eb] text-white font-semibold' : 'text-[#64748b] dark:text-[#a1a1aa] hover:bg-slate-100 dark:hover:bg-zinc-900 hover:text-[#0f172a] dark:hover:text-white'"
+                  class="w-full flex items-center justify-between px-3 py-2 rounded-lg text-left transition">
+            <span x-text="item.label"></span>
+            <span x-show="item.badge && item.badge() > 0"
+                  :class="activeTab === item.id ? 'bg-white/20 text-white' : 'bg-slate-200 dark:bg-zinc-800 text-[#0f172a] dark:text-zinc-200'"
+                  class="px-1.5 py-0.5 rounded-full text-[10px] font-semibold" x-text="item.badge ? item.badge() : ''"></span>
+          </button>
+        </template>
+      </nav>
+
+      <div class="p-3 border-t border-[#e2e8f0] dark:border-zinc-800 text-[11px] text-[#64748b] dark:text-[#a1a1aa] space-y-1">
+        <div class="font-semibold text-[#0f172a] dark:text-zinc-200">Policy Baseline</div>
+        <div>• Platform Admin only</div>
+        <div>• 31-day default restriction</div>
+        <div>• Alerts only (no auto-block)</div>
+      </div>
+    </aside>
+
+    <!-- Main Workspace -->
+    <main class="flex-1 min-w-0 p-4 sm:p-5 lg:p-6 w-full max-w-7xl space-y-4">
+
+      <!-- Toast -->
+      <div x-show="toast" x-transition class="p-3 rounded-xl border border-[#2563eb]/30 bg-[#2563eb]/10 text-xs font-medium text-[#2563eb] dark:text-blue-400 flex items-center justify-between">
+        <span x-text="toast"></span>
+        <button @click="toast = ''" class="text-[11px] underline">Dismiss</button>
+      </div>
+
+        <section x-show="activeTab === 'analytics'" class="space-y-4">
+          <div class="border-b border-[#e2e8f0] dark:border-zinc-800 pb-3 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div class="flex items-center gap-2">
+                <h1 class="text-xl font-bold">Internal Meet Analytics (Platform Admin Only)</h1>
+                <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-blue-500/15 text-[#2563eb] dark:text-blue-400">GOV-03</span>
+              </div>
+              <p class="text-xs text-[#64748b] dark:text-[#a1a1aa] mt-1">
+                Derived from <code class="font-mono">Meeting</code>, <code class="font-mono">MeetingParticipant</code>, and <code class="font-mono">CallSession</code> • Last updated: <span class="font-mono" x-text="analyticsLastUpdated"></span>
+              </p>
+            </div>
+            <button @click="analyticsLastUpdated = new Date().toLocaleTimeString()" class="px-3 py-1.5 rounded-lg border border-[#e2e8f0] dark:border-zinc-700 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-zinc-900">
+              Refresh Snapshot
+            </button>
+          </div>
+
+          <!-- Truthful Source Disclaimer -->
+          <div class="px-3 py-2 rounded-lg border border-amber-500/30 bg-amber-500/10 text-[11px] text-amber-700 dark:text-amber-300 flex flex-wrap items-center justify-between gap-2">
+            <span><strong>Data Source Distinction:</strong> Internal account counts &amp; estimated MAUs come from AetherSpace DB records. Authoritative provider MAU billing is tracked solely by 8x8 JaaS (GOV-04 deferred; never fabricated).</span>
+            <span class="font-mono font-semibold">Alerts Only • No Auto-Block</span>
+          </div>
+
+          <!-- Filters -->
+          <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+            <select x-model="analyticsFilter.range" class="px-3 py-2 rounded-lg border border-[#e2e8f0] dark:border-zinc-700 bg-white dark:bg-[#18181b]">
+              <option value="7d">Last 7 Days</option>
+              <option value="30d">Last 30 Days</option>
+              <option value="90d">Last 90 Days</option>
+            </select>
+            <select x-model="analyticsFilter.workspace" class="px-3 py-2 rounded-lg border border-[#e2e8f0] dark:border-zinc-700 bg-white dark:bg-[#18181b]">
+              <option value="ALL">All Workspaces</option>
+              <option value="AetherSpace Core">AetherSpace Core</option>
+              <option value="Mobile Squad">Mobile Squad</option>
+            </select>
+            <select x-model="analyticsFilter.user" class="px-3 py-2 rounded-lg border border-[#e2e8f0] dark:border-zinc-700 bg-white dark:bg-[#18181b]">
+              <option value="ALL">All Users</option>
+              <option value="Alex Rivera">Alex Rivera</option>
+              <option value="Samira Patel">Samira Patel</option>
+              <option value="Jordan Lee">Jordan Lee</option>
+            </select>
+            <select x-model="analyticsFilter.type" class="px-3 py-2 rounded-lg border border-[#e2e8f0] dark:border-zinc-700 bg-white dark:bg-[#18181b]">
+              <option value="ALL">All Meeting Types</option>
+              <option value="INSTANT">Instant Meeting</option>
+              <option value="SCHEDULED">Scheduled Meeting</option>
+              <option value="CHAT_AUDIO">Chat Audio Call</option>
+              <option value="CHAT_VIDEO">Chat Video Call</option>
+            </select>
+          </div>
+
+          <!-- KPI Row -->
+          <div class="grid grid-cols-2 lg:grid-cols-5 gap-3">
+            <div class="p-4 rounded-xl border border-[#e2e8f0] dark:border-zinc-800 bg-white dark:bg-[#18181b]">
+              <div class="text-[11px] text-[#64748b] dark:text-[#a1a1aa]">Estimated Provider MAU</div>
+              <div class="text-xl font-bold mt-1" x-text="filteredAnalytics().estMau + ' / 25'"></div>
+              <div class="text-[10px] text-[#64748b] dark:text-[#a1a1aa] mt-0.5">Source: MeetingParticipant (&ge;2 peers)</div>
+            </div>
+            <div class="p-4 rounded-xl border border-[#e2e8f0] dark:border-zinc-800 bg-white dark:bg-[#18181b]">
+              <div class="text-[11px] text-[#64748b] dark:text-[#a1a1aa]">Unique AetherSpace Users</div>
+              <div class="text-xl font-bold mt-1" x-text="filteredAnalytics().uniqueUsers"></div>
+              <div class="text-[10px] text-[#64748b] dark:text-[#a1a1aa] mt-0.5">Source: Distinct user_id</div>
+            </div>
+            <div class="p-4 rounded-xl border border-[#e2e8f0] dark:border-zinc-800 bg-white dark:bg-[#18181b]">
+              <div class="text-[11px] text-[#64748b] dark:text-[#a1a1aa]">Meetings (Act / Comp)</div>
+              <div class="text-xl font-bold mt-1"><span class="text-emerald-500" x-text="filteredAnalytics().activeMeetings"></span> / <span x-text="filteredAnalytics().completedMeetings"></span></div>
+              <div class="text-[10px] text-[#64748b] dark:text-[#a1a1aa] mt-0.5" x-text="'Inst: ' + filteredAnalytics().instantCount + ' • Sched: ' + filteredAnalytics().scheduledCount"></div>
+            </div>
+            <div class="p-4 rounded-xl border border-[#e2e8f0] dark:border-zinc-800 bg-white dark:bg-[#18181b]">
+              <div class="text-[11px] text-[#64748b] dark:text-[#a1a1aa]">Chat Calls (Audio / Video)</div>
+              <div class="text-xl font-bold mt-1"><span x-text="filteredAnalytics().chatAudio"></span> / <span x-text="filteredAnalytics().chatVideo"></span></div>
+              <div class="text-[10px] text-[#64748b] dark:text-[#a1a1aa] mt-0.5">Source: CallSession</div>
+            </div>
+            <div class="p-4 rounded-xl border border-[#e2e8f0] dark:border-zinc-800 bg-white dark:bg-[#18181b]">
+              <div class="text-[11px] text-[#64748b] dark:text-[#a1a1aa]">Meeting Hours / Avg</div>
+              <div class="text-xl font-bold mt-1" x-text="filteredAnalytics().totalHours + 'h'"></div>
+              <div class="text-[10px] text-[#64748b] dark:text-[#a1a1aa] mt-0.5" x-text="'Avg participant: ' + filteredAnalytics().avgMins + 'm'"></div>
+            </div>
+          </div>
+
+          <!-- Activity Chart + Distribution -->
+          <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+            <div class="lg:col-span-2 rounded-lg border border-[#e2e8f0] dark:border-zinc-800 bg-white dark:bg-[#18181b] p-4 space-y-3">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 class="text-sm font-bold">Meeting Activity</h2>
+                  <p class="text-[11px] text-[#64748b] dark:text-[#a1a1aa]" x-text="`Filtered: ${analyticsFilter.range.toUpperCase()} • ${analyticsFilter.workspace} • ${analyticsFilter.type}`"></p>
+                </div>
+                <div class="flex items-center gap-1 text-[11px] border border-[#e2e8f0] dark:border-zinc-700 rounded-lg p-0.5">
+                  <button @click="chartGranularity = 'daily'" :class="chartGranularity === 'daily' ? 'bg-[#2563eb] text-white' : 'text-[#64748b] dark:text-[#a1a1aa]'" class="px-2 py-0.5 rounded">Daily</button>
+                  <button @click="chartGranularity = 'weekly'" :class="chartGranularity === 'weekly' ? 'bg-[#2563eb] text-white' : 'text-[#64748b] dark:text-[#a1a1aa]'" class="px-2 py-0.5 rounded">Weekly</button>
+                  <button @click="chartGranularity = 'monthly'" :class="chartGranularity === 'monthly' ? 'bg-[#2563eb] text-white' : 'text-[#64748b] dark:text-[#a1a1aa]'" class="px-2 py-0.5 rounded">Monthly</button>
+                </div>
+              </div>
+
+              <!-- Plot Area with Y-axis, Gridlines, Fixed 128px Bar Tracks & Hover Tooltips -->
+              <div class="flex gap-3 items-stretch pt-1">
+                <!-- Y-Axis Ticks -->
+                <div class="h-32 flex flex-col justify-between text-[10px] font-mono text-[#64748b] dark:text-[#a1a1aa] text-right pr-1 select-none shrink-0">
+                  <span x-text="activityMax()"></span>
+                  <span x-text="Math.round(activityMax() / 2)"></span>
+                  <span>0</span>
+                </div>
+
+                <!-- Bars + Gridlines -->
+                <div class="flex-1 relative">
+                  <div class="h-32 relative border-l border-b border-[#e2e8f0] dark:border-zinc-700 flex items-end gap-3 px-3">
+                    <!-- Subtle horizontal gridlines -->
+                    <div class="pointer-events-none absolute inset-x-0 top-0 border-t border-dashed border-[#e2e8f0] dark:border-zinc-800"></div>
+                    <div class="pointer-events-none absolute inset-x-0 top-1/2 border-t border-dashed border-[#e2e8f0] dark:border-zinc-800"></div>
+
+                    <template x-for="bar in activitySeries()" :key="bar.label">
+                      <div class="flex-1 h-32 flex flex-col justify-end items-center relative group z-10">
+                        <!-- Hover Tooltip -->
+                        <div class="hidden group-hover:block absolute -top-7 px-2 py-0.5 rounded bg-[#0f172a] dark:bg-zinc-100 text-white dark:text-[#09090b] text-[10px] font-mono whitespace-nowrap shadow z-20"
+                             x-text="`${bar.label}: ${bar.val} meetings (${bar.hours}h)`"></div>
+                        <span class="text-[10px] font-mono font-semibold text-[#0f172a] dark:text-zinc-200 mb-1" x-text="bar.val"></span>
+                        <div class="w-full max-w-[44px] rounded-t-md bg-[#2563eb] dark:bg-blue-500 group-hover:bg-blue-700 dark:group-hover:bg-blue-400 transition-all duration-200 cursor-pointer"
+                             :style="`height: ${Math.max(8, Math.round((bar.val / Math.max(1, activityMax())) * 104))}px`"
+                             :title="`${bar.label}: ${bar.val} meetings (${bar.hours}h)`"></div>
+                      </div>
+                    </template>
+                  </div>
+
+                  <!-- X-Axis Labels -->
+                  <div class="flex gap-3 px-3 pt-1.5">
+                    <template x-for="bar in activitySeries()" :key="'x-' + bar.label">
+                      <div class="flex-1 text-center text-[11px] font-medium text-[#64748b] dark:text-[#a1a1aa]" x-text="bar.label"></div>
+                    </template>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Browser / OS / Device Distribution -->
+            <div class="rounded-lg border border-[#e2e8f0] dark:border-zinc-800 bg-white dark:bg-[#18181b] p-4 space-y-2.5 text-xs">
+              <h2 class="text-sm font-bold">Admission Client Distribution</h2>
+              <p class="text-[10px] text-[#64748b] dark:text-[#a1a1aa]">Captured once at admission from User-Agent (no fingerprinting or extra heartbeats).</p>
+              <div class="space-y-2">
+                <div class="font-semibold text-[11px]">Browser</div>
+                <div class="space-y-1">
+                  <div class="flex justify-between"><span>Chrome</span><span class="font-mono">62%</span></div>
+                  <div class="w-full h-1.5 rounded-full bg-slate-200 dark:bg-zinc-800 overflow-hidden"><div class="h-1.5 rounded-full bg-[#2563eb] dark:bg-blue-500" style="width: 62%"></div></div>
+                </div>
+                <div class="space-y-1">
+                  <div class="flex justify-between"><span>Edge</span><span class="font-mono">24%</span></div>
+                  <div class="w-full h-1.5 rounded-full bg-slate-200 dark:bg-zinc-800 overflow-hidden"><div class="h-1.5 rounded-full bg-[#2563eb] dark:bg-blue-500" style="width: 24%"></div></div>
+                </div>
+                <div class="space-y-1">
+                  <div class="flex justify-between"><span>Firefox / Safari</span><span class="font-mono">14%</span></div>
+                  <div class="w-full h-1.5 rounded-full bg-slate-200 dark:bg-zinc-800 overflow-hidden"><div class="h-1.5 rounded-full bg-[#2563eb] dark:bg-blue-500" style="width: 14%"></div></div>
+                </div>
+              </div>
+              <div class="border-t border-[#e2e8f0] dark:border-zinc-800 pt-2 space-y-2">
+                <div class="font-semibold text-[11px]">OS &amp; Device</div>
+                <div class="space-y-1">
+                  <div class="flex justify-between"><span>Windows / Desktop</span><span class="font-mono">71%</span></div>
+                  <div class="w-full h-1.5 rounded-full bg-slate-200 dark:bg-zinc-800 overflow-hidden"><div class="h-1.5 rounded-full bg-emerald-600 dark:bg-emerald-500" style="width: 71%"></div></div>
+                </div>
+                <div class="space-y-1">
+                  <div class="flex justify-between"><span>macOS / Desktop</span><span class="font-mono">18%</span></div>
+                  <div class="w-full h-1.5 rounded-full bg-slate-200 dark:bg-zinc-800 overflow-hidden"><div class="h-1.5 rounded-full bg-emerald-600 dark:bg-emerald-500" style="width: 18%"></div></div>
+                </div>
+                <div class="space-y-1">
+                  <div class="flex justify-between"><span>Android / iOS Mobile</span><span class="font-mono">11%</span></div>
+                  <div class="w-full h-1.5 rounded-full bg-slate-200 dark:bg-zinc-800 overflow-hidden"><div class="h-1.5 rounded-full bg-emerald-600 dark:bg-emerald-500" style="width: 11%"></div></div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Participant Session History -->
+          <div class="rounded-xl border border-[#e2e8f0] dark:border-zinc-800 bg-white dark:bg-[#18181b] overflow-x-auto">
+            <div class="px-4 py-3 border-b border-[#e2e8f0] dark:border-zinc-800 flex items-center justify-between">
+              <span class="text-xs font-bold">Individual Participant Session History</span>
+              <span class="text-[10px] text-[#64748b] dark:text-[#a1a1aa]">90-day proposed metadata retention</span>
+            </div>
+            <table class="w-full text-left text-xs">
+              <thead class="border-b border-[#e2e8f0] dark:border-zinc-800 text-[#64748b] dark:text-[#a1a1aa]">
+                <tr>
+                  <th class="px-4 py-2.5">User</th>
+                  <th class="px-4 py-2.5">Workspace</th>
+                  <th class="px-4 py-2.5">Meeting / Type</th>
+                  <th class="px-4 py-2.5">Duration</th>
+                  <th class="px-4 py-2.5">Client (Admission)</th>
+                  <th class="px-4 py-2.5">Joined</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-[#e2e8f0] dark:divide-zinc-800">
+                <template x-for="s in filteredSessions()" :key="s.id">
+                  <tr>
+                    <td class="px-4 py-2.5 font-medium" x-text="s.user"></td>
+                    <td class="px-4 py-2.5 text-[#64748b] dark:text-[#a1a1aa]" x-text="s.workspace"></td>
+                    <td class="px-4 py-2.5"><span class="font-mono" x-text="s.code"></span> <span class="text-[10px] text-[#64748b] dark:text-[#a1a1aa]" x-text="'(' + s.type + ')'"></span></td>
+                    <td class="px-4 py-2.5 font-mono" x-text="s.duration + 'm'"></td>
+                    <td class="px-4 py-2.5 text-[11px]" x-text="s.client"></td>
+                    <td class="px-4 py-2.5 text-[11px] text-[#64748b] dark:text-[#a1a1aa]" x-text="s.when"></td>
+                  </tr>
+                </template>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+      <!-- 1. GOVERNANCE OVERVIEW -->
+      <section x-show="activeTab === 'overview'" class="space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-3 border-b border-[#e2e8f0] dark:border-zinc-800 pb-3">
+          <div>
+            <h1 class="text-xl font-bold">Meet Service Governance Overview</h1>
+            <p class="text-xs text-[#64748b] dark:text-[#a1a1aa] mt-1">Centralized oversight for 8x8 JaaS capacity, evidence-based 31-day restrictions, and appeals.</p>
+          </div>
+          <span class="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-amber-500/15 text-amber-600 dark:text-amber-400">GOV-01..03 Preview • GOV-04 Deferred</span>
+        </div>
+
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+          <div class="p-4 rounded-xl border border-[#e2e8f0] dark:border-zinc-800 bg-white dark:bg-[#18181b]">
+            <div class="text-[11px] text-[#64748b] dark:text-[#a1a1aa]">Estimated MAUs (This Month)</div>
+            <div class="text-2xl font-bold mt-1"><span x-text="estimatedMau"></span> <span class="text-sm font-normal text-[#64748b] dark:text-[#a1a1aa]">/ 25</span></div>
+            <div class="text-[10px] text-amber-600 dark:text-amber-400 mt-1">Internal estimate ≠ authoritative 8x8 billing</div>
+          </div>
+          <div class="p-4 rounded-xl border border-[#e2e8f0] dark:border-zinc-800 bg-white dark:bg-[#18181b]">
+            <div class="text-[11px] text-[#64748b] dark:text-[#a1a1aa]">Restricted Users</div>
+            <div class="text-2xl font-bold mt-1 text-rose-500" x-text="users.filter(u => u.status === 'RESTRICTED').length"></div>
+            <div class="text-[10px] text-[#64748b] dark:text-[#a1a1aa] mt-1">31-day default • auto-restores on expiry</div>
+          </div>
+          <div class="p-4 rounded-xl border border-[#e2e8f0] dark:border-zinc-800 bg-white dark:bg-[#18181b]">
+            <div class="text-[11px] text-[#64748b] dark:text-[#a1a1aa]">Open Violations</div>
+            <div class="text-2xl font-bold mt-1 text-amber-500" x-text="violations.filter(v => v.status === 'PENDING').length"></div>
+            <div class="text-[10px] text-[#64748b] dark:text-[#a1a1aa] mt-1">Manual Admin review required</div>
+          </div>
+          <div class="p-4 rounded-xl border border-[#e2e8f0] dark:border-zinc-800 bg-white dark:bg-[#18181b]">
+            <div class="text-[11px] text-[#64748b] dark:text-[#a1a1aa]">Pending Appeals</div>
+            <div class="text-2xl font-bold mt-1 text-[#2563eb]" x-text="appeals.filter(a => a.status === 'PENDING').length"></div>
+            <div class="text-[10px] text-[#64748b] dark:text-[#a1a1aa] mt-1">Linked to Support &amp; AuditLog</div>
+          </div>
+        </div>
+
+        <div class="border-t border-[#e2e8f0] dark:border-zinc-800 pt-3 flex flex-wrap items-center justify-between gap-3">
+          <h2 class="text-xs font-bold uppercase tracking-wider text-[#64748b] dark:text-[#a1a1aa]">Quick Actions</h2>
+          <div class="flex flex-wrap gap-2 text-xs">
+            <button @click="activeTab = 'access'" class="px-3 py-1.5 rounded-lg bg-[#2563eb] text-white font-semibold">Manage Meet Access</button>
+            <button @click="activeTab = 'violations'" class="px-3 py-1.5 rounded-lg border border-[#e2e8f0] dark:border-zinc-700 font-semibold">Review Violations</button>
+            <button @click="activeTab = 'usage'" class="px-3 py-1.5 rounded-lg border border-[#e2e8f0] dark:border-zinc-700 font-semibold">Simulate MAU Thresholds</button>
+            <button @click="activeTab = 'restricted_ux'" class="px-3 py-1.5 rounded-lg border border-[#e2e8f0] dark:border-zinc-700 font-semibold">Preview Restricted User UX</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- 2. MEET ACCESS MANAGEMENT -->
+      <section x-show="activeTab === 'access'" class="space-y-4">
+        <div class="border-b border-[#e2e8f0] dark:border-zinc-800 pb-3 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h1 class="text-xl font-bold">Meet Access Management</h1>
+            <p class="text-xs text-[#64748b] dark:text-[#a1a1aa] mt-1">Platform Admin-only control across Meet Hub and Chat audio/video calls.</p>
+          </div>
+          <div class="flex items-center gap-2">
+            <input type="text" x-model="searchQuery" placeholder="Search user or email..."
+                   class="px-3 py-1.5 rounded-lg border border-[#e2e8f0] dark:border-zinc-700 bg-white dark:bg-[#18181b] text-xs focus:outline-none focus:ring-2 focus:ring-[#2563eb]" />
+            <select x-model="statusFilter" class="px-3 py-1.5 rounded-lg border border-[#e2e8f0] dark:border-zinc-700 bg-white dark:bg-[#18181b] text-xs">
+              <option value="ALL">All</option>
+              <option value="ACTIVE">Active</option>
+              <option value="RESTRICTED">Restricted</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="rounded-xl border border-[#e2e8f0] dark:border-zinc-800 bg-white dark:bg-[#18181b] overflow-x-auto">
+          <table class="w-full text-left text-xs">
+            <thead class="border-b border-[#e2e8f0] dark:border-zinc-800 text-[#64748b] dark:text-[#a1a1aa]">
+              <tr>
+                <th class="px-4 py-3">User</th>
+                <th class="px-4 py-3">Access Status</th>
+                <th class="px-4 py-3">Expiry / Reason</th>
+                <th class="px-4 py-3">Past Restrictions</th>
+                <th class="px-4 py-3 text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-[#e2e8f0] dark:divide-zinc-800">
+              <template x-for="u in filteredUsers()" :key="u.id">
+                <tr>
+                  <td class="px-4 py-3">
+                    <div class="font-semibold" x-text="u.name"></div>
+                    <div class="text-[11px] text-[#64748b] dark:text-[#a1a1aa]" x-text="u.email"></div>
+                  </td>
+                  <td class="px-4 py-3">
+                    <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold"
+                          :class="u.status === 'ACTIVE' ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400' : 'bg-rose-500/15 text-rose-600 dark:text-rose-400'"
+                          x-text="u.status"></span>
+                  </td>
+                  <td class="px-4 py-3 text-[11px]">
+                    <template x-if="u.status === 'RESTRICTED'">
+                      <div>
+                        <div class="font-medium text-rose-500" x-text="'Expires: ' + u.expiresAt"></div>
+                        <div class="text-[#64748b] dark:text-[#a1a1aa]" x-text="u.reason"></div>
+                      </div>
+                    </template>
+                    <template x-if="u.status === 'ACTIVE'">
+                      <span class="text-[#64748b] dark:text-[#a1a1aa]">Full Meet &amp; Chat Call access</span>
+                    </template>
+                  </td>
+                  <td class="px-4 py-3 font-mono" x-text="u.historyCount"></td>
+                  <td class="px-4 py-3 text-right space-x-2">
+                    <template x-if="u.status === 'ACTIVE'">
+                      <button @click="openRestrictModal(u)" class="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-semibold">Restrict (31d)</button>
+                    </template>
+                    <template x-if="u.status === 'RESTRICTED'">
+                      <button @click="restoreUser(u, 'Manual Admin restoration')" class="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold">Restore Access</button>
+                      <button @click="simulateExpiry(u)" class="px-2.5 py-1 rounded-lg border border-[#e2e8f0] dark:border-zinc-700 text-[11px]">Simulate 31d Expiry</button>
+                    </template>
+                  </td>
+                </tr>
+              </template>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- 3. VIOLATION MANAGEMENT -->
+      <section x-show="activeTab === 'violations'" class="space-y-4">
+        <div class="border-b border-[#e2e8f0] dark:border-zinc-800 pb-3">
+          <h1 class="text-xl font-bold">Evidence-Based Violation Management</h1>
+          <p class="text-xs text-[#64748b] dark:text-[#a1a1aa] mt-1">Server-measurable evidence only. No automatic punishment; Platform Admin reviews and decides.</p>
+        </div>
+
+        <div class="divide-y divide-[#e2e8f0] dark:divide-zinc-800 border-b border-[#e2e8f0] dark:border-zinc-800">
+          <template x-for="v in violations" :key="v.id">
+            <div class="py-3.5 flex flex-col md:flex-row md:items-center justify-between gap-3">
+              <div class="space-y-1">
+                <div class="flex items-center gap-2">
+                  <span class="font-mono text-[11px] px-2 py-0.5 rounded bg-slate-100 dark:bg-zinc-800" x-text="v.id"></span>
+                  <span class="text-sm font-bold" x-text="v.userName"></span>
+                  <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold"
+                        :class="{
+                          'bg-amber-500/15 text-amber-600 dark:text-amber-400': v.status === 'PENDING',
+                          'bg-rose-500/15 text-rose-600 dark:text-rose-400': v.status === 'CONFIRMED',
+                          'bg-slate-500/15 text-slate-500': v.status === 'DISMISSED'
+                        }" x-text="v.status"></span>
+                </div>
+                <div class="text-xs font-medium" x-text="v.type"></div>
+                <div class="text-[11px] text-[#64748b] dark:text-[#a1a1aa]" x-text="'Evidence: ' + v.evidence"></div>
+              </div>
+              <div class="flex items-center gap-2 shrink-0" x-show="v.status === 'PENDING'">
+                <button @click="confirmViolation(v)" class="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold">Confirm &amp; Restrict (31d)</button>
+                <button @click="dismissViolation(v)" class="px-3 py-1.5 rounded-lg border border-[#e2e8f0] dark:border-zinc-700 text-xs font-semibold">Dismiss</button>
+              </div>
+            </div>
+          </template>
+        </div>
+      </section>
+
+      <!-- 5. APPEALS -->
+      <section x-show="activeTab === 'appeals'" class="space-y-4">
+        <div class="border-b border-[#e2e8f0] dark:border-zinc-800 pb-3">
+          <h1 class="text-xl font-bold">Meet Access Appeals</h1>
+          <p class="text-xs text-[#64748b] dark:text-[#a1a1aa] mt-1">Review user appeals submitted from restricted Meet Hub / Chat Call screens.</p>
+        </div>
+
+        <div class="divide-y divide-[#e2e8f0] dark:divide-zinc-800 border-b border-[#e2e8f0] dark:border-zinc-800">
+          <template x-for="a in appeals" :key="a.id">
+            <div class="py-3.5 flex flex-col md:flex-row md:items-center justify-between gap-3">
+              <div class="space-y-1">
+                <div class="flex items-center gap-2">
+                  <span class="font-mono text-[11px] px-2 py-0.5 rounded bg-slate-100 dark:bg-zinc-800" x-text="a.id"></span>
+                  <span class="text-sm font-bold" x-text="a.userName"></span>
+                  <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold"
+                        :class="{
+                          'bg-blue-500/15 text-blue-600 dark:text-blue-400': a.status === 'PENDING',
+                          'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400': a.status === 'APPROVED',
+                          'bg-rose-500/15 text-rose-600 dark:text-rose-400': a.status === 'REJECTED'
+                        }" x-text="a.status"></span>
+                </div>
+                <p class="text-xs text-[#64748b] dark:text-[#a1a1aa]" x-text="a.message"></p>
+              </div>
+              <div class="flex items-center gap-2 shrink-0" x-show="a.status === 'PENDING'">
+                <button @click="decideAppeal(a, 'APPROVED')" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold">Approve &amp; Restore Early</button>
+                <button @click="decideAppeal(a, 'REJECTED')" class="px-3 py-1.5 rounded-lg border border-rose-500/40 text-rose-600 dark:text-rose-400 text-xs font-semibold">Reject Appeal</button>
+              </div>
+            </div>
+          </template>
+        </div>
+      </section>
+
+      <!-- 6. USAGE MONITORING -->
+      <section x-show="activeTab === 'usage'" class="space-y-4">
+        <div class="border-b border-[#e2e8f0] dark:border-zinc-800 pb-3">
+          <h1 class="text-xl font-bold">Estimated MAU Usage Monitoring</h1>
+          <p class="text-xs text-[#64748b] dark:text-[#a1a1aa] mt-1">
+            Internal monthly estimate from <code class="font-mono">MeetingParticipant</code> (&ge;2-participant sessions). <strong>Alerts only at 10, 15, 20, 23, and 25 MAUs — never auto-blocks admissions.</strong>
+          </p>
+        </div>
+
+        <div class="rounded-lg border border-[#e2e8f0] dark:border-zinc-800 bg-white dark:bg-[#18181b] p-4 space-y-3">
+          <div class="flex items-center justify-between text-xs">
+            <span class="font-semibold">Simulate Monthly Estimated MAUs</span>
+            <span class="font-mono font-bold text-sm"><span x-text="estimatedMau"></span> / 25 MAUs</span>
+          </div>
+          <input type="range" min="0" max="28" x-model.number="estimatedMau" @input="checkMauThresholds()" class="w-full accent-[#2563eb]" />
+          <div class="flex flex-wrap gap-2">
+            <template x-for="t in [10, 15, 20, 23, 25]" :key="t">
+              <button @click="estimatedMau = t; checkMauThresholds()"
+                      :class="estimatedMau >= t ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/30' : 'border-[#e2e8f0] dark:border-zinc-700 text-[#64748b] dark:text-[#a1a1aa]'"
+                      class="px-3 py-1 rounded-full border text-xs font-semibold transition">
+                Threshold <span x-text="t"></span> <span x-show="estimatedMau >= t">&check; Alerted</span>
+              </button>
+            </template>
+          </div>
+          <div class="p-3 rounded-lg bg-[#f8fafc] dark:bg-[#09090b] border border-[#e2e8f0] dark:border-zinc-800 text-[11px] text-[#64748b] dark:text-[#a1a1aa]">
+            <strong>Disclaimer:</strong> AetherSpace estimates MAUs from internal participant records. Authoritative MAU billing is measured solely by 8x8 JaaS.
+          </div>
+        </div>
+      </section>
+
+      <!-- 7. RESTRICTED USER EXPERIENCE -->
+      <section x-show="activeTab === 'restricted_ux'" class="space-y-4">
+        <div class="border-b border-[#e2e8f0] dark:border-zinc-800 pb-3">
+          <h1 class="text-xl font-bold">Restricted User Experience Preview</h1>
+          <p class="text-xs text-[#64748b] dark:text-[#a1a1aa] mt-1">Meet Hub &amp; Chat calls are blocked server-side for 31 days; normal Chat text/files, Tasks, Bugs, and Calendar stay fully accessible.</p>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <!-- Blocked Meet Hub & Chat Call -->
+          <div class="rounded-xl border border-rose-500/30 bg-white dark:bg-[#18181b] p-5 space-y-4">
+            <span class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-rose-500/15 text-rose-600 dark:text-rose-400">Meet Hub &amp; Chat Calls Restricted</span>
+            <h2 class="text-base font-bold">Your Meet &amp; Calling Access Is Temporarily Restricted</h2>
+            <div class="p-3 rounded-lg bg-[#f8fafc] dark:bg-[#09090b] border border-[#e2e8f0] dark:border-zinc-800 text-xs space-y-1">
+              <div><strong>Reason:</strong> Confirmed repeated multi-tab session abuse (VIO-001)</div>
+              <div><strong>Automatic Restoration:</strong> 14 Jan 2027 (31 days)</div>
+            </div>
+            <div class="space-y-2">
+              <label class="block text-xs font-semibold">Submit Appeal to Platform Admin</label>
+              <textarea x-model="newAppealText" rows="2" placeholder="Explain why access should be restored early..."
+                        class="w-full px-3 py-2 rounded-lg border border-[#e2e8f0] dark:border-zinc-700 bg-[#f8fafc] dark:bg-[#09090b] text-xs"></textarea>
+              <button @click="submitAppeal()" class="px-3.5 py-1.5 rounded-lg bg-[#2563eb] hover:bg-blue-700 text-white text-xs font-semibold">Submit Appeal</button>
+            </div>
+          </div>
+
+          <!-- Normal Chat Allowed -->
+          <div class="rounded-xl border border-[#e2e8f0] dark:border-zinc-800 bg-white dark:bg-[#18181b] p-5 space-y-3">
+            <div class="flex items-center justify-between border-b border-[#e2e8f0] dark:border-zinc-800 pb-3">
+              <div class="text-sm font-bold"># general — Workspace Chat</div>
+              <div class="flex items-center gap-2">
+                <button disabled class="px-2.5 py-1 rounded bg-slate-200 dark:bg-zinc-800 text-[#64748b] text-[11px] cursor-not-allowed" title="Calling restricted until 14 Jan 2027">Audio Call (Disabled)</button>
+                <button disabled class="px-2.5 py-1 rounded bg-slate-200 dark:bg-zinc-800 text-[#64748b] text-[11px] cursor-not-allowed" title="Calling restricted until 14 Jan 2027">Video Call (Disabled)</button>
+              </div>
+            </div>
+            <p class="text-xs text-emerald-600 dark:text-emerald-400 font-medium">&check; Normal text messaging, file sharing, Tasks, Bugs, and Calendar remain completely unaffected.</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- 8. NOTIFICATIONS -->
+      <section x-show="activeTab === 'notifications'" class="space-y-3">
+        <div class="border-b border-[#e2e8f0] dark:border-zinc-800 pb-3">
+          <h1 class="text-xl font-bold">Governance Notifications Log</h1>
+          <p class="text-xs text-[#64748b] dark:text-[#a1a1aa] mt-1">Restriction, idempotent restoration, appeal decision, and MAU threshold alerts.</p>
+        </div>
+        <div class="divide-y divide-[#e2e8f0] dark:divide-zinc-800 border-b border-[#e2e8f0] dark:border-zinc-800">
+          <template x-for="n in notifications" :key="n.id">
+            <div class="py-3 flex items-start justify-between gap-3 text-xs">
+              <div>
+                <div class="font-semibold" x-text="n.title"></div>
+                <div class="text-[#64748b] dark:text-[#a1a1aa] mt-0.5" x-text="n.body"></div>
+              </div>
+              <span class="font-mono text-[10px] text-[#64748b] dark:text-[#a1a1aa] shrink-0" x-text="n.time"></span>
+            </div>
+          </template>
+        </div>
+      </section>
+
+      <!-- 9. GOVERNANCE HISTORY -->
+      <section x-show="activeTab === 'history'" class="space-y-3">
+        <div class="border-b border-[#e2e8f0] dark:border-zinc-800 pb-3">
+          <h1 class="text-xl font-bold">Immutable Governance History</h1>
+          <p class="text-xs text-[#64748b] dark:text-[#a1a1aa] mt-1">Retained across expirations and restorations for full administrative accountability.</p>
+        </div>
+        <div class="divide-y divide-[#e2e8f0] dark:divide-zinc-800 border-b border-[#e2e8f0] dark:border-zinc-800 text-xs">
+          <template x-for="h in historyLog" :key="h.id">
+            <div class="py-3 flex items-center justify-between gap-4">
+              <div>
+                <span class="font-semibold" x-text="h.action"></span> — <span x-text="h.target"></span>
+                <div class="text-[11px] text-[#64748b] dark:text-[#a1a1aa]" x-text="h.detail"></div>
+              </div>
+              <span class="font-mono text-[10px] text-[#64748b] dark:text-[#a1a1aa]" x-text="h.at"></span>
+            </div>
+          </template>
+        </div>
+      </section>
+
+      <!-- 10. PUBLIC DOCS -->
+      <section x-show="activeTab === 'public_docs'" class="space-y-4">
+        <div class="border-b border-[#e2e8f0] dark:border-zinc-800 pb-3">
+          <h1 class="text-xl font-bold">Public Documentation Previews</h1>
+          <p class="text-xs text-[#64748b] dark:text-[#a1a1aa] mt-1">Public Jitsi Setup Guide &amp; Meet Acceptable Usage Policy (<code class="font-mono">/docs/meet-hub/</code> &amp; <code class="font-mono">/terms/</code>).</p>
+        </div>
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-6 text-xs">
+          <div class="space-y-2 border-b md:border-b-0 md:border-r border-[#e2e8f0] dark:border-zinc-800 pb-4 md:pb-0 md:pr-6">
+            <h2 class="text-sm font-bold">Public Jitsi / 8x8 JaaS Setup Guide</h2>
+            <p class="text-[#64748b] dark:text-[#a1a1aa]">Explains configuring <code class="font-mono">JAAS_APP_ID</code>, <code class="font-mono">JAAS_API_KEY_ID</code>, and RS256 private keys for 8x8 JaaS (25 free MAUs/month) vs. public <code class="font-mono">meet.jit.si</code> (5-minute demo limit) or self-hosted Jitsi.</p>
+          </div>
+          <div class="space-y-2">
+            <h2 class="text-sm font-bold">Meet Acceptable Usage Policy</h2>
+            <p class="text-[#64748b] dark:text-[#a1a1aa]">Prohibits automated room spam, intentional multi-tab MAU inflation, and abusive behavior. Violations are reviewed manually by Platform Admins and may result in a 31-day Meet &amp; Chat Call restriction with appeal rights.</p>
+            <p class="text-[#64748b] dark:text-[#a1a1aa]"><strong>Privacy &amp; Metadata Disclosure:</strong> At room admission, AetherSpace records coarse browser, OS, and device category from standard HTTP headers for compatibility &amp; capacity analytics (no fingerprinting or continuous tracking). Proposed retention: <strong>90 days</strong> (pending owner confirmation).</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- 11. INTERNAL DOCS & IMPLEMENTATION SAFEGUARDS -->
+      <section x-show="activeTab === 'internal_docs'" class="space-y-4">
+        <div class="border-b border-[#e2e8f0] dark:border-zinc-800 pb-3">
+          <h1 class="text-xl font-bold">Internal Governance Procedures &amp; Safeguards</h1>
+          <p class="text-xs text-[#64748b] dark:text-[#a1a1aa] mt-1">Operational SOP and technical safeguards for <code class="font-mono">GOV-01</code>–<code class="font-mono">GOV-03</code>.</p>
+        </div>
+        <div class="divide-y divide-[#e2e8f0] dark:divide-zinc-800 border-b border-[#e2e8f0] dark:border-zinc-800 text-xs">
+          <div class="py-3"><strong>1. Already-Issued JWT Limitation:</strong> An 8x8 JaaS JWT already loaded inside an active browser iframe remains valid until its <code class="font-mono">exp</code> (default 7200s) unless kicked. Restriction immediately blocks new room entry, Chat call initiation/acceptance, heartbeats (<code class="font-mono">meeting_ping_api</code>), and WebSocket connections (<code class="font-mono">MeetingRoomConsumer</code>).</div>
+          <div class="py-3"><strong>2. Restriction History Retention:</strong> <code class="font-mono">MeetAccessRestriction</code> rows are never deleted on expiry or appeal approval; transitions set <code class="font-mono">status=RESTORED</code> / <code class="font-mono">lifted_at</code> and preserve history + <code class="font-mono">AuditLog</code> entries.</div>
+          <div class="py-3"><strong>3. Duplicate Restoration Notification Prevention:</strong> Lazy auto-restoration uses <code class="font-mono">select_for_update()</code> checking <code class="font-mono">restoration_notified_at IS NULL</code> before sending exactly one restoration notification.</div>
+          <div class="py-3"><strong>4. Fair Evidence Standard:</strong> No automated penalties for browser storage clears, Incognito mode, or IP changes.</div>
+        </div>
+      </section>
+
+    </main>
+  </div>
+
+  <!-- 4. RESTRICTION DIALOG MODAL -->
+  <div x-show="restrictModalOpen" x-cloak class="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+    <div class="w-full max-w-md rounded-2xl border border-[#e2e8f0] dark:border-zinc-800 bg-white dark:bg-[#18181b] p-6 space-y-4">
+      <h3 class="text-base font-bold">Restrict Meet &amp; Chat Call Access (31 Days)</h3>
+      <div class="text-xs text-[#64748b] dark:text-[#a1a1aa]">
+        Target User: <strong class="text-[#0f172a] dark:text-white" x-text="restrictTarget?.name"></strong>
+      </div>
+      <div class="space-y-3 text-xs">
+        <div>
+          <label class="block font-semibold mb-1">Mandatory Reason *</label>
+          <input type="text" x-model="restrictForm.reason" placeholder="e.g., Confirmed repeated room spam"
+                 class="w-full px-3 py-2 rounded-lg border border-[#e2e8f0] dark:border-zinc-700 bg-[#f8fafc] dark:bg-[#09090b]" />
+        </div>
+        <div>
+          <label class="block font-semibold mb-1">Evidence Reference *</label>
+          <input type="text" x-model="restrictForm.evidence" placeholder="e.g., VIO-001 / AuditLog #..."
+                 class="w-full px-3 py-2 rounded-lg border border-[#e2e8f0] dark:border-zinc-700 bg-[#f8fafc] dark:bg-[#09090b]" />
+        </div>
+        <div class="p-3 rounded-lg bg-[#f8fafc] dark:bg-[#09090b] border border-[#e2e8f0] dark:border-zinc-800 flex justify-between">
+          <span>Duration: <strong>31 days</strong></span>
+          <span>Expires: <strong x-text="computedExpiry()"></strong></span>
+        </div>
+      </div>
+      <div class="flex justify-end gap-2 pt-2 text-xs">
+        <button @click="restrictModalOpen = false" class="px-3.5 py-2 rounded-lg border border-[#e2e8f0] dark:border-zinc-700 font-semibold">Cancel</button>
+        <button @click="confirmRestrict()" class="px-3.5 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-semibold">Confirm 31-Day Restriction</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    function meetGovernanceApp() {
+      return {
+        darkMode: true,
+        activeTab: 'overview',
+        toast: '',
+        estimatedMau: 14,
+        alertedThresholds: [10],
+        searchQuery: '',
+        statusFilter: 'ALL',
+        restrictModalOpen: false,
+        restrictTarget: null,
+        restrictForm: { reason: '', evidence: '' },
+        newAppealText: '',
+        analyticsLastUpdated: '22:04:00',
+        chartGranularity: 'daily',
+        analyticsFilter: { range: '30d', workspace: 'ALL', user: 'ALL', type: 'ALL' },
+        sessions: [
+          { id: 1, user: 'Alex Rivera', workspace: 'AetherSpace Core', code: 'meet-k7xp-2m9q', type: 'INSTANT', duration: 28, client: 'Chrome • Windows • Desktop', when: 'Today 19:20' },
+          { id: 2, user: 'Samira Patel', workspace: 'AetherSpace Core', code: 'meet-4a8b-9c2d', type: 'SCHEDULED', duration: 42, client: 'Edge • Windows • Desktop', when: 'Today 16:00' },
+          { id: 3, user: 'Jordan Lee', workspace: 'Mobile Squad', code: 'meet-call-1102', type: 'CHAT_VIDEO', duration: 15, client: 'Safari • iOS • Mobile', when: 'Yesterday' },
+          { id: 4, user: 'Alex Rivera', workspace: 'Mobile Squad', code: 'meet-call-0988', type: 'CHAT_AUDIO', duration: 9, client: 'Firefox • macOS • Desktop', when: '2 days ago' }
+        ],
+        navItems: [
+          { id: 'overview', label: 'Overview' },
+          { id: 'analytics', label: 'Meet Analytics' },
+          { id: 'access', label: 'Meet Access', badge: () => 0 },
+          { id: 'violations', label: 'Violations' },
+          { id: 'appeals', label: 'Appeals' },
+          { id: 'usage', label: 'MAU Usage' },
+          { id: 'restricted_ux', label: 'Restricted UX' },
+          { id: 'notifications', label: 'Notifications' },
+          { id: 'history', label: 'History' },
+          { id: 'public_docs', label: 'Public Docs' },
+          { id: 'internal_docs', label: 'Internal Policy' }
+        ],
+        users: [
+          { id: 1, name: 'Alex Rivera', email: 'alex@team.local', status: 'ACTIVE', expiresAt: '', reason: '', historyCount: 0 },
+          { id: 2, name: 'Samira Patel', email: 'samira@team.local', status: 'RESTRICTED', expiresAt: '14 Jan 2027', reason: 'Confirmed repeated multi-tab session abuse (VIO-001)', historyCount: 1 },
+          { id: 3, name: 'Jordan Lee', email: 'jordan@team.local', status: 'ACTIVE', expiresAt: '', reason: '', historyCount: 1 }
+        ],
+        violations: [
+          { id: 'VIO-002', userId: 1, userName: 'Alex Rivera', type: 'Excessive Instant Room Creation', evidence: '14 instant rooms created in 6 minutes (server log)', status: 'PENDING' },
+          { id: 'VIO-001', userId: 2, userName: 'Samira Patel', type: 'Repeated Multi-Tab Session Inflation', evidence: '9 concurrent room sockets across 4 rooms', status: 'CONFIRMED' }
+        ],
+        appeals: [
+          { id: 'APL-001', userId: 2, userName: 'Samira Patel', message: 'I had multiple tabs open while debugging audio permissions. Will keep to one tab.', status: 'PENDING' }
+        ],
+        notifications: [
+          { id: 1, title: 'MAU Threshold Reached (10 / 25)', body: 'Internal estimated monthly MAUs reached 10. Alerts only; no blocking applied.', time: 'Today 10:15' },
+          { id: 2, title: 'Meet Access Restricted (31 Days)', body: 'Samira Patel restricted until 14 Jan 2027 (VIO-001).', time: 'Yesterday' }
+        ],
+        historyLog: [
+          { id: 1, action: 'RESTRICTED (31d)', target: 'Samira Patel', detail: 'Reason: VIO-001 • Expires 14 Jan 2027', at: '2026-12-14' },
+          { id: 2, action: 'AUTO_RESTORED', target: 'Jordan Lee', detail: '31-day restriction expired; single notification sent', at: '2026-12-01' }
+        ],
+        init() {},
+        toggleTheme() {
+          this.darkMode = !this.darkMode;
+          document.documentElement.classList.toggle('dark', this.darkMode);
+        },
+        filteredSessions() {
+          return this.sessions.filter(s => {
+            const wOk = this.analyticsFilter.workspace === 'ALL' || s.workspace === this.analyticsFilter.workspace;
+            const uOk = this.analyticsFilter.user === 'ALL' || s.user === this.analyticsFilter.user;
+            const tOk = this.analyticsFilter.type === 'ALL' || s.type === this.analyticsFilter.type;
+            return wOk && uOk && tOk;
+          });
+        },
+        filteredAnalytics() {
+          const rows = this.filteredSessions();
+          const uniq = new Set(rows.map(r => r.user)).size;
+          const totalMins = rows.reduce((a, b) => a + b.duration, 0);
+          return {
+            estMau: Math.min(this.estimatedMau, Math.max(uniq, this.analyticsFilter.user === 'ALL' ? this.estimatedMau : uniq)),
+            uniqueUsers: uniq,
+            activeMeetings: this.analyticsFilter.type === 'ALL' ? 1 : 0,
+            completedMeetings: rows.length,
+            instantCount: rows.filter(r => r.type === 'INSTANT').length,
+            scheduledCount: rows.filter(r => r.type === 'SCHEDULED').length,
+            chatAudio: rows.filter(r => r.type === 'CHAT_AUDIO').length,
+            chatVideo: rows.filter(r => r.type === 'CHAT_VIDEO').length,
+            totalHours: (totalMins / 60).toFixed(1),
+            avgMins: rows.length ? Math.round(totalMins / rows.length) : 0
+          };
+        },
+        activitySeries() {
+          let mult = 1;
+          if (this.analyticsFilter.range === '7d') mult *= 0.6;
+          if (this.analyticsFilter.range === '90d') mult *= 1.5;
+          if (this.analyticsFilter.workspace !== 'ALL') mult *= 0.65;
+          if (this.analyticsFilter.user !== 'ALL') mult *= 0.45;
+          if (this.analyticsFilter.type !== 'ALL') mult *= 0.4;
+
+          let base;
+          if (this.chartGranularity === 'weekly') {
+            base = [{ label: 'W1', val: 12 }, { label: 'W2', val: 18 }, { label: 'W3', val: 15 }, { label: 'W4', val: 22 }];
+          } else if (this.chartGranularity === 'monthly') {
+            base = [{ label: 'Oct', val: 34 }, { label: 'Nov', val: 48 }, { label: 'Dec', val: 56 }];
+          } else {
+            base = [{ label: 'Mon', val: 4 }, { label: 'Tue', val: 7 }, { label: 'Wed', val: 5 }, { label: 'Thu', val: 10 }, { label: 'Fri', val: 8 }];
+          }
+          return base.map(b => {
+            const val = Math.max(1, Math.round(b.val * mult));
+            return { label: b.label, val, hours: (val * 0.45).toFixed(1) };
+          });
+        },
+        activityMax() {
+          const vals = this.activitySeries().map(b => b.val);
+          return Math.max(4, ...vals);
+        },
+        filteredUsers() {
+          return this.users.filter(u => {
+            const q = this.searchQuery.toLowerCase();
+            const matchQ = !q || u.name.toLowerCase().includes(q) || u.email.toLowerCase().includes(q);
+            const matchS = this.statusFilter === 'ALL' || u.status === this.statusFilter;
+            return matchQ && matchS;
+          });
+        },
+        computedExpiry() {
+          const d = new Date();
+          d.setDate(d.getDate() + 31);
+          return d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+        },
+        openRestrictModal(user) {
+          this.restrictTarget = user;
+          this.restrictForm = { reason: '', evidence: '' };
+          this.restrictModalOpen = true;
+        },
+        confirmRestrict() {
+          if (!this.restrictForm.reason.trim() || !this.restrictForm.evidence.trim()) {
+            this.toast = 'Reason and evidence reference are required.';
+            return;
+          }
+          const u = this.restrictTarget;
+          u.status = 'RESTRICTED';
+          u.expiresAt = this.computedExpiry();
+          u.reason = `${this.restrictForm.reason} (${this.restrictForm.evidence})`;
+          u.historyCount++;
+          this.historyLog.unshift({ id: Date.now(), action: 'RESTRICTED (31d)', target: u.name, detail: u.reason, at: 'Just now' });
+          this.notifications.unshift({ id: Date.now(), title: `Meet Access Restricted: ${u.name}`, body: `31-day restriction until ${u.expiresAt}.`, time: 'Just now' });
+          this.restrictModalOpen = false;
+          this.toast = `${u.name} restricted for 31 days.`;
+        },
+        restoreUser(u, detail) {
+          u.status = 'ACTIVE';
+          u.expiresAt = '';
+          u.reason = '';
+          this.historyLog.unshift({ id: Date.now(), action: 'RESTORED', target: u.name, detail, at: 'Just now' });
+          this.notifications.unshift({ id: Date.now(), title: `Meet Access Restored: ${u.name}`, body: detail, time: 'Just now' });
+          this.toast = `${u.name} access restored.`;
+        },
+        simulateExpiry(u) {
+          this.restoreUser(u, 'Automatic restoration upon 31-day expiry (idempotent notification)');
+        },
+        confirmViolation(v) {
+          v.status = 'CONFIRMED';
+          const u = this.users.find(x => x.id === v.userId);
+          if (u) {
+            this.openRestrictModal(u);
+            this.restrictForm.reason = v.type;
+            this.restrictForm.evidence = v.id;
+          }
+        },
+        dismissViolation(v) {
+          v.status = 'DISMISSED';
+          this.historyLog.unshift({ id: Date.now(), action: 'VIOLATION_DISMISSED', target: v.userName, detail: v.id, at: 'Just now' });
+          this.toast = `Violation ${v.id} dismissed.`;
+        },
+        submitAppeal() {
+          if (!this.newAppealText.trim()) return;
+          this.appeals.unshift({ id: `APL-00${this.appeals.length + 1}`, userId: 2, userName: 'Samira Patel', message: this.newAppealText.trim(), status: 'PENDING' });
+          this.newAppealText = '';
+          this.toast = 'Appeal submitted to Platform Admin queue.';
+        },
+        decideAppeal(a, decision) {
+          a.status = decision;
+          const u = this.users.find(x => x.id === a.userId);
+          if (decision === 'APPROVED' && u && u.status === 'RESTRICTED') {
+            this.restoreUser(u, `Appeal ${a.id} approved by Platform Admin`);
+          } else {
+            this.historyLog.unshift({ id: Date.now(), action: `APPEAL_${decision}`, target: a.userName, detail: a.id, at: 'Just now' });
+            this.notifications.unshift({ id: Date.now(), title: `Appeal ${decision}: ${a.userName}`, body: `${a.id} reviewed by Platform Admin.`, time: 'Just now' });
+            this.toast = `Appeal ${a.id} marked ${decision}.`;
+          }
+        },
+        checkMauThresholds() {
+          [10, 15, 20, 23, 25].forEach(t => {
+            if (this.estimatedMau >= t && !this.alertedThresholds.includes(t)) {
+              this.alertedThresholds.push(t);
+              this.notifications.unshift({ id: Date.now() + t, title: `MAU Threshold Alert (${t} / 25)`, body: `Estimated monthly MAUs reached ${this.estimatedMau}. Alert only — no blocking.`, time: 'Just now' });
+              this.toast = `Admin alert triggered for ${t} estimated MAUs.`;
+            }
+          });
+        }
+      }
+    }
+  </script>
+</body>
+</html>

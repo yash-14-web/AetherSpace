@@ -2,7 +2,7 @@ services:
   - type: web
     name: aetherspace
     env: python
-    region: oregon
+    region: singapore
     plan: free
     buildCommand: "pip install -r requirements.txt && python manage.py collectstatic --noinput && python manage.py migrate"
     startCommand: "daphne -b 0.0.0.0 -p $PORT aetherspace.asgi:application"
@@ -21,9 +21,9 @@ services:
       - key: DJANGO_SECRET_KEY
         generateValue: true
       - key: ALLOWED_HOSTS
-        value: ".onrender.com,localhost,127.0.0.1"
+        sync: false
       - key: CSRF_TRUSTED_ORIGINS
-        value: "https://*.onrender.com"
+        sync: false
       - key: SUPABASE_URL
         sync: false
       - key: SUPABASE_PUBLISHABLE_KEY
@@ -31,7 +31,11 @@ services:
       - key: SUPABASE_SECRET_KEY
         sync: false
       - key: SUPABASE_STORAGE_BUCKET
-        value: "aetherspace-storage"
+        value: "Aether Space 1"
+      - key: SUPABASE_PRIVATE_BUCKET
+        value: "aetherspace-private"
+      - key: SUPABASE_SIGNED_URL_TTL
+        value: "60"
       - key: SITE_URL
         sync: false
       - key: PASSWORD_RESET_TIMEOUT
@@ -48,3 +52,9 @@ services:
         sync: false
       - key: DEFAULT_FROM_EMAIL
         sync: false
+      - key: REDIS_URL
+        sync: false
+      - key: REDIS_CACHE_ENABLED
+        value: "True"
+      - key: REDIS_CHANNEL_LAYER_ENABLED
+        value: "False"

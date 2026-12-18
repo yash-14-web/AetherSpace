@@ -5,6 +5,7 @@ from datetime import timedelta
 import bleach
 from bs4 import BeautifulSoup
 from django.conf import settings
+from django.core.exceptions import ImproperlyConfigured
 from django.core.mail import EmailMultiAlternatives
 from django.template.loader import render_to_string, get_template
 from django.utils.html import strip_tags
@@ -175,7 +176,9 @@ def send_notification_email(recipient_user, event_type, subject, template_name, 
         except Exception:
             text_content = html_to_plain_text(html_content)
 
-        from_email = getattr(settings, 'DEFAULT_FROM_EMAIL', 'AetherSpace <noreply@example.com>')
+        from_email = getattr(settings, 'DEFAULT_FROM_EMAIL', '')
+        if not from_email:
+            raise ImproperlyConfigured("DEFAULT_FROM_EMAIL is not configured.")
         msg = EmailMultiAlternatives(subject, text_content, from_email, [recipient_email])
         msg.attach_alternative(html_content, "text/html")
         msg.send(fail_silently=False)
@@ -228,7 +231,9 @@ def send_aether_email(recipient_email, subject, html_content, text_content=None,
         return False
 
     try:
-        from_email = getattr(settings, 'DEFAULT_FROM_EMAIL', 'AetherSpace <noreply@example.com>')
+        from_email = getattr(settings, 'DEFAULT_FROM_EMAIL', '')
+        if not from_email:
+            raise ImproperlyConfigured("DEFAULT_FROM_EMAIL is not configured.")
         if text_content:
             text = text_content
         else:
@@ -279,17 +284,101 @@ def send_task_assigned_email(task, assignee, actor=None):
     )
 
 
+def _format_schedule_context(start_dt, end_dt=None, old_start=None, old_end=None):
+    """Build timezone-aware local and UTC schedule metadata for email templates."""
+    tz_name = timezone.get_current_timezone_name()
+    local_start = timezone.localtime(start_dt) if start_dt else None
+    local_end = timezone.localtime(end_dt) if end_dt else None
+    old_local_start = timezone.localtime(old_start) if old_start else None
+    old_local_end = timezone.localtime(old_end) if old_end else None
+    return {
+        'tz_name': tz_name,
+        'local_start': local_start,
+        'local_end': local_end,
+        'old_local_start': old_local_start,
+        'old_local_end': old_local_end,
+    }
+
+
+def _build_rsvp_context(recipient, workspace_slug, target_type, target_id, include_rsvp=True):
+    """Build signed, expiring, recipient-bound Yes/Maybe/No RSVP URLs."""
+    if not include_rsvp or not recipient or not workspace_slug or not target_id:
+        return {}
+    try:
+        from calendars.services import build_email_rsvp_links
+        site_url = getattr(settings, 'SITE_URL', 'http://127.0.0.1:8000').rstrip('/')
+        return {'rsvp_links': build_email_rsvp_links(recipient, workspace_slug, target_type, target_id, site_url=site_url)}
+    except Exception:
+        return {}
+
+
+def send_calendar_event_email(event, recipient, action='invited', actor=None, old_start=None, old_end=None):
+    """
+    Notify an invitee/attendee about a Calendar event (invitation, reschedule/update,
+    cancellation, participant addition, or participant removal) via the centralized Brevo engine.
+    """
+    if not event or not recipient or (actor and actor.id == recipient.id):
+        return False
+
+    action_norm = str(action or 'invited').lower()
+    action_map = {
+        'invited': ('Invitation', EmailEventType.MEETING_SCHEDULED, True),
+        'added': ('Participant Added', EmailEventType.MEETING_SCHEDULED, True),
+        'rescheduled': ('Rescheduled', EmailEventType.MEETING_UPDATED, True),
+        'updated': ('Updated', EmailEventType.MEETING_UPDATED, True),
+        'cancelled': ('Cancelled', EmailEventType.MEETING_CANCELLED, False),
+        'removed': ('Removed', EmailEventType.MEETING_UPDATED, False),
+    }
+    action_label, event_type, include_rsvp = action_map.get(
+        action_norm, ('Updated', EmailEventType.MEETING_UPDATED, True)
+    )
+    ws_name = event.workspace.name if event.workspace_id else 'AetherSpace'
+    subject = f"[{ws_name}] {action_label}: {event.title}"
+
+    if action_norm in ('cancelled', 'removed'):
+        action_url = f"/calendar/w/{event.workspace.slug}/"
+    else:
+        action_url = f"/calendar/w/{event.workspace.slug}/events/{event.id}/"
+
+    context = {
+        'event': event,
+        'meeting': event.linked_meeting,
+        'actor': actor,
+        'action': action_norm,
+        'action_label': action_label,
+        'action_url': action_url,
+        **_format_schedule_context(event.start_at, event.end_at, old_start=old_start, old_end=old_end),
+        **_build_rsvp_context(recipient, event.workspace.slug, 'calendar_event', event.id, include_rsvp=include_rsvp),
+    }
+    return send_notification_email(
+        recipient_user=recipient,
+        event_type=event_type,
+        subject=subject,
+        template_name='emails/calendar_event.html',
+        context=context,
+    )
+
+
 def send_meeting_scheduled_email(meeting, participant_user=None, recipient=None, actor=None):
-    """Notify participant of a scheduled meeting."""
+    """Notify participant of a scheduled meeting with timezone-aware details and signed RSVP links."""
     target = participant_user or recipient
     if not target or (actor and actor.id == target.id):
         return False
 
+    linked_event = getattr(meeting, 'linked_calendar_event', None)
+    rsvp_target_type = 'calendar_event' if linked_event else 'meeting'
+    rsvp_target_id = linked_event.id if linked_event else meeting.id
+    ws_slug = meeting.workspace.slug if meeting.workspace_id else ''
+
     subject = f"[AetherSpace] Meeting Scheduled: {meeting.title}"
     context = {
         'meeting': meeting,
+        'status_str': 'Scheduled',
+        'action_norm': 'scheduled',
         'actor': actor,
-        'action_url': f"/meetings/w/{meeting.workspace.slug}/room/{meeting.meeting_code}/",
+        'action_url': f"/meetings/w/{ws_slug}/room/{meeting.meeting_code}/",
+        **_format_schedule_context(meeting.scheduled_start, meeting.scheduled_end),
+        **_build_rsvp_context(target, ws_slug, rsvp_target_type, rsvp_target_id, include_rsvp=True),
     }
     return send_notification_email(
         recipient_user=target,
@@ -300,21 +389,54 @@ def send_meeting_scheduled_email(meeting, participant_user=None, recipient=None,
     )
 
 
-def send_meeting_status_email(meeting, participant_user=None, recipient=None, status_change='UPDATED', actor=None):
-    """Notify participant of a meeting update or cancellation."""
+def send_meeting_status_email(meeting, participant_user=None, recipient=None, status_change='UPDATED', actor=None, old_start=None, old_end=None):
+    """Notify participant of a meeting update, reschedule, cancellation, or participant add/remove."""
     target = participant_user or recipient
-    if not target:
+    if not target or (actor and actor.id == target.id):
         return False
 
-    status_str = "Cancelled" if str(status_change).upper() in ['CANCELLED', 'CANCEL'] else "Updated"
+    norm = str(status_change or 'UPDATED').strip().lower()
+    if norm in ('cancelled', 'cancel'):
+        status_str = "Cancelled"
+        event_type = EmailEventType.MEETING_CANCELLED
+        include_rsvp = False
+    elif norm == 'rescheduled':
+        status_str = "Rescheduled"
+        event_type = EmailEventType.MEETING_UPDATED
+        include_rsvp = True
+    elif norm == 'added':
+        status_str = "Participant Added"
+        event_type = EmailEventType.MEETING_SCHEDULED
+        include_rsvp = True
+    elif norm == 'removed':
+        status_str = "Removed"
+        event_type = EmailEventType.MEETING_UPDATED
+        include_rsvp = False
+    else:
+        status_str = "Updated"
+        event_type = EmailEventType.MEETING_UPDATED
+        include_rsvp = True
+
+    ws_slug = meeting.workspace.slug if meeting.workspace_id else ''
+    action_url = (
+        f"/meetings/w/{ws_slug}/"
+        if norm in ('cancelled', 'cancel', 'removed')
+        else f"/meetings/w/{ws_slug}/room/{meeting.meeting_code}/"
+    )
+    linked_event = getattr(meeting, 'linked_calendar_event', None)
+    rsvp_target_type = 'calendar_event' if linked_event else 'meeting'
+    rsvp_target_id = linked_event.id if linked_event else meeting.id
+
     subject = f"[AetherSpace] Meeting {status_str}: {meeting.title}"
     context = {
         'meeting': meeting,
         'status_str': status_str,
+        'action_norm': norm,
         'actor': actor,
-        'action_url': f"/meetings/w/{meeting.workspace.slug}/",
+        'action_url': action_url,
+        **_format_schedule_context(meeting.scheduled_start, meeting.scheduled_end, old_start=old_start, old_end=old_end),
+        **_build_rsvp_context(target, ws_slug, rsvp_target_type, rsvp_target_id, include_rsvp=include_rsvp),
     }
-    event_type = EmailEventType.MEETING_CANCELLED if status_str == 'Cancelled' else EmailEventType.MEETING_UPDATED
     return send_notification_email(
         recipient_user=target,
         event_type=event_type,

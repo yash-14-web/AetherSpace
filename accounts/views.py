@@ -58,16 +58,24 @@ def login_view(request):
     next_url = request.POST.get('next') or request.GET.get('next', '')
 
     if request.method == 'POST':
+        from core.cache_utils import check_auth_rate_limit, reset_auth_rate_limit, safe_cache_set
+        check_auth_rate_limit(
+            request,
+            scope='login',
+            identifier=request.POST.get('contributor_id', ''),
+            max_attempts=5,
+            window_seconds=900,
+        )
         form = LoginForm(request.POST)
         if form.is_valid():
             user = form.get_user()
+            reset_auth_rate_limit(request, scope='login', identifier=request.POST.get('contributor_id', ''))
             login(request, user)
 
             # Auto-set status to available on successful login
             try:
-                from django.core.cache import cache
                 from django.utils import timezone
-                cache.set(f'user_last_seen_{user.id}', timezone.now().timestamp(), timeout=300)
+                safe_cache_set(f'user_last_seen_{user.id}', timezone.now().timestamp(), timeout=360)
                 profile, _ = UserProfile.objects.get_or_create(user=user)
                 pref = profile.preferences or {}
                 pref['status'] = 'available'
@@ -98,12 +106,13 @@ def login_view(request):
     })
 
 
+@require_POST
 def logout_view(request):
     if request.user.is_authenticated:
         try:
             # Delete online heartbeat
-            from django.core.cache import cache
-            cache.delete(f'user_last_seen_{request.user.id}')
+            from core.cache_utils import safe_cache_delete
+            safe_cache_delete(f'user_last_seen_{request.user.id}')
 
             # Auto-pause any active running timers on sign-out
             from timetracking.models import TimeEntry, TimerStatus
@@ -144,6 +153,14 @@ def register_view(request):
         return redirect('workspaces:dashboard')
 
     if request.method == 'POST':
+        from core.cache_utils import check_auth_rate_limit
+        check_auth_rate_limit(
+            request,
+            scope='register',
+            identifier=request.POST.get('email', ''),
+            max_attempts=5,
+            window_seconds=3600,
+        )
         form = RegisterForm(request.POST)
         if form.is_valid():
             full_name = form.cleaned_data['full_name']
@@ -201,7 +218,10 @@ def pending_approval_view(request):
     if request.user.is_authenticated:
         return redirect('workspaces:dashboard')
 
-    contributor_id = request.session.get('pending_contributor_id') or request.GET.get('cid', '')
+    import re
+    raw_cid = request.session.get('pending_contributor_id') or request.GET.get('cid', '')
+    candidate_cid = str(raw_cid).strip().upper()
+    contributor_id = candidate_cid if re.fullmatch(r'[0-9A-Z]{1,12}', candidate_cid) else ''
     user_name = request.session.get('pending_user_name', '')
     user_email = request.session.get('pending_user_email', '')
 
@@ -218,6 +238,14 @@ def forgot_password_view(request):
     reset_url = None
 
     if request.method == 'POST':
+        from core.cache_utils import check_auth_rate_limit
+        check_auth_rate_limit(
+            request,
+            scope='forgot_password',
+            identifier=request.POST.get('email', ''),
+            max_attempts=3,
+            window_seconds=900,
+        )
         form = ForgotPasswordForm(request.POST)
         if form.is_valid():
             email = form.cleaned_data['email']
@@ -294,6 +322,14 @@ def verification_view(request):
     resend_success = False
 
     if request.method == 'POST':
+        from core.cache_utils import check_auth_rate_limit
+        check_auth_rate_limit(
+            request,
+            scope='resend_verification',
+            identifier=request.POST.get('email', ''),
+            max_attempts=3,
+            window_seconds=900,
+        )
         form = ResendVerificationForm(request.POST)
         if form.is_valid():
             target_email = form.cleaned_data['email']
@@ -324,6 +360,14 @@ def verification_view(request):
 
 
 def verify_email_confirm_view(request, uidb64, token):
+    from core.cache_utils import check_auth_rate_limit
+    check_auth_rate_limit(
+        request,
+        scope='email_verification',
+        identifier=uidb64,
+        max_attempts=5,
+        window_seconds=900,
+    )
     try:
         uid = force_str(urlsafe_base64_decode(uidb64))
         user = User.objects.get(pk=uid)
@@ -1024,6 +1068,12 @@ def update_availability_status(request):
     profile.preferences = pref
     profile.save(update_fields=['preferences', 'updated_at'])
 
+    try:
+        from meetings.services import broadcast_user_presence
+        broadcast_user_presence(request.user)
+    except Exception:
+        pass
+
     # Time Tracking: Away, Out of Office, and Offline automatically transition running timers to PAUSED
     if status in ['away', 'ooo', 'offline']:
         try:
@@ -1058,9 +1108,9 @@ def api_heartbeat(request):
     """
     Heartbeat ping from active browser sessions to refresh online presence cache.
     """
-    from django.core.cache import cache
     from django.utils import timezone
-    cache.set(f'user_last_seen_{request.user.id}', timezone.now().timestamp(), timeout=300)
+    from core.cache_utils import safe_cache_set
+    safe_cache_set(f'user_last_seen_{request.user.id}', timezone.now().timestamp(), timeout=360)
     return JsonResponse({'status': 'ok', 'user_id': str(request.user.id)})
 
 

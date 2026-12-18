@@ -40,6 +40,9 @@ AetherSpace enforces a strict design system across all pages per `AGENTS.md`:
 * **Secondary Text**: `#64748b` (`text-slate-500`)
 * **Brand Accent**: `#2563eb` (`bg-blue-600`)
 
+<details markdown="1">
+<summary>Technical Reference: Settings Templates, URLs, Models, CSS Tokens & Tests</summary>
+
 ## 5. Pages & Templates
 * `templates/user_settings/settings_general.html`: Profile details, timezone, and language.
 * `templates/user_settings/settings_appearance.html`: Theme selection and layout density.
@@ -71,6 +74,8 @@ AetherSpace enforces a strict design system across all pages per `AGENTS.md`:
 
 ## 12. Tests & Verification Evidence
 * `user_settings/tests.py`: Unit tests for theme saving, preference serialization, and password modification.
+
+</details>
 
 ## 13. Known Limitations
 * System auto-detection (matching OS `prefers-color-scheme`) is secondary to explicit user preference stored in profile.

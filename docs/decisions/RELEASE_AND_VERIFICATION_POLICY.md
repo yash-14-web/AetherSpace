@@ -36,28 +36,34 @@ Every feature, module, and subsystem in AetherSpace must be assigned one of the 
 
 ## 4. Meet Hub Release Acceptance Criteria
 
-Meet Hub is currently classified as **`Gated / Coming Soon`** and **`Implemented and Tested (Backend)`**. It may **NOT** be released to workspace contributors until the following criteria are fulfilled:
+Meet Hub (`GOV-01`–`03`, `CALL-CC-01`–`07`, `M3.7`, and 600s empty-room grace) is **Implemented (`ModuleStatus` currently `AVAILABLE` in runtime for staging evaluation)**, with single-user flows verified and multi-user live staging verification pending:
 
-1. **Automated Backend Suite**: Historical audit reported 57/57 tests passing in `meetings` and `tests.test_meeting_webrtc_signaling` (Status: **REPORT-REPORTED PASSING**). Note: automated unit tests validate backend state machines and signaling; they do not prove physical audio/video functionality across physical hardware.
-2. **System Check**: `python manage.py check` reports 0 issues (Status: **PASSING**).
-3. **Owner Manual Two-User Verification**:
-   - [ ] Successful bidirectional voice transmission between two distinct physical devices.
-   - [ ] Successful bidirectional video transmission between two distinct physical devices.
+1. **Automated Backend Suite**: Backend suites in `meetings`, `meetings/test_calls.py`, `meetings/test_jaas.py`, and `tests/test_meeting_webrtc_signaling.py` validate state machines, concurrency locking, RS256 JWTs, and WebSocket signaling (note: automated tests do not verify physical microphone/camera media bridges).
+2. **System Check**: `python manage.py check` reports 0 issues.
+3. **Owner Manual Two-User Staging Verification (Pending)**:
+   - [ ] Successful bidirectional voice & video transmission between two distinct physical devices / rooms.
    - [ ] Screen sharing verified with display-capture permissions.
-   - [ ] Cross-page incoming call modal and synthesized ringtone verified across two active user sessions.
-   - [ ] Accept and Decline actions verified between two live users.
+   - [ ] Cross-page incoming call modal and single-tab `Ready_State.mp3` ringtone verified across two live user sessions and browser tabs.
+   - [ ] Concurrent call safety (`A+C → B` busy rejection, `A ↔ B` cross-calling first-call preservation, 45s timeout, 30s accept grace, and DM `CALL_INVITE` card synchronization).
    - [ ] Absence of acoustic feedback loops when testers use separate rooms or headphones.
 4. **Third-Party Conference Provider Activation**:
-   - [ ] JaaS (8x8 Jitsi as a Service) RS256 JWT signing activated, OR self-hosted Docker Jitsi Meet configured, eliminating the 8x8 5-minute timeout and moderator login prompts.
-5. **Phase 19 Launch Readiness Sign-Off**:
-   - [ ] Formal sign-off in the documentation audit register by the project owner.
+   - [ ] JaaS (8x8 Jitsi as a Service) RS256 JWT signing active in deployment, eliminating public `meet.jit.si` 5-minute demo caps (`GOV-04` webhook integration remains deferred).
+5. **Pre-Launch Gate Sign-Off (`DEP-GATE`)**:
+   - [ ] Formal owner pre-launch confirmation of live `ModuleStatus` values (`COMING_SOON` vs `AVAILABLE`) and sign-off in `docs/16_DEVELOPMENT_AND_ENHANCEMENT_TRACKER.md`.
+
+<details markdown="1">
+<summary>Technical Reference: Module Gating & Authorization Guards</summary>
+
+* `core/models.py` (`ModuleStatus`), `core/middleware.py` (`ModuleMaintenanceMiddleware`), `meetings/views.py` (`check_meetings_maintenance`), `workspaces/decorators.py` (`@workspace_member_required`).
+
+</details>
 
 ---
 
 ## 5. Prohibition on Unauthorized Release
 
 No developer, automated script, or AI coding assistant may:
-- Set `ModuleStatus` for Meet Hub to `AVAILABLE` without explicit authorization.
-- Remove `@workspace_member_required` or `check_meetings_maintenance` guards.
+- Alter live `ModuleStatus` values in Supabase without explicit owner authorization (`DEP-GATE`).
+- Remove `@workspace_member_required`, `check_user_meet_access()`, or `check_meetings_maintenance` guards.
 - Bypass authentication or RBAC to make pages viewable to unauthorized users.
-- Claim that an unverified feature is production-ready.
+- Claim that staging-pending multi-user features are fully launch-verified.

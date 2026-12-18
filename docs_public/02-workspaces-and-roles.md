@@ -1,43 +1,60 @@
 ---
-title: Workspaces, Dashboards & Access Control
+title: Workspaces, Roles & Permissions
 slug: workspaces-and-roles
 category: Foundations
-description: Understand workspace isolation, Admin/Manager/Contributor roles, Master vs. Workspace Dashboards, and Temporary Access Grants.
+description: Understand multi-tenant workspace isolation, Platform Admin vs Workspace roles, workspace creation, active seat counting, and Temporary Access Grants.
 order: 2
 icon: shield
+last_reviewed: 18 Dec 2026
 ---
 
-# Workspaces, Dashboards & Access Control
+# Workspaces, Roles & Permissions
 
-Every project, sprint, bug report, chat channel, file, and calendar event in AetherSpace belongs strictly to its **Workspace**.
+Every project, sprint, task, bug report, chat channel, calendar event, and uploaded file in AetherSpace belongs strictly to one **Workspace**.
 
-## 1. Multi-Workspace Isolation
+## 1. Global Roles vs. Workspace Roles
 
-A single contributor can belong to multiple workspaces with a different role in each — for instance, **Manager** in `Product Core` and **Contributor** in `Mobile App`.
+AetherSpace separates your **Global Account Role** from your **Workspace Membership Role** inside each workspace:
 
-* Non-members cannot view a workspace's tasks, defects, messages, schedules, or files.
-* Protected routes verify membership and role permissions on the server on every request.
-* If you visit a workspace you do not belong to, AetherSpace blocks access (`403 Forbidden`) and allows you to submit a **Workspace Access Request** for Admin review.
+```mermaid
+flowchart TD
+    G["Global Account Role"] --> PA["Platform Admin: Global Console & Quotas"]
+    G --> GM["Manager: Multi-Workspace Views"]
+    G --> GC["Contributor: Standard Account"]
+    W["Workspace Membership Role"] --> WA["Workspace Admin: Workspace Settings & Members"]
+    W --> WM["Manager: Sprints, Tasks & Coordination"]
+    W --> WC["Contributor: Daily Execution"]
+```
 
-## 2. Workspace Roles Matrix
+* You can hold **different roles in different workspaces**—for example, **Workspace Admin** in `Product Core` and **Contributor** in `Mobile App`.
+* If a **Global Manager** creates a new workspace, they automatically become **Workspace Admin** of that workspace while keeping their global **Manager** role (workspace creation never grants access to the global Platform Admin Console).
+* Non-members visiting any workspace URL receive **`403 Forbidden`** and can raise a **Workspace Access Request** for review.
 
-| Capability | Admin | Manager | Contributor |
-|---|:---:|:---:|:---:|
-| View workspace tasks, bugs, chat & files | Yes | Yes | Yes |
-| Create & update assigned tasks / log time | Yes | Yes | Yes |
-| Report bugs & link defects to tasks | Yes | Yes | Yes |
-| Create sprints & coordinate team deliverables | Yes | Yes | — |
-| Invite members & configure workspace settings | Yes | Limited | — |
-| Manage seat limits, quotas & approve access grants | Yes | — | — |
+## 2. Role Permissions Matrix
 
-## 3. Three Tiers of Dashboards
+| Capability | Platform Admin | Workspace Admin | Manager | Contributor |
+|---|:---:|:---:|:---:|:---:|
+| Modify workspace seat limits & storage quotas | Yes | No *(Read-Only)* | No | No |
+| Approve new user accounts & global access grants | Yes | No | No | No |
+| Access Platform Admin Console & Governance | Yes | No | No | No |
+| Configure workspace settings & invite/remove members | Platform-wide | Own workspace | Limited | No |
+| Create sprints & coordinate deliverables | Yes | Yes | Yes | No |
+| Create tasks, report bugs, chat, track time & upload files | Yes | Yes | Yes | Yes |
 
-AetherSpace provides distinct views depending on your scope of work:
+## 3. Seat Quotas & Pending Invitations
 
-1. **Workspace Dashboard**: Your daily tactical cockpit for one workspace — active sprint progress, open bugs, pending code reviews, 7-week deliverables throughput, and today's agenda.
-2. **Master Dashboard**: A cross-workspace command view for managers and multi-team contributors to track tasks, defects, and deliverables across every workspace they belong to.
-3. **Admin Console**: Available strictly to Platform Administrators for user registration approvals, module availability gates, audit logs, storage synchronization, and data backups.
+* **Active Seats Only:** Only **active** workspace memberships count toward a workspace's allocated seat limit.
+* **Pending Invitations:** Unaccepted workspace invitations do **not** reserve or consume seats. Seat capacity is enforced transactionally at invitation acceptance, direct member addition, or access approval.
+* **Quota Modifications:** Only a **Platform Administrator** can raise or lower workspace seat limits or storage allocations. Quota reductions below current live usage are blocked automatically.
 
-## 4. Temporary Access Grants
+## 4. Temporary Access Grants & Expiry Rules
 
-Need to perform a restricted action once without permanent role escalation? Submit a **Global Access Request** specifying the action, urgency level, and duration (`One-Time`, `1 Hour`, `4 Hours`, `Today`, or custom). Administrators can approve time-bounded **Temporary Access Grants** that expire automatically.
+When a contributor needs time-bounded elevated access to a workspace or restricted tool:
+
+1. Submit a **Access Request** specifying the target, urgency, reason, and requested duration (`One-Time`, `1 Hour`, `4 Hours`, `Today`, or custom **1–720 hours**).
+2. Unreviewed pending requests **expire automatically after 7 days**.
+3. Approved custom temporary grants run strictly between **1 and 720 hours** and expire automatically when the window ends.
+
+---
+
+*Related Guides:* [Dashboards, Global Search & Navigation](03-dashboards-and-navigation.md) &bull; [Policies, Rules & Acceptable Use](14-policies-and-acceptable-use.md)

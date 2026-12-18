@@ -1,0 +1,981 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AetherSpace — Bug Detail & Overview Redesign Mockup</title>
+    <!-- Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    colors: {
+                        obsidian: {
+                            950: '#09090b',
+                            900: '#0f172a',
+                            850: '#121215',
+                            800: '#18181b',
+                            750: '#202024',
+                            700: '#27272a',
+                            border: '#27272a',
+                            subtle: '#3f3f46',
+                        },
+                        slate: {
+                            canvas: '#f8fafc',
+                            subtle: '#f1f5f9',
+                            card: '#ffffff',
+                            border: '#e2e8f0',
+                        },
+                        aether: {
+                            blue: '#2563eb',
+                            'blue-hover': '#1d4ed8',
+                            emerald: '#10b981',
+                            rose: '#f43f5e',
+                            amber: '#f59e0b',
+                            purple: '#8b5cf6',
+                        }
+                    },
+                    fontFamily: {
+                        sans: ['Inter', 'system-ui', '-apple-system', 'Segoe UI', 'Roboto', 'sans-serif'],
+                        mono: ['"JetBrains Mono"', 'monospace'],
+                    }
+                }
+            }
+        }
+    </script>
+    <!-- Alpine.js CDN -->
+    <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.8/dist/cdn.min.js"></script>
+    <style>
+        [x-cloak] { display: none !important; }
+        
+        /* AetherSpace Strict Square-Corner Design System */
+        *, *::before, *::after {
+            border-radius: 0px !important;
+        }
+
+        /* Continuous canvas scrollbars */
+        ::-webkit-scrollbar {
+            width: 5px;
+            height: 5px;
+        }
+        ::-webkit-scrollbar-track {
+            background: transparent;
+        }
+        .dark ::-webkit-scrollbar-thumb {
+            background: #27272a;
+        }
+        .dark ::-webkit-scrollbar-thumb:hover {
+            background: #3f3f46;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8;
+        }
+    </style>
+</head>
+<body class="min-h-screen bg-slate-canvas text-slate-900 dark:bg-obsidian-950 dark:text-zinc-100 font-sans transition-colors duration-150 flex flex-col selection:bg-rose-600 selection:text-white"
+      x-data="bugOverviewApp()"
+      x-cloak>
+
+    <!-- Top Prototype Global Notice & Navigation Bar -->
+    <header class="border-b border-slate-border dark:border-obsidian-border bg-white dark:bg-obsidian-900 px-4 sm:px-6 py-2 sticky top-0 z-50">
+        <div class="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3 text-xs">
+            <!-- Brand & Design Scope -->
+            <div class="flex items-center space-x-3">
+                <div class="flex items-center space-x-2">
+                    <span class="w-6 h-6 bg-rose-600 text-white font-black flex items-center justify-center text-xs">Æ</span>
+                    <span class="font-bold tracking-tight text-slate-900 dark:text-zinc-50">AetherSpace</span>
+                </div>
+                <span class="text-slate-300 dark:text-zinc-700">/</span>
+                <span class="font-semibold text-slate-600 dark:text-zinc-400">Bug Overview Tab Redesign Mockup</span>
+                <span class="px-2 py-0.5 text-[10px] font-mono uppercase bg-rose-500/10 text-rose-500 border border-rose-500/20 font-bold">
+                    Design Preview Only (Zero Django Code Changed)
+                </span>
+            </div>
+
+            <!-- Top Controls: Layout Style Switcher + Theme Toggle -->
+            <div class="flex items-center space-x-3">
+                <!-- Layout Style Selector -->
+                <div class="flex items-center border border-slate-border dark:border-obsidian-border bg-slate-100 dark:bg-obsidian-850 p-0.5 text-[11px] font-medium">
+                    <span class="px-2 py-1 text-slate-400 dark:text-zinc-500 font-mono text-[10px] uppercase">Style:</span>
+                    <button @click="layoutStyle = 'linear'" 
+                            :class="layoutStyle === 'linear' ? 'bg-white dark:bg-obsidian-750 text-rose-600 dark:text-rose-400 font-bold shadow-xs' : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-200'"
+                            class="px-2.5 py-1 transition flex items-center space-x-1">
+                        <span>A: Continuous Canvas</span>
+                        <span class="text-[9px] px-1 py-0.2 bg-rose-500/15 text-rose-600 font-mono">Recommended</span>
+                    </button>
+                    <button @click="layoutStyle = 'structured'" 
+                            :class="layoutStyle === 'structured' ? 'bg-white dark:bg-obsidian-750 text-rose-600 dark:text-rose-400 font-bold shadow-xs' : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-200'"
+                            class="px-2.5 py-1 transition">
+                        <span>B: Flat Sectional</span>
+                    </button>
+                </div>
+
+                <!-- Theme Toggle -->
+                <button @click="toggleTheme()" 
+                        class="p-1.5 border border-slate-border dark:border-obsidian-border hover:bg-slate-100 dark:hover:bg-obsidian-800 text-slate-600 dark:text-zinc-300 transition"
+                        title="Toggle Light / Dark Mode">
+                    <template x-if="isDark">
+                        <div class="flex items-center space-x-1.5 px-1">
+                            <svg class="w-3.5 h-3.5 text-amber-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z" />
+                            </svg>
+                            <span class="text-[11px] font-mono">Dark</span>
+                        </div>
+                    </template>
+                    <template x-if="!isDark">
+                        <div class="flex items-center space-x-1.5 px-1">
+                            <svg class="w-3.5 h-3.5 text-slate-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z" />
+                            </svg>
+                            <span class="text-[11px] font-mono">Light</span>
+                        </div>
+                    </template>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Workspace Container -->
+    <main class="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6 lg:p-8 space-y-6">
+
+        <!-- ==================================================================== -->
+        <!-- 1. BREADCRUMBS & TOP ACTION HEADER -->
+        <!-- ==================================================================== -->
+        <div class="border-b border-slate-border dark:border-obsidian-border pb-5 space-y-3">
+            <!-- Breadcrumbs + Quick Actions Row -->
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div class="flex items-center space-x-2 text-xs text-slate-500 dark:text-zinc-400">
+                    <a href="javascript:void(0)" class="hover:text-slate-900 dark:hover:text-zinc-200 transition font-medium">AetherSpace Core</a>
+                    <span>/</span>
+                    <a href="javascript:void(0)" class="hover:text-rose-600 dark:hover:text-rose-400 transition font-medium flex items-center space-x-1">
+                        <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/>
+                        </svg>
+                        <span>Bugs & Defects</span>
+                    </a>
+                    <span>/</span>
+                    <span class="font-mono text-rose-600 dark:text-rose-400 font-bold" x-text="bug.code"></span>
+                </div>
+
+                <!-- Right Action Buttons -->
+                <div class="flex items-center space-x-2">
+                    <!-- Copy ID Button -->
+                    <button @click="copyBugId()" 
+                            class="inline-flex items-center space-x-1.5 px-3 py-1.5 text-xs font-mono font-medium border border-slate-border dark:border-obsidian-border bg-white dark:bg-obsidian-900 hover:bg-slate-50 dark:hover:bg-obsidian-800 text-slate-700 dark:text-zinc-300 transition">
+                        <svg class="w-3.5 h-3.5 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"/>
+                        </svg>
+                        <span x-text="copied ? 'Copied ID!' : 'Copy ID'"></span>
+                    </button>
+
+                    <!-- Edit Bug Primary Button -->
+                    <button class="inline-flex items-center space-x-1.5 px-3.5 py-1.5 text-xs font-bold bg-rose-600 hover:bg-rose-700 text-white transition shadow-xs">
+                        <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/>
+                        </svg>
+                        <span>Edit Defect</span>
+                    </button>
+
+                    <!-- More Options Dropdown -->
+                    <div class="relative" x-data="{ open: false }">
+                        <button @click="open = !open" 
+                                class="p-1.5 border border-slate-border dark:border-obsidian-border bg-white dark:bg-obsidian-900 hover:bg-slate-50 dark:hover:bg-obsidian-800 text-slate-600 dark:text-zinc-300 transition">
+                            <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 20 20">
+                                <path d="M6 10a2 2 0 11-4 0 2 2 0 014 0zM12 10a2 2 0 11-4 0 2 2 0 014 0zM16 12a2 2 0 100-4 2 2 0 000 4z"/>
+                            </svg>
+                        </button>
+                        <div x-show="open" @click.outside="open = false" 
+                             class="absolute right-0 mt-1 w-44 bg-white dark:bg-obsidian-900 border border-slate-border dark:border-obsidian-border shadow-xl py-1 z-30 text-xs">
+                            <a href="javascript:void(0)" class="flex items-center px-3 py-2 hover:bg-slate-50 dark:hover:bg-obsidian-800 text-slate-700 dark:text-zinc-200">
+                                Clone Defect
+                            </a>
+                            <a href="javascript:void(0)" class="flex items-center px-3 py-2 hover:bg-slate-50 dark:hover:bg-obsidian-800 text-slate-700 dark:text-zinc-200">
+                                Export as JSON
+                            </a>
+                            <div class="border-t border-slate-border dark:border-obsidian-border my-1"></div>
+                            <a href="javascript:void(0)" class="flex items-center px-3 py-2 text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30">
+                                Delete Defect
+                            </a>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Title & Metadata Pills Row -->
+            <div class="space-y-2">
+                <div class="flex flex-wrap items-center gap-2">
+                    <!-- Bug Code Pill (Square, High Contrast) -->
+                    <span class="px-2.5 py-0.5 text-xs font-mono font-black bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/30 tracking-tight"
+                          x-text="bug.code"></span>
+
+                    <!-- Interactive Status Pill -->
+                    <span class="px-2.5 py-0.5 text-xs font-bold border"
+                          :class="{
+                              'bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/30': bug.status === 'OPEN',
+                              'bg-blue-500/10 text-blue-600 dark:text-blue-400 border-blue-500/30': bug.status === 'IN_PROGRESS',
+                              'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/30': bug.status === 'RESOLVED',
+                              'bg-purple-500/10 text-purple-600 dark:text-purple-400 border-purple-500/30': bug.status === 'CLOSED',
+                          }"
+                          x-text="statusLabel(bug.status)"></span>
+
+                    <!-- Priority Badge -->
+                    <span class="px-2.5 py-0.5 text-xs font-bold bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/30">
+                        Medium Priority
+                    </span>
+
+                    <!-- Severity Badge (SEV-2) -->
+                    <span class="px-2.5 py-0.5 text-xs font-mono font-bold bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30 flex items-center space-x-1">
+                        <span class="w-1.5 h-1.5 bg-amber-500 inline-block"></span>
+                        <span>Sev 2 - Major</span>
+                    </span>
+
+                    <!-- Subsystem Tag -->
+                    <span class="px-2.5 py-0.5 text-xs font-mono text-slate-600 dark:text-zinc-400 border border-slate-border dark:border-obsidian-border bg-slate-50 dark:bg-obsidian-850">
+                        Module: API & Integrations
+                    </span>
+                </div>
+
+                <!-- Main Bug Title (Crisp, High-Hierarchy Typography) -->
+                <h1 class="text-xl sm:text-2xl lg:text-3xl font-extrabold tracking-tight text-slate-900 dark:text-zinc-50 leading-tight"
+                    x-text="bug.title">
+                </h1>
+            </div>
+
+            <!-- Fast Reporter & Timestamp Strip -->
+            <div class="flex flex-wrap items-center gap-4 text-xs text-slate-500 dark:text-zinc-400 pt-1">
+                <div class="flex items-center space-x-2">
+                    <span>Reported by</span>
+                    <div class="flex items-center space-x-1.5 text-slate-800 dark:text-zinc-200 font-semibold">
+                        <img src="https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=64&h=64&fit=crop&crop=face" class="w-4 h-4 object-cover ring-1 ring-slate-300 dark:ring-zinc-700" alt="Yaswanth M">
+                        <span>Yaswanth M</span>
+                    </div>
+                </div>
+                <span>•</span>
+                <div>Logged on <span class="font-mono text-slate-700 dark:text-zinc-300">Oct 24, 2026 12:38</span> (1 week, 1 day ago)</div>
+                <span>•</span>
+                <div>Updated <span class="font-mono text-slate-700 dark:text-zinc-300">Oct 25, 2026 22:50</span></div>
+            </div>
+        </div>
+
+        <!-- ==================================================================== -->
+        <!-- 2. HIGH-DENSITY NAVIGATION TABS -->
+        <!-- ==================================================================== -->
+        <div class="border-b border-slate-border dark:border-obsidian-border">
+            <nav class="flex space-x-6 text-xs sm:text-sm font-semibold" aria-label="Tabs">
+                <button @click="activeTab = 'overview'" 
+                        :class="activeTab === 'overview' ? 'border-rose-600 text-rose-600 dark:text-rose-400 font-bold' : 'border-transparent text-slate-500 dark:text-zinc-400 hover:text-slate-800 dark:hover:text-zinc-200 hover:border-slate-300'"
+                        class="py-3 px-1 border-b-2 transition flex items-center space-x-2">
+                    <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
+                    </svg>
+                    <span>Overview</span>
+                </button>
+                <button @click="activeTab = 'comments'" 
+                        :class="activeTab === 'comments' ? 'border-rose-600 text-rose-600 dark:text-rose-400 font-bold' : 'border-transparent text-slate-500 dark:text-zinc-400 hover:text-slate-800 dark:hover:text-zinc-200 hover:border-slate-300'"
+                        class="py-3 px-1 border-b-2 transition flex items-center space-x-2">
+                    <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"/>
+                    </svg>
+                    <span>Comments</span>
+                    <span class="px-1.5 py-0.2 text-[10px] font-mono bg-slate-100 dark:bg-obsidian-800 text-slate-600 dark:text-zinc-400 border border-slate-border dark:border-obsidian-border">2</span>
+                </button>
+                <button @click="activeTab = 'attachments'" 
+                        :class="activeTab === 'attachments' ? 'border-rose-600 text-rose-600 dark:text-rose-400 font-bold' : 'border-transparent text-slate-500 dark:text-zinc-400 hover:text-slate-800 dark:hover:text-zinc-200 hover:border-slate-300'"
+                        class="py-3 px-1 border-b-2 transition flex items-center space-x-2">
+                    <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.172 7l-6.586 6.586a2 2 0 102.828 2.828l6.414-6.586a4 4 0 00-5.656-5.656l-6.415 6.585a6 6 0 108.486 8.486L20.5 13"/>
+                    </svg>
+                    <span>Attachments & Evidence</span>
+                    <span class="px-1.5 py-0.2 text-[10px] font-mono bg-slate-100 dark:bg-obsidian-800 text-slate-600 dark:text-zinc-400 border border-slate-border dark:border-obsidian-border">2</span>
+                </button>
+                <button @click="activeTab = 'activity'" 
+                        :class="activeTab === 'activity' ? 'border-rose-600 text-rose-600 dark:text-rose-400 font-bold' : 'border-transparent text-slate-500 dark:text-zinc-400 hover:text-slate-800 dark:hover:text-zinc-200 hover:border-slate-300'"
+                        class="py-3 px-1 border-b-2 transition flex items-center space-x-2">
+                    <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/>
+                    </svg>
+                    <span>Activity History</span>
+                    <span class="px-1.5 py-0.2 text-[10px] font-mono bg-slate-100 dark:bg-obsidian-800 text-slate-600 dark:text-zinc-400 border border-slate-border dark:border-obsidian-border">4</span>
+                </button>
+            </nav>
+        </div>
+
+        <!-- ==================================================================== -->
+        <!-- 3. MAIN CONTENT GRID (Left: Overview Canvas, Right: Inspector)       -->
+        <!-- ==================================================================== -->
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+            
+            <!-- ---------------------------------------------------------------- -->
+            <!-- LEFT MAIN CANVAS (8 Columns)                                     -->
+            <!-- ---------------------------------------------------------------- -->
+            <div class="lg:col-span-8 space-y-8">
+                
+                <!-- TAB: OVERVIEW -->
+                <div x-show="activeTab === 'overview'" class="space-y-8">
+                    
+                    <!-- ========================================================== -->
+                    <!-- LAYOUT VARIANT A: CONTINUOUS CANVAS (LINEAR STYLE)         -->
+                    <!-- Eliminates isolated card boxes; uses continuous dividers    -->
+                    <!-- ========================================================== -->
+                    <template x-if="layoutStyle === 'linear'">
+                        <div class="space-y-8 divide-y divide-slate-border dark:divide-obsidian-border">
+                            
+                            <!-- SECTION 1: DEFECT DESCRIPTION -->
+                            <section class="space-y-3 pt-0 first:pt-0">
+                                <div class="flex items-center justify-between">
+                                    <h2 class="text-xs font-mono font-bold uppercase tracking-wider text-slate-400 dark:text-zinc-500 flex items-center space-x-2">
+                                        <span class="w-1.5 h-1.5 bg-rose-500 inline-block"></span>
+                                        <span>Defect Description</span>
+                                    </h2>
+                                    <span class="text-[11px] text-slate-400 font-mono">Markdown formatted</span>
+                                </div>
+
+                                <div class="prose dark:prose-invert max-w-none text-xs sm:text-sm text-slate-800 dark:text-zinc-200 leading-relaxed font-sans bg-white dark:bg-obsidian-900 border border-slate-border dark:border-obsidian-border p-5">
+                                    <p class="font-medium text-slate-900 dark:text-zinc-100">
+                                        When opening the project analytics or dashboard screen on screens with width &le; 768px (e.g. iPhone 14, Pixel 7, iPad Mini portrait), the SVG metric ring chart collapses to 0px height and throws an uncaught JavaScript geometry error in console.
+                                    </p>
+                                    
+                                    <div class="mt-4 border-t border-slate-border dark:border-obsidian-border pt-3">
+                                        <h4 class="text-xs font-bold uppercase font-mono tracking-wider text-slate-500 dark:text-zinc-400 mb-2">Affected Subsystems:</h4>
+                                        <div class="overflow-x-auto">
+                                            <table class="w-full text-left text-xs border border-slate-border dark:border-obsidian-border">
+                                                <thead class="bg-slate-50 dark:bg-obsidian-800 font-mono uppercase text-[10px] text-slate-500 dark:text-zinc-400">
+                                                    <tr>
+                                                        <th class="px-3 py-2 border-b border-r border-slate-border dark:border-obsidian-border">#</th>
+                                                        <th class="px-3 py-2 border-b border-r border-slate-border dark:border-obsidian-border">Target View</th>
+                                                        <th class="px-3 py-2 border-b border-slate-border dark:border-obsidian-border">Observed State</th>
+                                                    </tr>
+                                                </thead>
+                                                <tbody class="divide-y divide-slate-border dark:divide-obsidian-border font-mono text-[11px]">
+                                                    <tr>
+                                                        <td class="px-3 py-2 border-r border-slate-border dark:border-obsidian-border text-slate-400">1</td>
+                                                        <td class="px-3 py-2 border-r border-slate-border dark:border-obsidian-border font-bold text-slate-800 dark:text-zinc-200">Dashboard Donut Chart</td>
+                                                        <td class="px-3 py-2 text-rose-600 dark:text-rose-400">Collapses container height; metrics unreadable</td>
+                                                    </tr>
+                                                    <tr>
+                                                        <td class="px-3 py-2 border-r border-slate-border dark:border-obsidian-border text-slate-400">2</td>
+                                                        <td class="px-3 py-2 border-r border-slate-border dark:border-obsidian-border font-bold text-slate-800 dark:text-zinc-200">Priority Bar Chart</td>
+                                                        <td class="px-3 py-2 text-amber-600 dark:text-amber-400">Text labels clip outside canvas bounding box</td>
+                                                    </tr>
+                                                </tbody>
+                                            </table>
+                                        </div>
+                                    </div>
+                                </div>
+                            </section>
+
+                            <!-- SECTION 2: STEPS TO REPRODUCE -->
+                            <section class="space-y-3 pt-6">
+                                <div class="flex items-center justify-between">
+                                    <h2 class="text-xs font-mono font-bold uppercase tracking-wider text-slate-400 dark:text-zinc-500 flex items-center space-x-2">
+                                        <svg class="w-3.5 h-3.5 text-rose-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"/>
+                                        </svg>
+                                        <span>Steps to Reproduce</span>
+                                    </h2>
+                                    <button @click="copySteps()" 
+                                            class="inline-flex items-center space-x-1 text-[11px] font-mono text-slate-500 hover:text-slate-800 dark:hover:text-zinc-200 transition">
+                                        <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 5H6a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2v-1M8 5a2 2 0 002 2h2a2 2 0 002-2M8 5a2 2 0 012-2h2a2 2 0 012 2m0 0h2a2 2 0 012 2v3m2 4H10m0 0l3-3m-3 3l3 3"/>
+                                        </svg>
+                                        <span x-text="stepsCopied ? 'Copied Steps!' : 'Copy Steps'"></span>
+                                    </button>
+                                </div>
+
+                                <!-- Monospace Steps Triage Box -->
+                                <div class="border border-slate-border dark:border-obsidian-border bg-white dark:bg-obsidian-900 p-4 space-y-3">
+                                    <div class="space-y-2.5 text-xs sm:text-sm font-sans">
+                                        <div class="flex items-start space-x-3">
+                                            <span class="w-5 h-5 bg-slate-100 dark:bg-obsidian-800 text-slate-700 dark:text-zinc-300 font-mono font-bold text-xs flex items-center justify-center shrink-0 border border-slate-border dark:border-obsidian-border">1</span>
+                                            <div class="text-slate-800 dark:text-zinc-200">
+                                                Log in to AetherSpace as Contributor or Manager on Google Chrome or Safari.
+                                            </div>
+                                        </div>
+                                        <div class="flex items-start space-x-3">
+                                            <span class="w-5 h-5 bg-slate-100 dark:bg-obsidian-800 text-slate-700 dark:text-zinc-300 font-mono font-bold text-xs flex items-center justify-center shrink-0 border border-slate-border dark:border-obsidian-border">2</span>
+                                            <div class="text-slate-800 dark:text-zinc-200">
+                                                Navigate to workspace <code class="px-1.5 py-0.5 bg-slate-100 dark:bg-obsidian-800 font-mono text-xs border border-slate-border dark:border-obsidian-border">/w/aetherspace-core/bugs/dashboard/</code>.
+                                            </div>
+                                        </div>
+                                        <div class="flex items-start space-x-3">
+                                            <span class="w-5 h-5 bg-slate-100 dark:bg-obsidian-800 text-slate-700 dark:text-zinc-300 font-mono font-bold text-xs flex items-center justify-center shrink-0 border border-slate-border dark:border-obsidian-border">3</span>
+                                            <div class="text-slate-800 dark:text-zinc-200">
+                                                Open DevTools, toggle Device Emulation toolbar, and set viewport dimension to <span class="font-mono font-bold text-rose-600 dark:text-rose-400">390 x 844 (iPhone 14)</span>.
+                                            </div>
+                                        </div>
+                                        <div class="flex items-start space-x-3">
+                                            <span class="w-5 h-5 bg-slate-100 dark:bg-obsidian-800 text-slate-700 dark:text-zinc-300 font-mono font-bold text-xs flex items-center justify-center shrink-0 border border-slate-border dark:border-obsidian-border">4</span>
+                                            <div class="text-slate-800 dark:text-zinc-200">
+                                                Reload page or trigger window resize event. Observe the metric ring section.
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </section>
+
+                            <!-- SECTION 3: EXPECTED VS ACTUAL (CLEAN COMPARATIVE SPLIT) -->
+                            <!-- Replaces heavy separate bulky cards with a clean, unified comparison grid -->
+                            <section class="space-y-3 pt-6">
+                                <div class="flex items-center justify-between">
+                                    <h2 class="text-xs font-mono font-bold uppercase tracking-wider text-slate-400 dark:text-zinc-500 flex items-center space-x-2">
+                                        <span class="w-1.5 h-1.5 bg-blue-500 inline-block"></span>
+                                        <span>Behavioral Differential (Expected vs Actual)</span>
+                                    </h2>
+                                    <span class="text-[11px] font-mono text-slate-400">Engineering verification criteria</span>
+                                </div>
+
+                                <div class="grid grid-cols-1 md:grid-cols-2 gap-px bg-slate-border dark:bg-obsidian-border border border-slate-border dark:border-obsidian-border">
+                                    <!-- Expected Result Panel -->
+                                    <div class="bg-white dark:bg-obsidian-900 p-5 space-y-3 border-t-2 border-emerald-500">
+                                        <div class="flex items-center space-x-2 text-emerald-600 dark:text-emerald-400">
+                                            <div class="w-4 h-4 bg-emerald-500/10 flex items-center justify-center border border-emerald-500/30">
+                                                <svg class="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"/>
+                                                </svg>
+                                            </div>
+                                            <h3 class="text-xs font-mono font-bold uppercase tracking-wide">Expected Result</h3>
+                                        </div>
+                                        <div class="text-xs text-slate-700 dark:text-zinc-300 space-y-2 leading-relaxed">
+                                            <p>Chart should responsively scale to mobile width with preserved aspect ratio (minimum 180px height).</p>
+                                            <ul class="list-disc list-inside space-y-1 text-slate-600 dark:text-zinc-400 font-mono text-[11px]">
+                                                <li>Maintain SVG viewBox calculation</li>
+                                                <li>Center metric donut in mobile card</li>
+                                                <li>No horizontal overflow or console errors</li>
+                                            </ul>
+                                        </div>
+                                    </div>
+
+                                    <!-- Actual Result Panel -->
+                                    <div class="bg-white dark:bg-obsidian-900 p-5 space-y-3 border-t-2 border-rose-500">
+                                        <div class="flex items-center space-x-2 text-rose-600 dark:text-rose-400">
+                                            <div class="w-4 h-4 bg-rose-500/10 flex items-center justify-center border border-rose-500/30">
+                                                <svg class="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M6 18L18 6M6 6l12 12"/>
+                                                </svg>
+                                            </div>
+                                            <h3 class="text-xs font-mono font-bold uppercase tracking-wide">Actual Result</h3>
+                                        </div>
+                                        <div class="text-xs text-slate-700 dark:text-zinc-300 space-y-2 leading-relaxed">
+                                            <p class="text-rose-600 dark:text-rose-400 font-medium">Chart completely vanishes from viewport layout.</p>
+                                            <div class="p-2.5 bg-slate-50 dark:bg-obsidian-950 border border-slate-border dark:border-obsidian-border font-mono text-[11px] text-rose-500 overflow-x-auto">
+                                                <code>Uncaught TypeError: Cannot read properties of undefined (reading 'getBBox') at renderDonut (dashboard.js:142)</code>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </section>
+
+                            <!-- SECTION 4: DIAGNOSTIC ATTACHMENTS & EXTERNAL LINKS (PREVIEW) -->
+                            <section class="space-y-3 pt-6">
+                                <div class="flex items-center justify-between">
+                                    <h2 class="text-xs font-mono font-bold uppercase tracking-wider text-slate-400 dark:text-zinc-500 flex items-center space-x-2">
+                                        <svg class="w-3.5 h-3.5 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.172 7l-6.586 6.586a2 2 0 102.828 2.828l6.414-6.586a4 4 0 00-5.656-5.656l-6.415 6.585a6 6 0 108.486 8.486L20.5 13"/>
+                                        </svg>
+                                        <span>Diagnostic Evidence & External References (2)</span>
+                                    </h2>
+                                    <button @click="activeTab = 'attachments'" class="text-[11px] text-rose-600 dark:text-rose-400 hover:underline font-mono">
+                                        Manage all attachments &rarr;
+                                    </button>
+                                </div>
+
+                                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                    <!-- File 1: Screenshot -->
+                                    <div class="border border-slate-border dark:border-obsidian-border bg-white dark:bg-obsidian-900 p-3 flex items-center justify-between hover:border-slate-400 dark:hover:border-zinc-700 transition">
+                                        <div class="flex items-center space-x-3 min-w-0">
+                                            <div class="w-9 h-9 bg-rose-500/10 text-rose-600 font-mono font-bold text-xs flex items-center justify-center shrink-0 border border-rose-500/20">
+                                                PNG
+                                            </div>
+                                            <div class="min-w-0 flex-1">
+                                                <div class="text-xs font-bold text-slate-900 dark:text-zinc-100 truncate">mobile_viewport_crash.png</div>
+                                                <div class="text-[10px] text-slate-500 dark:text-zinc-400 font-mono">248 KB • Uploaded by Ramu M</div>
+                                            </div>
+                                        </div>
+                                        <button class="p-1.5 text-slate-400 hover:text-rose-600 transition" title="Preview / Download">
+                                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
+                                        </button>
+                                    </div>
+
+                                    <!-- Link 1: External URL (Loom recording) -->
+                                    <div class="border border-slate-border dark:border-obsidian-border bg-white dark:bg-obsidian-900 p-3 flex items-center justify-between hover:border-slate-400 dark:hover:border-zinc-700 transition">
+                                        <div class="flex items-center space-x-3 min-w-0">
+                                            <div class="w-9 h-9 bg-purple-500/10 text-purple-600 font-mono font-bold text-xs flex items-center justify-center shrink-0 border border-purple-500/20">
+                                                URL
+                                            </div>
+                                            <div class="min-w-0 flex-1">
+                                                <div class="text-xs font-bold text-slate-900 dark:text-zinc-100 truncate">loom.com/share/mobile-viewport-repro</div>
+                                                <div class="text-[10px] text-purple-500 dark:text-purple-400 font-mono">External Repro Video</div>
+                                            </div>
+                                        </div>
+                                        <a href="javascript:void(0)" class="p-1.5 text-slate-400 hover:text-purple-600 transition" title="Open Link">
+                                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"/></svg>
+                                        </a>
+                                    </div>
+                                </div>
+                            </section>
+
+                            <!-- SECTION 5: FAST TRIAGE COMMENT COMPOSER -->
+                            <section class="space-y-3 pt-6">
+                                <div class="flex items-center justify-between">
+                                    <h2 class="text-xs font-mono font-bold uppercase tracking-wider text-slate-400 dark:text-zinc-500 flex items-center space-x-2">
+                                        <svg class="w-3.5 h-3.5 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 8h10M7 12h4m1 8l-4-4H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-3l-4 4z"/>
+                                        </svg>
+                                        <span>Quick Triage Note</span>
+                                    </h2>
+                                    <span class="text-[11px] text-slate-400 font-mono">Type @ to mention teammates</span>
+                                </div>
+
+                                <div class="border border-slate-border dark:border-obsidian-border bg-white dark:bg-obsidian-900 p-3 space-y-2">
+                                    <textarea placeholder="Leave a fast note, root cause hypothesis, or assign follow-up..." 
+                                              rows="2"
+                                              class="w-full text-xs bg-transparent border-0 focus:outline-none text-slate-800 dark:text-zinc-200 placeholder-slate-400 dark:placeholder-zinc-600 resize-none font-sans"></textarea>
+                                    <div class="flex items-center justify-between pt-2 border-t border-slate-border dark:border-obsidian-border text-xs">
+                                        <div class="flex items-center space-x-2 text-slate-400 text-[11px] font-mono">
+                                            <span>Ctrl + Enter to send</span>
+                                        </div>
+                                        <button class="px-3 py-1 bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs transition">
+                                            Post Note
+                                        </button>
+                                    </div>
+                                </div>
+                            </section>
+
+                        </div>
+                    </template>
+
+                    <!-- ========================================================== -->
+                    <!-- LAYOUT VARIANT B: FLAT SECTIONAL GRID                      -->
+                    <!-- Structured sections with crisp borders and no nested cards -->
+                    <!-- ========================================================== -->
+                    <template x-if="layoutStyle === 'structured'">
+                        <div class="space-y-6">
+                            <!-- Section: Description -->
+                            <div class="border border-slate-border dark:border-obsidian-border bg-white dark:bg-obsidian-900">
+                                <div class="px-4 py-2.5 border-b border-slate-border dark:border-obsidian-border bg-slate-50 dark:bg-obsidian-850 flex items-center justify-between">
+                                    <h3 class="text-xs font-mono font-bold uppercase tracking-wider text-slate-700 dark:text-zinc-300">
+                                        1. Problem Statement & Context
+                                    </h3>
+                                    <span class="text-[10px] font-mono text-slate-400">DEFECT-SPEC</span>
+                                </div>
+                                <div class="p-5 text-xs sm:text-sm text-slate-800 dark:text-zinc-200 leading-relaxed space-y-3 font-sans">
+                                    <p>When opening the project analytics or dashboard screen on screens with width &le; 768px, the SVG metric ring chart collapses to 0px height and throws an uncaught JavaScript geometry error.</p>
+                                    <div class="p-3 bg-slate-50 dark:bg-obsidian-950 border border-slate-border dark:border-obsidian-border text-xs font-mono text-slate-600 dark:text-zinc-400">
+                                        Regression detected in build <span class="text-rose-500 font-bold">#2026.10-rc4</span> following the refactor of <code class="text-slate-800 dark:text-zinc-200">dashboard.html</code>.
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Section: Steps -->
+                            <div class="border border-slate-border dark:border-obsidian-border bg-white dark:bg-obsidian-900">
+                                <div class="px-4 py-2.5 border-b border-slate-border dark:border-obsidian-border bg-slate-50 dark:bg-obsidian-850 flex items-center justify-between">
+                                    <h3 class="text-xs font-mono font-bold uppercase tracking-wider text-slate-700 dark:text-zinc-300">
+                                        2. Reproduction Procedure
+                                    </h3>
+                                    <button @click="copySteps()" class="text-[10px] font-mono text-rose-600 dark:text-rose-400 hover:underline font-bold">
+                                        Copy 4 Steps
+                                    </button>
+                                </div>
+                                <div class="p-4 space-y-2 text-xs font-sans">
+                                    <div class="flex items-center space-x-2 text-slate-700 dark:text-zinc-300">
+                                        <span class="font-mono text-rose-500 font-bold">01.</span>
+                                        <span>Open workspace in viewport &le; 768px width.</span>
+                                    </div>
+                                    <div class="flex items-center space-x-2 text-slate-700 dark:text-zinc-300">
+                                        <span class="font-mono text-rose-500 font-bold">02.</span>
+                                        <span>Navigate to Bug Dashboard view.</span>
+                                    </div>
+                                    <div class="flex items-center space-x-2 text-slate-700 dark:text-zinc-300">
+                                        <span class="font-mono text-rose-500 font-bold">03.</span>
+                                        <span>Observe the donut chart container in DOM.</span>
+                                    </div>
+                                    <div class="flex items-center space-x-2 text-slate-700 dark:text-zinc-300">
+                                        <span class="font-mono text-rose-500 font-bold">04.</span>
+                                        <span>Confirm height collapses to 0px and JS error fires.</span>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Section: Outcomes -->
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                                <div class="border border-emerald-500/40 bg-emerald-50/10 dark:bg-emerald-950/10 p-4 space-y-2">
+                                    <span class="text-xs font-mono font-bold text-emerald-600 dark:text-emerald-400 uppercase flex items-center space-x-1.5">
+                                        <span>&check;</span>
+                                        <span>Expected Outcome</span>
+                                    </span>
+                                    <p class="text-xs text-slate-700 dark:text-zinc-300">Responsive SVG scaling with minimum height 180px and preserved aspect ratio.</p>
+                                </div>
+                                <div class="border border-rose-500/40 bg-rose-50/10 dark:bg-rose-950/10 p-4 space-y-2">
+                                    <span class="text-xs font-mono font-bold text-rose-600 dark:text-rose-400 uppercase flex items-center space-x-1.5">
+                                        <span>&cross;</span>
+                                        <span>Actual Outcome</span>
+                                    </span>
+                                    <p class="text-xs text-slate-700 dark:text-zinc-300">Container collapses to 0px; Uncaught TypeError thrown in console.</p>
+                                </div>
+                            </div>
+                        </div>
+                    </template>
+
+                </div>
+
+                <!-- TAB: COMMENTS (Placeholder showing navigation parity) -->
+                <div x-show="activeTab === 'comments'" style="display: none;" class="space-y-4">
+                    <div class="border border-slate-border dark:border-obsidian-border bg-white dark:bg-obsidian-900 p-5 space-y-4">
+                        <div class="flex items-center justify-between border-b border-slate-border dark:border-obsidian-border pb-3">
+                            <h3 class="text-xs font-mono font-bold uppercase tracking-wider text-slate-800 dark:text-zinc-200">
+                                Defect Discussion (2 Comments)
+                            </h3>
+                            <span class="text-[11px] font-mono text-slate-400">Chronological</span>
+                        </div>
+                        <div class="space-y-4 text-xs">
+                            <div class="p-3 bg-slate-50 dark:bg-obsidian-850 border border-slate-border dark:border-obsidian-border space-y-1.5">
+                                <div class="flex items-center justify-between">
+                                    <div class="flex items-center space-x-2 font-bold text-slate-900 dark:text-zinc-100">
+                                        <img src="https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=64&h=64&fit=crop&crop=face" class="w-5 h-5 object-cover" alt="Ramu M">
+                                        <span>Ramu M (Assignee)</span>
+                                    </div>
+                                    <span class="text-[10px] text-slate-400 font-mono">Oct 24, 2026 14:10</span>
+                                </div>
+                                <p class="text-slate-700 dark:text-zinc-300">
+                                    I reproduced this on mobile Safari emulator. It occurs because the wrapper flex container does not have an explicit min-height before the SVG mounts. Working on a CSS flex-basis fix now.
+                                </p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- TAB: ATTACHMENTS (Placeholder showing navigation parity) -->
+                <div x-show="activeTab === 'attachments'" style="display: none;" class="space-y-4">
+                    <div class="border border-slate-border dark:border-obsidian-border bg-white dark:bg-obsidian-900 p-5 space-y-4">
+                        <div class="flex items-center justify-between border-b border-slate-border dark:border-obsidian-border pb-3">
+                            <h3 class="text-xs font-mono font-bold uppercase tracking-wider text-slate-800 dark:text-zinc-200">
+                                File Attachments & External Artifacts
+                            </h3>
+                            <button class="px-3 py-1 bg-rose-600 text-white font-bold text-xs">Add Attachment</button>
+                        </div>
+                        <p class="text-xs text-slate-500">Supports file uploads to Supabase Storage (max 25MB) and external URLs (Figma, GitHub, Loom).</p>
+                    </div>
+                </div>
+
+                <!-- TAB: ACTIVITY (Placeholder showing navigation parity) -->
+                <div x-show="activeTab === 'activity'" style="display: none;" class="space-y-4">
+                    <div class="border border-slate-border dark:border-obsidian-border bg-white dark:bg-obsidian-900 p-5 space-y-4">
+                        <div class="flex items-center justify-between border-b border-slate-border dark:border-obsidian-border pb-3">
+                            <h3 class="text-xs font-mono font-bold uppercase tracking-wider text-slate-800 dark:text-zinc-200">
+                                Audit Trail & History
+                            </h3>
+                            <span class="text-[11px] font-mono text-slate-400">4 Events Recorded</span>
+                        </div>
+                        <div class="space-y-3 font-mono text-xs">
+                            <div class="text-slate-600 dark:text-zinc-400 flex items-center space-x-2">
+                                <span class="text-slate-400">Oct 24, 12:38</span>
+                                <span class="text-rose-500">&bull;</span>
+                                <span>Defect created by <strong>Yaswanth M</strong></span>
+                            </div>
+                            <div class="text-slate-600 dark:text-zinc-400 flex items-center space-x-2">
+                                <span class="text-slate-400">Oct 24, 13:00</span>
+                                <span class="text-blue-500">&bull;</span>
+                                <span>Assigned to <strong>Ramu M</strong></span>
+                            </div>
+                            <div class="text-slate-600 dark:text-zinc-400 flex items-center space-x-2">
+                                <span class="text-slate-400">Oct 24, 13:05</span>
+                                <span class="text-amber-500">&bull;</span>
+                                <span>Status changed from <strong>OPEN</strong> to <strong>IN_PROGRESS</strong></span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+            </div>
+
+            <!-- ---------------------------------------------------------------- -->
+            <!-- RIGHT SIDEBAR: HIGH-DENSITY LINEAR-STYLE PROPERTY SHEET          -->
+            <!-- (Eliminates bulky stacked rounded cards into a sleek inspector)  -->
+            <!-- ---------------------------------------------------------------- -->
+            <div class="lg:col-span-4 space-y-6">
+                
+                <!-- UNIFIED METADATA INSPECTOR (One continuous panel with clean 1px borders) -->
+                <div class="border border-slate-border dark:border-obsidian-border bg-white dark:bg-obsidian-900">
+                    
+                    <!-- WORKFLOW STAGE QUICK TRANSITION BAR -->
+                    <div class="p-4 border-b border-slate-border dark:border-obsidian-border bg-slate-50 dark:bg-obsidian-850">
+                        <div class="flex items-center justify-between mb-2">
+                            <label class="text-[10px] font-mono font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400">
+                                Workflow Stage
+                            </label>
+                            <span class="text-[10px] font-mono text-rose-500 font-bold" x-text="bug.status"></span>
+                        </div>
+                        <div class="grid grid-cols-4 gap-1 text-[11px] font-mono font-bold">
+                            <button @click="setStatus('OPEN')" 
+                                    :class="bug.status === 'OPEN' ? 'bg-rose-600 text-white shadow-xs' : 'bg-white dark:bg-obsidian-800 text-slate-600 dark:text-zinc-400 hover:bg-slate-100 dark:hover:bg-obsidian-750 border border-slate-border dark:border-obsidian-border'"
+                                    class="py-1.5 transition text-center">
+                                Open
+                            </button>
+                            <button @click="setStatus('IN_PROGRESS')" 
+                                    :class="bug.status === 'IN_PROGRESS' ? 'bg-blue-600 text-white shadow-xs' : 'bg-white dark:bg-obsidian-800 text-slate-600 dark:text-zinc-400 hover:bg-slate-100 dark:hover:bg-obsidian-750 border border-slate-border dark:border-obsidian-border'"
+                                    class="py-1.5 transition text-center">
+                                Active
+                            </button>
+                            <button @click="setStatus('RESOLVED')" 
+                                    :class="bug.status === 'RESOLVED' ? 'bg-emerald-600 text-white shadow-xs' : 'bg-white dark:bg-obsidian-800 text-slate-600 dark:text-zinc-400 hover:bg-slate-100 dark:hover:bg-obsidian-750 border border-slate-border dark:border-obsidian-border'"
+                                    class="py-1.5 transition text-center">
+                                Fixed
+                            </button>
+                            <button @click="setStatus('CLOSED')" 
+                                    :class="bug.status === 'CLOSED' ? 'bg-purple-600 text-white shadow-xs' : 'bg-white dark:bg-obsidian-800 text-slate-600 dark:text-zinc-400 hover:bg-slate-100 dark:hover:bg-obsidian-750 border border-slate-border dark:border-obsidian-border'"
+                                    class="py-1.5 transition text-center">
+                                Closed
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- PROPERTIES SHEET (Key - Value Rows with clean 1px separators) -->
+                    <div class="divide-y divide-slate-border dark:divide-obsidian-border text-xs">
+                        
+                        <!-- Assignee with People Hover Card trigger -->
+                        <div class="p-3.5 flex items-center justify-between hover:bg-slate-50/50 dark:hover:bg-obsidian-850/50 transition relative"
+                             x-data="{ showHover: false }">
+                            <span class="text-slate-500 dark:text-zinc-400 font-medium">Assignee</span>
+                            <div class="relative" @mouseenter="showHover = true" @mouseleave="showHover = false">
+                                <div class="flex items-center space-x-2 cursor-pointer font-semibold text-slate-900 dark:text-zinc-100">
+                                    <img src="https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=64&h=64&fit=crop&crop=face" class="w-5 h-5 object-cover ring-1 ring-slate-300 dark:ring-zinc-700" alt="Ramu M">
+                                    <span class="hover:underline">Ramu M</span>
+                                    <span class="w-1.5 h-1.5 bg-emerald-500 inline-block" title="Online"></span>
+                                </div>
+
+                                <!-- Interactive Hover Card Preview -->
+                                <div x-show="showHover" x-transition 
+                                     class="absolute right-0 bottom-full mb-2 w-64 p-3 bg-white dark:bg-obsidian-850 border border-slate-border dark:border-obsidian-border shadow-2xl z-50 text-xs space-y-2">
+                                    <div class="flex items-center space-x-2.5">
+                                        <img src="https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=64&h=64&fit=crop&crop=face" class="w-8 h-8 object-cover ring-1 ring-slate-300 dark:ring-zinc-700" alt="Ramu M">
+                                        <div>
+                                            <div class="font-bold text-slate-900 dark:text-zinc-50">Ramu M</div>
+                                            <div class="text-[10px] text-slate-500 dark:text-zinc-400">ramu@aetherspace.dev</div>
+                                        </div>
+                                    </div>
+                                    <div class="text-[11px] text-slate-600 dark:text-zinc-300 border-t border-slate-border dark:border-obsidian-border pt-2 flex justify-between">
+                                        <span>Role: Contributor</span>
+                                        <span class="text-emerald-500 font-mono">Available</span>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Reporter with People Hover Card trigger -->
+                        <div class="p-3.5 flex items-center justify-between hover:bg-slate-50/50 dark:hover:bg-obsidian-850/50 transition relative"
+                             x-data="{ showHover: false }">
+                            <span class="text-slate-500 dark:text-zinc-400 font-medium">Reporter</span>
+                            <div class="relative" @mouseenter="showHover = true" @mouseleave="showHover = false">
+                                <div class="flex items-center space-x-2 cursor-pointer font-semibold text-slate-900 dark:text-zinc-100">
+                                    <img src="https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=64&h=64&fit=crop&crop=face" class="w-5 h-5 object-cover ring-1 ring-slate-300 dark:ring-zinc-700" alt="Yaswanth M">
+                                    <span class="hover:underline">Yaswanth M</span>
+                                    <span class="px-1 py-0.2 text-[9px] bg-rose-500/10 text-rose-500 font-mono font-bold">Admin</span>
+                                </div>
+
+                                <!-- Interactive Hover Card Preview -->
+                                <div x-show="showHover" x-transition 
+                                     class="absolute right-0 bottom-full mb-2 w-64 p-3 bg-white dark:bg-obsidian-850 border border-slate-border dark:border-obsidian-border shadow-2xl z-50 text-xs space-y-2">
+                                    <div class="flex items-center space-x-2.5">
+                                        <img src="https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=64&h=64&fit=crop&crop=face" class="w-8 h-8 object-cover ring-1 ring-slate-300 dark:ring-zinc-700" alt="Yaswanth M">
+                                        <div>
+                                            <div class="font-bold text-slate-900 dark:text-zinc-50">Yaswanth M</div>
+                                            <div class="text-[10px] text-slate-500 dark:text-zinc-400">yaswanth@aetherspace.dev</div>
+                                        </div>
+                                    </div>
+                                    <div class="text-[11px] text-slate-600 dark:text-zinc-300 border-t border-slate-border dark:border-obsidian-border pt-2 flex justify-between">
+                                        <span>Role: Workspace Admin</span>
+                                        <span class="text-rose-500 font-mono">Owner</span>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Subsystem Module -->
+                        <div class="p-3.5 flex items-center justify-between hover:bg-slate-50/50 dark:hover:bg-obsidian-850/50 transition">
+                            <span class="text-slate-500 dark:text-zinc-400 font-medium">Module</span>
+                            <span class="px-2 py-0.5 text-[11px] font-mono font-bold bg-slate-100 dark:bg-obsidian-800 text-slate-800 dark:text-zinc-200 border border-slate-border dark:border-obsidian-border">
+                                API & Integrations
+                            </span>
+                        </div>
+
+                        <!-- Linked Task (Parity with #864420) -->
+                        <div class="p-3.5 flex items-center justify-between hover:bg-slate-50/50 dark:hover:bg-obsidian-850/50 transition">
+                            <span class="text-slate-500 dark:text-zinc-400 font-medium">Linked Story</span>
+                            <a href="javascript:void(0)" 
+                               class="inline-flex items-center space-x-1.5 font-mono text-[11px] font-bold text-blue-600 dark:text-blue-400 hover:underline bg-blue-500/10 px-2 py-0.5 border border-blue-500/30">
+                                <span>#864420</span>
+                                <svg class="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" />
+                                </svg>
+                            </a>
+                        </div>
+
+                        <!-- Sprint Target -->
+                        <div class="p-3.5 flex items-center justify-between hover:bg-slate-50/50 dark:hover:bg-obsidian-850/50 transition">
+                            <span class="text-slate-500 dark:text-zinc-400 font-medium">Sprint Target</span>
+                            <span class="font-mono font-bold text-slate-800 dark:text-zinc-200 text-[11px] flex items-center space-x-1">
+                                <span class="w-1.5 h-1.5 bg-blue-500 inline-block"></span>
+                                <span>Sprint 01 (Active)</span>
+                            </span>
+                        </div>
+
+                        <!-- Due Date with Overdue Indicator -->
+                        <div class="p-3.5 flex items-center justify-between hover:bg-slate-50/50 dark:hover:bg-obsidian-850/50 transition">
+                            <span class="text-slate-500 dark:text-zinc-400 font-medium">Due Date</span>
+                            <span class="font-mono font-bold text-rose-600 dark:text-rose-400 text-[11px] flex items-center space-x-1 bg-rose-500/10 px-1.5 py-0.5 border border-rose-500/20">
+                                <span>Oct 31, 2026</span>
+                                <span>(Overdue)</span>
+                            </span>
+                        </div>
+
+                        <!-- Environment -->
+                        <div class="p-3.5 flex items-center justify-between hover:bg-slate-50/50 dark:hover:bg-obsidian-850/50 transition">
+                            <span class="text-slate-500 dark:text-zinc-400 font-medium">Environment</span>
+                            <span class="px-2 py-0.5 text-[11px] font-mono font-bold bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/30">
+                                Staging
+                            </span>
+                        </div>
+
+                        <!-- Browser / Client Hardware -->
+                        <div class="p-3.5 flex items-center justify-between hover:bg-slate-50/50 dark:hover:bg-obsidian-850/50 transition">
+                            <span class="text-slate-500 dark:text-zinc-400 font-medium">Browser / Device</span>
+                            <span class="font-mono text-[11px] text-slate-700 dark:text-zinc-300 truncate max-w-[150px]" title="Chrome 128 / macOS (Mobile Viewport)">
+                                Chrome 128 / Mobile 390px
+                            </span>
+                        </div>
+
+                        <!-- Severity Rating -->
+                        <div class="p-3.5 flex items-center justify-between hover:bg-slate-50/50 dark:hover:bg-obsidian-850/50 transition">
+                            <span class="text-slate-500 dark:text-zinc-400 font-medium">Severity</span>
+                            <span class="font-mono font-bold text-amber-500 text-[11px] flex items-center space-x-1">
+                                <span class="w-2 h-2 bg-amber-500 inline-block"></span>
+                                <span>SEV-2 Major</span>
+                            </span>
+                        </div>
+
+                        <!-- Labels -->
+                        <div class="p-3.5 space-y-2">
+                            <span class="text-slate-500 dark:text-zinc-400 font-medium block">Labels</span>
+                            <div class="flex flex-wrap gap-1">
+                                <span class="px-2 py-0.5 text-[10px] font-mono font-bold bg-slate-100 dark:bg-obsidian-800 text-slate-700 dark:text-zinc-300 border border-slate-border dark:border-obsidian-border">
+                                    API
+                                </span>
+                                <span class="px-2 py-0.5 text-[10px] font-mono font-bold bg-slate-100 dark:bg-obsidian-800 text-slate-700 dark:text-zinc-300 border border-slate-border dark:border-obsidian-border">
+                                    Mobile
+                                </span>
+                                <span class="px-2 py-0.5 text-[10px] font-mono font-bold bg-slate-100 dark:bg-obsidian-800 text-slate-700 dark:text-zinc-300 border border-slate-border dark:border-obsidian-border">
+                                    UI/UX
+                                </span>
+                            </div>
+                        </div>
+
+                        <!-- Audit Timestamps -->
+                        <div class="p-3.5 space-y-1.5 text-[10px] font-mono text-slate-400 dark:text-zinc-500 bg-slate-50/40 dark:bg-obsidian-950/40">
+                            <div class="flex justify-between">
+                                <span>Created:</span>
+                                <span>Oct 24, 2026 12:38</span>
+                            </div>
+                            <div class="flex justify-between">
+                                <span>Last Updated:</span>
+                                <span>Oct 25, 2026 22:50</span>
+                            </div>
+                        </div>
+
+                    </div>
+
+                    <!-- DANGER ZONE / RBAC ACTION -->
+                    <div class="p-3.5 border-t border-slate-border dark:border-obsidian-border bg-slate-50/50 dark:bg-obsidian-950/50">
+                        <button class="w-full py-1.5 px-3 text-xs font-mono font-bold border border-rose-500/40 text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 transition flex items-center justify-center space-x-1.5">
+                            <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                            </svg>
+                            <span>Delete Defect</span>
+                        </button>
+                        <span class="text-[9px] text-slate-400 dark:text-zinc-500 block text-center mt-1 font-mono">
+                            Workspace Managers & Admins only
+                        </span>
+                    </div>
+
+                </div>
+
+            </div>
+
+        </div>
+
+    </main>
+
+    <!-- Alpine State Script -->
+    <script>
+        function bugOverviewApp() {
+            return {
+                isDark: true,
+                layoutStyle: 'linear', // 'linear' or 'structured'
+                activeTab: 'overview',
+                copied: false,
+                stepsCopied: false,
+                bug: {
+                    code: 'B-101824',
+                    title: 'Dashboard chart not loading in mobile viewport',
+                    status: 'IN_PROGRESS',
+                    priority: 'MEDIUM',
+                    severity: 'SEV2',
+                    module: 'API & Integrations',
+                },
+                init() {
+                    const savedTheme = localStorage.getItem('aetherspace_theme');
+                    if (savedTheme === 'light') {
+                        this.isDark = false;
+                        document.documentElement.classList.remove('dark');
+                    } else {
+                        this.isDark = true;
+                        document.documentElement.classList.add('dark');
+                    }
+                },
+                toggleTheme() {
+                    this.isDark = !this.isDark;
+                    if (this.isDark) {
+                        document.documentElement.classList.add('dark');
+                        localStorage.setItem('aetherspace_theme', 'dark');
+                    } else {
+                        document.documentElement.classList.remove('dark');
+                        localStorage.setItem('aetherspace_theme', 'light');
+                    }
+                },
+                setStatus(newStatus) {
+                    this.bug.status = newStatus;
+                },
+                statusLabel(st) {
+                    switch(st) {
+                        case 'OPEN': return 'Open';
+                        case 'IN_PROGRESS': return 'In Progress';
+                        case 'RESOLVED': return 'Resolved';
+                        case 'CLOSED': return 'Closed';
+                        default: return st;
+                    }
+                },
+                copyBugId() {
+                    navigator.clipboard.writeText(this.bug.code);
+                    this.copied = true;
+                    setTimeout(() => this.copied = false, 2000);
+                },
+                copySteps() {
+                    const steps = "1. Log in to AetherSpace as Contributor or Manager\n2. Navigate to /w/aetherspace-core/bugs/dashboard/\n3. Set viewport to 390x844 (iPhone 14)\n4. Observe metric ring container collapses to 0px";
+                    navigator.clipboard.writeText(steps);
+                    this.stepsCopied = true;
+                    setTimeout(() => this.stepsCopied = false, 2000);
+                }
+            }
+        }
+    </script>
+</body>
+</html>
+

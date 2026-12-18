@@ -43,8 +43,13 @@
             </button>
         </div>
 
-        <!-- Filter Pills Form -->
-        <form method="GET" class="flex items-center space-x-2 shrink-0">
+        <!-- Filter Pills Form + Inline Search -->
+        <form method="GET" class="flex flex-wrap items-center gap-2 shrink-0">
+            <div class="flex items-center space-x-1">
+                <input type="text" name="q" value="{{ query }}" placeholder="Filter table..."
+                       class="text-xs px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#0c1322] text-slate-700 dark:text-zinc-300 focus:outline-none focus:ring-1 focus:ring-purple-500 w-36 sm:w-44">
+                <button type="submit" class="px-2.5 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-700 text-white text-xs font-semibold">Go</button>
+            </div>
             <select name="approval" onchange="this.form.submit()" class="text-xs px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#0c1322] text-slate-700 dark:text-zinc-300 focus:outline-none focus:ring-1 focus:ring-purple-500">
                 <option value="">All Approvals</option>
                 {% for code, label in approval_statuses %}
@@ -192,13 +197,13 @@
                 <span>Showing {{ users_page.start_index }}–{{ users_page.end_index }} of {{ total_count }} users</span>
                 <div class="flex items-center space-x-1">
                     {% if users_page.has_previous %}
-                        <a href="?page={{ users_page.previous_page_number }}&role={{ role_filter }}&status={{ status_filter }}&approval={{ approval_filter }}&q={{ query }}" class="px-2.5 py-1 rounded bg-slate-100 dark:bg-zinc-800 text-slate-700 dark:text-zinc-300 font-semibold hover:bg-slate-200">
+                        <a href="?page={{ users_page.previous_page_number }}&role={{ role_filter|urlencode }}&status={{ status_filter|urlencode }}&approval={{ approval_filter|urlencode }}&q={{ query|urlencode }}" class="px-2.5 py-1 rounded bg-slate-100 dark:bg-zinc-800 text-slate-700 dark:text-zinc-300 font-semibold hover:bg-slate-200">
                             &larr; Prev
                         </a>
                     {% endif %}
                     <span class="px-3 py-1 font-bold">{{ users_page.number }}</span>
                     {% if users_page.has_next %}
-                        <a href="?page={{ users_page.next_page_number }}&role={{ role_filter }}&status={{ status_filter }}&approval={{ approval_filter }}&q={{ query }}" class="px-2.5 py-1 rounded bg-slate-100 dark:bg-zinc-800 text-slate-700 dark:text-zinc-300 font-semibold hover:bg-slate-200">
+                        <a href="?page={{ users_page.next_page_number }}&role={{ role_filter|urlencode }}&status={{ status_filter|urlencode }}&approval={{ approval_filter|urlencode }}&q={{ query|urlencode }}" class="px-2.5 py-1 rounded bg-slate-100 dark:bg-zinc-800 text-slate-700 dark:text-zinc-300 font-semibold hover:bg-slate-200">
                             Next &rarr;
                         </a>
                     {% endif %}
@@ -229,7 +234,7 @@
                     </svg>
                     <h3 class="text-sm font-bold text-slate-900 dark:text-zinc-100">Find Platform User</h3>
                 </div>
-                <button type="button" @click="peopleModalOpen = false" class="text-slate-400 hover:text-slate-600 dark:hover:text-zinc-300">
+                <button type="button" aria-label="Close search modal" @click="peopleModalOpen = false" class="text-slate-400 hover:text-slate-600 dark:hover:text-zinc-300">
                     <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
                     </svg>

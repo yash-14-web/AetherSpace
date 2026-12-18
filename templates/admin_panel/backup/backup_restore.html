@@ -148,7 +148,8 @@
         <div class="pt-4 border-t border-slate-200 dark:border-zinc-800">
             <form method="POST" action="{% url 'admin_panel:confirm_backup_restore' %}" class="space-y-4">
                 {% csrf_token %}
-                <input type="hidden" name="payload_b64" value="{{ payload_b64 }}">
+                {% if payload_token %}<input type="hidden" name="payload_token" value="{{ payload_token }}">{% endif %}
+                {% if include_inline_b64 %}<input type="hidden" name="payload_b64" value="{{ payload_b64 }}">{% endif %}
 
                 <div class="p-4 rounded-xl bg-purple-50/80 dark:bg-purple-950/30 border border-purple-200 dark:border-purple-800/80 flex flex-col md:flex-row md:items-center justify-between gap-4">
                     <div class="space-y-1">

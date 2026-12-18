@@ -157,21 +157,9 @@ class WorkspaceUpdateForm(forms.ModelForm):
             'class': INPUT_CLASSES,
         })
     )
-    storage_quota_mb = forms.IntegerField(
-        required=False,
-        min_value=5,
-        max_value=102400,
-        widget=forms.NumberInput(attrs={
-            'class': INPUT_CLASSES,
-            'min': 5,
-            'max': 102400,
-            'placeholder': '50',
-        })
-    )
-
     class Meta:
         model = Workspace
-        fields = ['name', 'description', 'status', 'max_seats', 'storage_quota_mb', 'github_repo_url', 'github_code_url', 'github_issues_url', 'github_contributions_url']
+        fields = ['name', 'description', 'status', 'github_repo_url', 'github_code_url', 'github_issues_url', 'github_contributions_url']
         widgets = {
             'name': forms.TextInput(attrs={
                 'class': INPUT_CLASSES,
@@ -183,11 +171,6 @@ class WorkspaceUpdateForm(forms.ModelForm):
             }),
             'status': forms.Select(attrs={
                 'class': INPUT_CLASSES,
-            }),
-            'max_seats': forms.NumberInput(attrs={
-                'class': INPUT_CLASSES,
-                'min': 1,
-                'max': 500,
             }),
             'github_repo_url': forms.URLInput(attrs={
                 'placeholder': 'https://github.com/organization/repository',
@@ -210,30 +193,6 @@ class WorkspaceUpdateForm(forms.ModelForm):
                 'autocomplete': 'off',
             }),
         }
-
-    def clean_storage_quota_mb(self):
-        quota = self.cleaned_data.get('storage_quota_mb')
-        if quota is not None and quota < 5:
-            raise ValidationError("Storage quota must be at least 5 MB.")
-        if not quota:
-            if self.instance and self.instance.pk:
-                return self.instance.storage_quota_mb or 50
-            return 50
-        return quota
-
-    def clean_max_seats(self):
-        seats = self.cleaned_data.get('max_seats')
-        if seats is not None:
-            if seats < 1:
-                raise ValidationError("Workspace must have at least 1 seat.")
-            if self.instance and self.instance.pk:
-                assigned = self.instance.seats_assigned
-                if seats < assigned:
-                    raise ValidationError(
-                        f"Cannot set max seats to {seats}. The workspace currently has {assigned} active member(s). "
-                        "Deactivate or remove members before reducing seats below this number."
-                    )
-        return seats
 
     def clean_github_repo_url(self):
         url = self.cleaned_data.get('github_repo_url', '').strip()

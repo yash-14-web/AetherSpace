@@ -63,8 +63,8 @@
 
                             <!-- Storage -->
                             <td class="px-4 py-3.5">
-                                <span class="font-bold text-slate-800 dark:text-zinc-200">{{ ws.storage_quota_mb }} MB</span>
-                                <span class="text-slate-400 text-[11px]">quota</span>
+                                <span class="font-bold text-slate-800 dark:text-zinc-200">{{ ws.formatted_storage_used|default:"0 B" }}</span>
+                                <span class="text-slate-400 text-[11px]">/ {{ ws.storage_quota_mb }} MB</span>
                             </td>
 
                             <!-- Status -->
@@ -103,13 +103,13 @@
                 <span>Showing page {{ workspaces_page.number }} of {{ workspaces_page.paginator.num_pages }}</span>
                 <div class="flex items-center space-x-1">
                     {% if workspaces_page.has_previous %}
-                        <a href="?page={{ workspaces_page.previous_page_number }}&q={{ query }}&status={{ status_filter }}" class="px-2.5 py-1 rounded bg-slate-100 dark:bg-zinc-800 text-slate-700 dark:text-zinc-300 font-semibold hover:bg-slate-200">
+                        <a href="?page={{ workspaces_page.previous_page_number }}&q={{ query|urlencode }}&status={{ status_filter|urlencode }}" class="px-2.5 py-1 rounded bg-slate-100 dark:bg-zinc-800 text-slate-700 dark:text-zinc-300 font-semibold hover:bg-slate-200">
                             &larr; Prev
                         </a>
                     {% endif %}
                     <span class="px-3 py-1 font-bold">{{ workspaces_page.number }}</span>
                     {% if workspaces_page.has_next %}
-                        <a href="?page={{ workspaces_page.next_page_number }}&q={{ query }}&status={{ status_filter }}" class="px-2.5 py-1 rounded bg-slate-100 dark:bg-zinc-800 text-slate-700 dark:text-zinc-300 font-semibold hover:bg-slate-200">
+                        <a href="?page={{ workspaces_page.next_page_number }}&q={{ query|urlencode }}&status={{ status_filter|urlencode }}" class="px-2.5 py-1 rounded bg-slate-100 dark:bg-zinc-800 text-slate-700 dark:text-zinc-300 font-semibold hover:bg-slate-200">
                             Next &rarr;
                         </a>
                     {% endif %}

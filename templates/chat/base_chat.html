@@ -1,5 +1,5 @@
 {% extends 'base.html' %}
-{% load static %}
+{% load static rich_text static_assets %}
 
 {% block title %}{{ title|default:"Chat — AetherSpace" }}{% endblock %}
 
@@ -42,6 +42,25 @@
     margin-top: 0.15rem !important;
     margin-bottom: 0.15rem !important;
     padding-left: 1.25rem !important;
+}
+
+/* Prevent long URLs / unbroken strings from expanding message bubbles or causing horizontal scroll */
+.aether-message-content {
+    max-width: 100%;
+    min-width: 0;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+}
+.aether-message-content a,
+.aether-message-content code {
+    overflow-wrap: anywhere;
+    word-break: break-all;
+}
+.aether-message-content pre {
+    max-width: 100%;
+    overflow-x: auto;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
 }
 
 .aether-chat-editor ol ol,
@@ -292,17 +311,29 @@
 </style>
 {% endblock %}
 
+{% block main_classes %}flex-1 relative overflow-hidden focus:outline-none flex flex-col min-h-0 p-0{% endblock %}
+
 {% block content %}
-<div class="h-[calc(100vh-6.5rem)] flex -m-4 sm:-m-6 lg:-m-8 bg-slate-50 dark:bg-obsidian-950 overflow-hidden relative" 
+<div class="flex-1 flex min-h-0 bg-slate-50 dark:bg-obsidian-950 overflow-hidden relative" 
      x-data="{ 
          newDmModalOpen: false,
          chatSidebarOpen: false,
          chatNavCollapsed: false,
+         viewportWidth: typeof window !== 'undefined' ? window.innerWidth : 1280,
          toggleChatNav() {
-             this.chatNavCollapsed = !this.chatNavCollapsed;
+             if (this.viewportWidth >= 1024) {
+                 this.chatNavCollapsed = !this.chatNavCollapsed;
+             } else {
+                 this.chatSidebarOpen = !this.chatSidebarOpen;
+             }
+         },
+         get isChatNavVisible() {
+             return this.viewportWidth >= 1024 ? !this.chatNavCollapsed : this.chatSidebarOpen;
          },
          searchDmFilter: ''
-     }">
+     }"
+     @resize.window="viewportWidth = window.innerWidth"
+     @keydown.escape.window="chatSidebarOpen = false">
 
     <!-- Mobile Backdrop for Chat Channels Sidebar -->
     <div x-show="chatSidebarOpen" 
@@ -318,16 +349,18 @@
     </div>
 
     <!-- CHAT NAVIGATION SIDEBAR (288px on desktop, drawer on mobile) -->
-    <aside :class="{
+    <aside id="chatChannelsAside"
+           aria-label="Channels and direct messages"
+           :class="{
                'translate-x-0': chatSidebarOpen, 
                '-translate-x-full': !chatSidebarOpen,
                'lg:hidden': chatNavCollapsed,
                'lg:w-72 lg:translate-x-0': !chatNavCollapsed
            }"
-           class="fixed inset-y-0 left-0 z-40 lg:static w-72 bg-white dark:bg-[#0c1322] border-r border-slate-200 dark:border-zinc-800/80 flex flex-col shrink-0 transition-all duration-200 ease-in-out">
+           class="fixed inset-y-0 left-0 z-40 lg:static w-72 bg-white dark:bg-[#0c1322] border-r border-slate-200 dark:border-zinc-800/80 flex flex-col min-h-0 shrink-0 transition-all duration-200 ease-in-out">
         
         <!-- Sidebar Header with Workspace Identity & Settings -->
-        <div class="h-14 px-3.5 border-b border-slate-200 dark:border-zinc-800/80 flex items-center justify-between">
+        <div class="h-14 px-3.5 border-b border-slate-200 dark:border-zinc-800/80 flex items-center justify-between shrink-0">
             <a href="{% url 'chat:chat_home' slug=workspace.slug %}" class="flex items-center space-x-2.5 text-slate-900 dark:text-zinc-100 font-bold text-sm hover:text-blue-600 dark:hover:text-blue-400 transition-colors truncate">
                 {% include 'components/identity_badge.html' with entity=workspace size='w-8 h-8' radius='rounded-xl' text_size='text-xs' %}
                 <span class="truncate">{{ workspace.name }}</span>
@@ -344,18 +377,19 @@
                 </a>
                 {% endif %}
                 <button type="button" 
-                        @click="toggleChatNav()" 
-                        class="hidden lg:flex p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-zinc-200 hover:bg-slate-100 dark:hover:bg-zinc-800 transition-colors" 
-                        title="Collapse channels sidebar">
+                        @click="chatSidebarOpen = false" 
+                        class="lg:hidden p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-zinc-200 hover:bg-slate-100 dark:hover:bg-zinc-800 transition-colors" 
+                        aria-label="Close Channels &amp; DMs"
+                        title="Close Channels &amp; DMs">
                     <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 19l-7-7 7-7m8 14l-7-7 7-7" />
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
                     </svg>
                 </button>
             </div>
         </div>
 
         <!-- Channels & DM Nav Tree -->
-        <div class="flex-1 overflow-y-auto p-3 space-y-5">
+        <div class="flex-1 min-h-0 overflow-y-auto p-3 space-y-5">
 
             <!-- Primary Nav Links -->
             <div class="space-y-1">
@@ -396,10 +430,10 @@
                 <div class="space-y-0.5">
                     {% for ch in channels %}
                         <a href="{% url 'chat:channel_view' slug=workspace.slug channel_slug=ch.slug %}" 
-                           class="flex items-center justify-between px-2.5 py-1.5 rounded-xl text-xs font-semibold {% if channel and channel.slug == ch.slug %}bg-blue-600 text-white shadow-xs{% else %}text-slate-700 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-800/60{% endif %} transition-colors group">
-                            <div class="flex items-center space-x-2 truncate">
-                                {% include 'components/identity_badge.html' with entity=ch size='w-4 h-4' radius='rounded' text_size='text-[10px]' is_channel=True %}
-                                <span class="truncate">{{ ch.name }}</span>
+                           class="flex items-center justify-between px-2.5 py-2 rounded-xl text-xs font-semibold {% if channel and channel.slug == ch.slug %}bg-blue-600 text-white shadow-xs{% else %}text-slate-700 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-800/60{% endif %} transition-colors group">
+                            <div class="flex items-center space-x-2.5 min-w-0">
+                                {% include 'components/identity_badge.html' with entity=ch size='w-8 h-8' radius='rounded-full' text_size='text-xs' is_channel=True %}
+                                <span class="truncate text-[14px] font-bold leading-tight">{{ ch.name }}</span>
                             </div>
                             {% if ch.unread_count %}
                                 <span class="px-1.5 py-0.5 rounded-full text-[10px] font-bold {% if channel and channel.slug == ch.slug %}bg-white text-blue-600{% else %}bg-blue-600 text-white{% endif %}">
@@ -426,33 +460,28 @@
                 <div class="space-y-0.5">
                     {% for dm_item in formatted_dms %}
                         <a href="{% url 'chat:direct_message' slug=workspace.slug user_id=dm_item.other_user.id %}" 
-                           class="flex items-center space-x-2.5 px-2.5 py-2 rounded-xl text-xs font-semibold {% if other_user and other_user.id == dm_item.other_user.id %}bg-blue-600 text-white shadow-xs{% else %}text-slate-700 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-800/60{% endif %} transition-colors">
+                           data-dm-user-id="{{ dm_item.other_user.id }}"
+                           class="flex items-center space-x-2.5 px-2.5 py-2 rounded-xl text-xs font-semibold min-w-0 overflow-hidden {% if other_user and other_user.id == dm_item.other_user.id %}bg-blue-600 text-white shadow-xs{% else %}text-slate-700 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-800/60{% endif %} transition-colors">
                             <div class="relative shrink-0">
                                 {% include 'components/avatar.html' with user=dm_item.other_user size='w-8 h-8' text_size='text-[10px]' %}
-                                <span class="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full ring-2 {% if other_user and other_user.id == dm_item.other_user.id %}ring-blue-600{% else %}ring-white dark:ring-[#0c1322]{% endif %}
+                                <span data-presence-dot="{{ dm_item.other_user.id }}"
+                                    class="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full ring-2 {% if other_user and other_user.id == dm_item.other_user.id %}ring-blue-600{% else %}ring-white dark:ring-[#0c1322]{% endif %}
                                     {% if dm_item.other_user.availability_status == 'available' %}bg-emerald-500
+                                    {% elif dm_item.other_user.availability_status == 'in_meeting' %}bg-indigo-500
                                     {% elif dm_item.other_user.availability_status == 'busy' %}bg-rose-500
                                     {% elif dm_item.other_user.availability_status == 'dnd' %}bg-red-600
                                     {% elif dm_item.other_user.availability_status == 'away' %}bg-amber-400
                                     {% elif dm_item.other_user.availability_status == 'ooo' %}bg-slate-400
                                     {% elif dm_item.other_user.availability_status == 'offline' %}bg-zinc-500
                                     {% else %}bg-zinc-500{% endif %}"
-                                    title="{{ dm_item.other_user.availability_status|default:'offline'|capfirst }}"></span>
+                                    title="{% if dm_item.other_user.availability_status == 'in_meeting' %}In a meeting{% else %}{{ dm_item.other_user.availability_status|default:'offline'|capfirst }}{% endif %}"></span>
                             </div>
                             <div class="flex-1 min-w-0">
                                 <div class="flex items-center justify-between">
                                     <span class="block truncate font-bold">{{ dm_item.other_user.full_name|default:dm_item.other_user.email }}</span>
-                                    {% if dm_item.last_message %}
-                                        <span class="text-[10px] {% if other_user and other_user.id == dm_item.other_user.id %}text-blue-100{% else %}text-slate-400 dark:text-zinc-500{% endif %} shrink-0 font-normal">
-                                            {{ dm_item.last_message.created_at|date:"g:i A" }}
-                                        </span>
-                                    {% endif %}
+                                    <span data-dm-time class="text-[10px] {% if other_user and other_user.id == dm_item.other_user.id %}text-blue-100{% else %}text-slate-400 dark:text-zinc-500{% endif %} shrink-0 font-normal">{% if dm_item.last_message %}{{ dm_item.last_message.created_at|date:"g:i A" }}{% endif %}</span>
                                 </div>
-                                {% if dm_item.last_message %}
-                                    <span class="block text-[11px] {% if other_user and other_user.id == dm_item.other_user.id %}text-blue-100{% else %}text-slate-500 dark:text-zinc-400{% endif %} truncate font-normal mt-0.5">
-                                        {{ dm_item.last_message.content|truncatechars:28 }}
-                                    </span>
-                                {% endif %}
+                                <span data-dm-preview class="block text-[11px] {% if other_user and other_user.id == dm_item.other_user.id %}text-blue-100{% else %}text-slate-500 dark:text-zinc-400{% endif %} truncate font-normal mt-0.5">{% if dm_item.last_message %}{{ dm_item.last_message|chat_preview|truncatechars:28 }}{% endif %}</span>
                             </div>
                         </a>
                     {% empty %}
@@ -464,7 +493,7 @@
         </div>
 
         <!-- Sidebar Footer: Active Workspace Status -->
-        <div class="p-3 border-t border-slate-200 dark:border-zinc-800/80 bg-slate-50/50 dark:bg-zinc-900/40 flex items-center justify-between text-xs">
+        <div class="p-3 border-t border-slate-200 dark:border-zinc-800/80 bg-slate-50/50 dark:bg-zinc-900/40 flex items-center justify-between text-xs shrink-0">
             <div class="flex items-center space-x-2 truncate">
                 <span class="w-2 h-2 rounded-full
                     {% if user.availability_status == 'available' %}bg-emerald-500
@@ -481,27 +510,18 @@
     </aside>
 
     <!-- CHAT MAIN CONTENT PANE -->
-    <div class="flex-1 flex flex-col min-w-0 bg-white dark:bg-obsidian-900 overflow-hidden relative">
+    <div class="flex-1 flex flex-col min-w-0 min-h-0 bg-white dark:bg-obsidian-900 overflow-hidden relative">
         
-        <!-- Desktop Uncollapse Bar Toggle (when collapsed) -->
-        <div x-show="chatNavCollapsed" class="hidden lg:flex px-4 py-2 border-b border-slate-200 dark:border-zinc-800 items-center justify-between bg-slate-50 dark:bg-obsidian-950 shrink-0">
-            <button type="button" @click="chatNavCollapsed = false" class="inline-flex items-center space-x-1.5 px-3 py-1.5 text-xs font-bold rounded-xl bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 hover:bg-blue-100 dark:hover:bg-blue-900/60 transition border border-blue-200 dark:border-blue-900/60">
-                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 5l7 7-7 7M5 5l7 7-7 7"/>
-                </svg>
-                <span>Show Channels & DMs</span>
-            </button>
+        {% block chat_nav_fallback_bar %}
+        <!-- Compact Fallback Toggle on Non-Conversation Chat Views (Chat Home / Pinned / Shared Files) -->
+        <div x-show="chatNavCollapsed || viewportWidth < 1024"
+             class="px-3 sm:px-5 h-12 border-b border-slate-200 dark:border-zinc-800 flex items-center justify-between bg-white dark:bg-[#0c1322] shrink-0">
+            <div class="flex items-center space-x-2.5 min-w-0">
+                {% include 'chat/_sidebar_toggle_button.html' %}
+                <span class="text-xs font-semibold text-slate-600 dark:text-zinc-300 truncate">{{ workspace.name }} Chat</span>
+            </div>
         </div>
-
-        <!-- Mobile Chat Bar Toggle -->
-        <div class="lg:hidden px-4 py-2 border-b border-slate-200 dark:border-zinc-800 flex items-center justify-between bg-slate-50 dark:bg-obsidian-950 shrink-0">
-            <button type="button" @click="chatSidebarOpen = true" class="flex items-center space-x-2 text-xs font-semibold text-slate-700 dark:text-zinc-300">
-                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"/>
-                </svg>
-                <span>Channels & DMs</span>
-            </button>
-        </div>
+        {% endblock %}
 
         {% block chat_content %}{% endblock %}
     </div>
@@ -695,21 +715,84 @@
 
 <script>
 (function() {
-    // Periodic presence heartbeat every 60 seconds while browser tab is open
+    // Periodic presence heartbeat every 120 seconds while browser tab is visible (skipped if global call WS is open)
     function pingHeartbeat() {
-        if (document.visibilityState !== 'hidden') {
+        if (document.visibilityState !== 'hidden' && !window.__aetherCallWsOpen) {
             fetch('/auth/api/heartbeat/', { credentials: 'same-origin' }).catch(function() {});
         }
     }
-    setInterval(pingHeartbeat, 60000);
+    setInterval(pingHeartbeat, 120000);
     // Ping on tab re-focus
     document.addEventListener('visibilitychange', function() {
         if (document.visibilityState === 'visible') {
             pingHeartbeat();
         }
     });
+
+    // Real-time Chat presence sync via centralized GlobalCallConsumer aether:presence-change events
+    var DOT_CLASSES = {
+        available: 'bg-emerald-500',
+        in_meeting: 'bg-indigo-500',
+        busy: 'bg-rose-500',
+        dnd: 'bg-red-600',
+        away: 'bg-amber-400',
+        ooo: 'bg-slate-400',
+        offline: 'bg-zinc-500'
+    };
+    var BADGE_CLASSES = {
+        available: 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 border-emerald-200 dark:border-emerald-800',
+        in_meeting: 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 border-indigo-200 dark:border-indigo-800',
+        busy: 'bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400 border-rose-200 dark:border-rose-800',
+        dnd: 'bg-red-50 dark:bg-red-950/60 text-red-600 dark:text-red-400 border-red-200 dark:border-red-800',
+        away: 'bg-amber-50 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400 border-amber-200 dark:border-amber-800',
+        ooo: 'bg-slate-50 dark:bg-zinc-800 text-slate-600 dark:text-zinc-400 border-slate-200 dark:border-zinc-700',
+        offline: 'bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400 border-zinc-200 dark:border-zinc-700'
+    };
+    var STATUS_LABELS = {
+        available: 'Available',
+        in_meeting: 'In a meeting',
+        busy: 'Busy',
+        dnd: 'Dnd',
+        away: 'Away',
+        ooo: 'Ooo',
+        offline: 'Offline'
+    };
+    var ALL_DOT_TOKENS = ['bg-emerald-500', 'bg-indigo-500', 'bg-rose-500', 'bg-red-600', 'bg-amber-400', 'bg-slate-400', 'bg-zinc-500'];
+    var ALL_BADGE_TOKENS = [
+        'bg-emerald-50', 'dark:bg-emerald-950/60', 'text-emerald-600', 'dark:text-emerald-400', 'border-emerald-200', 'dark:border-emerald-800',
+        'bg-indigo-50', 'dark:bg-indigo-950/60', 'text-indigo-600', 'dark:text-indigo-400', 'border-indigo-200', 'dark:border-indigo-800',
+        'bg-rose-50', 'dark:bg-rose-950/60', 'text-rose-600', 'dark:text-rose-400', 'border-rose-200', 'dark:border-rose-800',
+        'bg-red-50', 'dark:bg-red-950/60', 'text-red-600', 'dark:text-red-400', 'border-red-200', 'dark:border-red-800',
+        'bg-amber-50', 'dark:bg-amber-950/60', 'text-amber-600', 'dark:text-amber-400', 'border-amber-200', 'dark:border-amber-800',
+        'bg-slate-50', 'dark:bg-zinc-800', 'text-slate-600', 'dark:text-zinc-400', 'border-slate-200', 'dark:border-zinc-700',
+        'bg-zinc-100', 'text-zinc-600', 'border-zinc-200'
+    ];
+
+    window.addEventListener('aether:presence-change', function(ev) {
+        var d = ev && ev.detail;
+        if (!d || !d.user_id) return;
+        var uid = String(d.user_id);
+        var st = DOT_CLASSES[d.status] ? d.status : 'offline';
+        var label = STATUS_LABELS[st] || 'Offline';
+        var dotCls = DOT_CLASSES[st];
+
+        document.querySelectorAll('[data-presence-dot="' + uid + '"], [data-dm-header-dot="' + uid + '"]').forEach(function(el) {
+            ALL_DOT_TOKENS.forEach(function(t) { el.classList.remove(t); });
+            el.classList.add(dotCls);
+            el.setAttribute('title', label);
+        });
+
+        document.querySelectorAll('[data-dm-header-badge="' + uid + '"]').forEach(function(el) {
+            ALL_BADGE_TOKENS.forEach(function(t) { el.classList.remove(t); });
+            (BADGE_CLASSES[st] || BADGE_CLASSES.offline).split(' ').forEach(function(t) {
+                if (t) el.classList.add(t);
+            });
+            el.textContent = label;
+        });
+    });
 })();
 </script>
-<script src="{% static 'js/aether_chat_composer.js' %}?v={% now 'U' %}"></script>
+<script src="{% static 'js/aether_chat_composer.js' %}?v={% asset_version 'js/aether_chat_composer.js' %}"></script>
+<script src="{% static 'js/aether_chat_stream.js' %}?v={% asset_version 'js/aether_chat_stream.js' %}"></script>
 {% endblock %}
 

@@ -20,9 +20,12 @@
             <a href="{% url 'accounts:profile' %}" class="w-full aether-button-primary py-2.5 text-xs font-semibold flex items-center justify-center space-x-1.5 shadow-sm shadow-blue-500/20">
                 <span>View Your Profile</span>
             </a>
-            <a href="{% url 'accounts:logout' %}" class="w-full aether-button-secondary py-2 text-xs font-medium text-slate-500">
-                <span>Sign Out</span>
-            </a>
+            <form method="post" action="{% url 'accounts:logout' %}" class="w-full">
+                {% csrf_token %}
+                <button type="submit" class="w-full aether-button-secondary py-2 text-xs font-medium text-slate-500">
+                    <span>Sign Out</span>
+                </button>
+            </form>
         </div>
     </div>
 </div>

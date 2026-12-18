@@ -4,7 +4,7 @@
 Provides real-time cross-module event alerts, unread badge counters, actionable navigation links, and outbound email delivery auditing.
 
 ## 2. Implementation Status
-* **Status**: **Implemented and Tested**
+* **Status**: **Implemented (Brevo Staging Delivery Pending)**
 * **Evidence**: `notifications/models.py`, `notifications/services.py`, `notifications/views.py`, `notifications/tests.py`.
 
 ## 3. Main User Workflows
@@ -23,6 +23,9 @@ Provides real-time cross-module event alerts, unread badge counters, actionable 
 * **All Authenticated Users**: Can view, filter, and mark their own notifications as read.
 * **Platform Admin**: Can inspect platform-wide `EmailDeliveryLog` records in the Admin Panel to diagnose failed delivery attempts.
 
+<details markdown="1">
+<summary>Technical Reference: Notification Templates, URLs, Views, Email Dispatchers & Models</summary>
+
 ## 5. Pages & Templates
 * `templates/notifications/notification_list.html`: Full notifications center with category tabs.
 * `templates/components/header.html`: Universal top bar notification popover dropdown.
@@ -31,7 +34,7 @@ Provides real-time cross-module event alerts, unread badge counters, actionable 
 ## 6. URLs, Views, Services & Models
 * **URLs**: `notifications/urls.py` (`notification_list`, `mark_as_read`, `mark_all_read`).
 * **Views**: `notifications/views.py` (`notification_list_view`, `mark_as_read_api`).
-* **Services**: `notifications/services.py` (`create_notification()`, `dispatch_email_notification()`), `notifications/email_service.py` (`send_notification_email()`, `send_task_assigned_email()`, `send_bug_assigned_email()`, `send_password_reset_email()`, `send_email_verification_email()`, `send_workspace_invitation_email()`, `send_meeting_scheduled_email()`, `send_meeting_status_email()`, `send_account_approved_email()`, `send_account_status_email()`, `send_mention_email()`).
+* **Services**: `notifications/services.py` (`create_notification()`, `dispatch_email_notification()`), `notifications/email_service.py` (`send_notification_email()`, `send_task_assigned_email()`, `send_bug_assigned_email()`, `send_password_reset_email()`, `send_email_verification_email()`, `send_workspace_invitation_email()`, `send_calendar_event_email()`, `send_meeting_scheduled_email()`, `send_meeting_status_email()`, `send_account_approved_email()`, `send_account_status_email()`, `send_mention_email()`, `send_meet_restriction_email()`, `send_meet_appeal_email()`, `send_mau_threshold_alert_email()`).
 * **Models**: `Notification`, `EmailDeliveryLog`.
 
 ## 7. Business Rules & Invariants
@@ -64,3 +67,13 @@ Provides real-time cross-module event alerts, unread badge counters, actionable 
 
 ## 14. Future Work
 * Native Web Push API integration for desktop and mobile browsers.
+
+---
+
+## Calendar & Meet Hub Email Invitations (`EML-01`–`04`)
+
+* **Calendar & Meet Dispatchers:** `send_calendar_event_email()`, `send_meeting_scheduled_email()`, and `send_meeting_status_email()` in `notifications/email_service.py` render `templates/emails/calendar_event.html`/`.txt` and `templates/emails/meeting_event.html`/`.txt` extending `emails/base_email.html`.
+* **Timezone & Schedule Diffs:** `_format_schedule_context()` renders local timezone (`Asia/Kolkata`) alongside `UTC` and displays previous vs. updated times on rescheduled events.
+* **Signed RSVP Links & Anti-Duplicate Guards:** `_build_rsvp_context()` attaches signed Yes/Maybe/No links (`/calendar/rsvp/<token>/`) for active invitations/updates/additions (omitted on cancellations/removals). All dispatchers enforce `should_send_email_to_user()` (`meeting_reminders`), 60s `is_duplicate_email()` suppression, `EmailDeliveryLog` logging, `transaction.on_commit()` execution, and `_syncing_from_calendar` deduplication.
+
+</details>

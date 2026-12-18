@@ -1,0 +1,391 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Navigation Integration Map — AetherSpace (Phase 1)</title>
+  <meta name="description" content="Complete navigation integration preview covering Landing Footer, Registration Consent, Error Pages, Login Account Assistance, App Rail My Requests, Admin Panel Support Requests, and About Page MIT License.">
+  <link rel="icon" type="image/png" href="./assets/logo.png">
+  <link rel="stylesheet" href="./assets/styles.css">
+</head>
+<body>
+  <a href="#main-content" class="skip-link">Skip to main content</a>
+  <div class="ambient-backdrop" aria-hidden="true"></div>
+  <div class="ambient-grid" aria-hidden="true"></div>
+
+  <!-- Preview Bar -->
+  <div class="preview-bar" role="region" aria-label="Design preview navigation">
+    <div class="container preview-bar-inner">
+      <div class="preview-bar-label">
+        <span class="preview-dot" aria-hidden="true"></span>
+        <span>Section 9 Integration Map · Preserves All Existing Application Layouts</span>
+      </div>
+      <nav class="preview-bar-links" aria-label="Preview pages">
+        <a href="./index.html">Hub</a>
+        <a href="./privacy.html">Privacy</a>
+        <a href="./terms.html">Terms</a>
+        <a href="./contact.html">Contact &amp; Support</a>
+        <a href="./my-support-requests.html">My Requests</a>
+        <a href="./admin-support-requests.html">Admin Queue</a>
+        <a href="./support-request-detail.html">Admin Detail</a>
+        <a href="./email-previews.html">Emails</a>
+        <a href="./navigation-preview.html" class="is-current">Nav Map</a>
+      </nav>
+    </div>
+  </div>
+
+  <header class="site-header" id="site-header">
+    <div class="container">
+      <nav class="nav-shell" aria-label="Primary navigation">
+        <a href="../landing-page/index.html" class="brand-link">
+          <img src="./assets/logo.png" alt="AetherSpace logo" class="brand-logo" width="32" height="32">
+          <span>AetherSpace</span>
+        </a>
+        <ul class="nav-links">
+          <li><a href="#footer-preview" class="nav-link">Footer</a></li>
+          <li><a href="#registration-preview" class="nav-link">Register</a></li>
+          <li><a href="#login-preview" class="nav-link">Login</a></li>
+          <li><a href="#error-preview" class="nav-link">Errors</a></li>
+          <li><a href="#app-shell-preview" class="nav-link">App &amp; Admin</a></li>
+          <li><a href="#about-preview" class="nav-link">About MIT</a></li>
+        </ul>
+        <div class="nav-actions">
+          <a href="./contact.html" class="btn btn-ghost">Contact &amp; Support</a>
+          <a href="./index.html" class="btn btn-primary">Preview Hub</a>
+        </div>
+        <button type="button" class="mobile-menu-btn" id="mobile-menu-btn" aria-expanded="false" aria-controls="mobile-drawer" aria-label="Toggle navigation menu">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 7h16M4 12h16M4 17h16"/></svg>
+        </button>
+      </nav>
+      <div class="mobile-drawer" id="mobile-drawer" aria-hidden="true">
+        <a href="#footer-preview">01. Landing Footer</a>
+        <a href="#registration-preview">02. Registration Consent</a>
+        <a href="#login-preview">03. Login Account Assistance</a>
+        <a href="#error-preview">04. Error Pages Support</a>
+        <a href="#app-shell-preview">05. App Rail &amp; Admin Tree</a>
+        <a href="#about-preview">06. About Page MIT License</a>
+      </div>
+    </div>
+  </header>
+
+  <main id="main-content">
+    <section class="page-hero">
+      <div class="container">
+        <div class="breadcrumb">
+          <a href="./index.html">Public Pages</a>
+          <span aria-hidden="true">/</span>
+          <span>Complete Navigation Integration Map</span>
+        </div>
+        <span class="page-kicker">PHASE 1 NAVIGATION PARITY</span>
+        <h1 class="page-title">Public, Auth, App &amp; Admin Navigation Integration</h1>
+        <p class="page-lead">
+          Preserves every existing AetherSpace page design while demonstrating exact link targets across Landing Footer, Registration, Login, Error Pages, Authenticated App Rail, Master Admin Panel, and About Page.
+        </p>
+      </div>
+    </section>
+
+    <!-- 01. LANDING PAGE FOOTER (LND-01 + MIT LICENSE) -->
+    <section class="integration-band" id="footer-preview" style="scroll-margin-top:96px;">
+      <div class="container">
+        <div class="integration-header">
+          <div>
+            <span class="page-kicker">01 / LANDING PAGE FOOTER · LND-01 + MIT LICENSE</span>
+            <h2>Footer → Contact &amp; Support, Privacy Policy, Terms &amp; MIT Notice</h2>
+            <p>Replaces <span class="mono">"Soon"</span> prototype toasts with live navigation and consistently identifies the MIT License (<span class="mono">Copyright &copy; 2026 Yaswanth Munagoti</span>).</p>
+          </div>
+          <span class="mono" style="font-size:0.78rem;color:var(--accent-cyan-soft);">templates/core/landing.html</span>
+        </div>
+
+        <div class="site-footer" style="border:1px solid var(--border-subtle);border-radius:16px;padding:36px 26px 24px;">
+          <div class="footer-grid">
+            <div>
+              <a href="../landing-page/index.html" class="brand-link" style="margin-bottom:12px;">
+                <img src="./assets/logo.png" alt="AetherSpace logo" class="brand-logo" width="28" height="28">
+                <span>AetherSpace</span>
+              </a>
+              <p style="font-size:0.82rem;color:var(--text-muted);max-width:32ch;margin:0 0 12px;">
+                Independently developed internal team collaboration platform. Software source licensed under the MIT License.
+              </p>
+              <a href="https://github.com/yash-14-web/AetherSpace" target="_blank" rel="noopener noreferrer" style="font-size:0.8rem;color:#bfdbfe;">GitHub Repository &nearr;</a>
+            </div>
+            <div class="footer-col">
+              <h4>Product</h4>
+              <ul>
+                <li><a href="../landing-page/index.html#hero">Product Overview</a></li>
+                <li><a href="../landing-page/index.html#features">Features</a></li>
+                <li><a href="../landing-page/index.html#ecosystem">Ecosystem</a></li>
+                <li><a href="../landing-page/index.html#workflow">How It Works</a></li>
+              </ul>
+            </div>
+            <div class="footer-col">
+              <h4>Platform</h4>
+              <ul>
+                <li><a href="#about-preview">About &amp; MIT License</a></li>
+                <li><a href="#login-preview">Sign In</a></li>
+                <li><a href="#registration-preview">Create Account</a></li>
+              </ul>
+            </div>
+            <div class="footer-col">
+              <h4>Resources</h4>
+              <ul>
+                <li><a href="../../docs_public/00_GETTING_STARTED.md">Documentation (/docs/)</a></li>
+                <li><a href="./contact.html" style="color:#7dd3fc;font-weight:600;">Contact &amp; Support &rarr;</a></li>
+              </ul>
+            </div>
+            <div class="footer-col">
+              <h4>Legal &amp; License</h4>
+              <ul>
+                <li><a href="./privacy.html" style="color:#7dd3fc;font-weight:600;">Privacy Policy &rarr;</a></li>
+                <li><a href="./terms.html" style="color:#7dd3fc;font-weight:600;">Terms of Service &rarr;</a></li>
+                <li><a href="./terms.html#t-09">MIT License</a></li>
+              </ul>
+            </div>
+          </div>
+          <div class="footer-bottom">
+            <span>&copy; 2026 Yaswanth Munagoti · AetherSpace (MIT License).</span>
+            <span class="mono">Built for Focused Engineering Teams</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 02. REGISTRATION CONSENT (LND-02) -->
+    <section class="integration-band" id="registration-preview" style="scroll-margin-top:96px;">
+      <div class="container">
+        <div class="integration-header">
+          <div>
+            <span class="page-kicker">02 / REGISTRATION CONSENT · LND-02</span>
+            <h2>Registration → Privacy Policy &amp; Terms (Preserving Inputs)</h2>
+            <p>Preserves <span class="mono">templates/accounts/register.html</span>. Opening Terms or Privacy via the drawer or new tab keeps entered name/email fields intact.</p>
+          </div>
+          <span class="mono" style="font-size:0.78rem;color:var(--accent-cyan-soft);">templates/accounts/register.html:214</span>
+        </div>
+
+        <div class="reg-mock-shell">
+          <div class="reg-left-pane">
+            <div>
+              <a href="../landing-page/index.html" class="brand-link" style="margin-bottom:24px;">
+                <img src="./assets/logo.png" alt="AetherSpace logo" class="brand-logo" width="32" height="32">
+                <span>AetherSpace</span>
+              </a>
+              <h3 style="margin:22px 0 8px;font-size:1.25rem;font-weight:800;">You've been invited!</h3>
+              <p style="margin:0;font-size:0.82rem;color:#cbd5e1;line-height:1.6;">Accept the invitation and create your account to join your workspace.</p>
+            </div>
+            <div style="font-size:0.72rem;color:#94a3b8;padding-top:20px;">&copy; 2026 AetherSpace · Internal Team Platform</div>
+          </div>
+
+          <div class="reg-right-pane">
+            <h3 style="margin:0 0 4px;font-size:1.3rem;font-weight:800;">Create your account</h3>
+            <p style="margin:0 0 16px;font-size:0.78rem;color:#a1a1aa;">Join your team and start collaborating in seconds.</p>
+            <form id="reg-preview-form">
+              <div class="reg-field-group">
+                <label for="reg-mock-name" class="reg-field-label">Full name</label>
+                <input type="text" id="reg-mock-name" class="reg-input-box" placeholder="Alex Rivera">
+              </div>
+              <div class="reg-field-group">
+                <label for="reg-mock-email" class="reg-field-label">Email address</label>
+                <input type="email" id="reg-mock-email" class="reg-input-box" placeholder="alex@team.local">
+              </div>
+              <div class="reg-check-row">
+                <input type="checkbox" id="reg-mock-agree" required>
+                <label for="reg-mock-agree" style="cursor:pointer;">
+                  I agree to the
+                  <button type="button" class="reg-legal-trigger" data-legal-drawer="terms">Terms of Service</button>
+                  (<a href="./terms.html" target="_blank" rel="noopener noreferrer" class="inline-link" style="font-size:0.72rem;">new tab &nearr;</a>)
+                  and
+                  <button type="button" class="reg-legal-trigger" data-legal-drawer="privacy">Privacy Policy</button>
+                  (<a href="./privacy.html" target="_blank" rel="noopener noreferrer" class="inline-link" style="font-size:0.72rem;">new tab &nearr;</a>)
+                </label>
+              </div>
+              <button type="submit" class="btn btn-primary" style="width:100%;">Create Account &rarr;</button>
+              <div class="reg-preserve-indicator" id="reg-preserve-status">Type above and click Terms/Privacy to verify input preservation.</div>
+            </form>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 03. LOGIN PAGE ACCOUNT & ACCESS ASSISTANCE -->
+    <section class="integration-band" id="login-preview" style="scroll-margin-top:96px;">
+      <div class="container">
+        <div class="integration-header">
+          <div>
+            <span class="page-kicker">03 / SIGN IN PAGE INTEGRATION</span>
+            <h2>Login Page → Account &amp; Access Assistance</h2>
+            <p>Preserves <span class="mono">templates/accounts/login.html</span> and adds a clean Account &amp; Access Assistance shortcut preselecting <span class="mono">Account &amp; Login Assistance</span> on <span class="mono">/contact/</span>.</p>
+          </div>
+          <span class="mono" style="font-size:0.78rem;color:var(--accent-cyan-soft);">templates/accounts/login.html</span>
+        </div>
+
+        <div class="reg-mock-shell">
+          <div class="reg-left-pane">
+            <div>
+              <a href="../landing-page/index.html" class="brand-link" style="margin-bottom:20px;">
+                <img src="./assets/logo.png" alt="AetherSpace logo" class="brand-logo" width="32" height="32">
+                <span>AetherSpace</span>
+              </a>
+              <h3 style="margin:18px 0 8px;font-size:1.25rem;font-weight:800;">One Workspace.<br>Together.</h3>
+              <p style="margin:0;font-size:0.82rem;color:#cbd5e1;">Sign in with your Contributor ID (<span class="mono">#####C</span>) or registered email.</p>
+            </div>
+            <div style="font-size:0.72rem;color:#94a3b8;">&copy; 2026 Yaswanth Munagoti · MIT License</div>
+          </div>
+
+          <div class="reg-right-pane">
+            <h3 style="margin:0 0 4px;font-size:1.3rem;font-weight:800;">Welcome back!</h3>
+            <p style="margin:0 0 16px;font-size:0.78rem;color:#a1a1aa;">Sign in to continue to your AetherSpace workspace.</p>
+            <div class="reg-field-group">
+              <label for="login-mock-id" class="reg-field-label">Contributor ID or Email</label>
+              <input type="text" id="login-mock-id" class="reg-input-box mono" placeholder="e.g. 26457C or email@team.local">
+            </div>
+            <div class="reg-field-group">
+              <label for="login-mock-pass" class="reg-field-label">Password</label>
+              <input type="password" id="login-mock-pass" class="reg-input-box" value="••••••••••••" readonly>
+            </div>
+            <button type="button" class="btn btn-primary" style="width:100%;margin-top:6px;">Sign In &rarr;</button>
+            <div style="margin-top:16px;padding-top:14px;border-top:1px solid #27272a;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;font-size:0.76rem;color:#a1a1aa;">
+              <span>Need help signing in or awaiting approval?</span>
+              <a href="./contact.html?category=Account+%26+Login+Assistance" style="color:#60a5fa;font-weight:600;">
+                Account &amp; Access Assistance &rarr;
+              </a>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 04. ERROR PAGES SUPPORT LINK (LND-03) -->
+    <section class="integration-band" id="error-preview" style="scroll-margin-top:96px;">
+      <div class="container">
+        <div class="integration-header">
+          <div>
+            <span class="page-kicker">04 / GLOBAL ERROR PAGES · LND-03</span>
+            <h2>Error Pages → Contact &amp; Support</h2>
+            <p>Preserves <span class="mono">templates/errors/base_error.html</span> across 404, 403, and 500 states while routing <span class="mono">Contact support</span> to <span class="mono">/contact/</span>.</p>
+          </div>
+          <span class="mono" style="font-size:0.78rem;color:var(--accent-cyan-soft);">templates/errors/base_error.html:59</span>
+        </div>
+
+        <div class="error-tabs" role="tablist" aria-label="Error status examples">
+          <button type="button" class="error-tab-btn is-active" data-error-state="404">404 Not Found</button>
+          <button type="button" class="error-tab-btn" data-error-state="403">403 Access Restricted</button>
+          <button type="button" class="error-tab-btn" data-error-state="500">500 Server Error</button>
+        </div>
+
+        <div class="error-mock-frame">
+          <div class="error-code" id="mock-error-code">404</div>
+          <h3 id="mock-error-headline" style="margin:0 0 8px;font-size:1.65rem;font-weight:700;">Page Not Found</h3>
+          <p id="mock-error-desc" style="margin:0 auto 22px;max-width:46ch;font-size:0.92rem;color:var(--text-secondary);">
+            The task, bug, or workspace you are looking for doesn't exist or may have been moved.
+          </p>
+          <div style="display:flex;justify-content:center;gap:12px;flex-wrap:wrap;margin-bottom:20px;">
+            <a href="../landing-page/index.html" class="btn btn-primary">Return Home</a>
+            <button type="button" class="btn btn-secondary" onclick="window.history.back()">Go Back</button>
+          </div>
+          <div style="font-size:0.82rem;color:var(--text-muted);">
+            Need help?
+            <a href="./contact.html" class="inline-link" style="margin-left:4px;font-weight:600;">Contact &amp; Support (/contact/) &rarr;</a>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 05. AUTHENTICATED APP SHELL & MASTER ADMIN PANEL ENTRYPOINTS -->
+    <section class="integration-band" id="app-shell-preview" style="scroll-margin-top:96px;">
+      <div class="container">
+        <div class="integration-header">
+          <div>
+            <span class="page-kicker">05 / AUTHENTICATED APP &amp; MASTER ADMIN PANEL</span>
+            <h2>App Rail → My Support Requests · Admin Panel → Support Requests</h2>
+            <p>Shows how signed-in contributors access <span class="mono">/support/my-requests/</span> from the global sidebar and how Platform Administrators access <span class="mono">/admin-panel/support/</span> inside <span class="mono">admin_tree.html</span>.</p>
+          </div>
+          <span class="mono" style="font-size:0.78rem;color:var(--accent-cyan-soft);">sidebar.html · admin_tree.html</span>
+        </div>
+
+        <div class="form-row-2" style="align-items:stretch;">
+          <div style="padding:24px;border:1px solid var(--border-subtle);border-radius:14px;background:rgba(5,10,24,0.68);">
+            <span class="page-kicker">AUTHENTICATED APPLICATION SHELL</span>
+            <h3 style="margin:4px 0 8px;">My Support Requests</h3>
+            <p style="font-size:0.87rem;color:var(--text-secondary);margin:0 0 18px;">
+              Accessible from the Global Icon Rail (or user profile dropdown). Displays only the authenticated user's own <span class="mono">SUP-####</span> requests, status, public Admin replies, and resolution summary.
+            </p>
+            <a href="./my-support-requests.html" class="btn btn-primary btn-sm">Open My Support Requests &rarr;</a>
+          </div>
+
+          <div id="admin-nav-preview" style="padding:24px;border:1px solid rgba(168,85,247,0.35);border-radius:14px;background:rgba(15,10,32,0.68);">
+            <span class="page-kicker" style="color:#d8b4fe;">MASTER ADMIN PANEL (OPERATIONS &amp; LOGS)</span>
+            <h3 style="margin:4px 0 8px;">Admin Console → Support Requests</h3>
+            <p style="font-size:0.87rem;color:var(--text-secondary);margin:0 0 18px;">
+              Mounted under <span class="mono">admin_tree.html</span> Operations &amp; Logs, protected by <span class="mono">@platform_admin_required</span>. Includes triage queue, private admin notes, and manual GitHub Issue links.
+            </p>
+            <div style="display:flex;gap:10px;flex-wrap:wrap;">
+              <a href="./admin-support-requests.html" class="btn btn-purple btn-sm">Open Admin Support Queue &rarr;</a>
+              <a href="./support-request-detail.html" class="btn btn-secondary btn-sm">Open Detail View &rarr;</a>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 06. ABOUT PAGE MIT LICENSE -->
+    <section class="integration-band" id="about-preview" style="border-bottom:0;padding-bottom:84px;scroll-margin-top:96px;">
+      <div class="container">
+        <div class="integration-header">
+          <div>
+            <span class="page-kicker">06 / ABOUT PAGE MIT LICENSE CONSISTENCY</span>
+            <h2>About AetherSpace → MIT License &amp; Hosted Access Notice</h2>
+            <p>Preserves <span class="mono">templates/core/about.html</span> while adding a transparent MIT License block matching the repository <span class="mono">LICENSE</span> file and <span class="mono">/terms/</span>.</p>
+          </div>
+          <span class="mono" style="font-size:0.78rem;color:var(--accent-cyan-soft);">templates/core/about.html</span>
+        </div>
+
+        <div style="padding:28px;border:1px solid var(--border-subtle);border-radius:16px;background:rgba(5,10,24,0.7);">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;margin-bottom:14px;">
+            <div>
+              <h3 style="margin:0;font-size:1.18rem;">Open-Source Software License (MIT)</h3>
+              <p style="margin:4px 0 0;font-size:0.84rem;color:var(--text-secondary);">
+                AetherSpace is independently developed for internal team collaboration (not operated as a commercial SaaS product).
+              </p>
+            </div>
+            <span class="status-pill pill-medium">MIT License</span>
+          </div>
+          <p style="margin:0 0 14px;font-size:0.88rem;color:var(--text-secondary);">
+            <strong>Copyright &copy; 2026 Yaswanth Munagoti.</strong> Source code is licensed under the MIT License. Software licensing rights do not grant authorization to access hosted AetherSpace instances, private workspaces, or other users' accounts.
+          </p>
+          <div style="display:flex;gap:14px;flex-wrap:wrap;font-size:0.82rem;">
+            <a href="./terms.html#t-09" class="inline-link">Read Full MIT Clause in Terms &rarr;</a>
+            <a href="../../LICENSE" target="_blank" rel="noopener noreferrer" class="inline-link">Inspect Repository LICENSE &nearr;</a>
+            <a href="./contact.html" class="inline-link">Contact AetherSpace Administration &rarr;</a>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Slide-Over Legal Drawer -->
+  <div class="legal-drawer-backdrop" id="legal-drawer-backdrop" aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="legal-drawer-title">
+    <div class="legal-drawer">
+      <div class="legal-drawer-head">
+        <h3 id="legal-drawer-title" style="margin:0;font-size:1.04rem;font-weight:700;">Document Preview</h3>
+        <button type="button" class="btn btn-ghost" id="legal-drawer-close" aria-label="Close legal document reader">&times; Close</button>
+      </div>
+      <div class="legal-drawer-body" id="legal-drawer-body"></div>
+      <div class="legal-drawer-foot">
+        <a href="./terms.html" target="_blank" rel="noopener noreferrer" id="legal-drawer-full-link" class="inline-link" style="font-size:0.82rem;">Open Full Document in New Tab &nearr;</a>
+        <button type="button" class="btn btn-primary" id="legal-drawer-ack">Return to Form (Inputs Kept)</button>
+      </div>
+    </div>
+  </div>
+
+  <footer class="site-footer" aria-label="Footer">
+    <div class="container">
+      <div class="footer-bottom" style="margin-top:0;padding-top:0;border-top:0;">
+        <span>&copy; 2026 Yaswanth Munagoti · AetherSpace (MIT License).</span>
+        <a href="./index.html" class="inline-link">Back to Preview Hub</a>
+      </div>
+    </div>
+  </footer>
+
+  <button type="button" class="back-to-top" id="back-to-top" aria-label="Back to top">&uarr; Back to top</button>
+  <script src="./assets/script.js"></script>
+</body>
+</html>

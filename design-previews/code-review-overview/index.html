@@ -1,0 +1,883 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AetherSpace — Code Review Detail (Overview Tab) Redesign Mockup</title>
+    <!-- Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    colors: {
+                        obsidian: {
+                            950: '#09090b',
+                            900: '#0f172a',
+                            850: '#121215',
+                            800: '#18181b',
+                            750: '#202024',
+                            700: '#27272a',
+                            border: '#27272a',
+                            subtle: '#3f3f46',
+                        },
+                        slate: {
+                            canvas: '#f8fafc',
+                            subtle: '#f1f5f9',
+                            card: '#ffffff',
+                            border: '#e2e8f0',
+                        },
+                        aether: {
+                            blue: '#2563eb',
+                            purple: '#9333ea',
+                            rose: '#e11d48',
+                            emerald: '#059669',
+                            amber: '#d97706',
+                        }
+                    },
+                    fontFamily: {
+                        sans: ['Inter', '-apple-system', 'BlinkMacSystemFont', 'Segoe UI', 'Roboto', 'sans-serif'],
+                        mono: ['JetBrains Mono', 'Fira Code', 'Consolas', 'monospace'],
+                    }
+                }
+            }
+        }
+    </script>
+    <!-- Alpine.js CDN -->
+    <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.3/dist/cdn.min.js"></script>
+    <style>
+        [x-cloak] { display: none !important; }
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: #3f3f46; border-radius: 3px; }
+        ::-webkit-scrollbar-thumb:hover { background: #52525b; }
+        .dark ::-webkit-scrollbar-thumb { background: #27272a; }
+        .dark ::-webkit-scrollbar-thumb:hover { background: #3f3f46; }
+        .prose pre { background: rgba(0, 0, 0, 0.4); border-radius: 0.5rem; padding: 0.75rem 1rem; }
+    </style>
+</head>
+<body x-data="codeReviewOverviewMockup()" class="min-h-screen bg-slate-canvas dark:bg-obsidian-950 text-slate-900 dark:text-zinc-100 font-sans antialiased transition-colors duration-200">
+
+    <!-- Top Interactive Demo Controls Bar -->
+    <header class="sticky top-0 z-50 bg-white/95 dark:bg-obsidian-900/95 backdrop-blur-md border-b border-slate-200 dark:border-zinc-800 px-4 py-2.5">
+        <div class="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3 text-xs">
+            
+            <!-- Left: Breadcrumb / Scope Indicator -->
+            <div class="flex items-center space-x-2">
+                <span class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-bold bg-purple-500/10 text-purple-600 dark:text-purple-400 border border-purple-500/20">
+                    HTML Preview
+                </span>
+                <span class="font-bold text-slate-800 dark:text-zinc-200">Code Review Detail</span>
+                <span class="text-slate-400 dark:text-zinc-500">/</span>
+                <span class="text-blue-600 dark:text-blue-400 font-semibold">Overview Tab Refinement</span>
+            </div>
+
+            <!-- Right: Interactive Controls -->
+            <div class="flex flex-wrap items-center gap-2.5">
+                
+                <!-- Due Date Toggle -->
+                <button type="button" @click="isOverdue = !isOverdue"
+                        :class="isOverdue ? 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/30' : 'bg-slate-100 dark:bg-zinc-800 text-slate-700 dark:text-zinc-300 border-slate-200 dark:border-zinc-700'"
+                        class="px-2.5 py-1 rounded-lg border font-medium transition flex items-center space-x-1.5 cursor-pointer">
+                    <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+                    </svg>
+                    <span x-text="isOverdue ? 'Simulate: Overdue (Active)' : 'Simulate: Normal Due Date'"></span>
+                </button>
+
+                <!-- Checklist Verification Quick State -->
+                <div class="hidden sm:flex items-center space-x-1 border border-slate-200 dark:border-zinc-700 rounded-lg p-0.5 bg-slate-50 dark:bg-zinc-900">
+                    <button type="button" @click="setAllGates(false)"
+                            class="px-2 py-0.5 text-[11px] rounded transition cursor-pointer text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-200">
+                        0/5 Gates
+                    </button>
+                    <span class="text-slate-300 dark:text-zinc-700">|</span>
+                    <button type="button" @click="setPresetGates()"
+                            class="px-2 py-0.5 text-[11px] rounded transition cursor-pointer text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-200">
+                        3/5 Gates
+                    </button>
+                    <span class="text-slate-300 dark:text-zinc-700">|</span>
+                    <button type="button" @click="setAllGates(true)"
+                            class="px-2 py-0.5 text-[11px] rounded transition cursor-pointer text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-200">
+                        5/5 All Verified
+                    </button>
+                </div>
+
+                <!-- Theme Switcher -->
+                <button type="button" @click="toggleTheme()"
+                        class="p-1.5 rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-slate-600 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-700 transition cursor-pointer flex items-center space-x-1"
+                        title="Toggle Obsidian Dark / Clean Slate Light">
+                    <template x-if="isDark">
+                        <svg class="w-4 h-4 text-amber-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z" />
+                        </svg>
+                    </template>
+                    <template x-if="!isDark">
+                        <svg class="w-4 h-4 text-slate-700" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z" />
+                        </svg>
+                    </template>
+                    <span class="font-semibold" x-text="isDark ? 'Obsidian Dark' : 'Clean Slate Light'"></span>
+                </button>
+
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Container -->
+    <main class="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-6">
+
+        <!-- Top Navigation / Breadcrumb Bar -->
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            
+            <!-- Breadcrumbs -->
+            <div class="flex items-center space-x-2 text-xs font-semibold text-slate-500 dark:text-zinc-400">
+                <a href="#code-reviews" class="inline-flex items-center space-x-1.5 hover:text-blue-600 dark:hover:text-blue-400 transition">
+                    <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/>
+                    </svg>
+                    <span>Code Reviews</span>
+                </a>
+                <span>/</span>
+                <span class="font-mono font-bold text-slate-900 dark:text-zinc-100">CR-746685</span>
+            </div>
+
+            <!-- Quick Task Action -->
+            <div class="flex items-center space-x-2.5">
+                <a href="#task-detail"
+                   class="inline-flex items-center space-x-2 px-3.5 py-1.5 text-xs font-semibold rounded-xl border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-800/80 text-slate-700 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-800 transition focus:outline-none focus:ring-2 focus:ring-blue-500/40 shadow-xs">
+                    <span>View Task</span>
+                    <span class="font-mono text-blue-600 dark:text-blue-400 font-bold">#217161</span>
+                    <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"/>
+                    </svg>
+                </a>
+            </div>
+
+        </div>
+
+        <!-- 1. Refined Review Header Section -->
+        <section class="rounded-2xl border border-slate-200/90 dark:border-zinc-800 bg-white dark:bg-obsidian-800 shadow-xs p-6 space-y-5 transition-all">
+            
+            <!-- Top Badges & Actions -->
+            <div class="flex flex-col lg:flex-row lg:items-start justify-between gap-4">
+                
+                <div class="space-y-2.5 flex-1 min-w-0">
+                    
+                    <!-- Badges Row -->
+                    <div class="flex flex-wrap items-center gap-2">
+                        
+                        <!-- Review ID -->
+                        <span class="px-2.5 py-1 rounded-lg text-xs font-mono font-bold bg-purple-500/10 text-purple-700 dark:text-purple-300 border border-purple-500/20">
+                            CR-746685
+                        </span>
+
+                        <!-- Review Status -->
+                        <span class="inline-flex items-center space-x-1.5 px-3 py-1 rounded-full text-xs font-bold bg-blue-500/10 text-blue-700 dark:text-blue-400 border border-blue-500/20">
+                            <span class="w-1.5 h-1.5 rounded-full bg-blue-500 animate-pulse"></span>
+                            <span>In Review</span>
+                        </span>
+
+                        <!-- Priority -->
+                        <span class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-bold uppercase tracking-wider bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20">
+                            ★ Medium Priority
+                        </span>
+
+                        <!-- Branch Name Chip -->
+                        <span class="inline-flex items-center space-x-1 px-2.5 py-0.5 rounded text-xs font-mono bg-slate-100 dark:bg-zinc-800 text-slate-700 dark:text-zinc-300 border border-slate-200 dark:border-zinc-700">
+                            <svg class="w-3.5 h-3.5 text-slate-400 dark:text-zinc-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7v8a2 2 0 002 2h6M8 7V5a2 2 0 012-2h4.586a1 1 0 01.707.293l4.414 4.414a1 1 0 01.293.707V15a2 2 0 01-2 2h-2M8 7H6a2 2 0 00-2 2v10a2 2 0 002 2h8a2 2 0 002-2v-2" />
+                            </svg>
+                            <span>feat/task-217161</span>
+                        </span>
+
+                        <!-- Overdue Warning (Simulated state) -->
+                        <template x-if="isOverdue">
+                            <span class="inline-flex items-center space-x-1 px-2.5 py-0.5 rounded text-xs font-bold bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/30 animate-pulse">
+                                <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+                                </svg>
+                                <span>Overdue by 5 days</span>
+                            </span>
+                        </template>
+
+                    </div>
+
+                    <!-- Review Title with word-wrap -->
+                    <h1 class="text-xl sm:text-2xl font-black text-slate-900 dark:text-zinc-50 tracking-tight break-words">
+                        Code Review: Implemented Test task
+                    </h1>
+
+                </div>
+
+                <!-- Right Header Actions -->
+                <div class="flex items-center space-x-2 shrink-0">
+                    
+                    <!-- Edit Review Action (Proposed feature) -->
+                    <button type="button" @click="showEditModal = true"
+                            class="inline-flex items-center space-x-1.5 px-3 py-2 text-xs font-semibold rounded-xl border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-slate-700 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-700 transition cursor-pointer focus:outline-none focus:ring-2 focus:ring-blue-500/40">
+                        <svg class="w-3.5 h-3.5 text-slate-500 dark:text-zinc-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
+                        </svg>
+                        <span>Edit Review</span>
+                    </button>
+
+                    <!-- GitHub PR Action (with PR # and safe URL indication) -->
+                    <a href="https://github.com/aetherspace/web/pull/5" target="_blank" rel="noopener noreferrer"
+                       class="inline-flex items-center space-x-2 px-3.5 py-2 text-xs font-semibold rounded-xl border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-zinc-800 text-slate-700 dark:text-zinc-200 hover:bg-slate-100 dark:hover:bg-zinc-700/80 transition shadow-2xs group"
+                       aria-label="View Pull Request #5 on GitHub (opens in a new tab)">
+                        <svg class="w-4 h-4 text-slate-800 dark:text-zinc-200" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                            <path fill-rule="evenodd" clip-rule="evenodd" d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0112 6.844c.85.004 1.705.115 2.504.337 1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0022 12.017C22 6.484 17.522 2 12 2z"/>
+                        </svg>
+                        <span>View GitHub PR</span>
+                        <span class="font-mono text-purple-600 dark:text-purple-400 font-bold">#5</span>
+                        <svg class="w-3 h-3 text-slate-400 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"/>
+                        </svg>
+                    </a>
+
+                </div>
+
+            </div>
+
+            <!-- Meta Ribbon (Linked Task, Due Date, Requested By, Reviewer) -->
+            <div class="grid grid-cols-2 md:grid-cols-4 gap-4 pt-4 border-t border-slate-100 dark:border-zinc-800 text-xs">
+                
+                <!-- Linked Task -->
+                <div>
+                    <span class="block text-[11px] font-semibold text-slate-400 dark:text-zinc-500 uppercase tracking-wider mb-1">Linked Task</span>
+                    <a href="#task-detail"
+                       class="font-bold text-slate-800 dark:text-zinc-200 hover:text-blue-600 dark:hover:text-blue-400 flex items-center space-x-1 truncate">
+                        <span class="font-mono text-blue-600 dark:text-blue-400 font-bold">#217161</span>
+                        <span class="truncate">- Test Task</span>
+                    </a>
+                </div>
+
+                <!-- Due Date (with Overdue Detection) -->
+                <div>
+                    <span class="block text-[11px] font-semibold text-slate-400 dark:text-zinc-500 uppercase tracking-wider mb-1">Due Date</span>
+                    <div class="flex items-center space-x-1.5">
+                        <span class="font-bold"
+                              :class="isOverdue ? 'text-rose-600 dark:text-rose-400' : 'text-slate-800 dark:text-zinc-200'">
+                            Oct 31, 2026
+                        </span>
+                        <template x-if="isOverdue">
+                            <span class="px-1.5 py-0.2 rounded text-[10px] font-bold bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20">
+                                Overdue
+                            </span>
+                        </template>
+                    </div>
+                </div>
+
+                <!-- Requested By (with Hover Card) -->
+                <div class="relative" @mouseenter="hoverUser = 'yaswanth'" @mouseleave="hoverUser = null">
+                    <span class="block text-[11px] font-semibold text-slate-400 dark:text-zinc-500 uppercase tracking-wider mb-1">Requested By</span>
+                    <div class="flex items-center space-x-2 cursor-pointer group">
+                        <img class="w-5 h-5 rounded-full ring-1 ring-slate-200 dark:ring-zinc-700 object-cover" 
+                             src="https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=64" alt="Yaswanth M">
+                        <span class="font-bold text-slate-800 dark:text-zinc-200 group-hover:text-blue-600 dark:group-hover:text-blue-400 transition truncate">
+                            Yaswanth M
+                        </span>
+                    </div>
+
+                    <!-- Yaswanth Hover Card Preview -->
+                    <div x-show="hoverUser === 'yaswanth'" x-cloak
+                         class="absolute z-30 left-0 top-full mt-2 w-64 p-3.5 rounded-xl border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 shadow-xl space-y-2.5 transition">
+                        <div class="flex items-center space-x-3">
+                            <img class="w-10 h-10 rounded-full object-cover" src="https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=120" alt="Yaswanth M">
+                            <div>
+                                <div class="font-bold text-sm text-slate-900 dark:text-zinc-100">Yaswanth M</div>
+                                <div class="text-[11px] text-slate-500 dark:text-zinc-400">yaswanth@aetherspace.dev</div>
+                            </div>
+                        </div>
+                        <div class="pt-2 border-t border-slate-100 dark:border-zinc-700 flex items-center justify-between text-[11px]">
+                            <span class="text-slate-400">Role:</span>
+                            <span class="px-2 py-0.5 rounded font-bold bg-purple-500/10 text-purple-600 dark:text-purple-400">Workspace Admin</span>
+                        </div>
+                        <div class="flex items-center space-x-1.5 text-[11px] text-emerald-600 dark:text-emerald-400 font-medium">
+                            <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+                            <span>Available • Active now</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Reviewer (with Hover Card) -->
+                <div class="relative" @mouseenter="hoverUser = 'ramu'" @mouseleave="hoverUser = null">
+                    <span class="block text-[11px] font-semibold text-slate-400 dark:text-zinc-500 uppercase tracking-wider mb-1">Reviewer</span>
+                    <div class="flex items-center space-x-2 cursor-pointer group">
+                        <img class="w-5 h-5 rounded-full ring-1 ring-slate-200 dark:ring-zinc-700 object-cover" 
+                             src="https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&q=80&w=64" alt="Ramu M">
+                        <span class="font-bold text-slate-800 dark:text-zinc-200 group-hover:text-blue-600 dark:group-hover:text-blue-400 transition truncate">
+                            Ramu M
+                        </span>
+                    </div>
+
+                    <!-- Ramu Hover Card Preview -->
+                    <div x-show="hoverUser === 'ramu'" x-cloak
+                         class="absolute z-30 right-0 sm:left-0 top-full mt-2 w-64 p-3.5 rounded-xl border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 shadow-xl space-y-2.5 transition">
+                        <div class="flex items-center space-x-3">
+                            <img class="w-10 h-10 rounded-full object-cover" src="https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&q=80&w=120" alt="Ramu M">
+                            <div>
+                                <div class="font-bold text-sm text-slate-900 dark:text-zinc-100">Ramu M</div>
+                                <div class="text-[11px] text-slate-500 dark:text-zinc-400">ramu@gmail.com</div>
+                            </div>
+                        </div>
+                        <div class="pt-2 border-t border-slate-100 dark:border-zinc-700 flex items-center justify-between text-[11px]">
+                            <span class="text-slate-400">Role:</span>
+                            <span class="px-2 py-0.5 rounded font-bold bg-blue-500/10 text-blue-600 dark:text-blue-400">Contributor</span>
+                        </div>
+                        <div class="flex items-center space-x-1.5 text-[11px] text-blue-600 dark:text-blue-400 font-medium">
+                            <span class="w-2 h-2 rounded-full bg-blue-500"></span>
+                            <span>Assigned Reviewer • Active Review</span>
+                        </div>
+                    </div>
+                </div>
+
+            </div>
+
+        </section>
+
+        <!-- Tab Navigation Ribbon -->
+        <div class="border-b border-slate-200 dark:border-zinc-800">
+            <nav class="flex space-x-6" aria-label="Code Review Tabs">
+                
+                <!-- Tab 1: Overview (Active) -->
+                <button type="button"
+                        class="py-3 px-1 border-b-2 border-blue-600 text-blue-600 dark:text-blue-400 font-bold text-xs sm:text-sm flex items-center space-x-2">
+                    <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
+                    </svg>
+                    <span>Overview</span>
+                </button>
+
+                <!-- Tab 2: Comments & Decision (Simulated) -->
+                <button type="button" @click="alert('Scope restriction: Mockup audits and refines the Overview tab only. Comments & Decision tab preserved.')"
+                        class="py-3 px-1 border-b-2 border-transparent text-slate-500 hover:text-slate-700 dark:text-zinc-400 dark:hover:text-zinc-200 font-semibold text-xs sm:text-sm flex items-center space-x-2 transition">
+                    <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 5v-5z"/>
+                    </svg>
+                    <span>Comments & Decision</span>
+                    <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 dark:bg-zinc-800 text-slate-600 dark:text-zinc-400">0</span>
+                </button>
+
+                <!-- Tab 3: Activity & History (Simulated) -->
+                <button type="button" @click="alert('Scope restriction: Mockup audits and refines the Overview tab only. Activity & History tab preserved.')"
+                        class="py-3 px-1 border-b-2 border-transparent text-slate-500 hover:text-slate-700 dark:text-zinc-400 dark:hover:text-zinc-200 font-semibold text-xs sm:text-sm flex items-center space-x-2 transition">
+                    <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/>
+                    </svg>
+                    <span>Activity & History</span>
+                    <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 dark:bg-zinc-800 text-slate-600 dark:text-zinc-400">3</span>
+                </button>
+
+            </nav>
+        </div>
+
+        <!-- 2 & 3. Overview Tab Content Grid (De-congested 2-Column Layout) -->
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
+            
+            <!-- Left 2 Cols: Description + Quality Verification -->
+            <div class="lg:col-span-2 space-y-6">
+                
+                <!-- Section A: Description & Instructions (Spacious + Expandable) -->
+                <div class="rounded-2xl border border-slate-200/90 dark:border-zinc-800 bg-white dark:bg-obsidian-800 shadow-xs p-6 space-y-4">
+                    
+                    <div class="flex items-center justify-between border-b border-slate-100 dark:border-zinc-800 pb-3">
+                        <h2 class="text-sm font-bold text-slate-900 dark:text-zinc-100 flex items-center space-x-2">
+                            <svg class="w-4 h-4 text-blue-600 dark:text-blue-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h7"/>
+                            </svg>
+                            <span>Description & Instructions</span>
+                        </h2>
+
+                        <!-- Action Controls -->
+                        <div class="flex items-center space-x-2">
+                            <span class="text-[11px] font-mono text-slate-400 dark:text-zinc-500">Markdown enabled</span>
+                            <button type="button" @click="showEditModal = true"
+                                    class="text-xs text-blue-600 dark:text-blue-400 font-semibold hover:underline flex items-center space-x-1 cursor-pointer">
+                                <span>Edit</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Markdown Content Container with Show More / Show Less -->
+                    <div class="relative">
+                        <div :class="isDescriptionExpanded ? '' : 'max-h-56 overflow-hidden'"
+                             class="prose dark:prose-invert max-w-none text-xs sm:text-sm text-slate-700 dark:text-zinc-300 leading-relaxed transition-all duration-300">
+                            
+                            <p>Read <code class="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-zinc-800 text-blue-600 dark:text-blue-400 font-mono text-xs">docs/CHAT_TRANSFER/MCPT_1_26-10-2026.md</code> completely before taking any action.</p>
+                            <p>You are continuing the existing AetherSpace project, not starting a new implementation.</p>
+                            
+                            <h4 class="font-bold text-slate-900 dark:text-zinc-100 text-xs sm:text-sm mt-3 mb-1.5">First task: read-only inspection only:</h4>
+                            
+                            <ol class="list-decimal pl-5 space-y-1">
+                                <li>Confirm the current Git branch and run <code class="px-1 py-0.5 rounded bg-slate-100 dark:bg-zinc-800 font-mono text-xs">git status -s</code>.</li>
+                                <li>Compare the actual repository state with the MCPT report.</li>
+                                <li>Confirm whether the reported Task Creation/Edit and Request Code Review refinements are present.</li>
+                                <li>Check the six protected pre-existing modified files listed in the report. Preserve their contents and changes.</li>
+                                <li>Report any differences between the report and the actual repository.</li>
+                            </ol>
+
+                            <p class="mt-3">Do not modify files or run destructive Git commands. Do not commit, push, merge, reset, clean, checkout, stash, or revert anything without my explicit authorization. Do not assume the report's historical test results prove the current working tree still passes.</p>
+                            
+                            <p>After the inspection, summarize the verified state and recommend the safest next step. Wait for my instruction before making changes.</p>
+                        </div>
+
+                        <!-- Gradient Fade Overlay when Collapsed -->
+                        <div x-show="!isDescriptionExpanded"
+                             class="absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-white dark:from-obsidian-800 to-transparent pointer-events-none"></div>
+                    </div>
+
+                    <!-- Show More / Show Less Button -->
+                    <div class="pt-2 flex justify-center border-t border-slate-100 dark:border-zinc-800/80">
+                        <button type="button" @click="isDescriptionExpanded = !isDescriptionExpanded"
+                                class="inline-flex items-center space-x-1.5 px-3 py-1 text-xs font-semibold rounded-lg text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/40 transition cursor-pointer">
+                            <span x-text="isDescriptionExpanded ? 'Show Less' : 'Show Full Instructions'"></span>
+                            <svg class="w-3.5 h-3.5 transition-transform" :class="isDescriptionExpanded ? 'rotate-180' : ''" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
+                            </svg>
+                        </button>
+                    </div>
+
+                </div>
+
+                <!-- Section B: Review Quality Verification & Linked Task Subtasks -->
+                <div class="rounded-2xl border border-slate-200/90 dark:border-zinc-800 bg-white dark:bg-obsidian-800 shadow-xs p-6 space-y-5">
+                    
+                    <!-- Section Header -->
+                    <div class="flex items-center justify-between border-b border-slate-100 dark:border-zinc-800 pb-3">
+                        <div>
+                            <h2 class="text-sm font-bold text-slate-900 dark:text-zinc-100 flex items-center space-x-2">
+                                <svg class="w-4 h-4 text-emerald-600 dark:text-emerald-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4"/>
+                                </svg>
+                                <span>Review Quality Verification</span>
+                            </h2>
+                            <p class="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5">
+                                Quality Gates to evaluate prior to approving merge request
+                            </p>
+                        </div>
+                        
+                        <!-- Real-time Verification Counter -->
+                        <div class="text-right">
+                            <span class="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-bold"
+                                  :class="verifiedCount === 5 ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20' : 'bg-slate-100 dark:bg-zinc-800 text-slate-700 dark:text-zinc-300 border border-slate-200 dark:border-zinc-700'">
+                                <span x-text="verifiedCount"></span>&nbsp;/ 5 Verified
+                            </span>
+                        </div>
+                    </div>
+
+                    <!-- Truthful Notice Callout (Replacing fake pre-checked checkmarks) -->
+                    <div class="p-3 rounded-xl bg-slate-50 dark:bg-zinc-800/40 border border-slate-200/70 dark:border-zinc-700/60 flex items-start space-x-2.5 text-xs text-slate-600 dark:text-zinc-400">
+                        <svg class="w-4 h-4 text-amber-500 shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                        </svg>
+                        <p class="leading-relaxed">
+                            <strong class="text-slate-800 dark:text-zinc-200">Reviewer Verification Required:</strong> Quality gates are standards that must be verified by the assigned reviewer. Check each item as you validate the changes in the Pull Request.
+                        </p>
+                    </div>
+
+                    <!-- Verification Progress Bar -->
+                    <div class="space-y-1.5">
+                        <div class="flex items-center justify-between text-[11px] font-semibold text-slate-500 dark:text-zinc-400">
+                            <span>Verification Progress</span>
+                            <span x-text="Math.round((verifiedCount / 5) * 100) + '%'"></span>
+                        </div>
+                        <div class="h-2 w-full rounded-full bg-slate-100 dark:bg-zinc-800 overflow-hidden">
+                            <div class="h-full bg-blue-600 transition-all duration-300"
+                                 :class="verifiedCount === 5 ? '!bg-emerald-500' : ''"
+                                 :style="'width: ' + ((verifiedCount / 5) * 100) + '%'"></div>
+                        </div>
+                    </div>
+
+                    <!-- 5 Quality Gates (Interactive with honest state) -->
+                    <div class="space-y-2.5">
+                        
+                        <template x-for="(gate, idx) in qualityGates" :key="idx">
+                            <div @click="gate.verified = !gate.verified"
+                                 :class="gate.verified ? 'border-blue-500/40 bg-blue-50/30 dark:bg-blue-950/20' : 'border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900/60 hover:border-slate-300 dark:hover:border-zinc-700'"
+                                 class="p-3.5 rounded-xl border flex items-start space-x-3 cursor-pointer transition select-none group">
+                                
+                                <!-- Checkbox / Indicator -->
+                                <div class="mt-0.5 shrink-0">
+                                    <div :class="gate.verified ? 'bg-blue-600 text-white border-blue-600' : 'border-slate-300 dark:border-zinc-600 bg-white dark:bg-zinc-800'"
+                                         class="w-4 h-4 rounded border flex items-center justify-center transition">
+                                        <svg x-show="gate.verified" class="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7" />
+                                        </svg>
+                                    </div>
+                                </div>
+
+                                <!-- Text Content -->
+                                <div class="flex-1 min-w-0">
+                                    <div class="flex items-center justify-between gap-2">
+                                        <div class="text-xs font-bold text-slate-900 dark:text-zinc-100"
+                                             :class="gate.verified ? 'text-blue-700 dark:text-blue-400' : ''"
+                                             x-text="gate.title"></div>
+                                        <span class="text-[10px] font-bold px-2 py-0.5 rounded"
+                                              :class="gate.verified ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400' : 'bg-slate-100 dark:bg-zinc-800 text-slate-500 dark:text-zinc-400'"
+                                              x-text="gate.verified ? 'Verified' : 'To Verify'"></span>
+                                    </div>
+                                    <p class="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5" x-text="gate.description"></p>
+                                </div>
+
+                            </div>
+                        </template>
+
+                    </div>
+
+                    <!-- Linked Task Subtasks -->
+                    <div class="pt-4 border-t border-slate-100 dark:border-zinc-800 space-y-3">
+                        <div class="flex items-center justify-between">
+                            <h3 class="text-xs font-bold text-slate-800 dark:text-zinc-200">
+                                Linked Task Subtasks (1)
+                            </h3>
+                            <span class="text-[11px] font-mono text-slate-400 dark:text-zinc-500">Read-only task progress</span>
+                        </div>
+
+                        <div class="p-3 rounded-xl border border-slate-200/80 dark:border-zinc-800 bg-slate-50/60 dark:bg-zinc-800/30 flex items-center space-x-2.5 text-xs">
+                            <span class="w-4 h-4 rounded border border-slate-300 dark:border-zinc-600 inline-block shrink-0"></span>
+                            <span class="text-slate-700 dark:text-zinc-300 font-medium">Chaged the sprint status</span>
+                            <span class="ml-auto text-[10px] text-slate-400 dark:text-zinc-500 font-mono">Incomplete in Task</span>
+                        </div>
+                    </div>
+
+                </div>
+
+            </div>
+
+            <!-- Right 1 Col: Linked Task Details & Context Sidebar -->
+            <div class="space-y-6">
+                
+                <!-- Linked Task Details Card (Following Task Module Visual Conventions) -->
+                <div class="rounded-2xl border border-slate-200/90 dark:border-zinc-800 bg-white dark:bg-obsidian-800 shadow-xs p-6 space-y-4">
+                    
+                    <div class="flex items-center justify-between border-b border-slate-100 dark:border-zinc-800 pb-3">
+                        <h2 class="text-sm font-bold text-slate-900 dark:text-zinc-100 flex items-center space-x-2">
+                            <svg class="w-4 h-4 text-purple-600 dark:text-purple-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
+                            </svg>
+                            <span>Linked Task Details</span>
+                        </h2>
+                        
+                        <a href="#task-detail" class="text-xs font-mono font-bold text-blue-600 dark:text-blue-400 hover:underline">
+                            #217161
+                        </a>
+                    </div>
+
+                    <!-- Clean Single-Container Layout (No Nested Box Inside Box) -->
+                    <div class="space-y-4">
+                        
+                        <!-- Task Title & Semantic Badges -->
+                        <div class="space-y-2">
+                            <div class="flex flex-wrap items-center gap-2">
+                                
+                                <!-- Status Badge: Semantic DONE (Emerald) -->
+                                <span class="px-2.5 py-0.5 rounded text-[11px] font-bold uppercase bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
+                                    Done
+                                </span>
+
+                                <!-- Priority: Medium -->
+                                <span class="px-2 py-0.5 rounded text-[11px] font-bold uppercase bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20">
+                                    Medium
+                                </span>
+
+                                <!-- Sprint -->
+                                <span class="px-2 py-0.5 rounded text-[11px] font-bold bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/20">
+                                    Sprint 2
+                                </span>
+
+                            </div>
+
+                            <div class="font-bold text-sm text-slate-900 dark:text-zinc-100">
+                                Test Task
+                            </div>
+                        </div>
+
+                        <!-- Clean Description Preview (No Raw Markdown # Hashes Leaking) -->
+                        <div class="space-y-1">
+                            <span class="text-[11px] font-semibold text-slate-400 dark:text-zinc-500 uppercase tracking-wider">Description Preview</span>
+                            <p class="text-xs text-slate-600 dark:text-zinc-400 leading-relaxed line-clamp-3">
+                                This is another case task: We have to perform several verifications and data validations on this test task.
+                            </p>
+                        </div>
+
+                        <!-- Assignee Row with Avatar & Hover Card -->
+                        <div class="pt-3 border-t border-slate-100 dark:border-zinc-800 flex items-center justify-between text-xs relative"
+                             @mouseenter="hoverUser = 'rajesh'" @mouseleave="hoverUser = null">
+                            <span class="text-slate-500 dark:text-zinc-400 font-medium">Assignee:</span>
+                            <div class="flex items-center space-x-2 cursor-pointer group">
+                                <img class="w-5 h-5 rounded-full object-cover ring-1 ring-slate-200 dark:ring-zinc-700"
+                                     src="https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&q=80&w=64" alt="Rajesh">
+                                <span class="font-bold text-slate-800 dark:text-zinc-200 group-hover:text-blue-600 dark:group-hover:text-blue-400 transition">
+                                    Rajesh
+                                </span>
+                            </div>
+
+                            <!-- Rajesh Hover Card Preview -->
+                            <div x-show="hoverUser === 'rajesh'" x-cloak
+                                 class="absolute z-30 right-0 top-full mt-2 w-64 p-3.5 rounded-xl border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 shadow-xl space-y-2.5 transition">
+                                <div class="flex items-center space-x-3">
+                                    <img class="w-10 h-10 rounded-full object-cover" src="https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&q=80&w=120" alt="Rajesh">
+                                    <div>
+                                        <div class="font-bold text-sm text-slate-900 dark:text-zinc-100">Rajesh</div>
+                                        <div class="text-[11px] text-slate-500 dark:text-zinc-400">rajesh@gmail.com</div>
+                                    </div>
+                                </div>
+                                <div class="pt-2 border-t border-slate-100 dark:border-zinc-700 flex items-center justify-between text-[11px]">
+                                    <span class="text-slate-400">Role:</span>
+                                    <span class="px-2 py-0.5 rounded font-bold bg-blue-500/10 text-blue-600 dark:text-blue-400">Contributor</span>
+                                </div>
+                                <div class="flex items-center space-x-1.5 text-[11px] text-emerald-600 dark:text-emerald-400 font-medium">
+                                    <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+                                    <span>Task Assignee</span>
+                                </div>
+                            </div>
+                        </div>
+
+                    </div>
+
+                    <!-- Open Task Full View Button -->
+                    <div class="pt-2">
+                        <a href="#task-detail"
+                           class="w-full flex items-center justify-center space-x-2 px-4 py-2 text-xs font-bold rounded-xl border border-slate-200 dark:border-zinc-700 text-slate-700 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-800 hover:text-blue-600 dark:hover:text-blue-400 transition">
+                            <span>Open Task Full View</span>
+                            <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14 5l7 7m0 0l-7 7m7-7H3"/>
+                            </svg>
+                        </a>
+                    </div>
+
+                </div>
+
+                <!-- Review Metadata Summary Sheet -->
+                <div class="rounded-2xl border border-slate-200/90 dark:border-zinc-800 bg-white dark:bg-obsidian-800 shadow-xs p-5 space-y-3.5 text-xs">
+                    <h3 class="font-bold text-slate-900 dark:text-zinc-100 uppercase text-[11px] tracking-wider text-slate-400 dark:text-zinc-500">
+                        Review Properties
+                    </h3>
+
+                    <div class="space-y-2.5">
+                        <div class="flex items-center justify-between">
+                            <span class="text-slate-500 dark:text-zinc-400">Repository</span>
+                            <span class="font-mono font-medium text-slate-800 dark:text-zinc-200">aetherspace/web</span>
+                        </div>
+                        <div class="flex items-center justify-between">
+                            <span class="text-slate-500 dark:text-zinc-400">Target Branch</span>
+                            <span class="font-mono font-medium text-slate-800 dark:text-zinc-200">main</span>
+                        </div>
+                        <div class="flex items-center justify-between">
+                            <span class="text-slate-500 dark:text-zinc-400">Created On</span>
+                            <span class="font-medium text-slate-800 dark:text-zinc-200">Oct 26, 2026 • 11:04 PM</span>
+                        </div>
+                        <div class="flex items-center justify-between">
+                            <span class="text-slate-500 dark:text-zinc-400">Decision State</span>
+                            <span class="font-bold text-blue-600 dark:text-blue-400">Awaiting Evaluation</span>
+                        </div>
+                    </div>
+
+                    <div class="pt-3 border-t border-slate-100 dark:border-zinc-800">
+                        <button type="button" @click="copyPrUrl()"
+                                class="w-full flex items-center justify-center space-x-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-zinc-700 text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-200 hover:bg-slate-50 dark:hover:bg-zinc-800 transition cursor-pointer">
+                            <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 5H6a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2v-1M8 5a2 2 0 002 2h2a2 2 0 002-2M8 5a2 2 0 012-2h2a2 2 0 012 2m0 0h2a2 2 0 012 2v3m2 4H10m0 0l3-3m-3 3l3 3" />
+                            </svg>
+                            <span x-text="copiedPr ? 'PR URL Copied!' : 'Copy PR URL'"></span>
+                        </button>
+                    </div>
+
+                </div>
+
+            </div>
+
+        </div>
+
+    </main>
+
+    <!-- Proposed Interactive Edit Review Modal -->
+    <div x-show="showEditModal" x-cloak
+         class="fixed inset-0 z-50 overflow-y-auto flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs transition">
+        
+        <div @click.away="showEditModal = false"
+             class="relative w-full max-w-2xl bg-white dark:bg-[#18181b] border border-slate-200 dark:border-zinc-800 rounded-2xl shadow-2xl p-6 space-y-6 transition">
+            
+            <!-- Modal Header -->
+            <div class="flex items-center justify-between border-b border-slate-100 dark:border-zinc-800 pb-3">
+                <div class="flex items-center space-x-2.5">
+                    <div class="p-2 rounded-xl bg-purple-500/10 text-purple-600 dark:text-purple-400">
+                        <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
+                        </svg>
+                    </div>
+                    <div>
+                        <h3 class="text-sm font-bold text-slate-900 dark:text-zinc-100">Edit Code Review Request</h3>
+                        <p class="text-[11px] text-slate-500 dark:text-zinc-400">Update review instructions, pull request URL, or assigned reviewer</p>
+                    </div>
+                </div>
+
+                <button type="button" @click="showEditModal = false" class="text-slate-400 hover:text-slate-600 dark:hover:text-zinc-200">
+                    <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
+                    </svg>
+                </button>
+            </div>
+
+            <!-- Form conforming to Approved Horizontal Underline Fields Design System -->
+            <form @submit.prevent="showEditModal = false; alert('Demo Notice: Review details saved in preview state.')" class="space-y-5">
+                
+                <!-- Read-Only Linked Task Context -->
+                <div class="grid grid-cols-2 gap-4 pb-2 border-b border-slate-100 dark:border-zinc-800 text-xs">
+                    <div>
+                        <span class="block text-[11px] font-semibold text-slate-400 dark:text-zinc-500">Linked Task ID</span>
+                        <span class="font-mono font-bold text-blue-600 dark:text-blue-400">#217161</span>
+                    </div>
+                    <div>
+                        <span class="block text-[11px] font-semibold text-slate-400 dark:text-zinc-500">Task Title</span>
+                        <span class="font-bold text-slate-800 dark:text-zinc-200">Test Task</span>
+                    </div>
+                </div>
+
+                <!-- Review Title (Horizontal Underline Input) -->
+                <div class="space-y-1">
+                    <label class="block text-xs font-bold text-slate-700 dark:text-zinc-300">
+                        Review Request Title <span class="text-rose-500">*</span>
+                    </label>
+                    <input type="text" value="Code Review: Implemented Test task" required
+                           class="w-full border-0 border-b border-slate-200 dark:border-zinc-700 bg-transparent px-0 py-2 text-sm text-slate-900 dark:text-zinc-100 focus:outline-none focus:border-blue-500 transition">
+                </div>
+
+                <!-- GitHub PR URL (Horizontal Underline Input) -->
+                <div class="space-y-1">
+                    <label class="block text-xs font-bold text-slate-700 dark:text-zinc-300">
+                        GitHub Pull Request URL <span class="text-rose-500">*</span>
+                    </label>
+                    <input type="url" value="https://github.com/aetherspace/web/pull/5" required
+                           class="w-full border-0 border-b border-slate-200 dark:border-zinc-700 bg-transparent px-0 py-2 text-sm font-mono text-slate-900 dark:text-zinc-100 focus:outline-none focus:border-blue-500 transition">
+                </div>
+
+                <!-- Assigned Reviewer (Horizontal Underline Select) -->
+                <div class="space-y-1">
+                    <label class="block text-xs font-bold text-slate-700 dark:text-zinc-300">
+                        Assigned Reviewer <span class="text-rose-500">*</span>
+                    </label>
+                    <select class="w-full border-0 border-b border-slate-200 dark:border-zinc-700 bg-transparent px-0 py-2 text-sm text-slate-900 dark:text-zinc-100 focus:outline-none focus:border-blue-500 transition cursor-pointer">
+                        <option value="ramu" class="bg-white dark:bg-zinc-800 text-slate-900 dark:text-zinc-100">Ramu M (Contributor)</option>
+                        <option value="rajesh" class="bg-white dark:bg-zinc-800 text-slate-900 dark:text-zinc-100">Rajesh (Contributor)</option>
+                        <option value="yaswanth" class="bg-white dark:bg-zinc-800 text-slate-900 dark:text-zinc-100">Yaswanth M (Admin)</option>
+                    </select>
+                </div>
+
+                <!-- Notes / Instructions (Underline variant) -->
+                <div class="space-y-1">
+                    <label class="block text-xs font-bold text-slate-700 dark:text-zinc-300">
+                        Notes & Instructions for Reviewers <span class="text-rose-500">*</span>
+                    </label>
+                    <textarea rows="4" required
+                              class="w-full border-0 border-b border-slate-200 dark:border-zinc-700 bg-transparent px-0 py-2 text-xs sm:text-sm text-slate-900 dark:text-zinc-100 focus:outline-none focus:border-blue-500 transition resize-y">Read `docs/CHAT_TRANSFER/MCPT_1_26-10-2026.md` completely before taking any action. You are continuing the existing AetherSpace project, not starting a new implementation.</textarea>
+                </div>
+
+                <!-- Action Buttons -->
+                <div class="flex items-center justify-end space-x-3 pt-3">
+                    <button type="button" @click="showEditModal = false"
+                            class="px-4 py-2 text-xs font-bold rounded-xl border border-slate-200 dark:border-zinc-700 text-slate-700 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-800 transition cursor-pointer">
+                        Cancel
+                    </button>
+                    <button type="submit"
+                            class="px-5 py-2 text-xs font-bold rounded-xl bg-blue-600 hover:bg-blue-700 text-white shadow-xs transition cursor-pointer">
+                        Save Changes
+                    </button>
+                </div>
+
+            </form>
+
+        </div>
+
+    </div>
+
+    <!-- Alpine.js Component Script -->
+    <script>
+        function codeReviewOverviewMockup() {
+            return {
+                isDark: true,
+                isOverdue: false,
+                isDescriptionExpanded: false,
+                showEditModal: false,
+                hoverUser: null,
+                copiedPr: false,
+
+                // Quality Gates (Truthful evaluation state)
+                qualityGates: [
+                    {
+                        title: "Architectural & Modular Standards",
+                        description: "Code conforms to modular Django apps, separation of concerns, and server-side RBAC.",
+                        verified: false
+                    },
+                    {
+                        title: "Design & Theme Specifications",
+                        description: "UI matches Obsidian Dark & Clean Slate Light tokens without cramped card-in-card enclosures.",
+                        verified: false
+                    },
+                    {
+                        title: "Validation & Error Handling",
+                        description: "Server-side and client-side form validation enforced with CSRF tokens and error presentations.",
+                        verified: false
+                    },
+                    {
+                        title: "Security & Sanitization",
+                        description: "Outputs escaped, bleach rich-text sanitation in effect, and external URLs validated against safe schemes.",
+                        verified: false
+                    },
+                    {
+                        title: "Automated Test Coverage",
+                        description: "Automated tests pass without regressions and cover modified workflows.",
+                        verified: false
+                    }
+                ],
+
+                get verifiedCount() {
+                    return this.qualityGates.filter(g => g.verified).length;
+                },
+
+                init() {
+                    // Start in dark mode matching Obsidian Dark default
+                    document.documentElement.classList.add('dark');
+                },
+
+                toggleTheme() {
+                    this.isDark = !this.isDark;
+                    if (this.isDark) {
+                        document.documentElement.classList.add('dark');
+                    } else {
+                        document.documentElement.classList.remove('dark');
+                    }
+                },
+
+                setAllGates(status) {
+                    this.qualityGates.forEach(g => g.verified = status);
+                },
+
+                setPresetGates() {
+                    this.qualityGates[0].verified = true;
+                    this.qualityGates[1].verified = true;
+                    this.qualityGates[2].verified = true;
+                    this.qualityGates[3].verified = false;
+                    this.qualityGates[4].verified = false;
+                },
+
+                copyPrUrl() {
+                    const url = "https://github.com/aetherspace/web/pull/5";
+                    navigator.clipboard.writeText(url).then(() => {
+                        this.copiedPr = true;
+                        setTimeout(() => this.copiedPr = false, 2500);
+                    });
+                }
+            }
+        }
+    </script>
+</body>
+</html>
+

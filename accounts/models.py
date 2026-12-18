@@ -1,8 +1,11 @@
 import secrets
 import uuid
 from django.contrib.auth.models import AbstractUser, BaseUserManager
+from django.core.exceptions import ValidationError
 from django.db import models
 from django.utils.translation import gettext_lazy as _
+
+MAX_USERNAME_LENGTH = 150
 
 
 class UserRole(models.TextChoices):
@@ -37,19 +40,29 @@ class UserManager(BaseUserManager):
     def create_user(self, email, password=None, **extra_fields):
         if not email:
             raise ValueError(_('The Email must be set'))
+        from django.db import IntegrityError, transaction
         email = self.normalize_email(email)
         extra_fields.setdefault('username', email)
         extra_fields.setdefault('role', UserRole.CONTRIBUTOR)
         extra_fields.setdefault('approval_status', ApprovalStatus.PENDING)
-        if 'contributor_id' not in extra_fields or not extra_fields['contributor_id']:
-            extra_fields['contributor_id'] = generate_unique_contributor_id()
-        user = self.model(email=email, **extra_fields)
-        if password:
-            user.set_password(password)
-        else:
-            user.set_unusable_password()
-        user.save(using=self._db)
-        return user
+        explicit_cid = bool(extra_fields.get('contributor_id'))
+
+        for attempt in range(5):
+            if not explicit_cid:
+                extra_fields['contributor_id'] = generate_unique_contributor_id()
+            user = self.model(email=email, **extra_fields)
+            if password:
+                user.set_password(password)
+            else:
+                user.set_unusable_password()
+            try:
+                with transaction.atomic():
+                    user.save(using=self._db)
+                return user
+            except IntegrityError as exc:
+                if not explicit_cid and 'contributor_id' in str(exc).lower() and attempt < 4:
+                    continue
+                raise
 
     def create_superuser(self, email, password=None, **extra_fields):
         extra_fields.setdefault('is_staff', True)
@@ -159,23 +172,41 @@ class User(AbstractUser):
 
     @property
     def availability_status(self):
-        from django.core.cache import cache
-        last_seen = cache.get(f'user_last_seen_{self.id}')
+        if hasattr(self, '_availability_status_cache'):
+            return self._availability_status_cache
+
+        from core.cache_utils import safe_cache_get
+        last_seen = safe_cache_get(f'user_last_seen_{self.id}')
         if not last_seen:
+            self._availability_status_cache = 'offline'
             return 'offline'
 
         try:
             profile = getattr(self, 'profile', None)
             if profile:
-                return profile.availability_status
+                status = _resolve_profile_availability(profile, user_id=self.id, assume_online=True)
+                self._availability_status_cache = status
+                return status
         except Exception:
             pass
+        if is_user_in_active_meeting(self.id):
+            self._availability_status_cache = 'in_meeting'
+            return 'in_meeting'
+        self._availability_status_cache = 'available'
         return 'available'
 
     @property
     def status_message(self):
-        if hasattr(self, 'profile'):
-            return self.profile.status_message
+        if hasattr(self, '_status_message_cache'):
+            return self._status_message_cache
+        try:
+            profile = getattr(self, 'profile', None)
+            if profile:
+                msg = profile.status_message
+                self._status_message_cache = msg
+                return msg
+        except Exception:
+            pass
         return ''
 
     def get_full_name(self):
@@ -203,9 +234,36 @@ class User(AbstractUser):
         cid_str = f" [{self.contributor_id}]" if self.contributor_id else ""
         return f"{self.full_name or self.email}{cid_str}"
 
+    def clean(self):
+        super().clean()
+        effective_username = (self.username or self.email or '').strip()
+        if len(effective_username) > MAX_USERNAME_LENGTH:
+            raise ValidationError({
+                'email': _(f"Email/username must be {MAX_USERNAME_LENGTH} characters or fewer.")
+            })
+
     def save(self, *args, **kwargs):
         if not self.username:
             self.username = self.email
+        if self.username and len(self.username) > MAX_USERNAME_LENGTH:
+            raise ValidationError(
+                _(f"Username must be {MAX_USERNAME_LENGTH} characters or fewer.")
+            )
+
+        # Revoke elevated Django staff/superuser privileges consistently upon role demotion
+        if not self._state.adding and self.pk and self.role != UserRole.ADMIN:
+            previous_role = User.objects.filter(pk=self.pk).values_list('role', flat=True).first()
+            if previous_role == UserRole.ADMIN and (self.is_staff or self.is_superuser):
+                self.is_staff = False
+                self.is_superuser = False
+                update_fields = kwargs.get('update_fields')
+                if update_fields is not None:
+                    fields_list = list(update_fields)
+                    for flag_field in ('is_staff', 'is_superuser'):
+                        if flag_field not in fields_list:
+                            fields_list.append(flag_field)
+                    kwargs['update_fields'] = fields_list
+
         if not self.contributor_id:
             self.contributor_id = generate_unique_contributor_id()
         if self.is_superuser and self.approval_status == ApprovalStatus.PENDING:
@@ -250,29 +308,7 @@ class UserProfile(models.Model):
 
     @property
     def availability_status(self):
-        pref = self.preferences or {}
-        pref_status = pref.get('status', 'available')
-        if pref_status == 'offline':
-            return 'offline'
-
-        from django.core.cache import cache
-        from django.utils import timezone
-
-        # Truthful presence: an active presence signal in cache is required
-        last_seen = cache.get(f'user_last_seen_{self.user_id}')
-        if not last_seen:
-            return 'offline'
-
-        expires = pref.get('status_expires_at')
-        if expires:
-            try:
-                from django.utils.dateparse import parse_datetime
-                exp_dt = parse_datetime(expires)
-                if exp_dt and timezone.now() > exp_dt:
-                    return 'available'
-            except Exception:
-                pass
-        return pref_status
+        return _resolve_profile_availability(self, user_id=self.user_id, assume_online=False)
 
     @property
     def status_message(self):
@@ -291,3 +327,127 @@ class UserProfile(models.Model):
 
     def __str__(self):
         return f"Profile of {self.user.email}"
+
+
+def _resolve_profile_availability(profile, user_id=None, assume_online=False, active_meeting=None):
+    """
+    Resolve effective availability status without redundant Redis GETs or per-user SQL queries
+    when batched presence values are provided.
+    """
+    pref = (profile.preferences or {}) if profile else {}
+    pref_status = pref.get('status', 'available')
+    if pref_status == 'offline':
+        return 'offline'
+
+    uid = user_id or getattr(profile, 'user_id', None)
+    if not assume_online:
+        from core.cache_utils import safe_cache_get
+        if not safe_cache_get(f'user_last_seen_{uid}'):
+            return 'offline'
+
+    if active_meeting is None:
+        in_meeting = is_user_in_active_meeting(uid)
+    else:
+        in_meeting = bool(active_meeting)
+    if in_meeting:
+        return 'in_meeting'
+
+    expires = pref.get('status_expires_at')
+    if expires:
+        try:
+            from django.utils.dateparse import parse_datetime
+            from django.utils import timezone
+            exp_dt = parse_datetime(expires)
+            if exp_dt and timezone.now() > exp_dt:
+                return 'available'
+        except Exception:
+            pass
+    return pref_status
+
+
+def get_active_meeting_user_ids(user_ids):
+    """
+    Batched version of is_user_in_active_meeting() returning the set of user IDs
+    currently in an active Meet Hub room or accepted/connected CallSession using
+    at most 2 SQL queries total.
+    """
+    uid_list = [uid for uid in set(user_ids or []) if uid]
+    if not uid_list:
+        return set()
+
+    from datetime import timedelta
+    from django.db.models import Q
+    from django.utils import timezone
+
+    try:
+        from meetings.models import MeetingParticipant, MeetingStatus, CallSession, CallStatus
+        now = timezone.now()
+        stale_cutoff = now - timedelta(seconds=210)
+        fresh_cutoff = now - timedelta(seconds=150)
+
+        active_ids = set(
+            MeetingParticipant.objects.filter(
+                user_id__in=uid_list,
+                left_at__isnull=True,
+                meeting__status=MeetingStatus.LIVE,
+            ).filter(
+                Q(meeting__updated_at__gte=stale_cutoff) | Q(joined_at__gte=fresh_cutoff)
+            ).values_list('user_id', flat=True)
+        )
+
+        call_rows = CallSession.objects.filter(
+            Q(caller_id__in=uid_list) | Q(recipient_id__in=uid_list),
+            status__in=[CallStatus.ACCEPTED, CallStatus.CONNECTED],
+            meeting__status=MeetingStatus.LIVE,
+        ).filter(
+            Q(meeting__updated_at__gte=stale_cutoff) | Q(created_at__gte=fresh_cutoff)
+        ).values_list('caller_id', 'recipient_id')
+
+        uid_set = set(uid_list)
+        for caller_id, recipient_id in call_rows:
+            if caller_id in uid_set:
+                active_ids.add(caller_id)
+            if recipient_id in uid_set:
+                active_ids.add(recipient_id)
+
+        return active_ids
+    except Exception:
+        return set()
+
+
+def is_user_in_active_meeting(user_id):
+    """
+    Derive whether a user is currently participating in a live Meet Hub room
+    or connected/accepted Chat audio/video call without mutating manual preferences.
+    Excludes stale/abandoned rooms (>210s without heartbeat) and scheduled-only events.
+    """
+    if not user_id:
+        return False
+    from datetime import timedelta
+    from django.db.models import Q
+    from django.utils import timezone
+
+    try:
+        from meetings.models import MeetingParticipant, MeetingStatus, CallSession, CallStatus
+        now = timezone.now()
+        stale_cutoff = now - timedelta(seconds=210)
+        fresh_cutoff = now - timedelta(seconds=150)
+
+        if MeetingParticipant.objects.filter(
+            user_id=user_id,
+            left_at__isnull=True,
+            meeting__status=MeetingStatus.LIVE,
+        ).filter(
+            Q(meeting__updated_at__gte=stale_cutoff) | Q(joined_at__gte=fresh_cutoff)
+        ).exists():
+            return True
+
+        return CallSession.objects.filter(
+            Q(caller_id=user_id) | Q(recipient_id=user_id),
+            status__in=[CallStatus.ACCEPTED, CallStatus.CONNECTED],
+            meeting__status=MeetingStatus.LIVE,
+        ).filter(
+            Q(meeting__updated_at__gte=stale_cutoff) | Q(created_at__gte=fresh_cutoff)
+        ).exists()
+    except Exception:
+        return False

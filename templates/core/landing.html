@@ -1,10 +1,11 @@
 {% extends 'base.html' %}
-{% load static %}
+{% load static static_assets %}
 
 {% block title %}AetherSpace — One Workspace. Infinite Possibilities.{% endblock %}
 
 {% block extra_head %}
-<link rel="stylesheet" href="{% static 'css/landing.css' %}?v={% now 'U' %}">
+<link rel="stylesheet" href="{% static 'css/landing.css' %}?v={% asset_version 'css/landing.css' %}">
+<link rel="stylesheet" href="{% static 'css/about_orbit.css' %}">
 {% endblock %}
 
 {% block layout %}
@@ -1015,16 +1016,7 @@
   <section class="section about-section" id="about" aria-labelledby="about-heading">
     <div class="container">
       <div class="about-showcase reveal">
-        <div class="about-photo-wrap">
-          <img src="{% static 'images/landing/arch-studio.jpg' %}" alt="Modern dark architectural software engineering studio with glowing ultrawide screen" loading="lazy">
-          <div class="about-photo-overlay">
-            <div>
-              <div style="font-weight:700;font-size:0.88rem;color:#fff;">Architectural Clarity</div>
-              <div style="font-size:0.74rem;color:var(--text-secondary);">Engineered for small teams without enterprise bloat</div>
-            </div>
-            <span class="badge-tag tag-cyan">AetherSpace Core</span>
-          </div>
-        </div>
+        {% include 'core/_architecture_visual.html' %}
 
         <div>
           <div class="eyebrow">
@@ -1186,5 +1178,6 @@
 
 {% block extra_js %}
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
-<script src="{% static 'js/landing.js' %}?v={% now 'U' %}"></script>
+<script src="{% static 'js/landing.js' %}?v={% asset_version 'js/landing.js' %}"></script>
+<script src="{% static 'js/about_orbit.js' %}" defer></script>
 {% endblock %}

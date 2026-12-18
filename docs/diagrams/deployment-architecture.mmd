@@ -7,31 +7,31 @@ flowchart TB
     subgraph RenderPlatform["Render Cloud Platform (Free Tier Web Service)"]
         LoadBalancer["Render Edge Router & SSL Termination (HTTPS/WSS)"]
         
-        subgraph WebServiceContainer["AetherSpace Web Service (oregon region)"]
+        subgraph WebServiceContainer["AetherSpace Web Service (Singapore region)"]
             WhiteNoise["WhiteNoise Middleware (Static Files Cache)"]
             DaphneProc["Daphne Process (ASGI: HTTP & WebSockets)"]
-            DjangoEngine["Django 4.2 Application Runtime (Python 3.13)"]
+            DjangoEngine["Django 5.2 LTS Application Runtime (Python 3.13)"]
         end
     end
 
-    subgraph SupabaseCloud["Supabase Managed Cloud Infrastructure"]
-        PostgresDB[("PostgreSQL 15+ (Transaction Pooler / Port 5432)")]
-        ObjectStorage[("Supabase Object Storage (Bucket: aetherspace-storage)")]
+    subgraph SupabaseCloud["Supabase Managed Cloud Infrastructure (Mumbai)"]
+        PostgresDB[("PostgreSQL 15+ (Session Pooler 5432 / Transaction Pooler 6543)")]
+        ObjectStorage[("Supabase Storage (Private: aetherspace-private / Public: Aether Space 1)")]
     end
 
     subgraph ExternalConferencing["External WebRTC Media Infrastructure"]
         JitsiSFU["Jitsi Meet Media Bridge (meet.jit.si / 8x8.vc JaaS)"]
     end
 
-    UserA -->|HTTPS / WSS| LoadBalancer
-    UserB -->|HTTPS / WSS| LoadBalancer
-    
-    LoadBalancer -->|Port 443 / $PORT| DaphneProc
+    UserA -->|"HTTPS / WSS"| LoadBalancer
+    UserB -->|"HTTPS / WSS"| LoadBalancer
+
+    LoadBalancer -->|"Port 443 / $PORT"| DaphneProc
     DaphneProc --> WhiteNoise
     DaphneProc --> DjangoEngine
-    
-    DjangoEngine -->|DATABASE_URL / SSL Required| PostgresDB
-    DjangoEngine -->|SUPABASE_URL / API Keys REST| ObjectStorage
-    
-    UserA -->|Direct WebRTC Audio/Video/Screen| JitsiSFU
-    UserB -->|Direct WebRTC Audio/Video/Screen| JitsiSFU
+
+    DjangoEngine -->|"DATABASE_URL / SSL Required"| PostgresDB
+    DjangoEngine -->|"SUPABASE_URL / Signed URL REST"| ObjectStorage
+
+    UserA -->|"Direct WebRTC Audio/Video/Screen"| JitsiSFU
+    UserB -->|"Direct WebRTC Audio/Video/Screen"| JitsiSFU

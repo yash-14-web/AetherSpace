@@ -4,8 +4,9 @@
 Provides defect tracking, severity triage, reproduction steps documentation, environment logging, and bi-directional linkage with agile tasks.
 
 ## 2. Implementation Status
-* **Status**: **Implemented and Tested (Phase 2 Refinements Complete)**
-* **Evidence**: `bugs/models.py`, `bugs/views.py`, `bugs/forms.py`, `bugs/services.py`, `bugs/tests.py`, `templates/bugs/bug_form.html`.
+* **Status**: **Implemented and Tested (Phase 2 Refinements + `M3.1` Step C Private Attachment Cutover — Functional Verification Owner Approved)**
+* **Evidence**: `bugs/models.py`, `bugs/views.py`, `bugs/forms.py`, `bugs/services.py`, `files/services.py`, `bugs/tests.py`, `templates/bugs/bug_form.html`.
+* **Private Storage Cutover (`M3.1` Step C, 2026-12-13)**: `attach_file_to_bug()` routes binary evidence through `store_private_workspace_file()` (fail-closed to `aetherspace-private`, centralized `validate_uploaded_file` `20 MB` limit, `lock_workspace_for_quota()`), `templates/bugs/bug_detail.html` renders `Max {{ max_file_size_mb }}MB` (`20MB`) dynamically, and `bug_attachment_delete_view` cleans up unreferenced `StoredFile` objects via `cleanup_unreferenced_attachment_file()` and the transactional `PendingStorageDeletion` outbox.
 
 ## 3. Main User Workflows
 1. **Defect Raising**: Contributor or QA engineer clicks "Raise Bug".
@@ -29,6 +30,9 @@ Provides defect tracking, severity triage, reproduction steps documentation, env
 ## 4. User Roles & Permissions
 * **Workspace Admin & Manager**: Can reassign, reprioritize, edit, close, or delete any bug in the workspace.
 * **Workspace Contributor**: Can raise bugs, comment, attach diagnostic files, and resolve bugs. Editing is strictly enforced server-side (`BUG-01`): Contributors may edit only defects they reported or are assigned to. Deletion requires an access grant (`can_manage_content`).
+
+<details markdown="1">
+<summary>Technical Reference: Bug Templates, URLs, Forms, Models, DB Relations & Test Evidence</summary>
 
 ## 5. Pages & Templates
 * `templates/bugs/bug_list.html`: Searchable and filterable defect register with Sev 1/2 highlight banners.
@@ -79,6 +83,8 @@ Provides defect tracking, severity triage, reproduction steps documentation, env
   - `BugMentionReDoSSecurityTests` (2 tests): Hardened deterministic mention parsing and ReDoS resistance.
   - `BugDashboardAndUIRemediationPhase3Tests` (4 tests): Zero-state handling, donut segments, badge distinctions.
   - `BugFormAndUIRefinementTests` (21 tests): Underline widget styling, required field validation (severity, environment, title), whitespace rejection, assignee and reporter preservation on validation error, active membership validation for assignee and reporter, searchable selector rendering, cross-workspace linked-task rejection, Task Hub defect linking, Contributor edit RBAC restriction verification (`BUG-01`), sprint default backlog empty string (`BUG-03`), and attachment upload dangerous extension rejection (`BUG-04`).
+
+</details>
 
 ## 13. Known Limitations
 * Automated stack-trace parsing from external error trackers is not currently connected.

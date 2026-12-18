@@ -60,9 +60,10 @@
                                       'bg-red-600': data.availability_status === 'dnd',
                                       'bg-amber-400': data.availability_status === 'away',
                                       'bg-slate-400': data.availability_status === 'ooo',
+                                      'bg-blue-500': data.availability_status === 'in_meeting',
                                       'bg-zinc-500': data.availability_status === 'offline'
                                   }"
-                                  :title="data.availability_status ? data.availability_status.toUpperCase() : 'Available'">
+                                  :title="data.availability_status === 'in_meeting' ? 'In a meeting' : (data.availability_status ? data.availability_status.toUpperCase() : 'Available')">
                             </span>
                         </div>
                         <div class="flex-1 min-w-0">
@@ -92,6 +93,7 @@
                                           'bg-red-600/10 text-red-600 dark:text-red-400 border-red-600/20': data.availability_status === 'dnd',
                                           'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20': data.availability_status === 'away',
                                           'bg-slate-400/10 text-slate-600 dark:text-slate-400 border-slate-400/20': data.availability_status === 'ooo',
+                                          'bg-blue-500/10 text-blue-600 dark:text-blue-400 border-blue-500/20': data.availability_status === 'in_meeting',
                                           'bg-zinc-500/10 text-zinc-500 dark:text-zinc-400 border-zinc-500/20': data.availability_status === 'offline'
                                       }">
                                     <span class="w-1.5 h-1.5 rounded-full"
@@ -101,9 +103,10 @@
                                               'bg-red-600': data.availability_status === 'dnd',
                                               'bg-amber-400': data.availability_status === 'away',
                                               'bg-slate-400': data.availability_status === 'ooo',
+                                              'bg-blue-500': data.availability_status === 'in_meeting',
                                               'bg-zinc-500': data.availability_status === 'offline'
                                           }"></span>
-                                    <span x-text="data.availability_status ? (data.availability_status === 'dnd' ? 'Do Not Disturb' : (data.availability_status === 'ooo' ? 'Out of Office' : data.availability_status.charAt(0).toUpperCase() + data.availability_status.slice(1))) : 'Available'"></span>
+                                    <span x-text="data.availability_status ? (data.availability_status === 'in_meeting' ? 'In a meeting' : (data.availability_status === 'dnd' ? 'Do Not Disturb' : (data.availability_status === 'ooo' ? 'Out of Office' : data.availability_status.charAt(0).toUpperCase() + data.availability_status.slice(1)))) : 'Available'"></span>
                                 </span>
                             </div>
                         </div>

@@ -1,5 +1,5 @@
 {% extends 'chat/base_chat.html' %}
-{% load static %}
+{% load static rich_text %}
 
 {% block chat_content %}
 <div class="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8 space-y-6 sm:space-y-8 bg-slate-50 dark:bg-[#090d16]">
@@ -230,11 +230,11 @@
                                             <span class="text-slate-400">📎</span>
                                         </div>
                                     {% elif msg.content|slice:':11' == 'CALL_INVITE' %}
-                                        <span class="font-mono text-purple-600 dark:text-purple-400 font-medium">{{ msg.content }}</span>
+                                        <span class="text-purple-600 dark:text-purple-400 font-medium">{{ msg.content|chat_preview|truncatechars:140 }}</span>
                                     {% elif msg.content|slice:':10' == 'CALL_ENDED' %}
-                                        <span class="font-mono text-slate-400 font-medium">{{ msg.content }}</span>
+                                        <span class="text-slate-400 font-medium">{{ msg.content|chat_preview|truncatechars:140 }}</span>
                                     {% else %}
-                                        {{ msg.content|truncatechars:140 }}
+                                        {{ msg.content|chat_preview|truncatechars:140 }}
                                     {% endif %}
                                 </div>
                             </div>

@@ -11,6 +11,8 @@ from django.utils import timezone
 
 from admin_panel.permissions import get_client_ip
 from core.docs_engine import (
+    PUBLIC_DOC_SLUG_ALIASES,
+    INTERNAL_DOC_PATH_ALIASES,
     get_public_docs,
     get_public_doc_by_slug,
     get_internal_docs,
@@ -338,14 +340,23 @@ def docs_index_view(request):
 
 def docs_detail_view(request, slug):
     """Individual public documentation guide page auto-rendered from Markdown."""
+    canonical_slug = PUBLIC_DOC_SLUG_ALIASES.get(slug)
+    if canonical_slug and canonical_slug != slug:
+        return redirect('core:docs_detail', slug=canonical_slug, permanent=True)
+
     doc, prev_doc, next_doc, all_docs = get_public_doc_by_slug(slug)
     if doc is None:
         raise Http404("Documentation guide not found.")
+    related_docs = [
+        item for item in all_docs
+        if item.category == doc.category and item.slug != doc.slug
+    ][:3]
     return render(request, 'core/docs/detail.html', {
         'title': f"{doc.title} — AetherSpace Docs",
         'doc': doc,
         'prev_doc': prev_doc,
         'next_doc': next_doc,
+        'related_docs': related_docs,
         'all_docs': all_docs,
         'grouped_docs': _group_docs_by_category(all_docs),
     })
@@ -397,6 +408,11 @@ def internal_docs_detail_view(request, doc_path):
         return redirect_to_login_with_next(request)
     if not getattr(request.user, 'has_internal_docs_access', False):
         return _render_internal_docs_access_required(request, status_code=403)
+
+    normalized_path = (doc_path or '').lstrip('/')
+    canonical_internal = INTERNAL_DOC_PATH_ALIASES.get(normalized_path)
+    if canonical_internal and canonical_internal != normalized_path:
+        return redirect('core:internal_docs_detail', doc_path=canonical_internal, permanent=True)
 
     doc = get_internal_doc_by_path(doc_path)
     if doc is None:

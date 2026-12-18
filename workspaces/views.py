@@ -49,28 +49,160 @@ from bugs.models import Bug
 logger = logging.getLogger(__name__)
 
 
+def _user_can_access_master_dashboard(user, active_memberships=None):
+    """
+    Canonical eligibility check for Master Dashboard:
+    Platform Admins, Superusers, Global Managers, multi-workspace members (>1),
+    or users holding ADMIN/MANAGER role in at least one active workspace (M3.3).
+    """
+    if user.is_superuser or getattr(user, 'is_admin_role', False) or getattr(user, 'is_manager_role', False):
+        return True
+    if getattr(user, 'role', None) in (UserRole.ADMIN, UserRole.MANAGER):
+        return True
+    if active_memberships is None:
+        active_memberships = list(
+            WorkspaceMembership.objects.filter(
+                user=user,
+                status=MembershipStatus.ACTIVE,
+                workspace__status=WorkspaceStatus.ACTIVE,
+            ).select_related('workspace')
+        )
+    if len(active_memberships) > 1:
+        return True
+    return any(m.role in (WorkspaceRole.ADMIN, WorkspaceRole.MANAGER) for m in active_memberships)
+
+
+def _build_unified_activity_feed(ws_ids, meetings_qs=None, limit=8):
+    """
+    Build a unified, chronological multi-module activity stream across authorized
+    workspace IDs (TaskActivity, BugActivity, FileActivity, and Meet Hub Meetings).
+    """
+    if not ws_ids:
+        return []
+
+    from django.urls import reverse
+    from tasks.models import TaskActivity
+    from bugs.models import BugActivity
+    from files.models import FileActivity
+    from meetings.models import MeetingStatus
+    from meetings.services import get_meethub_meetings_base_queryset
+
+    file_action_labels = {
+        'UPLOADED': 'uploaded',
+        'LINK_CREATED': 'added link',
+        'DOWNLOADED': 'downloaded',
+        'STARRED': 'starred',
+        'UNSTARRED': 'unstarred',
+        'RENAMED': 'renamed',
+        'MOVED': 'moved',
+        'TRASHED': 'moved to trash',
+        'RESTORED': 'restored',
+        'SHARED': 'shared',
+        'UNSHARED': 'revoked access on',
+        'COMMENTED': 'commented on',
+        'VERSION_ADDED': 'added a version to',
+    }
+
+    per_source = max(4, min(limit, 6))
+    recent_task_activities = list(
+        TaskActivity.objects.filter(task__workspace_id__in=ws_ids)
+        .select_related('actor', 'actor__profile', 'task', 'task__workspace')
+        .order_by('-created_at')[:per_source]
+    )
+    recent_bug_activities = list(
+        BugActivity.objects.filter(bug__workspace_id__in=ws_ids)
+        .select_related('actor', 'actor__profile', 'bug', 'bug__workspace')
+        .order_by('-created_at')[:per_source]
+    )
+    recent_file_activities = list(
+        FileActivity.objects.filter(file__workspace_id__in=ws_ids, file__is_trashed=False)
+        .select_related('actor', 'actor__profile', 'file', 'file__workspace')
+        .order_by('-created_at')[:per_source]
+    )
+    base_meetings = meetings_qs if meetings_qs is not None else get_meethub_meetings_base_queryset(workspace_ids=ws_ids)
+    recent_hub_meetings = list(
+        base_meetings.exclude(status=MeetingStatus.CANCELLED)
+        .select_related('host', 'host__profile', 'workspace')
+        .order_by('-created_at')[:per_source]
+    )
+
+    items = []
+    for act in recent_task_activities:
+        ws = act.task.workspace if act.task else None
+        items.append({
+            'actor': act.actor,
+            'module': 'Task',
+            'badge_cls': 'bg-blue-500/10 text-blue-600 dark:text-blue-400 border-blue-500/20',
+            'workspace_name': ws.name if ws else '',
+            'action_text': act.get_action_display().lower(),
+            'target_label': f"#{act.task.task_code}" if act.task else '',
+            'target_url': reverse('tasks:task_detail', kwargs={'slug': ws.slug, 'task_code': act.task.task_code}) if (act.task and ws) else '',
+            'created_at': act.created_at,
+        })
+    for bact in recent_bug_activities:
+        ws = bact.bug.workspace if bact.bug else None
+        items.append({
+            'actor': bact.actor,
+            'module': 'Bug',
+            'badge_cls': 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/20',
+            'workspace_name': ws.name if ws else '',
+            'action_text': bact.get_action_display().lower(),
+            'target_label': bact.bug.bug_code if bact.bug else '',
+            'target_url': reverse('bugs:bug_detail', kwargs={'slug': ws.slug, 'bug_code': bact.bug.bug_code}) if (bact.bug and ws) else '',
+            'created_at': bact.created_at,
+        })
+    for fact in recent_file_activities:
+        ws = fact.file.workspace if fact.file else None
+        raw_action = (fact.action or 'UPDATED').strip().upper()
+        action_label = file_action_labels.get(raw_action, raw_action.replace('_', ' ').lower())
+        items.append({
+            'actor': fact.actor,
+            'module': 'File',
+            'badge_cls': 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20',
+            'workspace_name': ws.name if ws else '',
+            'action_text': action_label,
+            'target_label': fact.file.name if fact.file else '',
+            'target_url': reverse('files:file_detail', kwargs={'slug': ws.slug, 'file_id': fact.file.id}) if (fact.file and ws) else '',
+            'created_at': fact.created_at,
+        })
+    for mtg in recent_hub_meetings:
+        ws = mtg.workspace
+        items.append({
+            'actor': mtg.host,
+            'module': 'Meet',
+            'badge_cls': 'bg-purple-500/10 text-purple-600 dark:text-purple-400 border-purple-500/20',
+            'workspace_name': ws.name if ws else '',
+            'action_text': f"{mtg.get_status_display().lower()} meeting",
+            'target_label': mtg.title,
+            'target_url': reverse('meetings:meeting_detail', kwargs={'slug': ws.slug, 'meeting_code': mtg.meeting_code}) if ws else '',
+            'created_at': mtg.created_at,
+        })
+
+    items.sort(key=lambda item: item['created_at'], reverse=True)
+    return items[:limit]
+
+
 @login_required
 def dashboard_router(request):
     """
     Intelligent router for /dashboard/.
-    - 0 workspaces: prompts creation or empty state.
-    - Platform admin or >1 workspaces or Manager role: directs to Master Dashboard.
-    - Exactly 1 workspace: directs to that workspace's dashboard.
+    - 0 workspaces: Platform Admins -> Master Dashboard (if active workspaces exist) or Create; Managers -> Create; Contributors -> Empty State.
+    - Eligible Manager/Admin/Multi-workspace user (including single-workspace Managers under M3.3): directs to Master Dashboard.
+    - Single-workspace Contributor: directs to that workspace's dashboard.
     """
-    memberships = WorkspaceMembership.objects.filter(
-        user=request.user,
-        status=MembershipStatus.ACTIVE,
-        workspace__status=WorkspaceStatus.ACTIVE
-    ).select_related('workspace')
-
-    count = memberships.count()
+    memberships = list(
+        WorkspaceMembership.objects.filter(
+            user=request.user,
+            status=MembershipStatus.ACTIVE,
+            workspace__status=WorkspaceStatus.ACTIVE
+        ).select_related('workspace')
+    )
+    count = len(memberships)
 
     if count == 0:
         if request.user.is_superuser or getattr(request.user, 'is_admin_role', False):
-            # Check if any workspace exists in the system
-            first_ws = Workspace.objects.filter(status=WorkspaceStatus.ACTIVE).first()
-            if first_ws:
-                return redirect('workspaces:workspace_dashboard', slug=first_ws.slug)
+            if Workspace.objects.filter(status=WorkspaceStatus.ACTIVE).exists():
+                return redirect('workspaces:master_dashboard')
             return redirect('workspaces:create')
 
         if getattr(request.user, 'is_manager_role', False) or request.user.role in [UserRole.ADMIN, UserRole.MANAGER]:
@@ -78,26 +210,189 @@ def dashboard_router(request):
 
         return render(request, 'workspaces/no_workspaces.html')
 
-    # If user is manager/admin or belongs to multiple workspaces -> Master Dashboard
-    is_manager_or_multi = (
-        count > 1 or
-        any(m.role in [WorkspaceRole.ADMIN, WorkspaceRole.MANAGER] for m in memberships) or
-        request.user.is_superuser or
-        getattr(request.user, 'is_manager_role', False)
-    )
-
-    if is_manager_or_multi and count > 1:
+    if _user_can_access_master_dashboard(request.user, active_memberships=memberships):
         return redirect('workspaces:master_dashboard')
 
-    # Exactly 1 workspace
-    first_membership = memberships.first()
-    return redirect('workspaces:workspace_dashboard', slug=first_membership.workspace.slug)
+    return redirect('workspaces:workspace_dashboard', slug=memberships[0].workspace.slug)
+
+
+def _resolve_task_completion_timestamps(task_ids):
+    """
+    Resolve genuine completion timestamps for currently DONE tasks from TaskActivity.
+    Never fabricates completion dates from mutable Task.updated_at.
+    Returns dict {task_id: datetime}.
+    """
+    if not task_ids:
+        return {}
+    from django.db.models import Max, Min
+    from tasks.models import TaskActivity
+
+    rows = TaskActivity.objects.filter(task_id__in=task_ids).values('task_id').annotate(
+        done_at=Max(
+            'created_at',
+            filter=Q(
+                action=TaskActivity.Action.STATUS_CHANGED,
+                new_value__in=['Done', 'DONE']
+            )
+        ),
+        status_change_count=Count('id', filter=Q(action=TaskActivity.Action.STATUS_CHANGED)),
+        created_evt_at=Min('created_at', filter=Q(action=TaskActivity.Action.CREATED)),
+    )
+    resolved = {}
+    for row in rows:
+        if row['done_at']:
+            resolved[row['task_id']] = row['done_at']
+        elif row['status_change_count'] == 0 and row['created_evt_at']:
+            resolved[row['task_id']] = row['created_evt_at']
+    return resolved
+
+
+def _resolve_bug_completion_timestamps(bug_ids):
+    """
+    Resolve genuine resolution/closure timestamps for currently RESOLVED/CLOSED bugs
+    from BugActivity. Never fabricates dates from mutable Bug.updated_at.
+    Returns dict {bug_id: datetime}.
+    """
+    if not bug_ids:
+        return {}
+    from django.db.models import Max, Min
+    from bugs.models import BugActivity
+
+    rows = BugActivity.objects.filter(bug_id__in=bug_ids).values('bug_id').annotate(
+        done_at=Max(
+            'created_at',
+            filter=Q(
+                action=BugActivity.Action.STATUS_CHANGED,
+                new_value__in=['Resolved', 'Closed', 'RESOLVED', 'CLOSED']
+            )
+        ),
+        status_change_count=Count('id', filter=Q(action=BugActivity.Action.STATUS_CHANGED)),
+        created_evt_at=Min('created_at', filter=Q(action=BugActivity.Action.CREATED)),
+    )
+    resolved = {}
+    for row in rows:
+        if row['done_at']:
+            resolved[row['bug_id']] = row['done_at']
+        elif row['status_change_count'] == 0 and row['created_evt_at']:
+            resolved[row['bug_id']] = row['created_evt_at']
+    return resolved
+
+
+def _resolve_review_merge_timestamps(review_ids):
+    """
+    Resolve genuine merge timestamps for currently MERGED CodeReviewRequest records
+    from TaskComment system lifecycle events. Never fabricates dates from updated_at.
+    Returns dict {code_review_id: datetime}.
+    """
+    if not review_ids:
+        return {}
+    from tasks.models import TaskComment
+
+    comments = TaskComment.objects.filter(
+        code_review_id__in=review_ids,
+        comment_type=TaskComment.CommentType.SYSTEM,
+        system_event_type__in=[
+            TaskComment.SystemEventType.CODE_REVIEW_STATUS_CHANGED,
+            TaskComment.SystemEventType.CODE_REVIEW_REQUESTED,
+        ],
+    ).values('code_review_id', 'system_event_type', 'metadata', 'content', 'created_at')
+
+    merged_at_map = {}
+    status_change_counts = {}
+    requested_at_map = {}
+
+    for row in comments:
+        cid = row['code_review_id']
+        ev_type = row['system_event_type']
+        ts = row['created_at']
+        if ev_type == TaskComment.SystemEventType.CODE_REVIEW_STATUS_CHANGED:
+            status_change_counts[cid] = status_change_counts.get(cid, 0) + 1
+            meta = row['metadata'] if isinstance(row['metadata'], dict) else {}
+            new_st = str(meta.get('new_status', '')).strip().upper()
+            ev_kind = str(meta.get('event', '')).strip().lower()
+            content = row['content'] or ''
+            is_merge_evt = (
+                new_st == 'MERGED'
+                or ev_kind == 'merged'
+                or 'marked as Merged' in content
+                or '→ Merged' in content
+            )
+            if is_merge_evt and (cid not in merged_at_map or ts > merged_at_map[cid]):
+                merged_at_map[cid] = ts
+        elif ev_type == TaskComment.SystemEventType.CODE_REVIEW_REQUESTED:
+            if cid not in requested_at_map or ts < requested_at_map[cid]:
+                requested_at_map[cid] = ts
+
+    resolved = {}
+    for cid in review_ids:
+        if cid in merged_at_map:
+            resolved[cid] = merged_at_map[cid]
+        elif status_change_counts.get(cid, 0) == 0 and cid in requested_at_map:
+            resolved[cid] = requested_at_map[cid]
+    return resolved
+
+
+def _attach_member_hierarchy_cache(workspace, members):
+    """
+    Precompute reporting hierarchy and active direct-report counts in O(N) Python
+    from an already-fetched active memberships list, preventing N+1 queries inside
+    centralized people_hover_card.html.
+    """
+    if not members:
+        return
+
+    by_id = {m.id: m for m in members}
+    owner_member = next(
+        (m for m in members if workspace.owner_id and m.user_id == workspace.owner_id),
+        None
+    )
+    admins_by_join = sorted(
+        (m for m in members if m.role == WorkspaceRole.ADMIN),
+        key=lambda m: m.joined_at
+    )
+    managers_by_join = sorted(
+        (m for m in members if m.role == WorkspaceRole.MANAGER),
+        key=lambda m: m.joined_at
+    )
+
+    children_map = {m.id: [] for m in members}
+    for m in members:
+        eff = None
+        if m.reporting_to_id and m.reporting_to_id in by_id:
+            eff = by_id[m.reporting_to_id]
+        elif workspace.owner_id and m.user_id == workspace.owner_id:
+            eff = None
+        elif owner_member and owner_member.id != m.id:
+            eff = owner_member
+        else:
+            lead_admin = next((a for a in admins_by_join if a.id != m.id), None)
+            if lead_admin:
+                eff = lead_admin
+            elif m.role == WorkspaceRole.CONTRIBUTOR:
+                lead_mgr = next((mg for mg in managers_by_join if mg.id != m.id), None)
+                if lead_mgr:
+                    eff = lead_mgr
+
+        m._effective_reporting_to_cache = eff
+        if eff and eff.id in children_map and eff.id != m.id:
+            children_map[eff.id].append(m)
+
+    direct_counts = {m.id: 0 for m in members}
+    for m in members:
+        if m.reporting_to_id and m.reporting_to_id in direct_counts:
+            direct_counts[m.reporting_to_id] += 1
+
+    for m in members:
+        m.hierarchy_reports = children_map.get(m.id, [])
+        m._direct_reports_count_cache = direct_counts.get(m.id, 0)
 
 
 def _build_weekly_throughput(ws_ids, x_coords, include_member_items=False):
     """
     Build timezone-aware 7-week rolling (Mon-Sun) completed deliverables telemetry
-    across Completed Tasks, Resolved/Closed Bugs, and Merged/Closed Code Reviews.
+    across Completed Tasks, Resolved/Closed Bugs, and Merged Code Reviews using
+    genuine recorded status-transition events (never fabricating historical dates).
+    Uses stable member UUIDs ('unassigned' when None) for per-member filtering.
     """
     import datetime
     from tasks.models import CodeReviewRequest, CodeReviewStatus
@@ -135,67 +430,79 @@ def _build_weekly_throughput(ws_ids, x_coords, include_member_items=False):
     if not ws_ids:
         return throughput_weeks, 0
 
-    tasks_qs = Task.objects.filter(
-        workspace_id__in=ws_ids,
-        status=TaskStatus.DONE,
-        updated_at__date__gte=seven_weeks_ago
+    done_tasks = list(
+        Task.objects.filter(
+            workspace_id__in=ws_ids,
+            status=TaskStatus.DONE,
+            updated_at__date__gte=seven_weeks_ago,
+        ).only('id', 'assignee_id')
     )
-    tasks_qs = tasks_qs.select_related('assignee') if include_member_items else tasks_qs.only('updated_at')
-
-    for ct in tasks_qs:
-        c_iso = timezone.localtime(ct.updated_at).date().isoformat()
+    task_done_ts = _resolve_task_completion_timestamps([t.id for t in done_tasks])
+    for ct in done_tasks:
+        ts = task_done_ts.get(ct.id)
+        if not ts:
+            continue
+        c_iso = timezone.localtime(ts).date().isoformat()
         for wb in throughput_weeks:
             if wb['start_date'] <= c_iso <= wb['end_date']:
                 wb['tasks'] += 1
                 wb['total'] += 1
                 if include_member_items:
-                    member_name = ct.assignee.full_name if ct.assignee else (ct.assignee.email if ct.assignee else 'Unassigned')
-                    wb['items'].append({'type': 'task', 'member': member_name})
+                    member_id = str(ct.assignee_id) if ct.assignee_id else 'unassigned'
+                    wb['items'].append({'type': 'task', 'member_id': member_id})
                 break
 
-    bugs_qs = Bug.objects.filter(
-        workspace_id__in=ws_ids,
-        status__in=[BugStatus.RESOLVED, BugStatus.CLOSED],
-        updated_at__date__gte=seven_weeks_ago
+    done_bugs = list(
+        Bug.objects.filter(
+            workspace_id__in=ws_ids,
+            status__in=[BugStatus.RESOLVED, BugStatus.CLOSED],
+            updated_at__date__gte=seven_weeks_ago,
+        ).only('id', 'assignee_id')
     )
-    bugs_qs = bugs_qs.select_related('assignee') if include_member_items else bugs_qs.only('updated_at')
-
-    for cb in bugs_qs:
-        b_iso = timezone.localtime(cb.updated_at).date().isoformat()
+    bug_done_ts = _resolve_bug_completion_timestamps([b.id for b in done_bugs])
+    for cb in done_bugs:
+        ts = bug_done_ts.get(cb.id)
+        if not ts:
+            continue
+        b_iso = timezone.localtime(ts).date().isoformat()
         for wb in throughput_weeks:
             if wb['start_date'] <= b_iso <= wb['end_date']:
                 wb['bugs'] += 1
                 wb['total'] += 1
                 if include_member_items:
-                    member_name = cb.assignee.full_name if cb.assignee else (cb.assignee.email if cb.assignee else 'Unassigned')
-                    wb['items'].append({'type': 'bug', 'member': member_name})
+                    member_id = str(cb.assignee_id) if cb.assignee_id else 'unassigned'
+                    wb['items'].append({'type': 'bug', 'member_id': member_id})
                 break
 
-    reviews_qs = CodeReviewRequest.objects.filter(
-        task__workspace_id__in=ws_ids,
-        status__in=[CodeReviewStatus.MERGED, CodeReviewStatus.CLOSED],
-        updated_at__date__gte=seven_weeks_ago
+    merged_reviews = list(
+        CodeReviewRequest.objects.filter(
+            task__workspace_id__in=ws_ids,
+            status=CodeReviewStatus.MERGED,
+            updated_at__date__gte=seven_weeks_ago,
+        ).only('id', 'reviewer_id', 'requester_id')
     )
-    reviews_qs = reviews_qs.select_related('task', 'requester', 'reviewer') if include_member_items else reviews_qs.only('updated_at')
-
-    for cr in reviews_qs:
-        cr_iso = timezone.localtime(cr.updated_at).date().isoformat()
+    review_merged_ts = _resolve_review_merge_timestamps([cr.id for cr in merged_reviews])
+    for cr in merged_reviews:
+        ts = review_merged_ts.get(cr.id)
+        if not ts:
+            continue
+        cr_iso = timezone.localtime(ts).date().isoformat()
         for wb in throughput_weeks:
             if wb['start_date'] <= cr_iso <= wb['end_date']:
                 wb['reviews'] += 1
                 wb['total'] += 1
                 if include_member_items:
-                    reviewer = cr.reviewer or cr.requester
-                    member_name = reviewer.full_name if reviewer else (reviewer.email if reviewer else 'Unassigned')
-                    wb['items'].append({'type': 'review', 'member': member_name})
+                    owner_uid = cr.reviewer_id or cr.requester_id
+                    member_id = str(owner_uid) if owner_uid else 'unassigned'
+                    wb['items'].append({'type': 'review', 'member_id': member_id})
                 break
 
     return throughput_weeks, sum(wb['total'] for wb in throughput_weeks)
 
 
-def _build_contributor_breakdown(ws_ids, limit=10):
+def _build_contributor_breakdown(ws_ids, limit=10, prefetched_members=None):
     """
-    Aggregate per-contributor counts for Tasks, Bugs, and Code Reviews
+    Aggregate per-member counts for Tasks, Bugs, and Code Reviews
     split by Raised (reported/requested), In Progress (active), and Done (completed/resolved/merged).
     Executed in O(1) grouped database queries with zero N+1 overhead.
     """
@@ -216,11 +523,13 @@ def _build_contributor_breakdown(ws_ids, limit=10):
         WorkspaceRole.CONTRIBUTOR: 'Contributor',
     }
 
-    users_map = {}
-    for m in WorkspaceMembership.objects.filter(
+    membership_iter = prefetched_members if prefetched_members is not None else WorkspaceMembership.objects.filter(
         workspace_id__in=ws_ids,
         status=MembershipStatus.ACTIVE
-    ).select_related('user'):
+    ).select_related('user')
+
+    users_map = {}
+    for m in membership_iter:
         uid = m.user_id
         existing = users_map.get(uid)
         if not existing or role_rank.get(m.role, 9) < role_rank.get(existing['role'], 9):
@@ -275,13 +584,13 @@ def _build_contributor_breakdown(ws_ids, limit=10):
         u['bugs_in_progress'] = row['in_prog']
         u['bugs_done'] = row['done']
 
-    # 3. Code Reviews
+    # 3. Code Reviews (aligned with CodeReviewRequest.is_open & MERGED deliverables)
     for row in CodeReviewRequest.objects.filter(task__workspace_id__in=ws_ids, requester_id__in=users_map.keys()).values('requester_id').annotate(c=Count('id')):
         users_map[row['requester_id']]['reviews_raised'] = row['c']
 
     for row in CodeReviewRequest.objects.filter(task__workspace_id__in=ws_ids, reviewer_id__in=users_map.keys()).values('reviewer_id').annotate(
-        in_prog=Count('id', filter=~Q(status__in=[CodeReviewStatus.MERGED, CodeReviewStatus.CLOSED])),
-        done=Count('id', filter=Q(status__in=[CodeReviewStatus.MERGED, CodeReviewStatus.CLOSED]))
+        in_prog=Count('id', filter=~Q(status__in=[CodeReviewStatus.MERGED, CodeReviewStatus.CLOSED, CodeReviewStatus.REJECTED])),
+        done=Count('id', filter=Q(status=CodeReviewStatus.MERGED))
     ):
         u = users_map[row['reviewer_id']]
         u['reviews_in_progress'] = row['in_prog']
@@ -296,11 +605,13 @@ def _build_contributor_breakdown(ws_ids, limit=10):
         items.append(u)
 
     items.sort(key=lambda x: (-x['grand_total'], -x['in_progress_total'], x['name'].lower()))
-    items = items[:limit]
+    if limit is not None:
+        items = items[:limit]
 
     n = len(items)
     if n > 0:
-        usable_w = 880.0
+        svg_w = max(1030, 150 + (n * 64))
+        usable_w = float(svg_w - 150)
         step = usable_w / n
         start_x = 95.0 + (step / 2.0)
         for idx, item in enumerate(items):
@@ -313,16 +624,15 @@ def _build_contributor_breakdown(ws_ids, limit=10):
 def master_dashboard(request):
     """
     Cross-workspace executive command center for Managers, Admins, and multi-workspace users.
-    Displays real portfolio KPIs, cross-workspace workload benchmark, stream ratios,
-    7-week deliverable throughput, workspace health cards, and critical action queues.
+    Enforces server-side eligibility, batched storage/aggregate queries, verified throughput,
+    and unified multi-module activity across accessible workspaces.
     """
-    import datetime
-    from django.db.models import Case, When, Value, IntegerField, Sum
-    from tasks.models import TaskActivity, CodeReviewRequest, CodeReviewStatus
+    from django.db.models import Case, When, Value, IntegerField
+    from tasks.models import CodeReviewRequest, CodeReviewStatus
     from bugs.models import Bug, BugStatus
     from meetings.models import Meeting, MeetingStatus
     from meetings.services import get_meethub_meetings_base_queryset
-    from files.models import StoredFile
+    from files.services import get_workspaces_storage_bytes_map
 
     def format_size(size):
         size = float(size or 0)
@@ -333,33 +643,36 @@ def master_dashboard(request):
         return f"{size:.1f} PB"
 
     is_platform_admin = request.user.is_superuser or getattr(request.user, 'is_admin_role', False)
-    if is_platform_admin:
-        workspaces_qs = Workspace.objects.filter(status=WorkspaceStatus.ACTIVE)
-    else:
-        workspaces_qs = Workspace.objects.filter(
-            memberships__user=request.user,
-            memberships__status=MembershipStatus.ACTIVE,
-            status=WorkspaceStatus.ACTIVE
-        ).distinct()
-
-    workspaces = list(workspaces_qs.order_by('name'))
-    ws_ids = [ws.id for ws in workspaces]
-
-    # Batch-fetch memberships, counts, sprints, and storage in O(1) queries
-    user_memberships = {
-        m.workspace_id: m for m in WorkspaceMembership.objects.filter(
+    user_memberships_list = list(
+        WorkspaceMembership.objects.filter(
             user=request.user,
-            workspace_id__in=ws_ids,
-            status=MembershipStatus.ACTIVE
+            status=MembershipStatus.ACTIVE,
+            workspace__status=WorkspaceStatus.ACTIVE,
+        ).select_related('workspace')
+    )
+    if not _user_can_access_master_dashboard(request.user, active_memberships=user_memberships_list):
+        if len(user_memberships_list) == 1:
+            return redirect('workspaces:workspace_dashboard', slug=user_memberships_list[0].workspace.slug)
+        return render(request, 'workspaces/no_workspaces.html')
+
+    if is_platform_admin:
+        workspaces = list(Workspace.objects.filter(status=WorkspaceStatus.ACTIVE).order_by('name'))
+    else:
+        workspaces = sorted(
+            [m.workspace for m in user_memberships_list],
+            key=lambda w: w.name.lower()
         )
-    }
+    request._user_memberships = user_memberships_list
+    request._user_workspaces = workspaces
+    ws_ids = [ws.id for ws in workspaces]
+    user_memberships = {m.workspace_id: m for m in user_memberships_list}
 
     member_counts = dict(
         WorkspaceMembership.objects.filter(
             workspace_id__in=ws_ids,
             status=MembershipStatus.ACTIVE
         ).values_list('workspace_id').annotate(c=Count('id'))
-    )
+    ) if ws_ids else {}
 
     total_members = WorkspaceMembership.objects.filter(
         workspace_id__in=ws_ids,
@@ -367,28 +680,60 @@ def master_dashboard(request):
     ).values('user_id').distinct().count() if ws_ids else 0
 
     active_tasks_qs = Task.objects.filter(workspace_id__in=ws_ids).exclude(status=TaskStatus.DONE)
-    task_counts = dict(active_tasks_qs.values_list('workspace_id').annotate(c=Count('id')))
-    in_sprint_tasks_count = active_tasks_qs.filter(sprint_ref__status=SprintStatus.ACTIVE).count()
+    task_counts = {}
+    in_sprint_tasks_count = 0
+    if ws_ids:
+        for row in active_tasks_qs.values('workspace_id').annotate(
+            c=Count('id'),
+            in_sprint=Count('id', filter=Q(sprint_ref__status=SprintStatus.ACTIVE)),
+        ):
+            task_counts[row['workspace_id']] = row['c'] or 0
+            in_sprint_tasks_count += row['in_sprint'] or 0
 
+    open_bug_statuses = ['OPEN', 'IN_PROGRESS', 'TRIAGED']
+    resolved_bug_statuses = [BugStatus.RESOLVED, BugStatus.CLOSED]
     open_bugs_qs = Bug.objects.filter(
         workspace_id__in=ws_ids,
-        status__in=['OPEN', 'IN_PROGRESS', 'TRIAGED']
+        status__in=open_bug_statuses
     )
-    bug_counts = dict(open_bugs_qs.values_list('workspace_id').annotate(c=Count('id')))
-    sev1_bugs_count = open_bugs_qs.filter(severity='SEV1').count()
-    sev2_bugs_count = open_bugs_qs.filter(severity='SEV2').count()
+    bug_counts = {}
+    sev1_bugs_count = 0
+    sev2_bugs_count = 0
+    total_all_bugs_count = 0
+    resolved_bugs_count = 0
+    if ws_ids:
+        for row in Bug.objects.filter(workspace_id__in=ws_ids).values('workspace_id').annotate(
+            total=Count('id'),
+            open_cnt=Count('id', filter=Q(status__in=open_bug_statuses)),
+            resolved=Count('id', filter=Q(status__in=resolved_bug_statuses)),
+            sev1=Count('id', filter=Q(status__in=open_bug_statuses, severity='SEV1')),
+            sev2=Count('id', filter=Q(status__in=open_bug_statuses, severity='SEV2')),
+        ):
+            bug_counts[row['workspace_id']] = row['open_cnt'] or 0
+            total_all_bugs_count += row['total'] or 0
+            resolved_bugs_count += row['resolved'] or 0
+            sev1_bugs_count += row['sev1'] or 0
+            sev2_bugs_count += row['sev2'] or 0
+    bug_resolution_pct = int(round((resolved_bugs_count / total_all_bugs_count) * 100)) if total_all_bugs_count > 0 else 0
 
-    pending_reviews_qs = CodeReviewRequest.objects.filter(
-        task__workspace_id__in=ws_ids
-    ).exclude(status__in=[CodeReviewStatus.MERGED, CodeReviewStatus.CLOSED])
-    review_counts = dict(pending_reviews_qs.values_list('task__workspace_id').annotate(c=Count('id')))
+    terminal_review_statuses = [CodeReviewStatus.MERGED, CodeReviewStatus.CLOSED, CodeReviewStatus.REJECTED]
+    reviews_all_qs = CodeReviewRequest.objects.filter(task__workspace_id__in=ws_ids)
+    pending_reviews_qs = reviews_all_qs.exclude(status__in=terminal_review_statuses)
+    review_counts = {}
+    total_all_reviews_count = 0
+    merged_reviews_count = 0
+    if ws_ids:
+        for row in reviews_all_qs.values('task__workspace_id').annotate(
+            total=Count('id'),
+            pending=Count('id', filter=~Q(status__in=terminal_review_statuses)),
+            merged=Count('id', filter=Q(status=CodeReviewStatus.MERGED)),
+        ):
+            review_counts[row['task__workspace_id']] = row['pending'] or 0
+            total_all_reviews_count += row['total'] or 0
+            merged_reviews_count += row['merged'] or 0
+    review_merge_pct = int(round((merged_reviews_count / total_all_reviews_count) * 100)) if total_all_reviews_count > 0 else 0
 
-    storage_bytes_map = dict(
-        StoredFile.objects.filter(
-            workspace_id__in=ws_ids,
-            is_trashed=False
-        ).values_list('workspace_id').annotate(total=Sum('size_bytes'))
-    )
+    storage_bytes_map = get_workspaces_storage_bytes_map(ws_ids)
 
     # Active sprints per workspace & completion stats (batch)
     active_sprints_map = {}
@@ -514,42 +859,63 @@ def master_dashboard(request):
         output_field=IntegerField()
     )
     triage_bugs = list(
-        open_bugs_qs.select_related('workspace', 'assignee', 'reporter')
+        open_bugs_qs.select_related('workspace', 'assignee', 'assignee__profile', 'reporter', 'reporter__profile')
         .annotate(s_rank=bug_sev_order)
         .order_by('s_rank', '-created_at')[:8]
     ) if ws_ids else []
 
     recent_reviews = list(
-        pending_reviews_qs.select_related('task', 'task__workspace', 'requester', 'reviewer')
-        .order_by('-created_at')[:8]
-    ) if ws_ids else []
-
-    recent_activities = list(
-        TaskActivity.objects.filter(task__workspace_id__in=ws_ids)
-        .select_related('actor', 'task', 'task__workspace')
+        pending_reviews_qs.select_related('task', 'task__workspace', 'requester', 'requester__profile', 'reviewer', 'reviewer__profile')
         .order_by('-created_at')[:8]
     ) if ws_ids else []
 
     hub_meetings_qs = get_meethub_meetings_base_queryset(workspace_ids=ws_ids) if ws_ids else Meeting.objects.none()
 
-    total_meetings = hub_meetings_qs.filter(
-        status__in=[MeetingStatus.SCHEDULED, MeetingStatus.LIVE]
-    ).count() if ws_ids else 0
+    recent_activities = _build_unified_activity_feed(
+        ws_ids,
+        meetings_qs=hub_meetings_qs,
+        limit=8,
+    ) if ws_ids else []
 
+    if ws_ids:
+        meeting_agg = hub_meetings_qs.aggregate(
+            total_active=Count('id', filter=Q(status__in=[MeetingStatus.SCHEDULED, MeetingStatus.LIVE])),
+            today_cnt=Count(
+                'id',
+                filter=(Q(status=MeetingStatus.LIVE) | Q(scheduled_start__date=today)) & ~Q(status=MeetingStatus.CANCELLED),
+            ),
+        )
+        total_meetings = meeting_agg['total_active'] or 0
+        meetings_today_count = meeting_agg['today_cnt'] or 0
+    else:
+        total_meetings = 0
+        meetings_today_count = 0
+
+    todays_meetings_qs = hub_meetings_qs.filter(
+        Q(status=MeetingStatus.LIVE) | Q(scheduled_start__date=today)
+    ).exclude(status=MeetingStatus.CANCELLED) if ws_ids else Meeting.objects.none()
     todays_meetings = list(
-        hub_meetings_qs
-        .filter(Q(status=MeetingStatus.LIVE) | Q(scheduled_start__date=today))
-        .exclude(status=MeetingStatus.CANCELLED)
-        .select_related('workspace', 'host')
+        todays_meetings_qs.select_related('workspace', 'host', 'host__profile')
         .order_by('-status', 'scheduled_start')[:5]
     ) if ws_ids else []
-    meetings_today_count = len(todays_meetings)
 
     next_meeting = hub_meetings_qs.filter(
         scheduled_start__gte=now_dt
     ).exclude(
         status__in=[MeetingStatus.CANCELLED, MeetingStatus.ENDED]
     ).select_related('workspace').order_by('scheduled_start').first() if ws_ids else None
+
+    from core.cache_utils import attach_users_availability
+    master_users = [request.user]
+    for b in triage_bugs:
+        master_users.extend([b.assignee, b.reporter])
+    for r in recent_reviews:
+        master_users.extend([r.requester, r.reviewer])
+    for m in todays_meetings:
+        master_users.append(m.host)
+    for act in recent_activities:
+        master_users.append(act.get('actor'))
+    attach_users_availability(master_users)
 
     total_storage_used_display = format_size(total_storage_used_bytes)
     total_storage_quota_display = f"{total_storage_quota_mb / 1024:.1f} GB" if total_storage_quota_mb >= 1024 else f"{total_storage_quota_mb} MB"
@@ -571,7 +937,13 @@ def master_dashboard(request):
         'total_bugs': total_bugs,
         'sev1_bugs_count': sev1_bugs_count,
         'sev2_bugs_count': sev2_bugs_count,
+        'total_all_bugs_count': total_all_bugs_count,
+        'resolved_bugs_count': resolved_bugs_count,
+        'bug_resolution_pct': bug_resolution_pct,
         'total_reviews': total_reviews,
+        'total_all_reviews_count': total_all_reviews_count,
+        'merged_reviews_count': merged_reviews_count,
+        'review_merge_pct': review_merge_pct,
         'total_active_work_items': total_active_work_items,
         'avg_sprint_completion': avg_sprint_completion,
         'tasks_ratio_pct': tasks_ratio_pct,
@@ -603,43 +975,29 @@ def master_dashboard(request):
 def workspace_dashboard(request, slug):
     """
     Project-scoped daily overview for authorized workspace members.
-    Displays sprint status, task/bug metrics, member presence, and quick actions.
+    Displays real sprint status, task/bug/review metrics, full active member roster,
+    verified deliverable throughput, and honest unavailable/empty states.
     """
+    import datetime
     workspace = request.workspace
     membership = request.membership
 
-    from django.db.models import Case, When, Value, IntegerField, Sum, Count, Q
+    from django.db.models import Case, When, Value, IntegerField, Count, Q
+    from django.urls import reverse
     from django.utils import timezone
     from tasks.models import Task, TaskStatus, TaskPriority, Sprint, SprintStatus, TaskActivity, CodeReviewRequest, CodeReviewStatus
-    from bugs.models import Bug, BugSeverity, BugStatus
-    from meetings.models import Meeting, MeetingStatus
+    from bugs.models import Bug, BugActivity, BugStatus
+    from chat.models import Channel, Message as ChatMessage
+    from meetings.models import MeetingStatus
     from meetings.services import get_meethub_meetings_base_queryset
-    from calendars.models import CalendarEvent, EventStatus
-    from notifications.models import Notification
-    from files.models import StoredFile
+    from calendars.models import EventStatus
+    from files.models import FileActivity
+    from files.services import get_workspace_storage_metrics
 
-    # 1. Members and Roster
-    all_active_members = WorkspaceMembership.objects.filter(
-        workspace=workspace,
-        status=MembershipStatus.ACTIVE
-    ).select_related('user', 'user__profile', 'reporting_to', 'reporting_to__user').annotate(
-        assigned_tasks_count=Count(
-            'user__assigned_tasks',
-            filter=Q(user__assigned_tasks__workspace=workspace) & ~Q(user__assigned_tasks__status=TaskStatus.DONE),
-            distinct=True
-        ),
-        assigned_bugs_count=Count(
-            'user__assigned_bugs',
-            filter=Q(user__assigned_bugs__workspace=workspace) & ~Q(user__assigned_bugs__status__in=[BugStatus.RESOLVED, BugStatus.CLOSED]),
-            distinct=True
-        )
-    )
+    today = timezone.localdate()
+    now_dt = timezone.now()
 
-    total_members_count = all_active_members.count()
-    admins_count = all_active_members.filter(role=WorkspaceRole.ADMIN).count()
-    managers_count = all_active_members.filter(role=WorkspaceRole.MANAGER).count()
-    contributors_count = all_active_members.filter(role=WorkspaceRole.CONTRIBUTOR).count()
-
+    # 1. Complete Active Member Roster (Single SQL Query + O(N) In-Memory Hierarchy Cache)
     roster_role_order = Case(
         When(role=WorkspaceRole.ADMIN, then=Value(1)),
         When(role=WorkspaceRole.MANAGER, then=Value(2)),
@@ -647,12 +1005,46 @@ def workspace_dashboard(request, slug):
         default=Value(4),
         output_field=IntegerField()
     )
-    members = all_active_members.order_by(roster_role_order, 'user__full_name')[:8]
+    members = list(
+        WorkspaceMembership.objects.filter(
+            workspace=workspace,
+            status=MembershipStatus.ACTIVE
+        ).select_related(
+            'workspace', 'user', 'user__profile', 'reporting_to', 'reporting_to__user'
+        ).annotate(
+            assigned_tasks_count=Count(
+                'user__assigned_tasks',
+                filter=Q(user__assigned_tasks__workspace=workspace) & ~Q(user__assigned_tasks__status=TaskStatus.DONE),
+                distinct=True
+            ),
+            assigned_bugs_count=Count(
+                'user__assigned_bugs',
+                filter=Q(user__assigned_bugs__workspace=workspace) & ~Q(user__assigned_bugs__status__in=[BugStatus.RESOLVED, BugStatus.CLOSED]),
+                distinct=True
+            )
+        ).order_by(roster_role_order, 'user__full_name', 'user__email')
+    )
+    _attach_member_hierarchy_cache(workspace, members)
 
-    # 2. Tasks & Active Priority Tasks
-    active_tasks_qs = workspace.tasks.exclude(status=TaskStatus.DONE).select_related('assignee', 'reporter')
-    active_tasks_count = active_tasks_qs.count()
-    
+    total_members_count = len(members)
+    admins_count = sum(1 for m in members if m.role == WorkspaceRole.ADMIN)
+    managers_count = sum(1 for m in members if m.role == WorkspaceRole.MANAGER)
+    contributors_count = sum(1 for m in members if m.role == WorkspaceRole.CONTRIBUTOR)
+    seats_percentage = (
+        min(100, int(round((total_members_count / workspace.max_seats) * 100)))
+        if workspace.max_seats and workspace.max_seats > 0 else 0
+    )
+
+    # 2. Tasks & Priority Stream (Single Aggregate + Top-6 Active Priority Slice)
+    task_agg = workspace.tasks.aggregate(
+        total=Count('id'),
+        active=Count('id', filter=~Q(status=TaskStatus.DONE)),
+        completed=Count('id', filter=Q(status=TaskStatus.DONE)),
+    )
+    total_tasks_count = task_agg['total'] or 0
+    active_tasks_count = task_agg['active'] or 0
+    completed_tasks_count = task_agg['completed'] or 0
+
     task_priority_order = Case(
         When(priority=TaskPriority.URGENT, then=Value(1)),
         When(priority=TaskPriority.HIGH, then=Value(2)),
@@ -661,14 +1053,28 @@ def workspace_dashboard(request, slug):
         default=Value(5),
         output_field=IntegerField()
     )
-    priority_tasks = active_tasks_qs.annotate(p_rank=task_priority_order).order_by('p_rank', '-created_at')[:6]
-    recent_tasks = workspace.tasks.select_related('assignee', 'reporter').order_by('-created_at')[:6]
+    priority_tasks = list(
+        workspace.tasks.exclude(status=TaskStatus.DONE)
+        .select_related('assignee', 'assignee__profile', 'reporter', 'reporter__profile')
+        .annotate(p_rank=task_priority_order)
+        .order_by('p_rank', '-created_at')[:6]
+    )
 
-    # 3. Bugs & Triage
-    open_bugs_qs = workspace.bugs.filter(status__in=['OPEN', 'IN_PROGRESS', 'TRIAGED']).select_related('assignee', 'reporter')
-    open_bugs_count = open_bugs_qs.count()
-    high_severity_bugs_count = open_bugs_qs.filter(severity__in=['SEV1', 'SEV2']).count()
-    
+    # 3. Bugs & Triage Stream (Single Aggregate + Top-6 Severity Slice)
+    open_bug_statuses = ['OPEN', 'IN_PROGRESS', 'TRIAGED']
+    resolved_bug_statuses = [BugStatus.RESOLVED, BugStatus.CLOSED]
+    bug_agg = workspace.bugs.aggregate(
+        total=Count('id'),
+        open_cnt=Count('id', filter=Q(status__in=open_bug_statuses)),
+        resolved_cnt=Count('id', filter=Q(status__in=resolved_bug_statuses)),
+        high_sev_open=Count('id', filter=Q(status__in=open_bug_statuses, severity__in=['SEV1', 'SEV2'])),
+    )
+    total_bugs_count = bug_agg['total'] or 0
+    open_bugs_count = bug_agg['open_cnt'] or 0
+    resolved_bugs_count = bug_agg['resolved_cnt'] or 0
+    high_severity_bugs_count = bug_agg['high_sev_open'] or 0
+    bug_resolution_pct = int(round((resolved_bugs_count / total_bugs_count) * 100)) if total_bugs_count > 0 else 0
+
     bug_sev_order = Case(
         When(severity='SEV1', then=Value(1)),
         When(severity='SEV2', then=Value(2)),
@@ -677,28 +1083,38 @@ def workspace_dashboard(request, slug):
         default=Value(5),
         output_field=IntegerField()
     )
-    triage_bugs = open_bugs_qs.annotate(s_rank=bug_sev_order).order_by('s_rank', '-created_at')[:6]
-    recent_bugs = workspace.bugs.select_related('assignee', 'reporter').order_by('-created_at')[:6]
+    triage_bugs = list(
+        workspace.bugs.filter(status__in=open_bug_statuses)
+        .select_related('assignee', 'assignee__profile', 'reporter', 'reporter__profile')
+        .annotate(s_rank=bug_sev_order)
+        .order_by('s_rank', '-created_at')[:6]
+    )
 
-    # 3.5 Code Reviews & Quality Gateways
-    pending_reviews_qs = CodeReviewRequest.objects.filter(
-        task__workspace=workspace
-    ).exclude(
-        status__in=[CodeReviewStatus.MERGED, CodeReviewStatus.CLOSED]
-    ).select_related('task', 'requester', 'reviewer')
-    pending_reviews_count = pending_reviews_qs.count()
-    recent_reviews = CodeReviewRequest.objects.filter(
-        task__workspace=workspace
-    ).select_related('task', 'requester', 'reviewer').order_by('-created_at')[:6]
+    # 3.5 Code Reviews (Aligned with CodeReviewRequest.is_open — Single Aggregate + Pending Tab Slice)
+    terminal_review_statuses = [CodeReviewStatus.MERGED, CodeReviewStatus.CLOSED, CodeReviewStatus.REJECTED]
+    reviews_base_qs = CodeReviewRequest.objects.filter(task__workspace=workspace)
+    review_agg = reviews_base_qs.aggregate(
+        total=Count('id'),
+        pending=Count('id', filter=~Q(status__in=terminal_review_statuses)),
+        merged=Count('id', filter=Q(status=CodeReviewStatus.MERGED)),
+        approved_open=Count('id', filter=Q(status=CodeReviewStatus.APPROVED)),
+    )
+    total_reviews_count = review_agg['total'] or 0
+    pending_reviews_count = review_agg['pending'] or 0
+    merged_reviews_count = review_agg['merged'] or 0
+    approved_reviews_count = review_agg['approved_open'] or 0
+    review_merge_pct = int(round((merged_reviews_count / total_reviews_count) * 100)) if total_reviews_count > 0 else 0
+
+    pending_reviews = list(
+        reviews_base_qs.exclude(status__in=terminal_review_statuses)
+        .select_related('task', 'requester', 'requester__profile', 'reviewer', 'reviewer__profile')
+        .order_by('-created_at')[:6]
+    )
 
     total_active_work_items = active_tasks_count + open_bugs_count + pending_reviews_count
     tasks_ratio_pct = int((active_tasks_count / total_active_work_items) * 100) if total_active_work_items > 0 else 0
     bugs_ratio_pct = int((open_bugs_count / total_active_work_items) * 100) if total_active_work_items > 0 else 0
     reviews_ratio_pct = max(0, 100 - tasks_ratio_pct - bugs_ratio_pct) if total_active_work_items > 0 else 0
-
-    # Active Sprint & Progress Breakdown (Queried first for burndown telemetry)
-    active_sprint = Sprint.objects.filter(workspace=workspace, status=SprintStatus.ACTIVE).first()
-    sprint_breakdown = active_sprint.task_status_breakdown if active_sprint else None
 
     # Work Stream Ratios & Donut Dash Telemetry (r=42, circumference=263.9)
     donut_circumference = 263.9
@@ -708,152 +1124,331 @@ def workspace_dashboard(request, slug):
     donut_bugs_offset = -donut_tasks_dash
     donut_reviews_offset = -(donut_tasks_dash + donut_bugs_dash)
 
-    # 3.6 Weekly Throughput & Per-Contributor Breakdown Telemetry
-    import json
-
+    # 3.6 Weekly Throughput & Complete Per-Member Breakdown Telemetry (No Fixed Seat Cap)
     throughput_weeks, throughput_total_output = _build_weekly_throughput(
         [workspace.id],
         [80, 225, 370, 515, 660, 805, 950],
         include_member_items=True
     )
-    throughput_bars_json = json.dumps(throughput_weeks)
-    contributor_stats = _build_contributor_breakdown([workspace.id], limit=10)
-
-    # 3.7 Sprint Velocity & Burndown Telemetry (Dynamic Scope Matching Active Sprint)
-    total_sprint_scope = (sprint_breakdown['total'] if sprint_breakdown and sprint_breakdown['total'] > 0 else (active_tasks_count or 5))
-    done_count = sprint_breakdown['done'] if sprint_breakdown else 0
-    remaining_count = max(0, total_sprint_scope - done_count)
-
-    def val_to_y(v):
-        pct = max(0.0, min(1.0, float(v) / float(total_sprint_scope))) if total_sprint_scope > 0 else 0.0
-        return round(150.0 - (pct * 125.0), 1)
-
-    val_mid1 = max(remaining_count, round(total_sprint_scope * 0.85, 1))
-    val_mid2 = max(remaining_count, round(total_sprint_scope * 0.65, 1))
-
-    y_kickoff = val_to_y(total_sprint_scope)
-    y_mid1 = val_to_y(val_mid1)
-    y_mid2 = val_to_y(val_mid2)
-    y_today = val_to_y(remaining_count)
-    y_target = val_to_y(0)
-
-    s_start_label = active_sprint.start_date.strftime('%b %d') if (active_sprint and active_sprint.start_date) else 'Kickoff'
-    s_end_label = active_sprint.end_date.strftime('%b %d') if (active_sprint and active_sprint.end_date) else 'Target Close'
-
-    burndown_points = [
-        {
-            'date': f"Kickoff ({s_start_label})" if s_start_label != 'Kickoff' else 'Sprint Kickoff',
-            'short_date': s_start_label,
-            'x': 65,
-            'y': y_kickoff,
-            'actual': total_sprint_scope,
-            'burned': 0,
-            'status': f'Kickoff ({total_sprint_scope} scope)'
-        },
-        {
-            'date': 'Pacing Day 3',
-            'short_date': 'Day 3',
-            'x': 225,
-            'y': y_mid1,
-            'actual': val_mid1,
-            'burned': round(total_sprint_scope - val_mid1, 1),
-            'status': 'Nominal Pace'
-        },
-        {
-            'date': 'Sprint Midpoint',
-            'short_date': 'Midpoint',
-            'x': 385,
-            'y': y_mid2,
-            'actual': val_mid2,
-            'burned': round(total_sprint_scope - val_mid2, 1),
-            'status': 'Nominal Pace'
-        },
-        {
-            'date': 'Today (Active)',
-            'short_date': 'Today',
-            'x': 545,
-            'y': y_today,
-            'actual': remaining_count,
-            'burned': done_count,
-            'status': f'Active Scope ({remaining_count} left)'
-        },
-        {
-            'date': f"Close ({s_end_label})" if s_end_label != 'Target Close' else 'Target Close',
-            'short_date': s_end_label,
-            'x': 705,
-            'y': y_target,
-            'actual': 0,
-            'burned': total_sprint_scope,
-            'status': 'Sprint Target (0 left)'
-        }
-    ]
-
-    burndown_path_d = (
-        f"M 65 {y_kickoff} "
-        f"C 145 {round(y_kickoff + (y_mid1 - y_kickoff)*0.5, 1)}, 145 {y_mid1}, 225 {y_mid1} "
-        f"C 305 {round(y_mid1 + (y_mid2 - y_mid1)*0.5, 1)}, 305 {y_mid2}, 385 {y_mid2} "
-        f"C 465 {round(y_mid2 + (y_today - y_mid2)*0.5, 1)}, 465 {y_today}, 545 {y_today}"
+    contributor_stats = _build_contributor_breakdown(
+        [workspace.id],
+        limit=None,
+        prefetched_members=members
     )
-    burndown_area_d = f"{burndown_path_d} L 545 150 L 65 150 Z"
+    contributor_svg_width = max(1030, 150 + (len(contributor_stats) * 64))
 
-    burndown_ticks = [
-        {'val': total_sprint_scope, 'y': 25, 'label': f"{total_sprint_scope} items"},
-        {'val': round(total_sprint_scope * 0.75, 1), 'y': val_to_y(total_sprint_scope * 0.75), 'label': f"{round(total_sprint_scope * 0.75, 1)}"},
-        {'val': round(total_sprint_scope * 0.5, 1), 'y': val_to_y(total_sprint_scope * 0.5), 'label': f"{round(total_sprint_scope * 0.5, 1)}"},
-        {'val': round(total_sprint_scope * 0.25, 1), 'y': val_to_y(total_sprint_scope * 0.25), 'label': f"{round(total_sprint_scope * 0.25, 1)}"},
-        {'val': 0, 'y': 150, 'label': "0"}
-    ]
-    burndown_points_json = json.dumps(burndown_points)
+    # 3.7 Active Sprint & Verified Burndown Telemetry (Zero Synthetic Midpoints or Fake Scope)
+    active_sprint = Sprint.objects.filter(workspace=workspace, status=SprintStatus.ACTIVE).first()
+    sprint_breakdown = None
+    sprint_progress_pct = 0
+    sprint_open_count = 0
+    total_sprint_scope = 0
+    done_count = 0
+    remaining_count = 0
+    burndown_mode = 'no_sprint'
+    burndown_points = []
+    burndown_path_d = ''
+    burndown_area_d = ''
+    burndown_ticks = []
+    burndown_target_point = None
+    y_today = 150.0
+    x_today = 65
+    sprint_velocity_label = 'Unavailable'
+    sprint_pace_label = 'No Active Sprint'
+    sprint_pace_tone = 'slate'
+
+    if active_sprint:
+        sprint_tasks = list(
+            Task.objects.filter(sprint_ref=active_sprint).only('id', 'status', 'created_at')
+        )
+        total_sprint_scope = len(sprint_tasks)
+        todo_cnt = sum(1 for t in sprint_tasks if t.status == TaskStatus.TODO)
+        in_prog_cnt = sum(1 for t in sprint_tasks if t.status == TaskStatus.IN_PROGRESS)
+        cr_cnt = sum(1 for t in sprint_tasks if t.status == TaskStatus.CODE_REVIEW)
+        test_cnt = sum(1 for t in sprint_tasks if t.status == TaskStatus.TESTING)
+        done_count = sum(1 for t in sprint_tasks if t.status == TaskStatus.DONE)
+        remaining_count = max(0, total_sprint_scope - done_count)
+        sprint_open_count = remaining_count
+        sprint_progress_pct = int(round((done_count / total_sprint_scope) * 100)) if total_sprint_scope > 0 else 0
+
+        sprint_breakdown = {
+            'todo': todo_cnt,
+            'in_progress': in_prog_cnt,
+            'code_review': cr_cnt,
+            'testing': test_cnt,
+            'done': done_count,
+            'open': sprint_open_count,
+            'total': total_sprint_scope,
+        }
+
+        sprint_start = active_sprint.start_date or timezone.localtime(active_sprint.created_at).date()
+        sprint_end = active_sprint.end_date
+        elapsed_days = max(1, (max(today, sprint_start) - sprint_start).days + 1)
+        velocity_val = round(done_count / elapsed_days, 2)
+        sprint_velocity_label = f"{velocity_val} items/day"
+
+        if total_sprint_scope == 0:
+            burndown_mode = 'empty_sprint'
+            sprint_pace_label = 'No Sprint Scope'
+            sprint_pace_tone = 'slate'
+        else:
+            if done_count == total_sprint_scope:
+                sprint_pace_label = 'Sprint Scope Completed'
+                sprint_pace_tone = 'emerald'
+            elif sprint_end:
+                if today > sprint_end:
+                    sprint_pace_label = 'Past Target Close Date'
+                    sprint_pace_tone = 'rose'
+                else:
+                    span_days = max(1, (sprint_end - sprint_start).days)
+                    elapsed_ratio = max(0.0, min(1.0, (today - sprint_start).days / float(span_days)))
+                    done_ratio = done_count / float(total_sprint_scope)
+                    if done_ratio + 0.10 >= elapsed_ratio:
+                        sprint_pace_label = 'On Target Pace'
+                        sprint_pace_tone = 'emerald'
+                    else:
+                        sprint_pace_label = 'Behind Target Pace'
+                        sprint_pace_tone = 'amber'
+            else:
+                sprint_pace_label = 'No Target End Date'
+                sprint_pace_tone = 'slate'
+
+            done_sprint_ids = [t.id for t in sprint_tasks if t.status == TaskStatus.DONE]
+            verified_done_ts = _resolve_task_completion_timestamps(done_sprint_ids)
+            verified_done_dates = {
+                tid: timezone.localtime(ts).date()
+                for tid, ts in verified_done_ts.items()
+            }
+
+            if len(verified_done_dates) < len(done_sprint_ids):
+                # Do not fabricate historical completion dates for unlogged DONE tasks
+                burndown_mode = 'snapshot_only'
+            else:
+                burndown_mode = 'verified_curve'
+                chart_start = sprint_start
+                if verified_done_dates:
+                    chart_start = min(chart_start, min(verified_done_dates.values()))
+                effective_today = max(chart_start, today)
+                horizon_end = max(effective_today, sprint_end) if sprint_end else effective_today
+                total_horizon_days = (horizon_end - chart_start).days
+
+                def val_to_y(v):
+                    pct = max(0.0, min(1.0, float(v) / float(total_sprint_scope)))
+                    return round(150.0 - (pct * 125.0), 1)
+
+                def date_to_x(d):
+                    if total_horizon_days <= 0:
+                        return 65
+                    ratio = max(0.0, min(1.0, (d - chart_start).days / float(total_horizon_days)))
+                    return int(round(65 + (ratio * 640.0)))
+
+                elapsed_span = (effective_today - chart_start).days
+                if elapsed_span == 0:
+                    checkpoint_dates = [chart_start]
+                elif elapsed_span <= 4:
+                    checkpoint_dates = [
+                        chart_start + datetime.timedelta(days=offset)
+                        for offset in range(elapsed_span + 1)
+                    ]
+                else:
+                    num_Intervals = 4
+                    checkpoint_dates = []
+                    for step_idx in range(num_Intervals + 1):
+                        d_cand = chart_start + datetime.timedelta(
+                            days=int(round((elapsed_span * step_idx) / float(num_Intervals)))
+                        )
+                        if not checkpoint_dates or d_cand > checkpoint_dates[-1]:
+                            checkpoint_dates.append(d_cand)
+                    if checkpoint_dates[-1] != effective_today:
+                        checkpoint_dates[-1] = effective_today
+
+                for idx, cp_date in enumerate(checkpoint_dates):
+                    burned_by_cp = sum(1 for dt in verified_done_dates.values() if dt <= cp_date)
+                    rem_by_cp = max(0, total_sprint_scope - burned_by_cp)
+                    pt_x = 65 if (len(checkpoint_dates) == 1 and not (sprint_end and sprint_end > effective_today)) else date_to_x(cp_date)
+                    if len(checkpoint_dates) == 1 and not (sprint_end and sprint_end > effective_today):
+                        pt_x = 385
+                    pt_y = val_to_y(rem_by_cp)
+                    is_today_cp = (cp_date == today)
+                    short_lbl = 'Today' if is_today_cp and idx > 0 else cp_date.strftime('%b %d')
+                    full_lbl = f"Today ({cp_date.strftime('%b %d')})" if is_today_cp else cp_date.strftime('%b %d, %Y')
+                    burndown_points.append({
+                        'date': full_lbl,
+                        'short_date': short_lbl,
+                        'x': pt_x,
+                        'y': pt_y,
+                        'actual': rem_by_cp,
+                        'burned': burned_by_cp,
+                        'is_target': False,
+                        'status': f"{rem_by_cp} remaining · {burned_by_cp} done",
+                    })
+
+                x_today = burndown_points[-1]['x']
+                y_today = burndown_points[-1]['y']
+
+                if len(burndown_points) >= 2:
+                    segments = [f"M {burndown_points[0]['x']} {burndown_points[0]['y']}"]
+                    for pt in burndown_points[1:]:
+                        segments.append(f"L {pt['x']} {pt['y']}")
+                    burndown_path_d = ' '.join(segments)
+                    burndown_area_d = (
+                        f"{burndown_path_d} "
+                        f"L {burndown_points[-1]['x']} 150 "
+                        f"L {burndown_points[0]['x']} 150 Z"
+                    )
+
+                if sprint_end and sprint_end > effective_today:
+                    burndown_target_point = {
+                        'date': f"Target Close ({sprint_end.strftime('%b %d, %Y')})",
+                        'short_date': f"Target ({sprint_end.strftime('%b %d')})",
+                        'x': 705,
+                        'y': 150.0,
+                        'actual': 0,
+                        'burned': total_sprint_scope,
+                        'is_target': True,
+                        'status': 'Target Horizon (0 remaining)',
+                    }
+
+                tick_values = sorted(
+                    {
+                        total_sprint_scope,
+                        int(round(total_sprint_scope * 0.75)),
+                        int(round(total_sprint_scope * 0.5)),
+                        int(round(total_sprint_scope * 0.25)),
+                        0,
+                    },
+                    reverse=True
+                )
+                burndown_ticks = [
+                    {
+                        'val': tv,
+                        'y': val_to_y(tv),
+                        'label': f"{tv} items" if tv == total_sprint_scope else str(tv),
+                    }
+                    for tv in tick_values
+                ]
 
     # 4. Meetings & Today's Schedule (strictly Scheduled & Instant Meet Hub conferences)
-    today = timezone.localdate()
-    now_dt = timezone.now()
     ws_hub_meetings = get_meethub_meetings_base_queryset(workspace=workspace)
-    meetings_today_qs = ws_hub_meetings.filter(
-        scheduled_start__date=today
-    ).exclude(status=MeetingStatus.CANCELLED).order_by('scheduled_start')
-    meetings_today_count = meetings_today_qs.count()
+    ws_meeting_agg = ws_hub_meetings.aggregate(
+        today_cnt=Count('id', filter=Q(scheduled_start__date=today) & ~Q(status=MeetingStatus.CANCELLED)),
+        upcoming_cnt=Count('id', filter=Q(status__in=[MeetingStatus.SCHEDULED, MeetingStatus.LIVE])),
+    )
+    meetings_today_count = ws_meeting_agg['today_cnt'] or 0
+    upcoming_meetings_count = ws_meeting_agg['upcoming_cnt'] or 0
 
     next_meeting = ws_hub_meetings.filter(
         scheduled_start__gte=now_dt
     ).exclude(status__in=[MeetingStatus.CANCELLED, MeetingStatus.ENDED]).order_by('scheduled_start').first()
 
-    upcoming_meetings_count = ws_hub_meetings.filter(
-        status__in=[MeetingStatus.SCHEDULED, MeetingStatus.LIVE]
-    ).count()
-
     # 5. Upcoming Deadlines & Calendar Events
-    upcoming_events = workspace.calendar_events.filter(
-        start_at__gte=now_dt
-    ).exclude(status=EventStatus.CANCELLED).order_by('start_at')[:5]
-
-    # 7. Team Activity Stream
-    recent_task_activities = TaskActivity.objects.filter(
-        task__workspace=workspace
-    ).select_related('actor', 'task').order_by('-created_at')[:6]
-
-    recent_notifications = Notification.objects.filter(
-        workspace=workspace
-    ).select_related('actor', 'recipient').order_by('-created_at')[:6]
-
-    # 8. Storage & Workspace Metadata
-    file_stats = StoredFile.objects.filter(workspace=workspace, is_trashed=False).aggregate(
-        total_bytes=Sum('size_bytes'),
-        total_count=Count('id')
+    upcoming_events = list(
+        workspace.calendar_events.filter(
+            start_at__gte=now_dt
+        ).exclude(status=EventStatus.CANCELLED).order_by('start_at')[:5]
     )
-    storage_used_bytes = file_stats['total_bytes'] or 0
-    total_files_count = file_stats['total_count'] or 0
 
-    def format_size(size):
-        for unit in ['B', 'KB', 'MB', 'GB', 'TB']:
-            if size < 1024.0:
-                return f"{size:.1f} {unit}" if unit != 'B' else f"{int(size)} {unit}"
-            size /= 1024.0
-        return f"{size:.1f} PB"
+    # 6. Authorized Workspace Chat Channel Activity (Zero DM / Private Message Exposure)
+    is_ws_privileged = (
+        request.user.is_superuser
+        or getattr(request.user, 'is_admin_role', False)
+        or membership.is_admin
+        or membership.is_manager
+    )
+    accessible_channels_qs = Channel.objects.filter(workspace=workspace)
+    if not is_ws_privileged:
+        accessible_channels_qs = accessible_channels_qs.filter(
+            Q(is_private=False) | Q(memberships__user=request.user)
+        ).distinct()
+    accessible_channels_count = accessible_channels_qs.count()
+    recent_channel_messages = list(
+        ChatMessage.objects.filter(
+            workspace=workspace,
+            channel__in=accessible_channels_qs,
+            conversation__isnull=True,
+            is_deleted=False,
+        ).select_related('channel', 'sender', 'sender__profile')
+        .prefetch_related('attachments')
+        .order_by('-created_at')[:4]
+    )
+    channel_member_lookup = {}
+    for m in members:
+        u = m.user
+        display_name = (u.full_name or u.get_full_name() or '').strip()
+        if not display_name:
+            continue
+        channel_member_lookup[f"id:{u.id}"] = display_name
+        if getattr(u, 'contributor_id', ''):
+            channel_member_lookup[f"cid:{u.contributor_id.upper()}"] = display_name
+        if u.email:
+            channel_member_lookup[f"email:{u.email.strip().lower()}"] = display_name
 
-    storage_used_display = format_size(storage_used_bytes)
-    quota_mb = workspace.storage_quota_mb or 50
-    storage_percent = min(100, int((storage_used_bytes / (quota_mb * 1024 * 1024)) * 100)) if quota_mb > 0 else 0
+    # 7. Unified Authorized Multi-Module Team Activity Stream (Ordered by Timestamp)
+    recent_workspace_activities = _build_unified_activity_feed(
+        [workspace.id],
+        meetings_qs=ws_hub_meetings,
+        limit=8,
+    )
+
+    # Batch-resolve all User presence statuses (1 Redis MGET + <=2 SQL queries total, zero hover-card N+1s)
+    from core.cache_utils import attach_users_availability
+    dashboard_users = [request.user] + [m.user for m in members]
+    for t in priority_tasks:
+        dashboard_users.extend([t.assignee, t.reporter])
+    for b in triage_bugs:
+        dashboard_users.extend([b.assignee, b.reporter])
+    for r in pending_reviews:
+        dashboard_users.extend([r.requester, r.reviewer])
+    for msg in recent_channel_messages:
+        dashboard_users.append(msg.sender)
+    for act in recent_workspace_activities:
+        dashboard_users.append(act.get('actor'))
+    attach_users_availability(dashboard_users)
+
+    # 8. Client-Side Work-Stream Filter Metadata (for Priority / Status / Member Row Filtering)
+    work_filter_meta = {
+        'tasks': [
+            {
+                'priority': (t.priority or 'medium').lower(),
+                'status': t.status,
+                'assignee_id': str(t.assignee_id) if t.assignee_id else 'unassigned',
+            }
+            for t in priority_tasks
+        ],
+        'bugs': [
+            {
+                'priority': 'urgent' if b.priority == 'CRITICAL' else (b.priority or 'medium').lower(),
+                'status': b.status,
+                'assignee_id': str(b.assignee_id) if b.assignee_id else 'unassigned',
+            }
+            for b in triage_bugs
+        ],
+        'reviews': [
+            {
+                'priority': (r.priority or 'medium').lower(),
+                'status': r.status,
+                'reviewer_id': str(r.reviewer_id) if r.reviewer_id else 'unassigned',
+                'requester_id': str(r.requester_id) if r.requester_id else 'unassigned',
+            }
+            for r in pending_reviews
+        ],
+    }
+
+    # 9. Storage & Workspace Metadata (display-cached & reused cleanly by workspace_context)
+    ws_storage = get_workspace_storage_metrics(
+        workspace,
+        user=None,
+        use_cache=True,
+        include_shared_count=False,
+    )
+    metrics_map = getattr(request, '_workspace_storage_metrics', None)
+    if metrics_map is None:
+        metrics_map = {}
+        request._workspace_storage_metrics = metrics_map
+    metrics_map[workspace.id] = ws_storage
+    total_files_count = ws_storage['total_files']
+    storage_used_display = ws_storage['formatted_used']
+    storage_percent = int(round(ws_storage['percentage']))
 
     can_create_task = (membership.role in [WorkspaceRole.ADMIN, WorkspaceRole.MANAGER]) or getattr(membership, 'can_create_task', False)
 
@@ -866,15 +1461,24 @@ def workspace_dashboard(request, slug):
         'admins_count': admins_count,
         'managers_count': managers_count,
         'contributors_count': contributors_count,
+        'seats_percentage': seats_percentage,
+        'total_tasks_count': total_tasks_count,
         'active_tasks_count': active_tasks_count,
+        'completed_tasks_count': completed_tasks_count,
         'priority_tasks': priority_tasks,
-        'recent_tasks': recent_tasks,
+        'total_bugs_count': total_bugs_count,
         'open_bugs_count': open_bugs_count,
+        'resolved_bugs_count': resolved_bugs_count,
         'high_severity_bugs_count': high_severity_bugs_count,
+        'bug_resolution_pct': bug_resolution_pct,
         'triage_bugs': triage_bugs,
-        'recent_bugs': recent_bugs,
+        'total_reviews_count': total_reviews_count,
         'pending_reviews_count': pending_reviews_count,
-        'recent_reviews': recent_reviews,
+        'merged_reviews_count': merged_reviews_count,
+        'approved_reviews_count': approved_reviews_count,
+        'review_merge_pct': review_merge_pct,
+        'pending_reviews': pending_reviews,
+        'recent_reviews': pending_reviews,
         'total_active_work_items': total_active_work_items,
         'tasks_ratio_pct': tasks_ratio_pct,
         'bugs_ratio_pct': bugs_ratio_pct,
@@ -885,28 +1489,38 @@ def workspace_dashboard(request, slug):
         'donut_bugs_offset': donut_bugs_offset,
         'donut_reviews_offset': donut_reviews_offset,
         'throughput_weeks': throughput_weeks,
-        'throughput_bars_json': throughput_bars_json,
         'throughput_total_output': throughput_total_output,
         'contributor_stats': contributor_stats,
+        'contributor_svg_width': contributor_svg_width,
         'meetings_today_count': meetings_today_count,
         'upcoming_meetings_count': upcoming_meetings_count,
         'next_meeting': next_meeting,
         'upcoming_events': upcoming_events,
         'active_sprint': active_sprint,
         'sprint_breakdown': sprint_breakdown,
-        'recent_task_activities': recent_task_activities,
-        'recent_notifications': recent_notifications,
+        'sprint_progress_pct': sprint_progress_pct,
+        'sprint_open_count': sprint_open_count,
+        'sprint_velocity_label': sprint_velocity_label,
+        'sprint_pace_label': sprint_pace_label,
+        'sprint_pace_tone': sprint_pace_tone,
+        'accessible_channels_count': accessible_channels_count,
+        'recent_channel_messages': recent_channel_messages,
+        'channel_member_lookup': channel_member_lookup,
+        'recent_workspace_activities': recent_workspace_activities,
+        'work_filter_meta': work_filter_meta,
         'storage_used_display': storage_used_display,
         'storage_percent': storage_percent,
         'total_files_count': total_files_count,
+        'burndown_mode': burndown_mode,
         'burndown_points': burndown_points,
-        'burndown_points_json': burndown_points_json,
+        'burndown_target_point': burndown_target_point,
         'burndown_path_d': burndown_path_d,
         'burndown_area_d': burndown_area_d,
         'burndown_ticks': burndown_ticks,
         'burndown_total_scope': total_sprint_scope,
         'burndown_remaining': remaining_count,
         'burndown_done': done_count,
+        'burndown_today_x': x_today,
         'burndown_today_y': y_today,
         'can_create_task': can_create_task,
     }
@@ -1343,15 +1957,14 @@ def direct_add_member(request, slug):
     workspace = request.workspace
     membership = request.membership
 
-    can_add = (
+    can_assign_admin = (
         membership.is_admin or
-        membership.is_manager or
         request.user.is_superuser or
         getattr(request.user, 'is_admin_role', False)
     )
+    can_add = can_assign_admin or membership.is_manager
     if not can_add:
-        messages.error(request, "Permission Denied: Only Workspace Admins and Managers can add members.")
-        return redirect('workspaces:team', slug=slug)
+        raise PermissionDenied("Only Workspace Admins and Managers can add members.")
 
     # Check seat capacity
     if workspace.is_seats_full:
@@ -1367,6 +1980,9 @@ def direct_add_member(request, slug):
     if role not in dict(WorkspaceRole.choices):
         role = WorkspaceRole.CONTRIBUTOR
 
+    if role == WorkspaceRole.ADMIN and not can_assign_admin:
+        raise PermissionDenied("Workspace Managers cannot assign the Admin role.")
+
     if not target_user_id:
         messages.error(request, "Please select a valid user to add to the workspace.")
         return redirect('workspaces:team', slug=slug)
@@ -1381,26 +1997,25 @@ def direct_add_member(request, slug):
         )
         return redirect('workspaces:team', slug=slug)
 
-    # Check if membership exists
-    existing_mem = WorkspaceMembership.objects.filter(workspace=workspace, user=target_user).first()
-    if existing_mem and existing_mem.status == MembershipStatus.ACTIVE:
+    from django.core.exceptions import ValidationError
+    from .models import activate_workspace_membership
+    try:
+        _, _, already_active = activate_workspace_membership(
+            workspace=workspace,
+            user=target_user,
+            role=role,
+            update_existing_role=True,
+        )
+    except ValidationError as exc:
+        messages.error(request, "; ".join(exc.messages) if hasattr(exc, 'messages') else str(exc))
+        return redirect('workspaces:team', slug=slug)
+
+    if already_active:
         messages.warning(
             request,
             f"User '{target_user.full_name or target_user.email}' is already an active member of {workspace.name}."
         )
         return redirect('workspaces:team', slug=slug)
-
-    if existing_mem:
-        existing_mem.status = MembershipStatus.ACTIVE
-        existing_mem.role = role
-        existing_mem.save(update_fields=['status', 'role'])
-    else:
-        WorkspaceMembership.objects.create(
-            workspace=workspace,
-            user=target_user,
-            role=role,
-            status=MembershipStatus.ACTIVE
-        )
 
     user_display = target_user.full_name or target_user.email
     messages.success(
@@ -1474,26 +2089,60 @@ def update_member_role(request, slug, member_id):
 @workspace_admin_required
 def remove_member(request, slug, member_id):
     """
-    Remove a member from the workspace.
-    Guarded against removing the sole administrator.
+    Remove a member from the workspace atomically while preserving historical contributions
+    (tasks, bugs, comments, files, time entries, messages).
+    Guarded against removing the sole active administrator.
     """
     workspace = request.workspace
-    member = get_object_or_404(WorkspaceMembership, id=member_id, workspace=workspace)
 
     if request.method == 'POST':
-        if member.is_admin:
-            admin_count = WorkspaceMembership.objects.filter(
-                workspace=workspace,
-                role=WorkspaceRole.ADMIN,
-                status=MembershipStatus.ACTIVE
-            ).count()
-            if admin_count <= 1:
-                messages.error(request, "Cannot remove the only administrator of this workspace.")
-                return redirect('workspaces:team', slug=slug)
+        from django.db import transaction
+        from .models import TemporaryAccessGrant
+        from admin_panel.services import AuditLogService
+        from core.cache_utils import get_client_ip
 
-        member_name = member.user.full_name or member.user.email
-        member.delete()
-        messages.success(request, f"Removed {member_name} from the workspace.")
+        with transaction.atomic():
+            Workspace.objects.select_for_update().get(pk=workspace.pk)
+            member = get_object_or_404(WorkspaceMembership.objects.select_related('user'), id=member_id, workspace=workspace)
+
+            if member.is_admin and member.status == MembershipStatus.ACTIVE:
+                admin_count = WorkspaceMembership.objects.filter(
+                    workspace=workspace,
+                    role=WorkspaceRole.ADMIN,
+                    status=MembershipStatus.ACTIVE
+                ).count()
+                if admin_count <= 1:
+                    messages.error(request, "Cannot remove the only active administrator of this workspace.")
+                    return redirect('workspaces:team', slug=slug)
+
+            target_user = member.user
+            member_name = target_user.full_name or target_user.email
+            member_role = member.role
+            TemporaryAccessGrant.objects.filter(
+                workspace=workspace,
+                user=target_user,
+                is_revoked=False,
+            ).update(is_revoked=True)
+            member.delete()
+
+            AuditLogService.log(
+                action='WORKSPACE_MEMBERSHIP_REVOKED',
+                actor=request.user,
+                target_type='User',
+                target_id=str(target_user.id),
+                target_repr=f"{member_name} ({target_user.email})",
+                workspace=workspace,
+                ip_address=get_client_ip(request),
+                metadata={
+                    'workspace_slug': workspace.slug,
+                    'previous_role': member_role,
+                    'historical_contributions_preserved': True,
+                }
+            )
+        messages.success(
+            request,
+            f"Removed {member_name} from the workspace. Historical tasks, bugs, files, and discussions remain preserved."
+        )
 
     return redirect('workspaces:team', slug=slug)
 
@@ -1724,13 +2373,26 @@ def submit_access_request(request):
                 messages.error(request, err_msg)
                 return safe_redirect(request, request.META.get('HTTP_REFERER'), fallback='workspaces:dashboard')
 
-        # 3. Validation: Validate choices
+        # 3. Validation: Validate choices & external evidence URL
         if action not in AccessRequestAction.values:
             action = AccessRequestAction.TASK_CREATE
         if urgency not in AccessRequestUrgency.values:
             urgency = AccessRequestUrgency.NORMAL
         if requested_duration not in AccessDurationChoice.values:
             requested_duration = AccessDurationChoice.ONE_HOUR
+
+        if evidence_url:
+            from core.utils import validate_external_url
+            is_valid_url, cleaned_evidence_url, url_err = validate_external_url(
+                evidence_url, allowed_schemes=('http', 'https')
+            )
+            if not is_valid_url:
+                err_msg = url_err or "Evidence URL must use a valid http:// or https:// web address."
+                if is_ajax:
+                    return JsonResponse({'status': 'error', 'message': err_msg}, status=400)
+                messages.error(request, err_msg)
+                return safe_redirect(request, request.META.get('HTTP_REFERER'), fallback='workspaces:dashboard')
+            evidence_url = cleaned_evidence_url
 
         # 4. Handle optional evidence screenshot upload
         evidence_file_path = ''

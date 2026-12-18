@@ -1,5 +1,6 @@
 from django import forms
 from django.core.exceptions import ValidationError
+from django.db.models import Q
 from accounts.models import User, UserRole
 from workspaces.models import Workspace, WorkspaceRole, WorkspaceStatus
 
@@ -23,10 +24,13 @@ class AdminUserRoleForm(forms.Form):
 
     def clean_role(self):
         new_role = self.cleaned_data['role']
-        if self.user_instance and self.user_instance.role == UserRole.ADMIN and new_role != UserRole.ADMIN:
-            # Check if this user is the sole platform admin
-            admin_count = User.objects.filter(role=UserRole.ADMIN, is_active=True).count()
-            if admin_count <= 1:
+        if self.user_instance and (self.user_instance.role == UserRole.ADMIN or self.user_instance.is_superuser) and new_role != UserRole.ADMIN:
+            # Check if this user is the sole active platform admin
+            other_admin_exists = User.objects.filter(
+                Q(role=UserRole.ADMIN) | Q(is_superuser=True),
+                is_active=True,
+            ).exclude(id=self.user_instance.id).exists()
+            if not other_admin_exists:
                 raise ValidationError(
                     "Cannot demote the sole active Platform Administrator. Assign another Admin first."
                 )
@@ -62,6 +66,21 @@ class AdminWorkspaceQuotaForm(forms.Form):
                     f"Cannot reduce seats to {seats}. The workspace currently has {active_members} active members."
                 )
         return seats
+
+    def clean_storage_quota_mb(self):
+        quota_mb = self.cleaned_data.get('storage_quota_mb')
+        if self.workspace and quota_mb is not None:
+            import math
+            from files.services import get_workspace_storage_metrics
+            metrics = get_workspace_storage_metrics(self.workspace)
+            used_bytes = metrics.get('total_bytes', 0)
+            min_mb = math.ceil(used_bytes / (1024 * 1024)) if used_bytes > 0 else 0
+            if quota_mb < min_mb:
+                raise ValidationError(
+                    f"Cannot reduce storage quota to {quota_mb} MB. Current physical usage is {metrics.get('formatted_used', '0 B')} "
+                    f"(minimum {min_mb} MB required, including trashed files and pending deletions)."
+                )
+        return quota_mb
 
 
 class AdminWorkspaceStatusForm(forms.Form):

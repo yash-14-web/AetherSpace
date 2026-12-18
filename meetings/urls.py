@@ -6,6 +6,7 @@ app_name = 'meetings'
 urlpatterns = [
     # Global entry routers
     path('', views.meet_router, name='meet_router'),
+    path('appeal/', views.meeting_appeal_submit_view, name='meeting_appeal_submit'),
     path('join/', views.meeting_join_global_view, name='meeting_join_global'),
     path('room/<str:meeting_code>/', views.meeting_room_global_view, name='meeting_room_global'),
 

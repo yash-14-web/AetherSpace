@@ -383,15 +383,108 @@ def render_rich_text(value):
         strip=True
     )
 
-    # Ensure external links open securely in a new tab
-    cleaned_html = re.sub(
-        r'<a (?!.*target=)([^>]+)>',
-        r'<a target="_blank" rel="noopener noreferrer" \1>',
-        cleaned_html
-    ).strip()
+    # Auto-link bare http:// and https:// URLs safely (skipping code/pre blocks and non-http schemes)
+    def _set_link_attrs(attrs, new=False):
+        attrs[(None, 'target')] = '_blank'
+        attrs[(None, 'rel')] = 'noopener noreferrer'
+        return attrs
+
+    http_linker = bleach.Linker(
+        url_re=re.compile(r'https?://[^\s<>"\'`]+', re.IGNORECASE),
+        callbacks=[_set_link_attrs],
+        skip_tags=['pre', 'code'],
+        parse_email=False,
+    )
+    cleaned_html = http_linker.linkify(cleaned_html).strip()
 
     # Unwrap single paragraph <p>...</p> tags so inline messages don't inherit browser block margins
     if cleaned_html.startswith('<p>') and cleaned_html.endswith('</p>') and cleaned_html.count('<p>') == 1:
         cleaned_html = cleaned_html[3:-4].strip()
 
     return mark_safe(cleaned_html)
+
+
+@register.filter(name='chat_preview')
+def chat_preview(value, member_lookup=None):
+    """
+    Format a chat message (Message object or string) into a plain-text single-line preview:
+    handles deleted messages, attachment-only summaries ('Shared a file' / 'Shared N files'),
+    CALL_INVITE/CALL_ENDED payloads, structured mentions (@[Name](ID), @CID),
+    legacy @email mentions (via authorized workspace member_lookup while preserving ordinary emails),
+    and raw Markdown syntax before truncation.
+    """
+    if not value:
+        return ""
+
+    attachment_count = 0
+    if hasattr(value, 'is_deleted'):
+        if value.is_deleted:
+            return "Message deleted"
+        text = str(getattr(value, 'content', '') or '').strip()
+        if not text:
+            try:
+                attachment_count = len(value.attachments.all())
+            except Exception:
+                attachment_count = 0
+    else:
+        text = str(value).strip()
+
+    if not text:
+        if attachment_count == 1:
+            return "Shared a file"
+        if attachment_count > 1:
+            return f"Shared {attachment_count} files"
+        return ""
+
+    if text.startswith('CALL_INVITE:') or text.startswith('CALL_ENDED:'):
+        from meetings.templatetags.meeting_tags import format_call_invite_summary
+        return format_call_invite_summary(text)
+
+    lookup = member_lookup if isinstance(member_lookup, dict) else {}
+
+    def _resolve_structured_mention(match):
+        label = match.group(1).strip()
+        ident = match.group(2).strip()
+        if lookup:
+            resolved = (
+                lookup.get(f"id:{ident}")
+                or lookup.get(f"cid:{ident.upper()}")
+                or (lookup.get(f"email:{label.lower()}") if '@' in label else None)
+            )
+            if resolved:
+                return f"@{resolved}"
+        return f"@{label}"
+
+    def _resolve_email_mention(match):
+        email_addr = match.group(1).strip().lower()
+        resolved = lookup.get(f"email:{email_addr}") if lookup else None
+        if resolved:
+            return f"@{resolved}"
+        return match.group(0)
+
+    def _resolve_cid_mention(match):
+        cid = match.group(1).strip().upper()
+        resolved = lookup.get(f"cid:{cid}") if lookup else None
+        if resolved:
+            return f"@{resolved}"
+        return match.group(0)
+
+    # 1. Resolve structured @[Display Name](ID) mentions
+    plain = re.sub(r'@\[([^\]]{1,80})\]\(([a-zA-Z0-9_-]{1,64})\)', _resolve_structured_mention, text)
+    # 2. Resolve legacy @email@domain.tld mentions (ordinary email@domain.tld without leading @ is untouched)
+    plain = re.sub(
+        r'(?<![a-zA-Z0-9_.])@([a-zA-Z0-9_.+-]{1,64}@[a-zA-Z0-9-]{1,63}(?:\.[a-zA-Z0-9-]{1,63})+)',
+        _resolve_email_mention,
+        plain
+    )
+    # 3. Resolve @CID (5 digits + 1 letter) mentions
+    plain = re.sub(r'(?<![a-zA-Z0-9_])@(\d{5}[A-Za-z])\b', _resolve_cid_mention, plain)
+    # 4. Strip raw Markdown syntax while preserving readable text
+    plain = re.sub(r'\[([^\]]{1,160})\]\([^)\s]{1,500}\)', r'\1', plain)
+    plain = re.sub(r'```[a-zA-Z0-9_-]{0,20}\s*', ' ', plain)
+    plain = plain.replace('```', ' ').replace('`', '')
+    plain = re.sub(r'(?m)^\s{0,3}(?:#{1,6}\s+|>\s+|[-*+]\s+)', '', plain)
+    plain = plain.replace('**', '').replace('__', '').replace('~~', '')
+    plain = re.sub(r'(?<!\w)\*|\*(?!\w)', '', plain)
+    plain = re.sub(r'\s+', ' ', plain).strip()
+    return plain

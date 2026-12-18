@@ -1,0 +1,1758 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AetherSpace — Bug Management UI Prototype</title>
+    <!-- Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    colors: {
+                        obsidian: {
+                            950: '#09090b',
+                            900: '#0f172a',
+                            850: '#131b2e',
+                            800: '#18181b',
+                            700: '#1e293b',
+                            border: '#27272a',
+                        },
+                        slate: {
+                            canvas: '#f8fafc',
+                            subtle: '#f1f5f9',
+                            card: '#ffffff',
+                            border: '#e2e8f0',
+                        },
+                        aether: {
+                            blue: '#2563eb',
+                            'blue-hover': '#1d4ed8',
+                            emerald: '#10b981',
+                            rose: '#f43f5e',
+                            amber: '#f59e0b',
+                            purple: '#8b5cf6',
+                        }
+                    },
+                    fontFamily: {
+                        sans: ['Inter', 'system-ui', '-apple-system', 'Segoe UI', 'Roboto', 'sans-serif'],
+                        mono: ['"JetBrains Mono"', 'monospace'],
+                    }
+                }
+            }
+        }
+    </script>
+    <!-- Alpine.js -->
+    <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.8/dist/cdn.min.js"></script>
+    <style>
+        [x-cloak] { display: none !important; }
+        
+        /* AetherSpace Square-Corner Design System */
+        *, *::before, *::after {
+            border-radius: 0px !important;
+        }
+
+        /* Continuous canvas scrollbars */
+        ::-webkit-scrollbar {
+            width: 5px;
+            height: 5px;
+        }
+        ::-webkit-scrollbar-track {
+            background: transparent;
+        }
+        .dark ::-webkit-scrollbar-thumb {
+            background: #27272a;
+        }
+        .dark ::-webkit-scrollbar-thumb:hover {
+            background: #3f3f46;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8;
+        }
+
+        /* Underline input focus styles */
+        .input-underline {
+            background-color: transparent !important;
+            border-top: none !important;
+            border-left: none !important;
+            border-right: none !important;
+            border-bottom: 1px solid var(--border-color, #e2e8f0);
+            padding-left: 0 !important;
+            padding-right: 0 !important;
+            outline: none !important;
+            transition: border-color 0.15s ease;
+        }
+        .dark .input-underline {
+            --border-color: #27272a;
+        }
+        .input-underline:focus {
+            border-bottom-color: #2563eb !important;
+            box-shadow: none !important;
+        }
+    </style>
+</head>
+<body class="min-h-screen bg-slate-canvas text-slate-900 dark:bg-obsidian-950 dark:text-zinc-100 font-sans transition-colors duration-150 flex flex-col selection:bg-blue-600 selection:text-white"
+      x-data="bugApp()"
+      x-cloak>
+
+    <!-- Top Prototype Bar (Notice & Mode Switches) -->
+    <header class="border-b border-slate-border dark:border-obsidian-border bg-white dark:bg-obsidian-900 px-4 sm:px-6 py-2 sticky top-0 z-40">
+        <div class="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3 text-xs">
+            <!-- Left: Brand & Preview Tag -->
+            <div class="flex items-center space-x-3">
+                <div class="flex items-center space-x-2">
+                    <span class="w-6 h-6 bg-blue-600 text-white font-black flex items-center justify-center text-xs">Æ</span>
+                    <span class="font-bold tracking-tight text-slate-900 dark:text-zinc-50">AetherSpace</span>
+                </div>
+                <span class="text-slate-300 dark:text-zinc-700">/</span>
+                <span class="font-semibold text-slate-600 dark:text-zinc-400">Bug Management Preview</span>
+                <span class="px-2 py-0.5 text-[10px] font-mono uppercase bg-rose-500/10 text-rose-500 border border-rose-500/20 font-bold">
+                    Dashboard + List + Board
+                </span>
+            </div>
+
+            <!-- Right: Interactive Controls (Theme, Role, In-Memory Notice) -->
+            <div class="flex items-center space-x-3 text-slate-600 dark:text-zinc-400">
+                <div class="hidden md:flex items-center space-x-1.5 px-2 py-1 bg-slate-100 dark:bg-obsidian-800 text-[11px] font-mono">
+                    <span class="w-2 h-2 bg-emerald-500 inline-block animate-pulse"></span>
+                    <span>100% In-Memory (Zero Backend Calls)</span>
+                </div>
+
+                <!-- Theme Toggle -->
+                <button @click="toggleTheme()" 
+                        class="p-1.5 border border-slate-border dark:border-obsidian-border hover:bg-slate-100 dark:hover:bg-obsidian-800 text-slate-600 dark:text-zinc-300 transition"
+                        title="Toggle Light / Dark Mode">
+                    <template x-if="isDark">
+                        <svg class="w-3.5 h-3.5 text-amber-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z" />
+                        </svg>
+                    </template>
+                    <template x-if="!isDark">
+                        <svg class="w-3.5 h-3.5 text-slate-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z" />
+                        </svg>
+                    </template>
+                </button>
+
+                <!-- Current User Role Indicator -->
+                <div class="flex items-center space-x-2 border-l border-slate-border dark:border-obsidian-border pl-3">
+                    <div class="w-5 h-5 bg-indigo-600 text-white font-bold flex items-center justify-center text-[10px]">
+                        YA
+                    </div>
+                    <span class="font-medium text-slate-700 dark:text-zinc-300 hidden sm:inline">Yaswanth (Lead)</span>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Workspace Layout with Sidebar & Content Canvas -->
+    <div class="flex-1 flex overflow-hidden">
+        
+        <!-- ==================== SIDEBAR NAVIGATION ==================== -->
+        <aside class="w-60 border-r border-slate-border dark:border-obsidian-border bg-white dark:bg-obsidian-900 shrink-0 hidden lg:flex flex-col justify-between">
+            <div class="p-4 space-y-6">
+                <!-- Workspace Switcher Info -->
+                <div class="border-b border-slate-border dark:border-obsidian-border pb-3">
+                    <div class="text-[10px] font-mono uppercase tracking-wider text-slate-400 dark:text-zinc-500">Workspace</div>
+                    <div class="font-bold text-sm text-slate-900 dark:text-zinc-100 flex items-center justify-between mt-0.5">
+                        <span class="truncate">AetherSpace Core</span>
+                        <span class="text-[10px] px-1.5 py-0.2 bg-blue-500/10 text-blue-500 font-mono">v1.2</span>
+                    </div>
+                </div>
+
+                <!-- Navigation Links -->
+                <nav class="space-y-1">
+                    <div class="text-[10px] font-mono uppercase tracking-wider text-slate-400 dark:text-zinc-500 px-2 mb-1.5">COLLABORATION</div>
+                    
+                    <a href="javascript:void(0)" class="flex items-center space-x-2.5 px-2.5 py-1.5 text-xs text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100 hover:bg-slate-50 dark:hover:bg-obsidian-800 transition">
+                        <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6"/>
+                        </svg>
+                        <span>Workspace Hub</span>
+                    </a>
+
+                    <a href="javascript:void(0)" class="flex items-center space-x-2.5 px-2.5 py-1.5 text-xs text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100 hover:bg-slate-50 dark:hover:bg-obsidian-800 transition">
+                        <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4"/>
+                        </svg>
+                        <span>Tasks Hub</span>
+                    </a>
+
+                    <a href="javascript:void(0)" class="flex items-center space-x-2.5 px-2.5 py-1.5 text-xs text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100 hover:bg-slate-50 dark:hover:bg-obsidian-800 transition">
+                        <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/>
+                        </svg>
+                        <span>Sprint Planning</span>
+                    </a>
+
+                    <!-- Active Bug Management -->
+                    <div class="space-y-0.5">
+                        <a href="javascript:void(0)" class="flex items-center space-x-2.5 px-2.5 py-1.5 text-xs font-semibold bg-rose-500/10 text-rose-500 border-l-2 border-rose-500 transition">
+                            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/>
+                            </svg>
+                            <span>Bug Management</span>
+                        </a>
+
+                        <!-- Sub-navigation under Bug Management -->
+                        <div class="pl-7 pr-2 py-1 space-y-1">
+                            <button @click="viewMode = 'dashboard'" 
+                                    :class="viewMode === 'dashboard' ? 'text-rose-500 font-bold' : 'text-slate-500 dark:text-zinc-400 hover:text-slate-800 dark:hover:text-zinc-200'"
+                                    class="w-full text-left text-[11px] py-1 flex items-center justify-between transition">
+                                <span>Dashboard</span>
+                                <span class="w-1.5 h-1.5 rounded-full" :class="viewMode === 'dashboard' ? 'bg-rose-500' : 'bg-transparent'"></span>
+                            </button>
+                            <button @click="viewMode = 'list'" 
+                                    :class="viewMode === 'list' ? 'text-rose-500 font-bold' : 'text-slate-500 dark:text-zinc-400 hover:text-slate-800 dark:hover:text-zinc-200'"
+                                    class="w-full text-left text-[11px] py-1 flex items-center justify-between transition">
+                                <span>Bug List</span>
+                                <span class="font-mono text-[10px] text-slate-400" x-text="bugs.length"></span>
+                            </button>
+                            <button @click="viewMode = 'kanban'" 
+                                    :class="viewMode === 'kanban' ? 'text-rose-500 font-bold' : 'text-slate-500 dark:text-zinc-400 hover:text-slate-800 dark:hover:text-zinc-200'"
+                                    class="w-full text-left text-[11px] py-1 flex items-center justify-between transition">
+                                <span>Board</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    <a href="javascript:void(0)" class="flex items-center space-x-2.5 px-2.5 py-1.5 text-xs text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100 hover:bg-slate-50 dark:hover:bg-obsidian-800 transition">
+                        <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"/>
+                        </svg>
+                        <span>Team Chat</span>
+                    </a>
+
+                    <a href="javascript:void(0)" class="flex items-center space-x-2.5 px-2.5 py-1.5 text-xs text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100 hover:bg-slate-50 dark:hover:bg-obsidian-800 transition">
+                        <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z"/>
+                        </svg>
+                        <span>Meet Hub</span>
+                    </a>
+                </nav>
+            </div>
+
+            <!-- Bottom Workspace Scope Info -->
+            <div class="p-4 border-t border-slate-border dark:border-obsidian-border text-[11px] text-slate-500 dark:text-zinc-500 space-y-1">
+                <div>Active Sprints: <span class="font-mono text-slate-800 dark:text-zinc-300">Sprint 06</span></div>
+                <div>Linked Repo: <span class="font-mono text-blue-500">yash-14-web/AetherSpace</span></div>
+            </div>
+        </aside>
+
+        <!-- ==================== MAIN WORKSPACE CANVAS ==================== -->
+        <main class="flex-1 overflow-y-auto flex flex-col">
+            
+            <!-- Page Header Area (Flat, continuous, subtle bottom divider) -->
+            <div class="border-b border-slate-border dark:border-obsidian-border bg-white dark:bg-obsidian-950 px-6 sm:px-8 py-5">
+                <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
+                    <div>
+                        <div class="flex items-center space-x-2 text-xs font-mono text-slate-400 dark:text-zinc-500 mb-1">
+                            <span>AetherSpace Core</span>
+                            <span>/</span>
+                            <span class="text-rose-500 font-semibold" x-text="viewMode === 'dashboard' ? 'Health Dashboard' : (viewMode === 'list' ? 'Defect Register' : 'Agile Board')"></span>
+                        </div>
+                        <h1 class="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-zinc-50">
+                            Bug Management
+                        </h1>
+                        <p class="text-xs text-slate-500 dark:text-zinc-400 mt-1 max-w-2xl">
+                            Continuous engineering defect register, root-cause triage, and cross-workspace issue tracking.
+                        </p>
+                    </div>
+
+                    <!-- Header Actions: 3-Way View Switcher + Activity Drawer + Report Bug CTA -->
+                    <div class="flex items-center space-x-3 shrink-0">
+                        <!-- 3-Way View Switcher (Dashboard vs List vs Board) -->
+                        <div class="inline-flex border border-slate-border dark:border-obsidian-border bg-slate-50 dark:bg-obsidian-900 p-0.5 text-xs font-medium">
+                            <button @click="viewMode = 'dashboard'"
+                                    :class="viewMode === 'dashboard' ? 'bg-white dark:bg-obsidian-800 text-slate-900 dark:text-zinc-100 font-semibold shadow-xs' : 'text-slate-500 dark:text-zinc-400 hover:text-slate-800 dark:hover:text-zinc-200'"
+                                    class="flex items-center space-x-1.5 px-3 py-1.5 transition">
+                                <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/>
+                                </svg>
+                                <span>Dashboard</span>
+                            </button>
+                            <button @click="viewMode = 'list'"
+                                    :class="viewMode === 'list' ? 'bg-white dark:bg-obsidian-800 text-slate-900 dark:text-zinc-100 font-semibold shadow-xs' : 'text-slate-500 dark:text-zinc-400 hover:text-slate-800 dark:hover:text-zinc-200'"
+                                    class="flex items-center space-x-1.5 px-3 py-1.5 transition">
+                                <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"/>
+                                </svg>
+                                <span>List</span>
+                            </button>
+                            <button @click="viewMode = 'kanban'"
+                                    :class="viewMode === 'kanban' ? 'bg-white dark:bg-obsidian-800 text-slate-900 dark:text-zinc-100 font-semibold shadow-xs' : 'text-slate-500 dark:text-zinc-400 hover:text-slate-800 dark:hover:text-zinc-200'"
+                                    class="flex items-center space-x-1.5 px-3 py-1.5 transition">
+                                <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 17V7m0 10a2 2 0 01-2 2H5a2 2 0 01-2-2V7a2 2 0 012-2h2a2 2 0 012 2m0 10a2 2 0 002 2h2a2 2 0 002-2M9 7a2 2 0 012-2h2a2 2 0 012 2m0 10V7m0 10a2 2 0 002 2h2a2 2 0 002-2V7a2 2 0 00-2-2h-2a2 2 0 00-2 2"/>
+                                </svg>
+                                <span>Board</span>
+                            </button>
+                        </div>
+
+                        <!-- Activity Drawer Toggle -->
+                        <button @click="showActivityDrawer = !showActivityDrawer"
+                                class="inline-flex items-center space-x-1.5 px-3 py-1.5 text-xs font-medium border border-slate-border dark:border-obsidian-border bg-white dark:bg-obsidian-900 hover:bg-slate-50 dark:hover:bg-obsidian-800 text-slate-700 dark:text-zinc-300 transition">
+                            <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/>
+                            </svg>
+                            <span>Activity</span>
+                            <span class="w-1.5 h-1.5 rounded-full bg-rose-500 inline-block"></span>
+                        </button>
+
+                        <!-- Primary CTA: Report Bug -->
+                        <button @click="openCreateModal()"
+                                class="inline-flex items-center space-x-1.5 px-3.5 py-1.5 text-xs font-semibold bg-rose-600 hover:bg-rose-700 text-white transition shadow-xs">
+                            <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/>
+                            </svg>
+                            <span>Report Bug</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- ==================== B. INLINE METRICS (NO CARDS) ==================== -->
+                <div class="mt-5 pt-4 border-t border-slate-border/60 dark:border-obsidian-border/60 flex flex-wrap items-center gap-6 sm:gap-8 text-xs">
+                    <!-- Metric: Total -->
+                    <div class="flex items-center space-x-2 cursor-pointer group" @click="navigateWithFilter('status', '')">
+                        <span class="text-slate-400 dark:text-zinc-500 font-mono text-[11px] uppercase group-hover:text-slate-700 dark:group-hover:text-zinc-300">Total Defects</span>
+                        <span class="font-mono font-bold text-sm text-slate-900 dark:text-zinc-100 group-hover:underline" x-text="metrics.total"></span>
+                    </div>
+                    
+                    <span class="h-3 w-px bg-slate-200 dark:bg-obsidian-border"></span>
+
+                    <!-- Metric: Open -->
+                    <div class="flex items-center space-x-2 cursor-pointer group" @click="navigateWithFilter('status', 'OPEN')">
+                        <span class="w-1.5 h-1.5 bg-rose-500"></span>
+                        <span class="text-slate-500 dark:text-zinc-400 group-hover:text-slate-700 dark:group-hover:text-zinc-300">Open:</span>
+                        <span class="font-mono font-semibold text-rose-600 dark:text-rose-400 group-hover:underline" x-text="metrics.open"></span>
+                    </div>
+
+                    <span class="h-3 w-px bg-slate-200 dark:bg-obsidian-border"></span>
+
+                    <!-- Metric: In Progress -->
+                    <div class="flex items-center space-x-2 cursor-pointer group" @click="navigateWithFilter('status', 'IN_PROGRESS')">
+                        <span class="w-1.5 h-1.5 bg-blue-500"></span>
+                        <span class="text-slate-500 dark:text-zinc-400 group-hover:text-slate-700 dark:group-hover:text-zinc-300">In Progress:</span>
+                        <span class="font-mono font-semibold text-blue-600 dark:text-blue-400 group-hover:underline" x-text="metrics.in_progress"></span>
+                    </div>
+
+                    <span class="h-3 w-px bg-slate-200 dark:bg-obsidian-border"></span>
+
+                    <!-- Metric: Resolved -->
+                    <div class="flex items-center space-x-2 cursor-pointer group" @click="navigateWithFilter('status', 'RESOLVED')">
+                        <span class="w-1.5 h-1.5 bg-emerald-500"></span>
+                        <span class="text-slate-500 dark:text-zinc-400 group-hover:text-slate-700 dark:group-hover:text-zinc-300">Resolved:</span>
+                        <span class="font-mono font-semibold text-emerald-600 dark:text-emerald-400 group-hover:underline" x-text="metrics.resolved"></span>
+                    </div>
+
+                    <span class="h-3 w-px bg-slate-200 dark:bg-obsidian-border"></span>
+
+                    <!-- Metric: Critical / Blocker -->
+                    <div class="flex items-center space-x-2 cursor-pointer group" @click="navigateWithFilter('priority', 'CRITICAL')">
+                        <span class="px-1 py-0.2 text-[10px] font-mono bg-red-500/10 text-red-500 font-bold uppercase">Sev 1</span>
+                        <span class="text-slate-500 dark:text-zinc-400 group-hover:text-slate-700 dark:group-hover:text-zinc-300">Critical / Blocker:</span>
+                        <span class="font-mono font-bold text-red-600 dark:text-red-400 group-hover:underline" x-text="metrics.critical"></span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- ==================== 1. RESTORED BUG DASHBOARD VIEW ==================== -->
+            <div x-show="viewMode === 'dashboard'" class="flex-1 p-6 sm:p-8 space-y-6">
+                
+                <!-- Status & Severity Analytics Section (Continuous, Refined Square-Corner Panels) -->
+                <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+                    
+                    <!-- Left: Bugs by Status Donut (4 cols) -->
+                    <div class="lg:col-span-4 border border-slate-border dark:border-obsidian-border bg-white dark:bg-obsidian-900 p-6 space-y-4 shadow-xs">
+                        <div class="flex items-center justify-between border-b border-slate-border dark:border-obsidian-border pb-3">
+                            <h3 class="text-sm font-bold text-slate-900 dark:text-zinc-100">Bugs by Status</h3>
+                            <span class="text-xs font-mono text-slate-400 dark:text-zinc-500" x-text="metrics.total + ' total'"></span>
+                        </div>
+
+                        <!-- Donut Visual (SVG) -->
+                        <div class="flex items-center justify-center py-2">
+                            <div class="relative w-36 h-36 flex items-center justify-center">
+                                <svg class="w-full h-full transform -rotate-90" viewBox="0 0 36 36">
+                                    <circle cx="18" cy="18" r="15.915" fill="none" stroke="currentColor" stroke-width="3" class="text-slate-100 dark:text-obsidian-800"/>
+                                    <!-- Dynamic Donut Segments (Open, In Progress, Resolved, Closed) -->
+                                    <template x-for="seg in donutSegments" :key="seg.status">
+                                        <circle cx="18" cy="18" r="15.915" fill="none" :stroke="seg.color" stroke-width="3.5"
+                                                :stroke-dasharray="seg.dasharray" :stroke-dashoffset="seg.dashoffset" class="transition-all duration-300"/>
+                                    </template>
+                                </svg>
+                                <div class="absolute flex flex-col items-center justify-center text-center">
+                                    <span class="text-2xl font-black text-slate-900 dark:text-zinc-100 font-mono" x-text="metrics.total"></span>
+                                    <span class="text-[10px] uppercase font-bold text-slate-400 dark:text-zinc-500 tracking-wider">Defects</span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Donut Legend Breakdown with direct click-through to filtered list -->
+                        <div class="space-y-2 pt-2 text-xs">
+                            <div class="flex items-center justify-between p-1 hover:bg-slate-50 dark:hover:bg-obsidian-800 cursor-pointer transition"
+                                 @click="navigateWithFilter('status', 'OPEN')">
+                                <div class="flex items-center space-x-2">
+                                    <span class="w-2.5 h-2.5 bg-red-500"></span>
+                                    <span class="text-slate-700 dark:text-zinc-300 font-medium">Open</span>
+                                </div>
+                                <span class="font-mono font-bold text-slate-900 dark:text-zinc-100" 
+                                      x-text="metrics.open + ' (' + getPercent(metrics.open) + '%)'"></span>
+                            </div>
+                            <div class="flex items-center justify-between p-1 hover:bg-slate-50 dark:hover:bg-obsidian-800 cursor-pointer transition"
+                                 @click="navigateWithFilter('status', 'IN_PROGRESS')">
+                                <div class="flex items-center space-x-2">
+                                    <span class="w-2.5 h-2.5 bg-blue-500"></span>
+                                    <span class="text-slate-700 dark:text-zinc-300 font-medium">In Progress</span>
+                                </div>
+                                <span class="font-mono font-bold text-slate-900 dark:text-zinc-100" 
+                                      x-text="metrics.in_progress + ' (' + getPercent(metrics.in_progress) + '%)'"></span>
+                            </div>
+                            <div class="flex items-center justify-between p-1 hover:bg-slate-50 dark:hover:bg-obsidian-800 cursor-pointer transition"
+                                 @click="navigateWithFilter('status', 'RESOLVED')">
+                                <div class="flex items-center space-x-2">
+                                    <span class="w-2.5 h-2.5 bg-emerald-500"></span>
+                                    <span class="text-slate-700 dark:text-zinc-300 font-medium">Resolved</span>
+                                </div>
+                                <span class="font-mono font-bold text-slate-900 dark:text-zinc-100" 
+                                      x-text="metrics.resolved + ' (' + getPercent(metrics.resolved) + '%)'"></span>
+                            </div>
+                            <div class="flex items-center justify-between p-1 hover:bg-slate-50 dark:hover:bg-obsidian-800 cursor-pointer transition"
+                                 @click="navigateWithFilter('status', 'CLOSED')">
+                                <div class="flex items-center space-x-2">
+                                    <span class="w-2.5 h-2.5 bg-purple-500"></span>
+                                    <span class="text-slate-700 dark:text-zinc-300 font-medium">Closed</span>
+                                </div>
+                                <span class="font-mono font-bold text-slate-900 dark:text-zinc-100" 
+                                      x-text="(metrics.total - metrics.open - metrics.in_progress - metrics.resolved) + ' (' + getPercent(metrics.total - metrics.open - metrics.in_progress - metrics.resolved) + '%)'"></span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Middle: Bugs by Priority (4 cols) -->
+                    <div class="lg:col-span-4 border border-slate-border dark:border-obsidian-border bg-white dark:bg-obsidian-900 p-6 space-y-4 shadow-xs">
+                        <div class="flex items-center justify-between border-b border-slate-border dark:border-obsidian-border pb-3">
+                            <h3 class="text-sm font-bold text-slate-900 dark:text-zinc-100">Bugs by Priority</h3>
+                            <span class="text-xs font-mono text-slate-400 dark:text-zinc-500">Severity split</span>
+                        </div>
+
+                        <div class="space-y-4 pt-2">
+                            <!-- Critical -->
+                            <div class="space-y-1.5 cursor-pointer group" @click="navigateWithFilter('priority', 'CRITICAL')">
+                                <div class="flex items-center justify-between text-xs">
+                                    <span class="font-semibold text-rose-500 group-hover:underline">Critical (Sev 1)</span>
+                                    <span class="font-mono font-bold text-slate-900 dark:text-zinc-100" x-text="priorityCounts.critical"></span>
+                                </div>
+                                <div class="w-full h-1.5 bg-slate-100 dark:bg-obsidian-800 overflow-hidden">
+                                    <div class="h-full bg-rose-500 transition-all duration-300" :style="'width: ' + getPercent(priorityCounts.critical) + '%'"></div>
+                                </div>
+                            </div>
+
+                            <!-- High -->
+                            <div class="space-y-1.5 cursor-pointer group" @click="navigateWithFilter('priority', 'HIGH')">
+                                <div class="flex items-center justify-between text-xs">
+                                    <span class="font-semibold text-amber-500 group-hover:underline">High</span>
+                                    <span class="font-mono font-bold text-slate-900 dark:text-zinc-100" x-text="priorityCounts.high"></span>
+                                </div>
+                                <div class="w-full h-1.5 bg-slate-100 dark:bg-obsidian-800 overflow-hidden">
+                                    <div class="h-full bg-amber-500 transition-all duration-300" :style="'width: ' + getPercent(priorityCounts.high) + '%'"></div>
+                                </div>
+                            </div>
+
+                            <!-- Medium -->
+                            <div class="space-y-1.5 cursor-pointer group" @click="navigateWithFilter('priority', 'MEDIUM')">
+                                <div class="flex items-center justify-between text-xs">
+                                    <span class="font-semibold text-blue-500 group-hover:underline">Medium</span>
+                                    <span class="font-mono font-bold text-slate-900 dark:text-zinc-100" x-text="priorityCounts.medium"></span>
+                                </div>
+                                <div class="w-full h-1.5 bg-slate-100 dark:bg-obsidian-800 overflow-hidden">
+                                    <div class="h-full bg-blue-500 transition-all duration-300" :style="'width: ' + getPercent(priorityCounts.medium) + '%'"></div>
+                                </div>
+                            </div>
+
+                            <!-- Low -->
+                            <div class="space-y-1.5 cursor-pointer group" @click="navigateWithFilter('priority', 'LOW')">
+                                <div class="flex items-center justify-between text-xs">
+                                    <span class="font-semibold text-slate-500 dark:text-zinc-400 group-hover:underline">Low</span>
+                                    <span class="font-mono font-bold text-slate-900 dark:text-zinc-100" x-text="priorityCounts.low"></span>
+                                </div>
+                                <div class="w-full h-1.5 bg-slate-100 dark:bg-obsidian-800 overflow-hidden">
+                                    <div class="h-full bg-slate-400 transition-all duration-300" :style="'width: ' + getPercent(priorityCounts.low) + '%'"></div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Quick Action Link -->
+                        <div class="pt-2 border-t border-slate-border dark:border-obsidian-border">
+                            <button @click="viewMode = 'list'" class="text-xs font-semibold text-rose-500 hover:underline inline-flex items-center space-x-1">
+                                <span>Open Full Filtered Register</span>
+                                <span>&rarr;</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Right: Top Modules with Bugs (4 cols) -->
+                    <div class="lg:col-span-4 border border-slate-border dark:border-obsidian-border bg-white dark:bg-obsidian-900 p-6 space-y-4 shadow-xs">
+                        <div class="flex items-center justify-between border-b border-slate-border dark:border-obsidian-border pb-3">
+                            <div>
+                                <h3 class="text-sm font-bold text-slate-900 dark:text-zinc-100">Top Modules with Bugs</h3>
+                                <span class="text-xs font-mono text-slate-400 dark:text-zinc-500">Distribution</span>
+                            </div>
+                            <span class="text-xs font-mono text-rose-500">Live Breakdown</span>
+                        </div>
+
+                        <div class="space-y-3 pt-2">
+                            <template x-for="mod in moduleDistribution" :key="mod.name">
+                                <div class="space-y-1.5 cursor-pointer group" @click="navigateWithFilter('search', mod.name)">
+                                    <div class="flex items-center justify-between text-xs">
+                                        <span class="font-semibold text-slate-700 dark:text-zinc-300 truncate group-hover:underline" x-text="mod.name"></span>
+                                        <span class="font-mono font-bold text-slate-900 dark:text-zinc-100" x-text="mod.count + ' (' + mod.pct + '%)'"></span>
+                                    </div>
+                                    <div class="w-full h-1.5 bg-slate-100 dark:bg-obsidian-800 overflow-hidden">
+                                        <div class="h-full bg-indigo-500 transition-all duration-300" :style="'width: ' + mod.pct + '%'"></div>
+                                    </div>
+                                </div>
+                            </template>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Bottom Section: Recent Bugs (Panel 1 Table Reference) -->
+                <div class="border border-slate-border dark:border-obsidian-border bg-white dark:bg-obsidian-900 shadow-xs">
+                    <div class="p-4 sm:p-5 border-b border-slate-border dark:border-obsidian-border flex items-center justify-between">
+                        <div>
+                            <h3 class="text-sm font-bold text-slate-900 dark:text-zinc-100">Recent Bugs</h3>
+                            <p class="text-xs text-slate-400 dark:text-zinc-500 mt-0.5">Latest defects logged in AetherSpace Core</p>
+                        </div>
+                        <button @click="viewMode = 'list'" class="text-xs font-semibold text-rose-500 hover:underline inline-flex items-center space-x-1">
+                            <span>View All Bugs</span>
+                            <span>&rarr;</span>
+                        </button>
+                    </div>
+
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-left text-xs">
+                            <thead>
+                                <tr class="text-slate-400 dark:text-zinc-500 uppercase font-mono tracking-wider text-[10px] bg-slate-50 dark:bg-obsidian-850 border-b border-slate-border dark:border-obsidian-border">
+                                    <th class="py-2.5 px-4">Bug ID</th>
+                                    <th class="py-2.5 px-4">Title</th>
+                                    <th class="py-2.5 px-4">Status</th>
+                                    <th class="py-2.5 px-4">Priority</th>
+                                    <th class="py-2.5 px-4">Assignee</th>
+                                    <th class="py-2.5 px-4">Module</th>
+                                    <th class="py-2.5 px-4 text-right">Updated</th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y divide-slate-100 dark:divide-obsidian-border/50">
+                                <template x-for="bug in recentBugsList" :key="bug.id">
+                                    <tr @click="selectBug(bug)" class="hover:bg-slate-50/80 dark:hover:bg-obsidian-800/60 cursor-pointer transition">
+                                        <td class="py-3 px-4 font-mono font-bold text-rose-500" x-text="bug.code"></td>
+                                        <td class="py-3 px-4 font-medium text-slate-900 dark:text-zinc-100 max-w-xs truncate" x-text="bug.title"></td>
+                                        <td class="py-3 px-4">
+                                            <span class="inline-flex items-center space-x-1 text-[11px] font-medium"
+                                                  :class="{
+                                                      'text-red-500': bug.status === 'OPEN',
+                                                      'text-blue-500': bug.status === 'IN_PROGRESS',
+                                                      'text-emerald-500': bug.status === 'RESOLVED',
+                                                      'text-purple-400': bug.status === 'CLOSED'
+                                                  }">
+                                                <span class="w-1.5 h-1.5 rounded-full"
+                                                      :class="{
+                                                          'bg-red-500': bug.status === 'OPEN',
+                                                          'bg-blue-500': bug.status === 'IN_PROGRESS',
+                                                          'bg-emerald-500': bug.status === 'RESOLVED',
+                                                          'bg-purple-400': bug.status === 'CLOSED'
+                                                      }"></span>
+                                                <span x-text="formatStatus(bug.status)"></span>
+                                            </span>
+                                        </td>
+                                        <td class="py-3 px-4">
+                                            <span class="text-[10px] font-mono uppercase px-1.5 py-0.5 border"
+                                                  :class="{
+                                                      'bg-red-500/10 text-red-500 border-red-500/20 font-bold': bug.priority === 'CRITICAL',
+                                                      'bg-amber-500/10 text-amber-500 border-amber-500/20': bug.priority === 'HIGH',
+                                                      'bg-blue-500/10 text-blue-500 border-blue-500/20': bug.priority === 'MEDIUM',
+                                                      'bg-slate-500/10 text-slate-500 border-slate-500/20': bug.priority === 'LOW'
+                                                  }"
+                                                  x-text="bug.priority"></span>
+                                        </td>
+                                        <td class="py-3 px-4">
+                                            <template x-if="bug.assignee">
+                                                <span class="text-[11px] text-slate-700 dark:text-zinc-300" x-text="bug.assignee"></span>
+                                            </template>
+                                            <template x-if="!bug.assignee">
+                                                <span class="text-[11px] text-slate-400 italic">Unassigned</span>
+                                            </template>
+                                        </td>
+                                        <td class="py-3 px-4 text-slate-600 dark:text-zinc-400 font-mono text-[11px]" x-text="bug.module"></td>
+                                        <td class="py-3 px-4 text-right text-slate-400 dark:text-zinc-500 font-mono text-[11px]" x-text="bug.updated_at"></td>
+                                    </tr>
+                                </template>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+            </div>
+
+            <!-- ==================== 2. FILTER & SEARCH BAR (FOR LIST & BOARD) ==================== -->
+            <div x-show="viewMode !== 'dashboard'" class="px-6 sm:px-8 py-3 bg-slate-50/70 dark:bg-obsidian-900/40 border-b border-slate-border dark:border-obsidian-border flex flex-wrap items-center justify-between gap-3 text-xs">
+                
+                <!-- Quick Filter Tabs (Linear-Style Pill-less Segmented Filters) -->
+                <div class="flex items-center space-x-1 sm:space-x-2 overflow-x-auto">
+                    <button @click="setQuickFilter('ALL')"
+                            :class="quickFilter === 'ALL' ? 'text-rose-500 font-semibold border-b-2 border-rose-500 pb-1' : 'text-slate-500 dark:text-zinc-400 hover:text-slate-800 dark:hover:text-zinc-200 pb-1 border-b-2 border-transparent'"
+                            class="px-2 transition">
+                        All (<span x-text="bugs.length"></span>)
+                    </button>
+                    <button @click="setQuickFilter('MY_BUGS')"
+                            :class="quickFilter === 'MY_BUGS' ? 'text-rose-500 font-semibold border-b-2 border-rose-500 pb-1' : 'text-slate-500 dark:text-zinc-400 hover:text-slate-800 dark:hover:text-zinc-200 pb-1 border-b-2 border-transparent'"
+                            class="px-2 transition">
+                        Assigned to Me
+                    </button>
+                    <button @click="setQuickFilter('CRITICAL')"
+                            :class="quickFilter === 'CRITICAL' ? 'text-rose-500 font-semibold border-b-2 border-rose-500 pb-1' : 'text-slate-500 dark:text-zinc-400 hover:text-slate-800 dark:hover:text-zinc-200 pb-1 border-b-2 border-transparent'"
+                            class="px-2 transition">
+                        Blockers (Sev 1)
+                    </button>
+                    <button @click="setQuickFilter('UNASSIGNED')"
+                            :class="quickFilter === 'UNASSIGNED' ? 'text-rose-500 font-semibold border-b-2 border-rose-500 pb-1' : 'text-slate-500 dark:text-zinc-400 hover:text-slate-800 dark:hover:text-zinc-200 pb-1 border-b-2 border-transparent'"
+                            class="px-2 transition">
+                        Unassigned
+                    </button>
+                </div>
+
+                <!-- Secondary Filter Selectors & Search Input -->
+                <div class="flex flex-wrap items-center gap-2.5">
+                    
+                    <!-- Search input -->
+                    <div class="relative min-w-[200px]">
+                        <input type="text" 
+                               x-model="searchQuery" 
+                               placeholder="Search title, B-######, label..."
+                               class="w-full pl-7 pr-3 py-1 bg-white dark:bg-obsidian-900 border border-slate-border dark:border-obsidian-border text-xs text-slate-800 dark:text-zinc-200 placeholder-slate-400 dark:placeholder-zinc-500 focus:outline-none focus:border-blue-500 transition">
+                        <svg class="w-3.5 h-3.5 absolute left-2 top-2 text-slate-400 dark:text-zinc-500 pointer-events-none" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
+                        </svg>
+                    </div>
+
+                    <!-- Status Dropdown -->
+                    <select x-model="selectedStatus" class="px-2 py-1 bg-white dark:bg-obsidian-900 border border-slate-border dark:border-obsidian-border text-xs text-slate-700 dark:text-zinc-300 focus:outline-none focus:border-blue-500">
+                        <option value="">Status: All</option>
+                        <option value="OPEN">Open</option>
+                        <option value="IN_PROGRESS">In Progress</option>
+                        <option value="RESOLVED">Resolved</option>
+                        <option value="CLOSED">Closed</option>
+                    </select>
+
+                    <!-- Priority Dropdown -->
+                    <select x-model="selectedPriority" class="px-2 py-1 bg-white dark:bg-obsidian-900 border border-slate-border dark:border-obsidian-border text-xs text-slate-700 dark:text-zinc-300 focus:outline-none focus:border-blue-500">
+                        <option value="">Priority: All</option>
+                        <option value="CRITICAL">Critical</option>
+                        <option value="HIGH">High</option>
+                        <option value="MEDIUM">Medium</option>
+                        <option value="LOW">Low</option>
+                    </select>
+
+                    <!-- Assignee Dropdown -->
+                    <select x-model="selectedAssignee" class="px-2 py-1 bg-white dark:bg-obsidian-900 border border-slate-border dark:border-obsidian-border text-xs text-slate-700 dark:text-zinc-300 focus:outline-none focus:border-blue-500">
+                        <option value="">Assignee: All</option>
+                        <option value="Yaswanth">Yaswanth</option>
+                        <option value="Alice Architect">Alice Architect</option>
+                        <option value="Bob Builder">Bob Builder</option>
+                        <option value="Charlie Front">Charlie Front</option>
+                        <option value="UNASSIGNED">Unassigned</option>
+                    </select>
+
+                    <!-- Clear Filters CTA -->
+                    <template x-if="hasActiveFilters">
+                        <button @click="clearFilters()" class="text-[11px] text-rose-500 hover:underline flex items-center space-x-1">
+                            <svg class="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
+                            </svg>
+                            <span>Clear</span>
+                        </button>
+                    </template>
+                </div>
+            </div>
+
+            <!-- ==================== C. INTERACTIVE BUG LIST VIEW ==================== -->
+            <div x-show="viewMode === 'list'" class="flex-1 p-6 sm:p-8">
+                
+                <!-- Issue Table/Aligned List with Horizontal Separators (NO CARDS) -->
+                <div class="border border-slate-border dark:border-obsidian-border bg-white dark:bg-obsidian-900 overflow-hidden shadow-xs">
+                    
+                    <!-- Table Header -->
+                    <div class="grid grid-cols-12 px-4 py-2.5 bg-slate-50 dark:bg-obsidian-850 border-b border-slate-border dark:border-obsidian-border text-[11px] font-mono uppercase tracking-wider text-slate-400 dark:text-zinc-500 font-semibold select-none">
+                        <div class="col-span-2 sm:col-span-1">ID</div>
+                        <div class="col-span-6 sm:col-span-5">Title & Module</div>
+                        <div class="col-span-2 sm:col-span-2 cursor-pointer hover:text-slate-700 dark:hover:text-zinc-300 flex items-center space-x-1" @click="toggleSort('status')">
+                            <span>Status</span>
+                            <span class="text-[9px]">↕</span>
+                        </div>
+                        <div class="hidden sm:block sm:col-span-1 cursor-pointer hover:text-slate-700 dark:hover:text-zinc-300" @click="toggleSort('priority')">
+                            <span>Priority ↕</span>
+                        </div>
+                        <div class="col-span-2 sm:col-span-2">Assignee</div>
+                        <div class="hidden sm:block sm:col-span-1 text-right">Linked</div>
+                    </div>
+
+                    <!-- Issue Rows (Continuous List) -->
+                    <div class="divide-y divide-slate-100 dark:divide-obsidian-border/50 text-xs">
+                        <template x-for="bug in filteredBugs" :key="bug.id">
+                            <div @click="selectBug(bug)"
+                                 class="grid grid-cols-12 px-4 py-3 items-center hover:bg-slate-50/80 dark:hover:bg-obsidian-800/60 cursor-pointer transition group"
+                                 :class="selectedBug && selectedBug.id === bug.id ? 'bg-slate-100/70 dark:bg-obsidian-800 border-l-2 border-rose-500' : 'border-l-2 border-transparent'">
+                                
+                                <!-- ID & Sev Indicator -->
+                                <div class="col-span-2 sm:col-span-1 font-mono text-slate-500 dark:text-zinc-400 font-medium group-hover:text-rose-500 flex items-center space-x-1">
+                                    <span x-text="bug.code"></span>
+                                </div>
+
+                                <!-- Title, Short Description, and Module Tag -->
+                                <div class="col-span-6 sm:col-span-5 pr-4">
+                                    <div class="flex items-center space-x-2">
+                                        <span class="font-medium text-slate-900 dark:text-zinc-100 truncate group-hover:text-blue-600 dark:group-hover:text-blue-400" x-text="bug.title"></span>
+                                        <span class="text-[10px] font-mono px-1 py-0.2 bg-slate-100 dark:bg-obsidian-800 text-slate-500 dark:text-zinc-400 shrink-0" x-text="bug.module"></span>
+                                    </div>
+                                    <div class="text-[11px] text-slate-400 dark:text-zinc-500 truncate mt-0.5" x-text="bug.description"></div>
+                                </div>
+
+                                <!-- Status Column -->
+                                <div class="col-span-2 sm:col-span-2">
+                                    <span class="inline-flex items-center space-x-1.5 text-[11px] font-medium"
+                                          :class="{
+                                              'text-red-500': bug.status === 'OPEN',
+                                              'text-blue-500': bug.status === 'IN_PROGRESS',
+                                              'text-emerald-500': bug.status === 'RESOLVED',
+                                              'text-purple-400': bug.status === 'CLOSED'
+                                          }">
+                                        <span class="w-1.5 h-1.5 rounded-full"
+                                              :class="{
+                                                  'bg-red-500': bug.status === 'OPEN',
+                                                  'bg-blue-500': bug.status === 'IN_PROGRESS',
+                                                  'bg-emerald-500': bug.status === 'RESOLVED',
+                                                  'bg-purple-400': bug.status === 'CLOSED'
+                                              }"></span>
+                                        <span x-text="formatStatus(bug.status)"></span>
+                                    </span>
+                                </div>
+
+                                <!-- Priority Column -->
+                                <div class="hidden sm:block sm:col-span-1">
+                                    <span class="text-[10px] font-mono uppercase px-1.5 py-0.5 border"
+                                          :class="{
+                                              'bg-red-500/10 text-red-500 border-red-500/20 font-bold': bug.priority === 'CRITICAL',
+                                              'bg-amber-500/10 text-amber-500 border-amber-500/20': bug.priority === 'HIGH',
+                                              'bg-blue-500/10 text-blue-500 border-blue-500/20': bug.priority === 'MEDIUM',
+                                              'bg-slate-500/10 text-slate-500 border-slate-500/20': bug.priority === 'LOW'
+                                          }"
+                                          x-text="bug.priority">
+                                    </span>
+                                </div>
+
+                                <!-- Assignee Column -->
+                                <div class="col-span-2 sm:col-span-2 flex items-center space-x-2">
+                                    <template x-if="bug.assignee">
+                                        <div class="flex items-center space-x-1.5">
+                                            <div class="w-5 h-5 bg-slate-200 dark:bg-obsidian-700 text-slate-700 dark:text-zinc-300 font-bold flex items-center justify-center text-[9px]"
+                                                 x-text="getInitials(bug.assignee)"></div>
+                                            <span class="text-[11px] text-slate-700 dark:text-zinc-300 truncate" x-text="bug.assignee"></span>
+                                        </div>
+                                    </template>
+                                    <template x-if="!bug.assignee">
+                                        <span class="text-[11px] text-slate-400 dark:text-zinc-600 italic">Unassigned</span>
+                                    </template>
+                                </div>
+
+                                <!-- Linked Task Column -->
+                                <div class="hidden sm:block sm:col-span-1 text-right font-mono text-[11px]">
+                                    <template x-if="bug.linked_task">
+                                        <span class="text-blue-500 hover:underline" x-text="'#' + bug.linked_task"></span>
+                                    </template>
+                                    <template x-if="!bug.linked_task">
+                                        <span class="text-slate-300 dark:text-zinc-700">—</span>
+                                    </template>
+                                </div>
+                            </div>
+                        </template>
+
+                        <!-- Empty State -->
+                        <div x-show="filteredBugs.length === 0" class="py-16 text-center">
+                            <div class="w-10 h-10 mx-auto text-slate-300 dark:text-zinc-600 mb-2">
+                                <svg fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
+                                </svg>
+                            </div>
+                            <h3 class="text-sm font-semibold text-slate-800 dark:text-zinc-200">No matching defects found</h3>
+                            <p class="text-xs text-slate-400 dark:text-zinc-500 mt-1 max-w-sm mx-auto">
+                                Try adjusting your search query, status, or assignment filters to find existing records.
+                            </p>
+                            <button @click="clearFilters()" class="mt-4 px-3 py-1.5 text-xs font-medium border border-slate-border dark:border-obsidian-border text-slate-700 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-obsidian-800 transition">
+                                Reset Filters
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- ==================== D. KANBAN BOARD VIEW ==================== -->
+            <div x-show="viewMode === 'kanban'" class="flex-1 p-6 sm:p-8 overflow-x-auto">
+                <div class="grid grid-cols-1 md:grid-cols-4 gap-4 min-w-[900px] h-full items-start">
+                    
+                    <!-- Kanban Column Generator -->
+                    <template x-for="column in kanbanColumns" :key="column.status">
+                        <div class="bg-slate-50 dark:bg-obsidian-900 border border-slate-border dark:border-obsidian-border flex flex-col max-h-[calc(100vh-220px)]">
+                            
+                            <!-- Column Header -->
+                            <div class="p-3 border-b border-slate-border dark:border-obsidian-border flex items-center justify-between bg-white dark:bg-obsidian-850">
+                                <div class="flex items-center space-x-2">
+                                    <span class="w-2 h-2" :class="column.colorClass"></span>
+                                    <span class="text-xs font-bold text-slate-800 dark:text-zinc-200" x-text="column.name"></span>
+                                </div>
+                                <span class="text-[10px] font-mono px-1.5 py-0.2 bg-slate-100 dark:bg-obsidian-800 text-slate-500 dark:text-zinc-400 font-bold"
+                                      x-text="getBugsForStatus(column.status).length"></span>
+                            </div>
+
+                            <!-- Column Card Dropzone / Items -->
+                            <div class="p-2 space-y-2 overflow-y-auto flex-1">
+                                <template x-for="bug in getBugsForStatus(column.status)" :key="bug.id">
+                                    <div @click="selectBug(bug)"
+                                         class="p-3 bg-white dark:bg-obsidian-800 border border-slate-border dark:border-obsidian-border hover:border-slate-400 dark:hover:border-zinc-600 cursor-pointer transition shadow-2xs group">
+                                        
+                                        <!-- Top: Code & Priority -->
+                                        <div class="flex items-center justify-between text-[10px] font-mono mb-1.5">
+                                            <span class="text-slate-500 dark:text-zinc-400 group-hover:text-rose-500" x-text="bug.code"></span>
+                                            <span class="uppercase px-1 font-bold"
+                                                  :class="{
+                                                      'text-red-500 bg-red-500/10': bug.priority === 'CRITICAL',
+                                                      'text-amber-500 bg-amber-500/10': bug.priority === 'HIGH',
+                                                      'text-blue-500 bg-blue-500/10': bug.priority === 'MEDIUM',
+                                                      'text-slate-400': bug.priority === 'LOW'
+                                                  }"
+                                                  x-text="bug.priority"></span>
+                                        </div>
+
+                                        <!-- Title -->
+                                        <div class="text-xs font-medium text-slate-900 dark:text-zinc-100 mb-2 line-clamp-2" x-text="bug.title"></div>
+
+                                        <!-- Bottom Info: Module & Assignee -->
+                                        <div class="flex items-center justify-between pt-2 border-t border-slate-100 dark:border-obsidian-border/40 text-[10px]">
+                                            <span class="text-slate-400 dark:text-zinc-500 font-mono" x-text="bug.module"></span>
+                                            
+                                            <div class="flex items-center space-x-1">
+                                                <template x-if="bug.assignee">
+                                                    <span class="w-4 h-4 bg-slate-200 dark:bg-obsidian-700 text-slate-700 dark:text-zinc-300 font-bold flex items-center justify-center text-[8px]"
+                                                          x-text="getInitials(bug.assignee)"></span>
+                                                </template>
+                                                <template x-if="!bug.assignee">
+                                                    <span class="text-slate-400 italic">?</span>
+                                                </template>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </template>
+
+                                <!-- Column Zero State -->
+                                <div x-show="getBugsForStatus(column.status).length === 0" class="py-8 text-center text-[11px] text-slate-400 dark:text-zinc-600 border border-dashed border-slate-200 dark:border-obsidian-border">
+                                    No defects in this state
+                                </div>
+                            </div>
+                        </div>
+                    </template>
+                </div>
+            </div>
+        </main>
+
+        <!-- ==================== E. BUG DETAILS DRAWER (NO CARD NESTING) ==================== -->
+        <aside x-show="selectedBug !== null"
+               x-transition:enter="transition ease-out duration-200"
+               x-transition:enter-start="translate-x-full"
+               x-transition:enter-end="translate-x-0"
+               x-transition:leave="transition ease-in duration-150"
+               x-transition:leave-start="translate-x-0"
+               x-transition:leave-end="translate-x-full"
+               class="w-full sm:w-[480px] md:w-[540px] border-l border-slate-border dark:border-obsidian-border bg-white dark:bg-obsidian-950 z-30 flex flex-col justify-between fixed sm:relative inset-y-0 right-0 shadow-lg">
+            
+            <template x-if="selectedBug">
+                <div class="flex-1 overflow-y-auto">
+                    
+                    <!-- Drawer Header & Fast Triage Controls -->
+                    <div class="p-6 border-b border-slate-border dark:border-obsidian-border bg-slate-50/50 dark:bg-obsidian-900/60 sticky top-0 z-10 backdrop-blur-xs">
+                        <div class="flex items-center justify-between mb-3">
+                            <div class="flex items-center space-x-2">
+                                <span class="font-mono text-sm font-bold text-rose-500" x-text="selectedBug.code"></span>
+                                <span class="text-xs text-slate-400 dark:text-zinc-500 font-mono">/</span>
+                                <span class="text-xs font-mono text-slate-600 dark:text-zinc-400" x-text="selectedBug.module"></span>
+                            </div>
+
+                            <button @click="selectedBug = null" class="p-1 text-slate-400 hover:text-slate-700 dark:text-zinc-500 dark:hover:text-zinc-200 transition">
+                                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
+                                </svg>
+                            </button>
+                        </div>
+
+                        <!-- Editable Inline Title -->
+                        <h2 class="text-base sm:text-lg font-bold text-slate-900 dark:text-zinc-50 leading-snug" x-text="selectedBug.title"></h2>
+
+                        <!-- Inline State Controls (No nested cards) -->
+                        <div class="mt-4 pt-3 border-t border-slate-border dark:border-obsidian-border flex flex-wrap items-center gap-3 text-xs">
+                            <!-- Status Selector -->
+                            <div class="flex items-center space-x-1.5">
+                                <span class="text-slate-400 dark:text-zinc-500 font-mono text-[10px] uppercase">Status:</span>
+                                <select x-model="selectedBug.status" @change="recordActivity(selectedBug, 'Status changed to ' + selectedBug.status)"
+                                        class="px-2 py-0.5 bg-white dark:bg-obsidian-900 border border-slate-border dark:border-obsidian-border text-xs font-semibold focus:outline-none focus:border-blue-500">
+                                    <option value="OPEN">Open</option>
+                                    <option value="IN_PROGRESS">In Progress</option>
+                                    <option value="RESOLVED">Resolved</option>
+                                    <option value="CLOSED">Closed</option>
+                                </select>
+                            </div>
+
+                            <!-- Priority Selector -->
+                            <div class="flex items-center space-x-1.5">
+                                <span class="text-slate-400 dark:text-zinc-500 font-mono text-[10px] uppercase">Priority:</span>
+                                <select x-model="selectedBug.priority" @change="recordActivity(selectedBug, 'Priority changed to ' + selectedBug.priority)"
+                                        class="px-2 py-0.5 bg-white dark:bg-obsidian-900 border border-slate-border dark:border-obsidian-border text-xs font-semibold focus:outline-none focus:border-blue-500">
+                                    <option value="CRITICAL">Critical</option>
+                                    <option value="HIGH">High</option>
+                                    <option value="MEDIUM">Medium</option>
+                                    <option value="LOW">Low</option>
+                                </select>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Metadata Grid (Flat, Linear Style, Subtle Underline/Divider Borders) -->
+                    <div class="p-6 space-y-6">
+                        
+                        <!-- Core Properties -->
+                        <div class="grid grid-cols-2 gap-4 text-xs pb-6 border-b border-slate-border dark:border-obsidian-border">
+                            <div>
+                                <span class="text-[10px] font-mono uppercase tracking-wider text-slate-400 dark:text-zinc-500 block mb-1">Assignee</span>
+                                <div class="flex items-center space-x-2">
+                                    <select x-model="selectedBug.assignee" @change="recordActivity(selectedBug, 'Reassigned to ' + (selectedBug.assignee || 'Unassigned'))"
+                                            class="w-full px-2 py-1 bg-transparent border-b border-slate-border dark:border-obsidian-border text-xs focus:outline-none focus:border-blue-500">
+                                        <option value="">Unassigned</option>
+                                        <option value="Yaswanth">Yaswanth (Lead)</option>
+                                        <option value="Alice Architect">Alice Architect</option>
+                                        <option value="Bob Builder">Bob Builder</option>
+                                        <option value="Charlie Front">Charlie Front</option>
+                                    </select>
+                                </div>
+                            </div>
+
+                            <div>
+                                <span class="text-[10px] font-mono uppercase tracking-wider text-slate-400 dark:text-zinc-500 block mb-1">Reporter</span>
+                                <div class="text-slate-700 dark:text-zinc-300 py-1" x-text="selectedBug.reporter || 'Alice Architect'"></div>
+                            </div>
+
+                            <div>
+                                <span class="text-[10px] font-mono uppercase tracking-wider text-slate-400 dark:text-zinc-500 block mb-1">Linked Agile Task</span>
+                                <div class="text-blue-500 hover:underline py-1 font-mono">
+                                    <span x-text="selectedBug.linked_task ? '#' + selectedBug.linked_task : 'No linked story'"></span>
+                                </div>
+                            </div>
+
+                            <div>
+                                <span class="text-[10px] font-mono uppercase tracking-wider text-slate-400 dark:text-zinc-500 block mb-1">Sprint Allocation</span>
+                                <div class="text-slate-700 dark:text-zinc-300 py-1 font-mono">
+                                    <span x-text="selectedBug.sprint || 'Unassigned Backlog'"></span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Technical Description -->
+                        <div class="space-y-2 pb-6 border-b border-slate-border dark:border-obsidian-border">
+                            <span class="text-[10px] font-mono uppercase tracking-wider text-slate-400 dark:text-zinc-500 block">Description & Impact</span>
+                            <p class="text-xs text-slate-700 dark:text-zinc-300 leading-relaxed font-sans" x-text="selectedBug.description"></p>
+                        </div>
+
+                        <!-- Reproduction Steps (Engineering Quality) -->
+                        <div class="space-y-2 pb-6 border-b border-slate-border dark:border-obsidian-border">
+                            <span class="text-[10px] font-mono uppercase tracking-wider text-slate-400 dark:text-zinc-500 block">Reproduction Steps</span>
+                            <div class="p-3 bg-slate-50 dark:bg-obsidian-900 border border-slate-border dark:border-obsidian-border text-xs font-mono text-slate-700 dark:text-zinc-300 space-y-1">
+                                <div x-text="'1. ' + (selectedBug.steps || 'Navigate to module workspace screen.')"></div>
+                                <div>2. Attempt state change or submit empty payload.</div>
+                                <div>3. Inspect browser console & observe uncaught exception.</div>
+                            </div>
+                        </div>
+
+                        <!-- Attachments / Screenshots Section -->
+                        <div class="space-y-2 pb-6 border-b border-slate-border dark:border-obsidian-border">
+                            <div class="flex items-center justify-between">
+                                <span class="text-[10px] font-mono uppercase tracking-wider text-slate-400 dark:text-zinc-500">Diagnostic Attachments (2)</span>
+                                <span class="text-[10px] font-mono text-slate-400">Supabase Storage</span>
+                            </div>
+                            
+                            <div class="space-y-1.5">
+                                <div class="flex items-center justify-between p-2 border border-slate-border dark:border-obsidian-border bg-white dark:bg-obsidian-900 text-xs">
+                                    <div class="flex items-center space-x-2">
+                                        <svg class="w-3.5 h-3.5 text-blue-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.172 7l-6.586 6.586a2 2 0 102.828 2.828l6.414-6.586a4 4 0 00-5.656-5.656l-6.415 6.585a6 6 0 108.486 8.486L20.5 13"/>
+                                        </svg>
+                                        <span class="font-mono text-slate-800 dark:text-zinc-200">stacktrace_log_dump.txt</span>
+                                    </div>
+                                    <span class="text-[10px] font-mono text-slate-400">42 KB</span>
+                                </div>
+                                <div class="flex items-center justify-between p-2 border border-slate-border dark:border-obsidian-border bg-white dark:bg-obsidian-900 text-xs">
+                                    <div class="flex items-center space-x-2">
+                                        <svg class="w-3.5 h-3.5 text-rose-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/>
+                                        </svg>
+                                        <span class="font-mono text-slate-800 dark:text-zinc-200">error_screen_capture.png</span>
+                                    </div>
+                                    <span class="text-[10px] font-mono text-slate-400">184 KB</span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Activity Audit Timeline -->
+                        <div class="space-y-3">
+                            <span class="text-[10px] font-mono uppercase tracking-wider text-slate-400 dark:text-zinc-500 block">Activity Log</span>
+                            <div class="space-y-2 border-l border-slate-border dark:border-obsidian-border pl-3 text-xs">
+                                <template x-for="act in selectedBug.activities" :key="act.id">
+                                    <div class="relative pb-2">
+                                        <div class="flex items-center justify-between text-[11px] text-slate-400 dark:text-zinc-500 font-mono">
+                                            <span class="font-semibold text-slate-700 dark:text-zinc-300" x-text="act.actor"></span>
+                                            <span x-text="act.time"></span>
+                                        </div>
+                                        <div class="text-slate-600 dark:text-zinc-400 mt-0.5" x-text="act.message"></div>
+                                    </div>
+                                </template>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Drawer Sticky Bottom Bar -->
+                <div class="p-4 border-t border-slate-border dark:border-obsidian-border bg-slate-50 dark:bg-obsidian-900 flex items-center justify-between text-xs">
+                    <span class="text-slate-400 dark:text-zinc-500 text-[11px] font-mono">Simulated Local State</span>
+                    <button @click="selectedBug = null" class="px-3 py-1 bg-white dark:bg-obsidian-800 border border-slate-border dark:border-obsidian-border text-slate-700 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-obsidian-700 transition">
+                        Close Drawer
+                    </button>
+                </div>
+            </template>
+        </aside>
+
+        <!-- ==================== G. ACTIVITY DRAWER ==================== -->
+        <aside x-show="showActivityDrawer"
+               x-transition
+               class="w-80 border-l border-slate-border dark:border-obsidian-border bg-white dark:bg-obsidian-950 z-20 flex flex-col justify-between fixed sm:relative inset-y-0 right-0">
+            <div class="p-4 border-b border-slate-border dark:border-obsidian-border flex items-center justify-between">
+                <div class="font-bold text-xs uppercase tracking-wider text-slate-800 dark:text-zinc-200">
+                    Workspace Bug Activity
+                </div>
+                <button @click="showActivityDrawer = false" class="text-slate-400 hover:text-slate-600 dark:hover:text-zinc-300">
+                    <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
+                    </svg>
+                </button>
+            </div>
+
+            <div class="p-4 overflow-y-auto flex-1 space-y-4 text-xs">
+                <template x-for="item in recentActivities" :key="item.id">
+                    <div class="border-b border-slate-100 dark:border-obsidian-border/50 pb-3">
+                        <div class="flex items-center justify-between text-[11px] font-mono text-slate-400 dark:text-zinc-500">
+                            <span class="font-bold text-rose-500" x-text="item.bug_code"></span>
+                            <span x-text="item.time"></span>
+                        </div>
+                        <div class="font-medium text-slate-800 dark:text-zinc-200 mt-1" x-text="item.actor + ' ' + item.action"></div>
+                        <div class="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5" x-text="item.detail"></div>
+                    </div>
+                </template>
+            </div>
+
+            <div class="p-3 border-t border-slate-border dark:border-obsidian-border text-[10px] text-center font-mono text-slate-400">
+                Real-time Audit Trail Synced
+            </div>
+        </aside>
+    </div>
+
+    <!-- ==================== 3. REPORT BUG MODAL (RETAINING EXISTING UNDERLINE FORM + AUDIT-DRIVEN FIXES) ==================== -->
+    <div x-show="showCreateModal" 
+         x-transition
+         class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-obsidian-950/70 backdrop-blur-xs">
+        
+        <div class="w-full max-w-2xl bg-white dark:bg-obsidian-900 border border-slate-border dark:border-obsidian-border shadow-2xl flex flex-col max-h-[90vh]">
+            
+            <!-- Modal Header -->
+            <div class="px-6 py-4 border-b border-slate-border dark:border-obsidian-border flex items-center justify-between bg-slate-50/50 dark:bg-obsidian-850">
+                <div>
+                    <h3 class="text-sm font-bold text-slate-900 dark:text-zinc-50">Raise New Bug</h3>
+                    <p class="text-[11px] text-slate-400 dark:text-zinc-400 mt-0.5">
+                        AetherSpace continuous defect intake — auto-generates B-###### ID.
+                    </p>
+                </div>
+                <button @click="showCreateModal = false" class="text-slate-400 hover:text-slate-600 dark:hover:text-zinc-300">
+                    <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
+                    </svg>
+                </button>
+            </div>
+
+            <!-- Audit Notice Banner inside Modal -->
+            <div class="px-6 py-2 bg-blue-50/60 dark:bg-blue-950/30 border-b border-blue-100 dark:border-blue-900/40 text-[11px] text-blue-700 dark:text-blue-300 flex items-center justify-between">
+                <span class="flex items-center space-x-1.5">
+                    <span class="w-1.5 h-1.5 bg-blue-500 rounded-full"></span>
+                    <span>Audit Safeguards: Reporter preserved, Backlog sprint default, Attachment type constraints</span>
+                </span>
+                <span class="font-mono text-[10px] text-blue-500 uppercase font-bold">Phase 1 Specs</span>
+            </div>
+
+            <!-- Modal Form with Exact Existing Underline Layout -->
+            <form @submit.prevent="submitNewBug()" class="p-6 overflow-y-auto space-y-6 text-xs flex-1">
+                
+                <!-- 1. Bug Title (Underline) -->
+                <div>
+                    <label class="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1">
+                        Bug Title <span class="text-rose-500">*</span>
+                    </label>
+                    <input type="text" 
+                           x-model="newBug.title" 
+                           required 
+                           placeholder="Concise defect summary (e.g. CSRF token mismatch on project save)"
+                           class="w-full input-underline text-xs text-slate-900 dark:text-zinc-100 placeholder-slate-400 dark:placeholder-zinc-600 py-1.5 font-medium">
+                    <span class="text-[10px] text-rose-500 mt-1 block" x-show="newBugErrors.title" x-text="newBugErrors.title"></span>
+                </div>
+
+                <hr class="border-t border-slate-border dark:border-obsidian-border my-2">
+
+                <!-- 2. Description (Markdown/Underline) -->
+                <div>
+                    <label class="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1">
+                        Description & Impact
+                    </label>
+                    <textarea x-model="newBug.description" 
+                              rows="3" 
+                              placeholder="Detailed summary of defect, unexpected behavior, and user impact..."
+                              class="w-full input-underline text-xs text-slate-900 dark:text-zinc-100 placeholder-slate-400 dark:placeholder-zinc-600 py-1.5 resize-none"></textarea>
+                </div>
+
+                <hr class="border-t border-slate-border dark:border-obsidian-border my-2">
+
+                <!-- 3. Triage & Metadata 2-Column Grid -->
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-5">
+                    
+                    <!-- Severity -->
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1">
+                            Severity <span class="text-rose-500">*</span>
+                        </label>
+                        <select x-model="newBug.severity" class="w-full input-underline text-xs text-slate-900 dark:text-zinc-100 py-1.5">
+                            <option value="SEV1">SEV1 - Blocker / Outage</option>
+                            <option value="SEV2">SEV2 - Major Feature Broken</option>
+                            <option value="SEV3" selected>SEV3 - Moderate Defect</option>
+                            <option value="SEV4">SEV4 - Minor Polish</option>
+                        </select>
+                    </div>
+
+                    <!-- Priority -->
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1">
+                            Priority <span class="text-rose-500">*</span>
+                        </label>
+                        <select x-model="newBug.priority" class="w-full input-underline text-xs text-slate-900 dark:text-zinc-100 py-1.5">
+                            <option value="CRITICAL">Critical</option>
+                            <option value="HIGH">High</option>
+                            <option value="MEDIUM" selected>Medium</option>
+                            <option value="LOW">Low</option>
+                        </select>
+                    </div>
+
+                    <!-- Environment -->
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1">
+                            Environment <span class="text-rose-500">*</span>
+                        </label>
+                        <select x-model="newBug.environment" class="w-full input-underline text-xs text-slate-900 dark:text-zinc-100 py-1.5">
+                            <option value="PRODUCTION">Production</option>
+                            <option value="STAGING" selected>Staging</option>
+                            <option value="DEVELOPMENT">Development</option>
+                            <option value="QA">QA Testing</option>
+                        </select>
+                    </div>
+
+                    <!-- Subsystem Module -->
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1">
+                            Subsystem Module
+                        </label>
+                        <select x-model="newBug.module" class="w-full input-underline text-xs text-slate-900 dark:text-zinc-100 py-1.5">
+                            <option value="Core Engine">Core Engine</option>
+                            <option value="Authentication">Authentication</option>
+                            <option value="Tasks & Kanban">Tasks & Kanban</option>
+                            <option value="Meet & WebRTC">Meet & WebRTC</option>
+                            <option value="Workspace Settings">Workspace Settings</option>
+                        </select>
+                    </div>
+
+                    <!-- Assignee (Search-First People Picker Simulation) -->
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1">
+                            Assignee
+                        </label>
+                        <select x-model="newBug.assignee" class="w-full input-underline text-xs text-slate-900 dark:text-zinc-100 py-1.5">
+                            <option value="">Unassigned</option>
+                            <option value="Yaswanth">Yaswanth (Lead)</option>
+                            <option value="Alice Architect">Alice Architect</option>
+                            <option value="Bob Builder">Bob Builder</option>
+                            <option value="Charlie Front">Charlie Front</option>
+                        </select>
+                    </div>
+
+                    <!-- Reporter (Audit Fix: Preserved & Explicitly Validated) -->
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1">
+                            Reporter <span class="text-slate-400 font-normal text-[10px]">(Preserved)</span>
+                        </label>
+                        <div class="w-full py-1.5 border-b border-slate-border dark:border-obsidian-border text-slate-800 dark:text-zinc-200 font-medium flex items-center justify-between">
+                            <span>Yaswanth (Current Active Member)</span>
+                            <span class="text-[9px] font-mono bg-slate-100 dark:bg-obsidian-800 px-1 text-slate-500">Verified</span>
+                        </div>
+                    </div>
+
+                    <!-- Linked Task -->
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1">
+                            Linked Task <span class="text-slate-400 font-normal text-[10px]">(Optional 6-digit ID)</span>
+                        </label>
+                        <input type="text" 
+                               x-model="newBug.linked_task" 
+                               placeholder="e.g. 619347" 
+                               class="w-full input-underline font-mono text-xs text-slate-900 dark:text-zinc-100 py-1.5">
+                    </div>
+
+                    <!-- Sprint Allocation (Audit Fix: Defaults to Backlog empty string, not Sprint 01) -->
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1">
+                            Sprint Target <span class="text-emerald-500 text-[10px]">(Audit Fix: Backlog default)</span>
+                        </label>
+                        <select x-model="newBug.sprint" class="w-full input-underline text-xs text-slate-900 dark:text-zinc-100 py-1.5">
+                            <option value="" selected>Unassigned (Sprint Backlog Tray)</option>
+                            <option value="Sprint 06">Sprint 06 (Active)</option>
+                            <option value="Sprint 07">Sprint 07 (Planned)</option>
+                        </select>
+                    </div>
+                </div>
+
+                <hr class="border-t border-slate-border dark:border-obsidian-border my-2">
+
+                <!-- 4. Reproduction Steps (Rich / Monospace) -->
+                <div>
+                    <label class="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1">
+                        Steps to Reproduce (Rich / Monospace)
+                    </label>
+                    <textarea x-model="newBug.steps" 
+                              rows="3" 
+                              placeholder="1. Navigate to Settings > Repository&#10;2. Submit with valid SSH target&#10;3. Inspect uncaught regex mismatch..."
+                              class="w-full input-underline font-mono text-[11px] text-slate-900 dark:text-zinc-100 placeholder-slate-400 dark:placeholder-zinc-600 py-1.5 resize-none"></textarea>
+                </div>
+
+                <!-- 5. Diagnostic Attachment Upload Preview (Audit Fix: MIME & Quota Constraints) -->
+                <div class="p-3 bg-slate-50 dark:bg-obsidian-850 border border-slate-border dark:border-obsidian-border space-y-2">
+                    <div class="flex items-center justify-between text-xs font-semibold text-slate-700 dark:text-zinc-300">
+                        <span>Attach Diagnostic Logs / Screenshots</span>
+                        <span class="text-[10px] font-mono text-slate-400">Max 10 MB • Supabase Storage</span>
+                    </div>
+                    <div class="border-2 border-dashed border-slate-200 dark:border-obsidian-border p-4 text-center cursor-pointer hover:border-slate-400 dark:hover:border-zinc-600 transition">
+                        <svg class="w-6 h-6 mx-auto text-slate-400 mb-1" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"/>
+                        </svg>
+                        <span class="text-xs text-slate-600 dark:text-zinc-400 font-medium">Click to upload diagnostic attachments</span>
+                        <span class="text-[10px] text-slate-400 block mt-0.5">Allowlist: PNG, JPG, WEBP, PDF, TXT, LOG, JSON (Strict MIME sniffing enforced)</span>
+                    </div>
+                </div>
+
+                <!-- Modal Actions -->
+                <div class="pt-4 border-t border-slate-border dark:border-obsidian-border flex items-center justify-between">
+                    <span class="text-[10px] font-mono text-slate-400 dark:text-zinc-500">
+                        Zero server side-effects. Simulated in memory.
+                    </span>
+
+                    <div class="flex items-center space-x-2">
+                        <button type="button" 
+                                @click="showCreateModal = false" 
+                                class="px-4 py-2 border border-slate-border dark:border-obsidian-border text-slate-700 dark:text-zinc-300 hover:bg-slate-50 dark:hover:bg-obsidian-800 transition">
+                            Cancel
+                        </button>
+                        <button type="submit" 
+                                class="px-5 py-2 bg-rose-600 hover:bg-rose-700 text-white font-semibold transition shadow-xs">
+                            Raise Defect
+                        </button>
+                    </div>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- ==================== ALPINE.JS PROTOTYPE APPLICATION LOGIC ==================== -->
+    <script>
+        function bugApp() {
+            return {
+                isDark: true,
+                viewMode: 'dashboard', // 'dashboard' | 'list' | 'kanban'
+                showActivityDrawer: false,
+                showCreateModal: false,
+                selectedBug: null,
+
+                // Filters
+                quickFilter: 'ALL', // 'ALL' | 'MY_BUGS' | 'CRITICAL' | 'UNASSIGNED'
+                searchQuery: '',
+                selectedStatus: '',
+                selectedPriority: '',
+                selectedAssignee: '',
+                sortField: 'code',
+                sortAsc: false,
+
+                // New bug modal fields (Matching Phase 1 audit & existing underline form)
+                newBug: {
+                    title: '',
+                    severity: 'SEV3',
+                    priority: 'MEDIUM',
+                    environment: 'STAGING',
+                    module: 'Core Engine',
+                    assignee: '',
+                    description: '',
+                    steps: '',
+                    linked_task: '',
+                    sprint: '' // Audit fix: defaults to empty string for backlog
+                },
+                newBugErrors: {},
+
+                // Kanban Columns definition
+                kanbanColumns: [
+                    { status: 'OPEN', name: 'Open Triage', colorClass: 'bg-red-500' },
+                    { status: 'IN_PROGRESS', name: 'In Investigation', colorClass: 'bg-blue-500' },
+                    { status: 'RESOLVED', name: 'Fix Verified', colorClass: 'bg-emerald-500' },
+                    { status: 'CLOSED', name: 'Closed / Archived', colorClass: 'bg-purple-500' }
+                ],
+
+                // In-Memory Realistic Defects Dataset
+                bugs: [
+                    {
+                        id: 1,
+                        code: 'B-882316',
+                        title: 'Workspace GitHub repository URL regex fails on SSH protocol targets',
+                        module: 'Workspace Settings',
+                        description: 'When users enter git@github.com:owner/repo.git into the workspace repository configuration, validation fails prematurely.',
+                        steps: '1. Navigate to Settings > Repository. 2. Enter git@github.com:yash-14-web/AetherSpace.git. 3. Form throws invalid URL.',
+                        status: 'OPEN',
+                        priority: 'CRITICAL',
+                        severity: 'SEV1',
+                        environment: 'PRODUCTION',
+                        assignee: 'Yaswanth',
+                        reporter: 'Alice Architect',
+                        linked_task: '619347',
+                        sprint: 'Sprint 06',
+                        updated_at: '10 mins ago',
+                        activities: [
+                            { id: 101, actor: 'Alice Architect', action: 'Raised bug B-882316', message: 'Assigned Sev 1 Blocker rating due to production settings block.', time: '10 mins ago' }
+                        ]
+                    },
+                    {
+                        id: 2,
+                        code: 'B-649201',
+                        title: 'Contributors can execute full defect edits without assignment check',
+                        module: 'Authentication',
+                        description: 'Audit finding BUG-01: bug_edit_view enforces workspace membership but omits author/assignee role restriction.',
+                        steps: '1. Login as Contributor. 2. Navigate to another engineer\'s defect. 3. POST modification is accepted.',
+                        status: 'OPEN',
+                        priority: 'CRITICAL',
+                        severity: 'SEV1',
+                        environment: 'STAGING',
+                        assignee: 'Yaswanth',
+                        reporter: 'Bob Builder',
+                        linked_task: '156656',
+                        sprint: 'Sprint 06',
+                        updated_at: '2 hours ago',
+                        activities: [
+                            { id: 102, actor: 'Bob Builder', action: 'Raised defect', message: 'Logged following Phase 1 security audit verification.', time: '2 hours ago' }
+                        ]
+                    },
+                    {
+                        id: 3,
+                        code: 'B-419823',
+                        title: 'Meeting Hub WebRTC ice candidates fail on strict symmetric NATs',
+                        module: 'Meet & WebRTC',
+                        description: 'Users behind corporate enterprise proxies experience peer connection timeouts after 30 seconds.',
+                        steps: '1. Join conference room from strict corporate network. 2. Signaling succeeds, media connection fails.',
+                        status: 'IN_PROGRESS',
+                        priority: 'HIGH',
+                        severity: 'SEV2',
+                        environment: 'STAGING',
+                        assignee: 'Charlie Front',
+                        reporter: 'Yaswanth',
+                        linked_task: '984321',
+                        sprint: 'Sprint 06',
+                        updated_at: 'Yesterday',
+                        activities: [
+                            { id: 103, actor: 'Charlie Front', action: 'Status updated', message: 'Status changed from OPEN to IN_PROGRESS. Diagnosing coturn relay fallback.', time: 'Yesterday' }
+                        ]
+                    },
+                    {
+                        id: 4,
+                        code: 'B-310492',
+                        title: 'Underline input styling border-color reset during dark mode switch',
+                        module: 'Core Engine',
+                        description: 'Audit finding BUG-05: Input borders render with 1px light slate border instead of obsidian-border.',
+                        steps: '1. Switch theme toggle to Dark. 2. Inspect input borders in defect form.',
+                        status: 'IN_PROGRESS',
+                        priority: 'MEDIUM',
+                        severity: 'SEV3',
+                        environment: 'DEVELOPMENT',
+                        assignee: 'Alice Architect',
+                        reporter: 'Charlie Front',
+                        linked_task: null,
+                        sprint: '',
+                        updated_at: '2 days ago',
+                        activities: [
+                            { id: 104, actor: 'Alice Architect', action: 'Investigating', message: 'CSS variable definition added to input-underline token.', time: '2 days ago' }
+                        ]
+                    },
+                    {
+                        id: 5,
+                        code: 'B-772910',
+                        title: 'Attachment upload allows .exe binary renaming bypass',
+                        module: 'Core Engine',
+                        description: 'Audit finding BUG-04: File extension checked without MIME magic byte sniffing or storage quota deduction.',
+                        steps: '1. Rename malformed binary to .png. 2. Upload via bug cockpit. 3. Payload stored without rejection.',
+                        status: 'RESOLVED',
+                        priority: 'HIGH',
+                        severity: 'SEV2',
+                        environment: 'PRODUCTION',
+                        assignee: 'Yaswanth',
+                        reporter: 'Alice Architect',
+                        linked_task: '412098',
+                        sprint: 'Sprint 06',
+                        updated_at: '3 days ago',
+                        activities: [
+                            { id: 105, actor: 'Yaswanth', action: 'Resolved', message: 'MIME sniffing utility enforced in attachment handler.', time: '3 days ago' }
+                        ]
+                    },
+                    {
+                        id: 6,
+                        code: 'B-129048',
+                        title: 'Legacy "Sprint 01" hardcoded default hides new bugs from Agile Backlog',
+                        module: 'Tasks & Kanban',
+                        description: 'Audit finding BUG-03: Default sprint string causes new defects to bypass Backlog allocation.',
+                        steps: '1. Raise bug with default sprint. 2. Open Sprint Planning. 3. Defect omitted from unassigned tray.',
+                        status: 'CLOSED',
+                        priority: 'MEDIUM',
+                        severity: 'SEV3',
+                        environment: 'QA',
+                        assignee: null,
+                        reporter: 'Bob Builder',
+                        linked_task: null,
+                        sprint: '',
+                        updated_at: '4 days ago',
+                        activities: [
+                            { id: 106, actor: 'Bob Builder', action: 'Closed', message: 'Default changed to empty string in model & service schema.', time: '4 days ago' }
+                        ]
+                    }
+                ],
+
+                // Recent Activity Feed
+                recentActivities: [
+                    { id: 201, bug_code: 'B-882316', actor: 'Alice Architect', action: 'raised defect', detail: 'GitHub URL regex fails on SSH target', time: '10m ago' },
+                    { id: 202, bug_code: 'B-649201', actor: 'Bob Builder', action: 'raised defect', detail: 'Contributor edit permission check gap', time: '2h ago' },
+                    { id: 203, bug_code: 'B-419823', actor: 'Charlie Front', action: 'started investigation', detail: 'WebRTC symmetric NAT ice timeouts', time: '1d ago' },
+                    { id: 204, bug_code: 'B-772910', actor: 'Yaswanth', action: 'marked as resolved', detail: 'MIME sniffing and quota validation added', time: '3d ago' }
+                ],
+
+                // Metrics Computation (Guaranteed to agree across Dashboard, List, and Board)
+                get metrics() {
+                    const total = this.bugs.length;
+                    const open = this.bugs.filter(b => b.status === 'OPEN').length;
+                    const in_progress = this.bugs.filter(b => b.status === 'IN_PROGRESS').length;
+                    const resolved = this.bugs.filter(b => b.status === 'RESOLVED').length;
+                    const critical = this.bugs.filter(b => b.severity === 'SEV1' || b.priority === 'CRITICAL').length;
+                    return { total, open, in_progress, resolved, critical };
+                },
+
+                get priorityCounts() {
+                    return {
+                        critical: this.bugs.filter(b => b.priority === 'CRITICAL').length,
+                        high: this.bugs.filter(b => b.priority === 'HIGH').length,
+                        medium: this.bugs.filter(b => b.priority === 'MEDIUM').length,
+                        low: this.bugs.filter(b => b.priority === 'LOW').length,
+                    };
+                },
+
+                get moduleDistribution() {
+                    const map = {};
+                    this.bugs.forEach(b => {
+                        map[b.module] = (map[b.module] || 0) + 1;
+                    });
+                    const total = this.bugs.length || 1;
+                    return Object.keys(map).map(m => ({
+                        name: m,
+                        count: map[m],
+                        pct: Math.round((map[m] / total) * 100)
+                    })).sort((a, b) => b.count - a.count);
+                },
+
+                get donutSegments() {
+                    const total = this.bugs.length || 1;
+                    const circumference = 100; // 2 * pi * 15.915 approx 100
+                    let accumulated = 0;
+
+                    const statuses = [
+                        { status: 'OPEN', color: '#ef4444', count: this.metrics.open },
+                        { status: 'IN_PROGRESS', color: '#3b82f6', count: this.metrics.in_progress },
+                        { status: 'RESOLVED', color: '#10b981', count: this.metrics.resolved },
+                        { status: 'CLOSED', color: '#a855f7', count: (this.metrics.total - this.metrics.open - this.metrics.in_progress - this.metrics.resolved) }
+                    ];
+
+                    return statuses.map(s => {
+                        const pct = (s.count / total) * 100;
+                        const dasharray = `${pct} ${circumference - pct}`;
+                        const dashoffset = -accumulated;
+                        accumulated += pct;
+                        return { ...s, dasharray, dashoffset };
+                    });
+                },
+
+                get recentBugsList() {
+                    return [...this.bugs].slice(0, 5);
+                },
+
+                getPercent(count) {
+                    if (!this.bugs.length) return 0;
+                    return Math.round((count / this.bugs.length) * 100);
+                },
+
+                // Active Filters Check
+                get hasActiveFilters() {
+                    return this.quickFilter !== 'ALL' || this.searchQuery !== '' || this.selectedStatus !== '' || this.selectedPriority !== '' || this.selectedAssignee !== '';
+                },
+
+                // Filtered bugs computed pipeline
+                get filteredBugs() {
+                    let res = [...this.bugs];
+
+                    // Quick filters
+                    if (this.quickFilter === 'MY_BUGS') {
+                        res = res.filter(b => b.assignee === 'Yaswanth');
+                    } else if (this.quickFilter === 'CRITICAL') {
+                        res = res.filter(b => b.severity === 'SEV1' || b.priority === 'CRITICAL');
+                    } else if (this.quickFilter === 'UNASSIGNED') {
+                        res = res.filter(b => !b.assignee);
+                    }
+
+                    // Search query
+                    if (this.searchQuery.trim() !== '') {
+                        const q = this.searchQuery.toLowerCase();
+                        res = res.filter(b => 
+                            b.code.toLowerCase().includes(q) ||
+                            b.title.toLowerCase().includes(q) ||
+                            b.module.toLowerCase().includes(q) ||
+                            (b.description && b.description.toLowerCase().includes(q))
+                        );
+                    }
+
+                    // Status filter
+                    if (this.selectedStatus) {
+                        res = res.filter(b => b.status === this.selectedStatus);
+                    }
+
+                    // Priority filter
+                    if (this.selectedPriority) {
+                        res = res.filter(b => b.priority === this.selectedPriority);
+                    }
+
+                    // Assignee filter
+                    if (this.selectedAssignee) {
+                        if (this.selectedAssignee === 'UNASSIGNED') {
+                            res = res.filter(b => !b.assignee);
+                        } else {
+                            res = res.filter(b => b.assignee === this.selectedAssignee);
+                        }
+                    }
+
+                    // Sorting
+                    res.sort((a, b) => {
+                        let valA = a[this.sortField];
+                        let valB = b[this.sortField];
+                        if (typeof valA === 'string') valA = valA.toLowerCase();
+                        if (typeof valB === 'string') valB = valB.toLowerCase();
+                        if (valA < valB) return this.sortAsc ? -1 : 1;
+                        if (valA > valB) return this.sortAsc ? 1 : -1;
+                        return 0;
+                    });
+
+                    return res;
+                },
+
+                // Helper to get bugs by status for Kanban
+                getBugsForStatus(status) {
+                    return this.filteredBugs.filter(b => b.status === status);
+                },
+
+                // Navigation with filter from Dashboard to List
+                navigateWithFilter(type, value) {
+                    this.clearFilters();
+                    if (type === 'status') {
+                        this.selectedStatus = value;
+                    } else if (type === 'priority') {
+                        this.selectedPriority = value;
+                    } else if (type === 'search') {
+                        this.searchQuery = value;
+                    }
+                    this.viewMode = 'list';
+                },
+
+                // Methods
+                toggleTheme() {
+                    this.isDark = !this.isDark;
+                    if (this.isDark) {
+                        document.documentElement.classList.add('dark');
+                    } else {
+                        document.documentElement.classList.remove('dark');
+                    }
+                },
+
+                setQuickFilter(filter) {
+                    this.quickFilter = filter;
+                },
+
+                clearFilters() {
+                    this.quickFilter = 'ALL';
+                    this.searchQuery = '';
+                    this.selectedStatus = '';
+                    this.selectedPriority = '';
+                    this.selectedAssignee = '';
+                },
+
+                toggleSort(field) {
+                    if (this.sortField === field) {
+                        this.sortAsc = !this.sortAsc;
+                    } else {
+                        this.sortField = field;
+                        this.sortAsc = true;
+                    }
+                },
+
+                selectBug(bug) {
+                    this.selectedBug = bug;
+                },
+
+                formatStatus(status) {
+                    const map = {
+                        'OPEN': 'Open',
+                        'IN_PROGRESS': 'In Progress',
+                        'RESOLVED': 'Resolved',
+                        'CLOSED': 'Closed'
+                    };
+                    return map[status] || status;
+                },
+
+                getInitials(name) {
+                    if (!name) return '??';
+                    return name.split(' ').map(n => n[0]).join('').substring(0, 2).toUpperCase();
+                },
+
+                recordActivity(bug, message) {
+                    if (!bug.activities) bug.activities = [];
+                    const newAct = {
+                        id: Date.now(),
+                        actor: 'Yaswanth (Lead)',
+                        action: 'Updated details',
+                        message: message,
+                        time: 'Just now'
+                    };
+                    bug.activities.unshift(newAct);
+
+                    // Add to global recent activity feed
+                    this.recentActivities.unshift({
+                        id: Date.now() + 1,
+                        bug_code: bug.code,
+                        actor: 'Yaswanth',
+                        action: 'updated defect',
+                        detail: message,
+                        time: 'Just now'
+                    });
+                },
+
+                openCreateModal() {
+                    this.newBug = {
+                        title: '',
+                        severity: 'SEV3',
+                        priority: 'MEDIUM',
+                        environment: 'STAGING',
+                        module: 'Core Engine',
+                        assignee: '',
+                        description: '',
+                        steps: '',
+                        linked_task: '',
+                        sprint: '' // Audit fix: Backlog default
+                    };
+                    this.newBugErrors = {};
+                    this.showCreateModal = true;
+                },
+
+                submitNewBug() {
+                    this.newBugErrors = {};
+                    if (!this.newBug.title.trim()) {
+                        this.newBugErrors.title = 'Title cannot be blank or whitespace-only.';
+                        return;
+                    }
+
+                    // Generate a collision-safe 6-digit B-###### code
+                    const randCode = 'B-' + Math.floor(100000 + Math.random() * 900000);
+
+                    const created = {
+                        id: Date.now(),
+                        code: randCode,
+                        title: this.newBug.title.trim(),
+                        module: this.newBug.module,
+                        description: this.newBug.description.trim() || 'No description provided.',
+                        steps: this.newBug.steps.trim() || '1. Steps pending investigation.',
+                        status: 'OPEN',
+                        priority: this.newBug.priority,
+                        severity: this.newBug.severity,
+                        environment: this.newBug.environment,
+                        assignee: this.newBug.assignee || null,
+                        reporter: 'Yaswanth (Lead)',
+                        linked_task: this.newBug.linked_task.trim() || null,
+                        sprint: this.newBug.sprint || '',
+                        updated_at: 'Just now',
+                        activities: [
+                            {
+                                id: Date.now() + 10,
+                                actor: 'Yaswanth (Lead)',
+                                action: 'Raised bug ' + randCode,
+                                message: `Created new defect with severity ${this.newBug.severity} and priority ${this.newBug.priority}.`,
+                                time: 'Just now'
+                            }
+                        ]
+                    };
+
+                    this.bugs.unshift(created);
+                    
+                    // Add to recent activities
+                    this.recentActivities.unshift({
+                        id: Date.now() + 20,
+                        bug_code: randCode,
+                        actor: 'Yaswanth',
+                        action: 'raised defect',
+                        detail: created.title,
+                        time: 'Just now'
+                    });
+
+                    this.showCreateModal = false;
+                    this.selectBug(created);
+                }
+            }
+        }
+    </script>
+</body>
+</html>

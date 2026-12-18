@@ -1,18 +1,25 @@
+import ipaddress
 from functools import wraps
 from django.core.exceptions import PermissionDenied
 from django.shortcuts import redirect
 from django.urls import reverse
 from core.utils import redirect_to_login_with_next
+from core.cache_utils import get_client_ip as _trusted_get_client_ip
 
 
 def get_client_ip(request):
-    """Extract client IP address from request headers safely."""
-    x_forwarded_for = request.META.get('HTTP_X_FORWARDED_FOR')
-    if x_forwarded_for:
-        ip = x_forwarded_for.split(',')[0].strip()
-    else:
-        ip = request.META.get('REMOTE_ADDR')
-    return ip or '127.0.0.1'
+    """
+    Extract client IP address using the centralized proxy-aware helper.
+    Trusts X-Forwarded-For only when USE_X_FORWARDED_HOST is explicitly enabled,
+    and normalizes invalid/missing values to None for GenericIPAddressField safety.
+    """
+    raw_ip = _trusted_get_client_ip(request)
+    if not raw_ip or raw_ip == 'unknown':
+        return None
+    try:
+        return str(ipaddress.ip_address(raw_ip.strip()))
+    except ValueError:
+        return None
 
 
 def platform_admin_required(view_func):

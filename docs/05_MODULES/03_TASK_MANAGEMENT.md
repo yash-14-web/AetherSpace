@@ -4,21 +4,25 @@
 Provides agile backlog management, sprint execution, 6-digit task tracking (`######`), subtask checklists, and GitHub Pull Request code reviews (`CR-######`) for team initiatives.
 
 ## 2. Implementation Status
-* **Status**: **Implemented and Tested**
-* **Evidence**: `tasks/models.py`, `tasks/views.py`, `tasks/services.py`, `tasks/tests.py`.
+* **Status**: **Implemented (`M1.9`, `M2.1`, `M2.2` Fixes & Optional Subtasks — Staging QA Pending; `M3.1` Private Attachments Owner Approved)**
+* **Evidence**: `tasks/models.py`, `tasks/views.py`, `tasks/services.py`, `files/services.py`, `tasks/tests.py`.
+* **Private Storage Cutover (`M3.1` Step C, 2026-12-13)**: `task_attachment_upload_view` routes binary uploads through `store_private_workspace_file()` (fail-closed to `aetherspace-private`, centralized `validate_uploaded_file` `20 MB` limit, `lock_workspace_for_quota()`), `templates/tasks/task_detail.html` renders `Max {{ max_file_size_mb }}MB` (`20MB`) dynamically, and `task_attachment_delete_view` cleans up unreferenced `StoredFile` objects via `cleanup_unreferenced_attachment_file()` and the transactional `PendingStorageDeletion` outbox. *(Open polish item logged in `M5.3`: Task Activity & History `All Events` count discrepancy.)*
 
 ## 3. Main User Workflows
 1. **Task Creation**: Workspace Admin or Manager (or Contributor with an approved Temporary Access Grant) creates a task using plain horizontal underline form fields. System auto-generates a unique 6-digit numeric ID (`task_code`, e.g. `619347`) with duplicate collision handling.
 2. **Backlog to Sprint**: Manager assigns tasks to an active or planned `Sprint` with estimated hours, or selects Backlog (No Sprint).
 3. **Task Execution & Kanban**: Tasks transition through the agile lifecycle:
    - `TODO` -> `IN_PROGRESS` -> `CODE_REVIEW` -> `TESTING` -> `DONE`.
-4. **Subtasks & Checklist**: Contributors break complex tasks into ordered checklist items (`Subtask`) with completion progress percentages. Form submission requires at least one valid subtask.
-5. **Code Review Submission**: Developer submits PR review request (`CR-######`) with GitHub PR URL from the task detail modal or dedicated view. Reviewer inspects and transitions status (`REQUESTED` -> `IN_REVIEW` -> `APPROVED` / `CHANGES_REQUESTED` -> `MERGED`).
+4. **Subtasks & Checklist**: Teams can break complex tasks into ordered optional checklist items (`Subtask`) with automatic completion progress percentages. Tasks can be created with zero subtasks, while any supplied subtasks still enforce same-workspace validation.
+5. **Code Review Submission (`M1.9` / `M2.2` Hardened)**: Developers submit PR review requests (`CR-######`) with a GitHub PR URL via the scrollable responsive Code Review modal (`task_detail.html`) or dedicated view. Server-side self-approval prevention blocks requesters and parent-task assignees from approving their own review regardless of Admin/Manager role, and approvals transition the task to `TESTING` only when valid.
 6. **Defect Linking**: QA links existing defects (`B-######`) directly to the task or creates new linked bugs.
 
 ## 4. User Roles & Permissions
 * **Workspace Admin & Manager**: Full control over all tasks, sprint planning, task creation, reassignment, and deletion.
 * **Workspace Contributor**: Can edit tasks assigned to or reported by them, update subtasks, transition status, and log work hours. Task creation (`task.create`) and deletion (`task.delete`) require an active `TemporaryAccessGrant` via `GlobalAccessRequest`.
+
+<details markdown="1">
+<summary>Technical Reference: Task Templates, URLs, Services, Business Rules & Hardening (`M2.1`/`M2.2`/`M2.5`)</summary>
 
 ## 5. Pages & Templates
 * `templates/tasks/task_list.html`: Sprint board and searchable task backlog.
@@ -261,4 +265,14 @@ Provides agile backlog management, sprint execution, 6-digit task tracking (`###
 
 ## 17. Future Work
 * Native GitHub webhook synchronization to auto-transition tasks when PRs are merged.
+
+## 18. Security & Integrity Hardening (`M2.1`, `M2.2`, `M2.5`)
+* **Centralized Assignee & Sprint Validation (`M2.1`):** `tasks/services.py:create_task()` and `tasks/views.py:sprint_quick_create_task_view()` validate that any assigned user holds an active `WorkspaceMembership` in the task's workspace and that `sprint_ref` belongs to the same workspace.
+* **Code Review Self-Approval Block & Task Testing Transition (`M2.2`):** Both `update_code_review_status()` and `submit_code_review_decision()` lock the `CodeReviewRequest` row (`select_for_update()`), block the review requester and task assignee from approving/deciding their own review regardless of Admin/Manager role, and automatically transition the linked `Task` to `TESTING` (with `TaskActivity`) on `APPROVED` when the task is in `TODO`, `IN_PROGRESS`, or `CODE_REVIEW`. `code_review_status_update_view()` returns HTTP `403` on `PermissionDenied` and surfaces `ValidationError` cleanly.
+* **Collision-Safe ID Retry & Partial-Save Sprint Sync (`M2.5`):** `create_task()` retries `task_code` generation (up to 5 savepoints) exclusively on `IntegrityError` referencing `task_code` (and `generate_unique_task_code()` validates existence on fallback); `Task.save()` keeps `Task.sprint` synchronized with `Task.sprint_ref.name` even on partial `update_fields=['sprint_ref']` saves.
+* **Request Code Review Modal Viewport Layout:** Both `templates/tasks/task_detail.html` and `templates/tasks/code_review_list.html` constrain the Request Code Review dialog to `max-h-[90vh] flex flex-col overflow-hidden`, pin the header and footer (`shrink-0`), scroll the form body independently (`flex-1 min-h-0 overflow-y-auto`), and lock `document.body` (`overflow-hidden`) while open.
+* **Optional Subtasks on Task Creation:** `tasks/forms.py:TaskForm` and `templates/tasks/task_form.html` allow creating/editing tasks without subtasks (no mandatory asterisk or required-subtask validation), while preserving JSON format validation and `sync_subtasks()` when subtasks are provided.
+* **Phase A List Query & Presence Optimization (`tasks/views.py`):** `task_list_view` eagerly selects `assignee__profile`, `reporter__profile`, and `user__profile` for active workspace members, consolidates `status_counts` into a single conditional `.aggregate()` query (replacing six separate `.count()` queries), and resolves member/assignee availability in one batch via `attach_users_availability()`, reducing `task_list_view` from `34` SQL queries (`4845.3 ms` baseline) to `14` SQL queries (`1871.0 ms` in live benchmark; `9` SQL queries in isolated regression test).
+
+</details>
 

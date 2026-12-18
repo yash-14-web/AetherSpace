@@ -4,20 +4,30 @@ from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib.auth.decorators import login_required
 from django.contrib import messages
 from django.urls import reverse
+from django.core.exceptions import PermissionDenied, ValidationError
+from django.core.signing import SignatureExpired, BadSignature
+from django.db import transaction
 from django.http import JsonResponse, HttpResponseBadRequest, HttpResponseForbidden
 from django.utils import timezone
+from django.views.decorators.http import require_POST
 
 from workspaces.permissions import workspace_member_required, resolve_user_active_workspace_or_raise
 from workspaces.models import Workspace, WorkspaceMembership, MembershipStatus
-from .models import CalendarEvent, CalendarEventType, CalendarCategory, EventStatus, CalendarEventAttendee, CalendarEventAttachment
+from .models import (
+    CalendarEvent, CalendarEventType, CalendarCategory, EventStatus,
+    CalendarEventAttendee, AttendeeStatus, CalendarEventAttachment
+)
 from .forms import CalendarEventForm
 from .services import (
     build_month_calendar_matrix, build_week_calendar_matrix,
     build_day_calendar_matrix, build_agenda_stream,
     build_upcoming_deadlines, create_calendar_event, attach_file_to_event,
-    get_upcoming_schedule_items
+    get_upcoming_schedule_items, sync_calendar_event_to_meeting,
+    verify_email_rsvp_token, apply_rsvp_decision,
 )
-from meetings.services import generate_unique_meeting_code
+from meetings.governance import check_user_meet_access
+from meetings.models import Meeting, MeetingInvite, MeetingStatus
+from meetings.services import generate_unique_meeting_code, user_can_access_meeting, cancel_meeting
 
 
 
@@ -384,6 +394,30 @@ def event_detail_view(request, slug, event_id):
     attendees = event.attendees.select_related('user').all()
     attachments = event.attachments.select_related('file').all()
     can_manage = (event.created_by == request.user or membership.can_manage_content)
+    user_attendee = next((a for a in attendees if a.user_id == request.user.id), None)
+
+    meet_allowed, meet_restriction = check_user_meet_access(request.user)
+    can_join_linked_meeting = False
+    linked_meeting_accessible = True
+    if event.linked_meeting:
+        linked_meeting_accessible, _ = user_can_access_meeting(event.linked_meeting, request.user)
+        can_join_linked_meeting = (
+            meet_allowed
+            and linked_meeting_accessible
+            and event.status != EventStatus.CANCELLED
+            and event.linked_meeting.status in (MeetingStatus.SCHEDULED, MeetingStatus.LIVE)
+        )
+
+    can_rsvp = (
+        event.status != EventStatus.CANCELLED
+        and (
+            user_attendee is not None
+            or event.created_by_id == request.user.id
+            or event.calendar_category == CalendarCategory.WORKSPACE
+        )
+    )
+    if event.linked_meeting and not linked_meeting_accessible:
+        can_rsvp = False
 
     context = {
         'workspace': workspace,
@@ -394,8 +428,257 @@ def event_detail_view(request, slug, event_id):
         'attendee_count': attendees.count(),
         'attachment_count': attachments.count(),
         'can_manage': can_manage,
+        'user_attendee': user_attendee,
+        'can_rsvp': can_rsvp,
+        'meet_allowed': meet_allowed,
+        'meet_restriction': meet_restriction,
+        'can_join_linked_meeting': can_join_linked_meeting,
+        'linked_meeting_accessible': linked_meeting_accessible,
     }
     return render(request, 'calendars/event_detail.html', context)
+
+
+@workspace_member_required
+@require_POST
+def event_rsvp_view(request, slug, event_id):
+    """
+    Authorized POST-only RSVP endpoint for Calendar events.
+    Updates CalendarEventAttendee and bidirectionally synchronizes linked MeetingInvite
+    without overwriting TENTATIVE with INVITED.
+    """
+    workspace = request.workspace
+    event = get_object_or_404(
+        CalendarEvent.objects.select_related('linked_meeting'),
+        workspace=workspace,
+        id=event_id,
+    )
+
+    if event.status == EventStatus.CANCELLED:
+        messages.error(request, "Cannot RSVP to a cancelled event.")
+        return redirect('calendars:event_detail', slug=workspace.slug, event_id=event.id)
+
+    attendee = CalendarEventAttendee.objects.filter(event=event, user=request.user).first()
+    if event.calendar_category == CalendarCategory.PERSONAL and attendee is None and event.created_by_id != request.user.id:
+        return HttpResponseForbidden("You do not have access to RSVP to this personal event.")
+
+    if event.linked_meeting:
+        meet_allowed, _ = check_user_meet_access(request.user)
+        if not meet_allowed:
+            return HttpResponseForbidden("Your Meet access is currently restricted.")
+        allowed, denial_reason = user_can_access_meeting(event.linked_meeting, request.user)
+        if not allowed:
+            return HttpResponseForbidden(denial_reason)
+
+    decision = (request.POST.get('status') or '').strip().upper()
+    if decision not in (AttendeeStatus.ACCEPTED, AttendeeStatus.DECLINED, AttendeeStatus.TENTATIVE):
+        messages.error(request, "Invalid RSVP choice.")
+        return redirect('calendars:event_detail', slug=workspace.slug, event_id=event.id)
+
+    apply_rsvp_decision(event, request.user, decision)
+
+    label = dict(AttendeeStatus.choices).get(decision, decision)
+    messages.success(request, f"RSVP updated to {label} for '{event.title}'.")
+    return redirect('calendars:event_detail', slug=workspace.slug, event_id=event.id)
+
+
+@login_required
+def email_rsvp_view(request, token):
+    """
+    Signed, expiring, recipient-bound email RSVP landing & confirmation endpoint.
+    GET never mutates RSVP state (protects against email security scanners/prefetchers).
+    POST (CSRF-protected) applies the RSVP decision atomically with full RBAC & Meet Governance checks.
+    """
+    try:
+        payload = verify_email_rsvp_token(token)
+    except SignatureExpired:
+        return render(
+            request,
+            'calendars/email_rsvp_confirm.html',
+            {'rsvp_state': 'expired', 'reason': 'This RSVP link has expired (72-hour validity window elapsed).'},
+            status=410,
+        )
+    except BadSignature:
+        return render(
+            request,
+            'calendars/email_rsvp_confirm.html',
+            {'rsvp_state': 'invalid', 'reason': 'This RSVP link is invalid or has been tampered with.'},
+            status=400,
+        )
+
+    token_uid = str(payload.get('uid') or '')
+    ws_slug = str(payload.get('ws') or '')
+    target_type = str(payload.get('tt') or '')
+    target_id = str(payload.get('tid') or '')
+    token_decision = str(payload.get('dec') or 'ACCEPTED').upper()
+    if token_decision not in (AttendeeStatus.ACCEPTED, AttendeeStatus.TENTATIVE, AttendeeStatus.DECLINED):
+        token_decision = AttendeeStatus.ACCEPTED
+
+    if str(request.user.id) != token_uid:
+        return render(
+            request,
+            'calendars/email_rsvp_confirm.html',
+            {
+                'rsvp_state': 'unauthorized',
+                'reason': 'This RSVP link was issued for a different AetherSpace account.',
+            },
+            status=403,
+        )
+
+    membership = WorkspaceMembership.objects.select_related('workspace').filter(
+        workspace__slug=ws_slug,
+        user=request.user,
+        status=MembershipStatus.ACTIVE,
+    ).first()
+    if not membership:
+        return render(
+            request,
+            'calendars/email_rsvp_confirm.html',
+            {
+                'rsvp_state': 'unauthorized',
+                'reason': 'You are no longer an active member of this workspace.',
+            },
+            status=403,
+        )
+    workspace = membership.workspace
+
+    event = None
+    meeting = None
+    if target_type == 'calendar_event':
+        event = CalendarEvent.objects.select_related('linked_meeting', 'created_by').filter(
+            workspace=workspace,
+            id=target_id,
+        ).first()
+        meeting = event.linked_meeting if event else None
+    elif target_type == 'meeting':
+        meeting = Meeting.objects.select_related('host').filter(
+            workspace=workspace,
+            id=target_id,
+        ).first()
+        if meeting:
+            event = getattr(meeting, 'linked_calendar_event', None)
+
+    if not event and not meeting:
+        return render(
+            request,
+            'calendars/email_rsvp_confirm.html',
+            {'rsvp_state': 'invalid', 'reason': 'The referenced event or meeting could not be found.'},
+            status=404,
+        )
+
+    if (event and event.status == EventStatus.CANCELLED) or (meeting and meeting.status in (MeetingStatus.CANCELLED, MeetingStatus.ENDED)):
+        return render(
+            request,
+            'calendars/email_rsvp_confirm.html',
+            {
+                'rsvp_state': 'expired',
+                'workspace': workspace,
+                'event': event,
+                'meeting': meeting,
+                'reason': 'This event or meeting has already been cancelled or ended.',
+            },
+            status=410,
+        )
+
+    end_dt = (event.end_at if event else None) or (meeting.scheduled_end if meeting else None)
+    if end_dt and timezone.now() > end_dt:
+        return render(
+            request,
+            'calendars/email_rsvp_confirm.html',
+            {
+                'rsvp_state': 'expired',
+                'workspace': workspace,
+                'event': event,
+                'meeting': meeting,
+                'reason': 'This event has already ended.',
+            },
+            status=410,
+        )
+
+    attendee = CalendarEventAttendee.objects.filter(event=event, user=request.user).first() if event else None
+    if event and event.calendar_category == CalendarCategory.PERSONAL and attendee is None and event.created_by_id != request.user.id:
+        return render(
+            request,
+            'calendars/email_rsvp_confirm.html',
+            {'rsvp_state': 'unauthorized', 'reason': 'You do not have permission to RSVP to this personal event.'},
+            status=403,
+        )
+
+    if meeting:
+        meet_allowed, restriction = check_user_meet_access(request.user)
+        if not meet_allowed:
+            return render(
+                request,
+                'calendars/email_rsvp_confirm.html',
+                {
+                    'rsvp_state': 'unauthorized',
+                    'reason': (
+                        f"Your Meet access is restricted until {restriction.restricted_until:%b %d, %Y}."
+                        if restriction else "Your Meet access is currently restricted."
+                    ),
+                },
+                status=403,
+            )
+        allowed, denial_reason = user_can_access_meeting(meeting, request.user)
+        if not allowed:
+            return render(
+                request,
+                'calendars/email_rsvp_confirm.html',
+                {'rsvp_state': 'unauthorized', 'reason': denial_reason or 'You are not invited to this meeting.'},
+                status=403,
+            )
+
+    if request.method == 'POST':
+        chosen = (request.POST.get('status') or token_decision).strip().upper()
+        if chosen not in (AttendeeStatus.ACCEPTED, AttendeeStatus.TENTATIVE, AttendeeStatus.DECLINED):
+            chosen = token_decision
+
+        if event:
+            apply_rsvp_decision(event, request.user, chosen)
+        elif meeting:
+            meet_status = (
+                'ACCEPTED' if chosen == AttendeeStatus.ACCEPTED
+                else ('DECLINED' if chosen == AttendeeStatus.DECLINED else 'PENDING')
+            )
+            with transaction.atomic():
+                invite, created = MeetingInvite.objects.get_or_create(
+                    meeting=meeting,
+                    user=request.user,
+                    defaults={'status': meet_status},
+                )
+                if not created and invite.status != meet_status:
+                    invite.status = meet_status
+                    invite.save(update_fields=['status'])
+
+        decision_label = dict(AttendeeStatus.choices).get(chosen, chosen)
+        return render(
+            request,
+            'calendars/email_rsvp_confirm.html',
+            {
+                'rsvp_state': 'success',
+                'workspace': workspace,
+                'event': event,
+                'meeting': meeting,
+                'decision': chosen,
+                'decision_label': decision_label,
+                'token': token,
+            },
+        )
+
+    decision_label = dict(AttendeeStatus.choices).get(token_decision, token_decision)
+    return render(
+        request,
+        'calendars/email_rsvp_confirm.html',
+        {
+            'rsvp_state': 'confirm',
+            'workspace': workspace,
+            'event': event,
+            'meeting': meeting,
+            'decision': token_decision,
+            'decision_label': decision_label,
+            'current_status': attendee.status if attendee else None,
+            'token': token,
+        },
+    )
 
 
 @workspace_member_required
@@ -413,33 +696,89 @@ def event_edit_view(request, slug, event_id):
         return HttpResponseForbidden("You do not have permission to edit this event.")
 
     if request.method == 'POST':
+        old_start = event.start_at
+        old_end = event.end_at
+        old_status = event.status
+        old_attendee_map = {
+            att.user_id: att.user
+            for att in event.attendees.select_related('user')
+        }
         form = CalendarEventForm(request.POST, instance=event, workspace=workspace)
         if form.is_valid():
-            event = form.save(commit=False)
-            event.start_at = form.cleaned_data['computed_start_at']
-            event.end_at = form.cleaned_data['computed_end_at']
-            event.agenda = form.cleaned_data.get('agenda', '')
-            event.reference_links = form.cleaned_data.get('reference_links', [])
-            event.save()
+            added_users = []
+            removed_users = []
+            remaining_users = []
+            try:
+                with transaction.atomic():
+                    event = form.save(commit=False)
+                    event.start_at = form.cleaned_data['computed_start_at']
+                    event.end_at = form.cleaned_data['computed_end_at']
+                    event.agenda = form.cleaned_data.get('agenda', '')
+                    event.reference_links = form.cleaned_data.get('reference_links', [])
+                    event.save()
 
-            # Upload new files if provided
-            for f in request.FILES.getlist('document_files'):
-                attach_file_to_event(event, f, request.user)
+                    # Upload new files if provided
+                    for f in request.FILES.getlist('document_files'):
+                        attach_file_to_event(event, f, request.user)
 
-            # Sync attendees
-            invitees = form.cleaned_data.get('invitees')
-            if invitees is not None:
-                current_user_ids = set(invitees.values_list('id', flat=True))
-                current_user_ids.add(event.created_by_id)
-                # Remove unselected
-                CalendarEventAttendee.objects.filter(event=event).exclude(user_id__in=current_user_ids).delete()
-                # Add new
-                for u in invitees:
-                    CalendarEventAttendee.objects.get_or_create(
-                        event=event,
-                        user=u,
-                        defaults={'status': 'INVITED'}
-                    )
+                    # Sync attendees (preserving existing RSVP statuses such as TENTATIVE)
+                    invitees = form.cleaned_data.get('invitees')
+                    if invitees is not None:
+                        invitee_list = list(invitees)
+                        current_user_ids = {u.id for u in invitee_list}
+                        if event.created_by_id:
+                            current_user_ids.add(event.created_by_id)
+                        removed_ids = set(old_attendee_map.keys()) - current_user_ids
+                        removed_users = [old_attendee_map[uid] for uid in removed_ids if uid != request.user.id]
+                        CalendarEventAttendee.objects.filter(event=event).exclude(user_id__in=current_user_ids).delete()
+                        for u in invitee_list:
+                            _, created = CalendarEventAttendee.objects.get_or_create(
+                                event=event,
+                                user=u,
+                                defaults={'status': AttendeeStatus.INVITED}
+                            )
+                            if u.id != request.user.id:
+                                if created and u.id not in old_attendee_map:
+                                    added_users.append(u)
+                                else:
+                                    remaining_users.append(u)
+                    else:
+                        remaining_users = [u for uid, u in old_attendee_map.items() if uid != request.user.id]
+
+                    if event.linked_meeting_id:
+                        sync_calendar_event_to_meeting(event, actor=request.user)
+
+                    schedule_changed = (event.start_at != old_start or event.end_at != old_end)
+                    if event.status == EventStatus.CANCELLED and old_status != EventStatus.CANCELLED:
+                        edit_action = 'cancelled'
+                    elif schedule_changed:
+                        edit_action = 'rescheduled'
+                    else:
+                        edit_action = 'updated'
+
+                    def _dispatch_edit_emails():
+                        from notifications.email_service import send_calendar_event_email
+                        for u in removed_users:
+                            send_calendar_event_email(event, u, action='removed', actor=request.user)
+                        if edit_action != 'cancelled':
+                            for u in added_users:
+                                send_calendar_event_email(event, u, action='added', actor=request.user)
+                        for u in remaining_users:
+                            send_calendar_event_email(
+                                event,
+                                u,
+                                action=edit_action,
+                                actor=request.user,
+                                old_start=old_start if schedule_changed else None,
+                                old_end=old_end if schedule_changed else None,
+                            )
+
+                    transaction.on_commit(_dispatch_edit_emails)
+            except PermissionDenied as exc:
+                return HttpResponseForbidden(str(exc))
+            except ValidationError as exc:
+                messages.error(request, exc.message if hasattr(exc, 'message') else str(exc))
+                return redirect('calendars:event_edit', slug=workspace.slug, event_id=event.id)
 
             messages.success(request, f"Event '{event.title}' updated successfully.")
             return redirect('calendars:event_detail', slug=workspace.slug, event_id=event.id)
@@ -491,8 +830,43 @@ def event_delete_view(request, slug, event_id):
     if event.created_by != request.user and not membership.can_manage_content:
         return HttpResponseForbidden("You do not have permission to delete this event.")
 
+    linked_meeting = event.linked_meeting
+    if linked_meeting and linked_meeting.status in (MeetingStatus.SCHEDULED, MeetingStatus.LIVE):
+        if linked_meeting.host != request.user and not membership.can_manage_content:
+            return HttpResponseForbidden("You do not have permission to cancel the linked meeting.")
+        if request.POST.get('confirm_cancel_meeting') != '1':
+            messages.error(request, "Please confirm cancellation of the linked meeting before deleting this event.")
+            return redirect('calendars:event_detail', slug=workspace.slug, event_id=event.id)
+
     title = event.title
-    event.delete()
+    recipients = [att.user for att in event.attendees.select_related('user') if att.user_id != request.user.id]
+    from types import SimpleNamespace
+    event_snapshot = SimpleNamespace(
+        id=event.id,
+        title=event.title,
+        workspace=workspace,
+        workspace_id=workspace.id,
+        start_at=event.start_at,
+        end_at=event.end_at,
+        agenda=event.agenda,
+        description=event.description,
+        linked_meeting=linked_meeting,
+        created_by=event.created_by,
+    )
+    with transaction.atomic():
+        if linked_meeting and linked_meeting.status in (MeetingStatus.SCHEDULED, MeetingStatus.LIVE):
+            linked_meeting._syncing_from_calendar = True
+            cancel_meeting(linked_meeting, request.user)
+        event.delete()
+
+        if recipients:
+            def _dispatch_delete_emails():
+                from notifications.email_service import send_calendar_event_email
+                for u in recipients:
+                    send_calendar_event_email(event_snapshot, u, action='cancelled', actor=request.user)
+
+            transaction.on_commit(_dispatch_delete_emails)
+
     messages.success(request, f"Event '{title}' was deleted.")
     return redirect('calendars:calendar_view', slug=workspace.slug)
 

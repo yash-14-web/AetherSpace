@@ -1,8 +1,9 @@
-{% if user.is_authenticated %}
-<!-- AetherSpace Meet Hub M1 — Global Incoming & Outgoing Call Manager with Web Audio Synthesizer -->
+{% load static %}{% if user.is_authenticated %}
+<!-- AetherSpace Meet Hub — Global Concurrent Call Manager & Ready_State.mp3 Ringtone -->
 <div x-data="globalCallManager()"
      x-cloak
      class="select-none pointer-events-none">
+    <audio x-ref="ringtoneAudio" src="{% static 'audio/Ready_State.mp3' %}" loop preload="auto" class="hidden"></audio>
 
     <!-- 1. INCOMING CALL OVERLAY MODAL -->
     <div x-show="showIncomingModal" 
@@ -52,6 +53,9 @@
                     </template>
 
                     <span class="text-xs text-blue-400 animate-pulse font-medium">Incoming...</span>
+                    <span x-show="ringRemainingSeconds > 0"
+                          class="px-1.5 py-0.5 rounded text-[10px] font-mono font-bold bg-blue-500/20 text-blue-300 border border-blue-400/30"
+                          x-text="ringRemainingSeconds + 's'"></span>
                 </div>
 
                 <h4 class="text-base font-bold text-white truncate mt-1" x-text="incomingData.caller_name || 'Team Member'"></h4>
@@ -130,6 +134,9 @@
                         <span x-text="outgoingData.is_audio_only ? 'Audio Call' : 'Video Call'"></span>
                     </span>
                     <span class="text-xs text-zinc-400 font-medium" :class="outgoingData.error ? 'text-amber-400 font-semibold' : 'animate-pulse'" x-text="outgoingData.error ? 'Call Notice' : 'Calling...'">Calling...</span>
+                    <span x-show="!outgoingData.error && ringRemainingSeconds > 0"
+                          class="px-1.5 py-0.5 rounded text-[10px] font-mono font-bold bg-indigo-500/20 text-indigo-300 border border-indigo-400/30"
+                          x-text="ringRemainingSeconds + 's'"></span>
                 </div>
                 <h4 class="text-base font-bold text-white truncate mt-1" x-text="outgoingData.recipient_name || 'Team Member'"></h4>
                 <div class="flex items-center gap-2 mt-0.5">
@@ -190,44 +197,44 @@ function globalCallManager() {
         toastIcon: '📞',
         toastTimeout: null,
 
-        // Multi-tab call ownership guard: only the tab that initiates or accepts a call redirects
+        // Multi-tab call ownership guard & single-ringtone coordination
+        tabId: 'tab-' + Math.random().toString(36).slice(2) + '-' + Date.now(),
+        ringtoneChannel: null,
+        ringtoneStorageKey: 'aether_ringtone_owner',
         ownedCallId: null,
         pendingCallRecipientId: null,
         isNavigatingToRoom: false,
 
-        // Audio synthesizer state
+        // Audio & authoritative countdown timer state
         audioCtx: null,
-        ringtoneInterval: null,
         ringbackInterval: null,
         callTimeoutTimer: null,
+        ringCountdownInterval: null,
+        ringRemainingSeconds: 45,
         audioBlocked: false,
+        ringtoneActiveCallId: null,
 
         get isDND() {
             return this.incomingData && this.incomingData.recipient_status === 'dnd';
         },
 
         init() {
-            // 1. Establish global persistent WebSocket on ws/calls/global/
             console.log('[CALL-DIAG] globalCallManager init() starting...');
+            this.initMultiTabSync();
             this.initWebSocket();
 
-            // 2. Window event listeners for app-wide call initiation (from Chat DM, hover card, Meet Hub)
             window.addEventListener('aetherspace:initiate_call', (e) => {
-                console.log('[CALL-DIAG] aetherspace:initiate_call event received', e.detail);
                 if (e.detail) {
                     this.initiateCall(e.detail);
                 }
             });
 
-            // 3. Window event listener for chat-broadcast fallback
             window.addEventListener('aetherspace:incoming_call', (e) => {
-                console.log('[CALL-DIAG] aetherspace:incoming_call fallback event received', e.detail);
-                if (e.detail && !this.showIncomingModal) {
+                if (e.detail && e.detail.call_id && !this.showIncomingModal && !this.showOutgoingModal) {
                     this.handleIncomingCall(e.detail);
                 }
             });
 
-            // 4. Pre-emptively prepare AudioContext on first user interaction
             const unlockHandler = () => {
                 this.unlockAudioContext();
                 window.removeEventListener('click', unlockHandler);
@@ -238,11 +245,56 @@ function globalCallManager() {
             window.addEventListener('keydown', unlockHandler, { once: true });
             window.addEventListener('touchstart', unlockHandler, { once: true });
 
-            // 5. Request browser desktop notification permission if supported
+            window.addEventListener('pagehide', () => {
+                this.stopRingtone(this.ringtoneActiveCallId);
+            });
+
             if ('Notification' in window && Notification.permission === 'default') {
                 setTimeout(() => {
                     Notification.requestPermission().catch(() => {});
                 }, 4000);
+            }
+        },
+
+        initMultiTabSync() {
+            if ('BroadcastChannel' in window) {
+                try {
+                    this.ringtoneChannel = new BroadcastChannel('aether_call_sync');
+                    this.ringtoneChannel.onmessage = (event) => {
+                        const msg = event.data || {};
+                        if (msg.type === 'stop_ringtone' && (!msg.callId || String(msg.callId) === String(this.ringtoneActiveCallId))) {
+                            this.haltRingtoneElementOnly();
+                        } else if (msg.type === 'ringtone_released' && this.showIncomingModal && msg.callId && String(this.incomingData.call_id) === String(msg.callId)) {
+                            this.startRingtone(msg.callId);
+                        } else if (msg.type === 'call_resolved' && msg.callId) {
+                            if (this.incomingData && String(this.incomingData.call_id) === String(msg.callId)) {
+                                this.haltRingtoneElementOnly();
+                                this.clearCallTimers();
+                                this.showIncomingModal = false;
+                                this.incomingData = {};
+                            }
+                            if (this.outgoingData && String(this.outgoingData.call_id) === String(msg.callId)) {
+                                this.stopRingback();
+                                this.clearCallTimers();
+                                this.showOutgoingModal = false;
+                                this.outgoingData = {};
+                            }
+                        }
+                    };
+                } catch (e) {}
+            }
+            window.addEventListener('storage', (e) => {
+                if (e.key === this.ringtoneStorageKey && !e.newValue && this.showIncomingModal && this.incomingData && this.incomingData.call_id) {
+                    this.startRingtone(this.incomingData.call_id);
+                }
+            });
+        },
+
+        broadcastTabSync(type, callId) {
+            if (this.ringtoneChannel) {
+                try {
+                    this.ringtoneChannel.postMessage({ type, callId: callId ? String(callId) : null });
+                } catch (e) {}
             }
         },
 
@@ -265,7 +317,7 @@ function globalCallManager() {
         },
 
         // ----------------------------------------------------------------------
-        // Audio Synthesizer (Standard Dual-Tone Telephone Ring: 440 Hz + 480 Hz)
+        // Ringtone Playback (Unmodified Ready_State.mp3 + Multi-Tab Coordination)
         // ----------------------------------------------------------------------
 
         getAudioContext() {
@@ -276,9 +328,7 @@ function globalCallManager() {
                 }
             }
             if (this.audioCtx && this.audioCtx.state === 'suspended') {
-                this.audioCtx.resume().catch(() => {
-                    this.audioBlocked = true;
-                });
+                this.audioCtx.resume().catch(() => {});
             }
             return this.audioCtx;
         },
@@ -287,80 +337,125 @@ function globalCallManager() {
             try {
                 const ctx = this.getAudioContext();
                 if (ctx && ctx.state === 'suspended') {
-                    ctx.resume().then(() => {
-                        this.audioBlocked = false;
-                        if (this.showIncomingModal && !this.isDND && !this.ringtoneInterval) {
-                            this.startRingtone();
-                        }
-                    });
+                    ctx.resume().catch(() => {});
                 }
+                if (this.showIncomingModal && !this.isDND && this.incomingData && this.incomingData.call_id) {
+                    this.audioBlocked = false;
+                    this.startRingtone(this.incomingData.call_id, true);
+                } else {
+                    this.audioBlocked = false;
+                }
+            } catch (e) {}
+        },
+
+        tryAcquireRingtoneLock(callId) {
+            const targetId = String(callId || 'default');
+            const now = Date.now();
+            try {
+                const raw = localStorage.getItem(this.ringtoneStorageKey);
+                if (raw) {
+                    const parsed = JSON.parse(raw);
+                    if (parsed && parsed.tabId !== this.tabId && (now - (parsed.ts || 0)) < 50000) {
+                        return false;
+                    }
+                }
+                localStorage.setItem(this.ringtoneStorageKey, JSON.stringify({
+                    tabId: this.tabId,
+                    callId: targetId,
+                    ts: now,
+                }));
+                return true;
             } catch (e) {
-                console.warn("Audio unlock notice:", e);
+                return true;
             }
         },
 
-        startRingtone() {
-            // DND status suppresses audible ringtone
+        releaseRingtoneLock(callId) {
+            try {
+                const raw = localStorage.getItem(this.ringtoneStorageKey);
+                if (raw) {
+                    const parsed = JSON.parse(raw);
+                    if (!parsed || parsed.tabId === this.tabId || !callId || String(parsed.callId) === String(callId)) {
+                        localStorage.removeItem(this.ringtoneStorageKey);
+                    }
+                }
+            } catch (e) {}
+        },
+
+        startRingtone(callId, forceFromGesture = false) {
             if (this.isDND) {
+                this.haltRingtoneElementOnly();
                 return;
             }
+            const audio = this.$refs ? this.$refs.ringtoneAudio : null;
+            if (!audio) return;
 
+            const activeId = callId || (this.incomingData && this.incomingData.call_id) || '';
+            if (!forceFromGesture && !this.tryAcquireRingtoneLock(activeId)) {
+                return;
+            }
+            if (forceFromGesture && activeId) {
+                try {
+                    localStorage.setItem(this.ringtoneStorageKey, JSON.stringify({
+                        tabId: this.tabId,
+                        callId: String(activeId),
+                        ts: Date.now(),
+                    }));
+                } catch (e) {}
+            }
+
+            this.ringtoneActiveCallId = activeId;
             try {
-                const ctx = this.getAudioContext();
-                if (!ctx) return;
-
-                if (ctx.state === 'suspended') {
-                    this.audioBlocked = true;
+                if (!audio.paused && !forceFromGesture) {
+                    this.audioBlocked = false;
                     return;
                 }
-                this.audioBlocked = false;
-
-                const playBurst = () => {
-                    if (!this.showIncomingModal || !this.audioCtx) return;
-                    const now = this.audioCtx.currentTime;
-
-                    const osc1 = this.audioCtx.createOscillator();
-                    const osc2 = this.audioCtx.createOscillator();
-                    const gain = this.audioCtx.createGain();
-
-                    osc1.type = 'sine';
-                    osc1.frequency.setValueAtTime(440, now);
-                    osc2.type = 'sine';
-                    osc2.frequency.setValueAtTime(480, now);
-
-                    // 1.8s ring with smooth ramp attack and decay
-                    gain.gain.setValueAtTime(0, now);
-                    gain.gain.linearRampToValueAtTime(0.18, now + 0.08);
-                    gain.gain.setValueAtTime(0.18, now + 1.72);
-                    gain.gain.linearRampToValueAtTime(0, now + 1.8);
-
-                    osc1.connect(gain);
-                    osc2.connect(gain);
-                    gain.connect(this.audioCtx.destination);
-
-                    osc1.start(now);
-                    osc2.start(now);
-                    osc1.stop(now + 1.8);
-                    osc2.stop(now + 1.8);
-                };
-
-                playBurst();
-                if (this.ringtoneInterval) clearInterval(this.ringtoneInterval);
-                this.ringtoneInterval = setInterval(playBurst, 3500);
-
+                audio.loop = true;
+                audio.currentTime = 0;
+                const playPromise = audio.play();
+                if (playPromise && typeof playPromise.then === 'function') {
+                    playPromise.then(() => {
+                        this.audioBlocked = false;
+                    }).catch(() => {
+                        this.audioBlocked = true;
+                    });
+                } else {
+                    this.audioBlocked = false;
+                }
             } catch (err) {
-                console.warn("Ringtone synthesizer failed:", err);
+                this.audioBlocked = true;
             }
         },
 
-        stopRingtone() {
-            if (this.ringtoneInterval) {
-                clearInterval(this.ringtoneInterval);
-                this.ringtoneInterval = null;
+        haltRingtoneElementOnly() {
+            const audio = this.$refs ? this.$refs.ringtoneAudio : null;
+            if (audio) {
+                try {
+                    audio.pause();
+                    audio.currentTime = 0;
+                } catch (e) {}
             }
+            this.audioBlocked = false;
+            this.ringtoneActiveCallId = null;
+        },
+
+        clearCallTimers() {
             if (this.callTimeoutTimer) {
                 clearTimeout(this.callTimeoutTimer);
                 this.callTimeoutTimer = null;
+            }
+            if (this.ringCountdownInterval) {
+                clearInterval(this.ringCountdownInterval);
+                this.ringCountdownInterval = null;
+            }
+        },
+
+        stopRingtone(callId = null) {
+            const activeId = callId || this.ringtoneActiveCallId || (this.incomingData && this.incomingData.call_id);
+            this.haltRingtoneElementOnly();
+            this.releaseRingtoneLock(activeId);
+            if (activeId) {
+                this.broadcastTabSync('stop_ringtone', activeId);
             }
         },
 
@@ -421,14 +516,15 @@ function globalCallManager() {
 
                 this.ws.onopen = () => {
                     this.wsConnected = true;
+                    window.__aetherCallWsOpen = true;
                     this.reconnectAttempts = 0;
                     console.log('[CALL-DIAG] WebSocket CONNECTED to', wsUrl);
                     if (this.presenceHeartbeatTimer) clearInterval(this.presenceHeartbeatTimer);
                     this.presenceHeartbeatTimer = setInterval(() => {
-                        if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+                        if (document.visibilityState !== 'hidden' && this.ws && this.ws.readyState === WebSocket.OPEN) {
                             this.sendWs({ action: 'heartbeat' });
                         }
-                    }, 60000);
+                    }, 120000);
                 };
 
                 this.ws.onmessage = (event) => {
@@ -447,6 +543,7 @@ function globalCallManager() {
 
                 this.ws.onclose = (event) => {
                     this.wsConnected = false;
+                    window.__aetherCallWsOpen = false;
                     if (this.presenceHeartbeatTimer) {
                         clearInterval(this.presenceHeartbeatTimer);
                         this.presenceHeartbeatTimer = null;
@@ -516,18 +613,60 @@ function globalCallManager() {
                 case 'call_error':
                     console.warn('[CALL-DIAG] call_error received:', data.message);
                     this.stopRingback();
+                    this.clearCallTimers();
                     if (this.showOutgoingModal) {
                         this.outgoingData.error = data.message || 'Call error.';
                         this.showToast(data.message || 'Call error.', '⚠️');
                         setTimeout(() => {
                             this.showOutgoingModal = false;
                             this.outgoingData = {};
+                            this.clearCallOwnership();
                         }, 3000);
                     } else {
                         this.showToast(data.message || 'Call error.', '⚠️');
                     }
                     break;
             }
+        },
+
+        computeRemainingTtlSeconds(data) {
+            const total = Number(data && data.timeout_seconds ? data.timeout_seconds : 45) || 45;
+            if (data && typeof data.remaining_ttl_seconds === 'number' && !Number.isNaN(data.remaining_ttl_seconds)) {
+                return Math.max(1, Math.min(total, Math.round(data.remaining_ttl_seconds)));
+            }
+            if (data && data.ringing_at) {
+                const parsed = Date.parse(data.ringing_at);
+                if (!Number.isNaN(parsed)) {
+                    const elapsed = (Date.now() - parsed) / 1000;
+                    return Math.max(1, Math.min(total, Math.round(total - elapsed)));
+                }
+            }
+            return total;
+        },
+
+        startServerAlignedTimeout(callId, remainingSeconds) {
+            this.clearCallTimers();
+            this.ringRemainingSeconds = Math.max(1, Math.round(remainingSeconds || 45));
+            this.ringCountdownInterval = setInterval(() => {
+                if (this.ringRemainingSeconds > 1) {
+                    this.ringRemainingSeconds -= 1;
+                } else {
+                    this.ringRemainingSeconds = 0;
+                    if (this.ringCountdownInterval) {
+                        clearInterval(this.ringCountdownInterval);
+                        this.ringCountdownInterval = null;
+                    }
+                }
+            }, 1000);
+            this.callTimeoutTimer = setTimeout(() => {
+                this.handleTimeoutExpiry(callId);
+            }, this.ringRemainingSeconds * 1000);
+        },
+
+        matchesCallId(targetData, incomingCallId) {
+            if (!targetData || !targetData.call_id) return false;
+            if (!incomingCallId) return true;
+            return String(targetData.call_id) === String(incomingCallId);
         },
 
         // ----------------------------------------------------------------------
@@ -539,17 +678,18 @@ function globalCallManager() {
                 console.warn('[CALL-DIAG] handleIncomingCall rejected: missing or invalid call_id payload', data);
                 return;
             }
-            console.log('[CALL-DIAG] handleIncomingCall FIRED:', data.call_id, 'from', data.caller_name);
-            // Dismiss outgoing modal if any
-            this.showOutgoingModal = false;
-            this.stopRingback();
+            // Do not silently replace an active incoming call or active outgoing call
+            if (this.showIncomingModal && this.incomingData && this.incomingData.call_id && String(this.incomingData.call_id) !== String(data.call_id)) {
+                return;
+            }
+            if (this.showOutgoingModal && this.outgoingData && this.outgoingData.call_id && String(this.outgoingData.call_id) !== String(data.call_id)) {
+                return;
+            }
 
             this.incomingData = data;
             this.showIncomingModal = true;
-            console.log('[CALL-DIAG] showIncomingModal set to TRUE — modal should appear now');
-            this.startRingtone();
+            this.startRingtone(data.call_id);
 
-            // Background Tab Desktop Notification
             if (document.hidden && 'Notification' in window && Notification.permission === 'granted') {
                 const callKind = data.is_audio_only ? 'audio' : 'video';
                 const notif = new Notification(`Incoming ${callKind} call from ${data.caller_name || 'Team Member'}`, {
@@ -564,18 +704,15 @@ function globalCallManager() {
                 };
             }
 
-            // 45-second auto-timeout if recipient does not interact
-            if (this.callTimeoutTimer) clearTimeout(this.callTimeoutTimer);
-            this.callTimeoutTimer = setTimeout(() => {
-                this.handleTimeoutExpiry();
-            }, 45000);
+            const remaining = this.computeRemainingTtlSeconds(data);
+            this.startServerAlignedTimeout(data.call_id, remaining);
         },
 
         handleOutgoingCall(data) {
-            // If already answered or room active, ignore
+            if (!data || !data.call_id) return;
             if (this.showIncomingModal) return;
 
-            if (data && data.call_id && this.pendingCallRecipientId && String(data.recipient_id) === String(this.pendingCallRecipientId)) {
+            if (this.pendingCallRecipientId && String(data.recipient_id) === String(this.pendingCallRecipientId)) {
                 this.ownedCallId = String(data.call_id);
                 this.pendingCallRecipientId = null;
                 try {
@@ -587,11 +724,8 @@ function globalCallManager() {
             this.showOutgoingModal = true;
             this.startRingback();
 
-            // 45-second timeout for outgoing
-            if (this.callTimeoutTimer) clearTimeout(this.callTimeoutTimer);
-            this.callTimeoutTimer = setTimeout(() => {
-                this.handleTimeoutExpiry();
-            }, 45000);
+            const remaining = this.computeRemainingTtlSeconds(data);
+            this.startServerAlignedTimeout(data.call_id, remaining);
         },
 
         clearCallOwnership() {
@@ -603,14 +737,22 @@ function globalCallManager() {
         },
 
         handleCallAccepted(data) {
-            console.log('[CALL-DIAG] handleCallAccepted FIRED:', data);
-            this.stopRingtone();
+            if (!data || !data.call_id) return;
+            this.stopRingtone(data.call_id);
             this.stopRingback();
-            this.showIncomingModal = false;
-            this.showOutgoingModal = false;
+            this.clearCallTimers();
+            this.broadcastTabSync('call_resolved', data.call_id);
 
-            if (!data || !data.room_url) {
-                console.warn('[CALL-DIAG] call_accepted received but no room_url!');
+            if (this.matchesCallId(this.incomingData, data.call_id) || !this.incomingData.call_id) {
+                this.showIncomingModal = false;
+                this.incomingData = {};
+            }
+            if (this.matchesCallId(this.outgoingData, data.call_id) || !this.outgoingData.call_id) {
+                this.showOutgoingModal = false;
+                this.outgoingData = {};
+            }
+
+            if (!data.room_url) {
                 this.clearCallOwnership();
                 return;
             }
@@ -627,16 +769,11 @@ function globalCallManager() {
             } catch (e) {}
 
             const isOwnerTab = Boolean(
-                data.call_id && (
-                    (this.ownedCallId && String(this.ownedCallId) === String(data.call_id)) ||
-                    (sessionOwnedCallId && String(sessionOwnedCallId) === String(data.call_id))
-                )
+                (this.ownedCallId && String(this.ownedCallId) === String(data.call_id)) ||
+                (sessionOwnedCallId && String(sessionOwnedCallId) === String(data.call_id))
             );
 
             if (!isOwnerTab) {
-                console.log('[CALL-DIAG] Ignoring redirect on non-owner background tab for call_id:', data.call_id);
-                this.incomingData = {};
-                this.outgoingData = {};
                 this.showToast('Call connected in your active tab.', '📞');
                 return;
             }
@@ -644,16 +781,25 @@ function globalCallManager() {
             this.clearCallOwnership();
             if (!this.isNavigatingToRoom) {
                 this.isNavigatingToRoom = true;
-                console.log('[CALL-DIAG] NAVIGATING owner tab to room_url:', data.room_url);
                 window.location.href = data.room_url;
             }
         },
 
         handleCallDeclined(data) {
-            this.stopRingtone();
+            if (!data || !data.call_id) return;
+            const matchIn = this.matchesCallId(this.incomingData, data.call_id);
+            const matchOut = this.matchesCallId(this.outgoingData, data.call_id);
+            if (!matchIn && !matchOut && (this.showIncomingModal || this.showOutgoingModal)) {
+                return;
+            }
+            this.stopRingtone(data.call_id);
             this.stopRingback();
+            this.clearCallTimers();
+            this.broadcastTabSync('call_resolved', data.call_id);
             this.showIncomingModal = false;
             this.showOutgoingModal = false;
+            this.incomingData = {};
+            this.outgoingData = {};
             this.clearCallOwnership();
 
             const name = data.declined_by_name || 'User';
@@ -661,38 +807,62 @@ function globalCallManager() {
         },
 
         handleCallCancelled(data) {
-            this.stopRingtone();
+            if (!data || !data.call_id) return;
+            const matchIn = this.matchesCallId(this.incomingData, data.call_id);
+            const matchOut = this.matchesCallId(this.outgoingData, data.call_id);
+            if (!matchIn && !matchOut && (this.showIncomingModal || this.showOutgoingModal)) {
+                return;
+            }
+            this.stopRingtone(data.call_id);
             this.stopRingback();
+            this.clearCallTimers();
+            this.broadcastTabSync('call_resolved', data.call_id);
             this.showIncomingModal = false;
             this.showOutgoingModal = false;
+            this.incomingData = {};
+            this.outgoingData = {};
             this.clearCallOwnership();
 
             this.showToast('Call cancelled by caller.', 'ℹ️');
         },
 
         handleCallMissed(data) {
-            this.stopRingtone();
+            if (!data || !data.call_id) return;
+            const matchIn = this.matchesCallId(this.incomingData, data.call_id);
+            const matchOut = this.matchesCallId(this.outgoingData, data.call_id);
+            if (!matchIn && !matchOut && (this.showIncomingModal || this.showOutgoingModal)) {
+                return;
+            }
+            this.stopRingtone(data.call_id);
             this.stopRingback();
+            this.clearCallTimers();
+            this.broadcastTabSync('call_resolved', data.call_id);
             this.showIncomingModal = false;
             this.showOutgoingModal = false;
+            this.incomingData = {};
+            this.outgoingData = {};
             this.clearCallOwnership();
 
             this.showToast('Missed call.', '📞');
         },
 
-        handleTimeoutExpiry() {
-            const callId = (this.incomingData && this.incomingData.call_id) || (this.outgoingData && this.outgoingData.call_id);
-            if (callId) {
-                // Inform server to transition to MISSED
-                this.sendWs({
-                    action: 'timeout',
-                    call_id: callId
-                });
+        handleTimeoutExpiry(expectedCallId = null) {
+            const currentId = (this.incomingData && this.incomingData.call_id) || (this.outgoingData && this.outgoingData.call_id);
+            if (!currentId || (expectedCallId && String(currentId) !== String(expectedCallId))) {
+                return;
             }
-            this.stopRingtone();
+            this.sendWs({
+                action: 'timeout',
+                call_id: currentId
+            });
+            this.stopRingtone(currentId);
             this.stopRingback();
+            this.clearCallTimers();
+            this.broadcastTabSync('call_resolved', currentId);
             this.showIncomingModal = false;
             this.showOutgoingModal = false;
+            this.incomingData = {};
+            this.outgoingData = {};
             this.clearCallOwnership();
             this.showToast('No answer. Call ended.', '⏱️');
         },
@@ -702,101 +872,105 @@ function globalCallManager() {
         // ----------------------------------------------------------------------
 
         acceptIncomingCall() {
-            this.stopRingtone();
-            const callId = this.incomingData.call_id;
-            const roomUrl = this.incomingData.room_url;
-            console.log('[CALL-DIAG] acceptIncomingCall: call_id=', callId, 'room_url=', roomUrl);
+            const callId = this.incomingData && this.incomingData.call_id;
+            const roomUrl = this.incomingData && this.incomingData.room_url;
+            const wsSlug = this.incomingData && this.incomingData.workspace_slug;
+            if (!callId) return;
 
-            // Claim navigation ownership for THIS tab only (prevents duplicate joins from other open tabs)
-            if (callId) {
-                this.ownedCallId = String(callId);
-                try {
-                    sessionStorage.setItem('aether_owned_call_id', String(callId));
-                } catch (e) {}
-            }
+            this.stopRingtone(callId);
+            this.clearCallTimers();
 
-            // Send accept action via WebSocket
+            this.ownedCallId = String(callId);
+            try {
+                sessionStorage.setItem('aether_owned_call_id', String(callId));
+            } catch (e) {}
+
             const sent = this.sendWs({
                 action: 'accept',
                 call_id: callId
             });
-            console.log('[CALL-DIAG] acceptIncomingCall: WebSocket send result=', sent);
 
-            // HTTP Fallback if WebSocket was disconnected
-            if (!sent && this.incomingData.workspace_slug) {
-                console.log('[CALL-DIAG] acceptIncomingCall: using HTTP fallback');
+            if (sent) {
+                this.showIncomingModal = false;
+                this.broadcastTabSync('call_resolved', callId);
+                return;
+            }
+
+            if (wsSlug) {
                 const csrf = document.querySelector('[name=csrfmiddlewaretoken]')?.value || '';
-                fetch(`/meetings/w/${this.incomingData.workspace_slug}/api/calls/${callId}/accept/`, {
+                fetch(`/meetings/w/${wsSlug}/api/calls/${callId}/accept/`, {
                     method: 'POST',
                     headers: { 'X-CSRFToken': csrf, 'Content-Type': 'application/json' }
                 }).then(r => r.json()).then(res => {
-                    console.log('[CALL-DIAG] HTTP accept response:', res);
-                    if (res.room_url && !this.isNavigatingToRoom) {
+                    if (res.success && res.room_url && !this.isNavigatingToRoom) {
+                        this.showIncomingModal = false;
+                        this.broadcastTabSync('call_resolved', callId);
                         this.isNavigatingToRoom = true;
                         this.clearCallOwnership();
                         window.location.href = res.room_url;
+                    } else {
+                        this.clearCallOwnership();
+                        this.showIncomingModal = false;
+                        this.incomingData = {};
+                        this.showToast(res.error || 'Could not accept call.', '⚠️');
                     }
-                }).catch((err) => {
-                    console.error('[CALL-DIAG] HTTP accept failed:', err);
+                }).catch(() => {
+                    this.clearCallOwnership();
+                    this.showToast('Network error accepting call.', '⚠️');
                 });
-            }
-
-            this.showIncomingModal = false;
-
-            // FIX: Do NOT navigate immediately.
-            // Let the server broadcast call_accepted which triggers handleCallAccepted -> navigation.
-            // But if WebSocket send failed and HTTP fallback also isn't used, navigate directly as last resort.
-            if (!sent && !this.incomingData.workspace_slug && roomUrl && !this.isNavigatingToRoom) {
+            } else if (roomUrl && !this.isNavigatingToRoom) {
                 this.isNavigatingToRoom = true;
                 this.clearCallOwnership();
-                console.log('[CALL-DIAG] acceptIncomingCall: LAST RESORT direct navigation to', roomUrl);
+                this.showIncomingModal = false;
                 window.location.href = roomUrl;
-            } else {
-                console.log('[CALL-DIAG] acceptIncomingCall: waiting for call_accepted event from server to navigate');
             }
         },
 
         declineIncomingCall() {
-            this.stopRingtone();
-            const callId = this.incomingData.call_id;
-
-            const sent = this.sendWs({
-                action: 'decline',
-                call_id: callId,
-                reason: 'declined'
-            });
-
-            if (!sent && this.incomingData.workspace_slug) {
-                const csrf = document.querySelector('[name=csrfmiddlewaretoken]')?.value || '';
-                fetch(`/meetings/w/${this.incomingData.workspace_slug}/api/calls/${callId}/decline/`, {
-                    method: 'POST',
-                    headers: { 'X-CSRFToken': csrf, 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ reason: 'declined' })
-                }).catch(() => {});
+            const callId = this.incomingData && this.incomingData.call_id;
+            const wsSlug = this.incomingData && this.incomingData.workspace_slug;
+            this.stopRingtone(callId);
+            this.clearCallTimers();
+            if (callId) {
+                this.broadcastTabSync('call_resolved', callId);
+                const sent = this.sendWs({
+                    action: 'decline',
+                    call_id: callId,
+                    reason: 'declined'
+                });
+                if (!sent && wsSlug) {
+                    const csrf = document.querySelector('[name=csrfmiddlewaretoken]')?.value || '';
+                    fetch(`/meetings/w/${wsSlug}/api/calls/${callId}/decline/`, {
+                        method: 'POST',
+                        headers: { 'X-CSRFToken': csrf, 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ reason: 'declined' })
+                    }).catch(() => {});
+                }
             }
-
             this.showIncomingModal = false;
             this.incomingData = {};
             this.clearCallOwnership();
         },
 
         cancelOutgoingCall() {
+            const callId = this.outgoingData && this.outgoingData.call_id;
+            const wsSlug = this.outgoingData && this.outgoingData.workspace_slug;
             this.stopRingback();
-            const callId = this.outgoingData.call_id;
-
-            const sent = this.sendWs({
-                action: 'cancel',
-                call_id: callId
-            });
-
-            if (!sent && this.outgoingData.workspace_slug) {
-                const csrf = document.querySelector('[name=csrfmiddlewaretoken]')?.value || '';
-                fetch(`/meetings/w/${this.outgoingData.workspace_slug}/api/calls/${callId}/cancel/`, {
-                    method: 'POST',
-                    headers: { 'X-CSRFToken': csrf, 'Content-Type': 'application/json' }
-                }).catch(() => {});
+            this.clearCallTimers();
+            if (callId) {
+                this.broadcastTabSync('call_resolved', callId);
+                const sent = this.sendWs({
+                    action: 'cancel',
+                    call_id: callId
+                });
+                if (!sent && wsSlug) {
+                    const csrf = document.querySelector('[name=csrfmiddlewaretoken]')?.value || '';
+                    fetch(`/meetings/w/${wsSlug}/api/calls/${callId}/cancel/`, {
+                        method: 'POST',
+                        headers: { 'X-CSRFToken': csrf, 'Content-Type': 'application/json' }
+                    }).catch(() => {});
+                }
             }
-
             this.showOutgoingModal = false;
             this.outgoingData = {};
             this.clearCallOwnership();
@@ -806,6 +980,14 @@ function globalCallManager() {
             // detail: { recipient_id, call_mode, workspace_slug, conversation_id }
             if (!detail || !detail.recipient_id || !detail.workspace_slug) {
                 console.warn("Invalid initiateCall parameters:", detail);
+                return;
+            }
+            if (this.showIncomingModal) {
+                this.showToast('An incoming call is already ringing — answer or decline it first.', '⚠️');
+                return;
+            }
+            if (this.showOutgoingModal && this.outgoingData && this.outgoingData.call_id) {
+                this.showToast('You already have an active outgoing call.', '⚠️');
                 return;
             }
 
@@ -865,9 +1047,11 @@ function globalCallManager() {
                             try {
                                 sessionStorage.setItem('aether_owned_call_id', String(res.call_id));
                             } catch (e) {}
+                            this.startServerAlignedTimeout(res.call_id, 45);
                         }
                     } else {
                         this.stopRingback();
+                        this.clearCallTimers();
                         this.showOutgoingModal = false;
                         this.clearCallOwnership();
                         this.showToast(res.error || 'Could not start call.', '⚠️');
@@ -875,6 +1059,7 @@ function globalCallManager() {
                 })
                 .catch(err => {
                     this.stopRingback();
+                    this.clearCallTimers();
                     this.showOutgoingModal = false;
                     this.clearCallOwnership();
                     this.showToast('Call initiation failed.', '⚠️');

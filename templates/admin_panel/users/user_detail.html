@@ -62,13 +62,15 @@
 
             <!-- Action Controls -->
             <div class="flex flex-wrap items-center gap-2 shrink-0">
-                {% if target_user.approval_status == 'PENDING' %}
+                {% if target_user.approval_status == 'PENDING' or target_user.approval_status == 'REJECTED' %}
                     <button type="button" @click="approveModalOpen = true" class="aether-button-primary text-xs px-3.5 py-1.5 flex items-center space-x-1.5 bg-emerald-600 hover:bg-emerald-700 text-white">
                         <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/>
                         </svg>
-                        <span>Approve User</span>
+                        <span>{% if target_user.approval_status == 'REJECTED' %}Re-Approve Account{% else %}Approve User{% endif %}</span>
                     </button>
+                {% endif %}
+                {% if target_user.approval_status == 'PENDING' %}
                     <button type="button" @click="rejectModalOpen = true" class="text-xs px-3 py-1.5 rounded-lg font-bold border border-rose-200 dark:border-rose-800 text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors">
                         Reject
                     </button>
@@ -103,6 +105,9 @@
     <div class="aether-card p-5 space-y-4">
         <div class="flex items-center justify-between border-b border-slate-100 dark:border-zinc-800 pb-3">
             <h3 class="text-sm font-bold text-slate-900 dark:text-zinc-100">Active Workspace Memberships ({{ memberships|length }})</h3>
+            {% if inactive_memberships %}
+            <span class="text-[11px] text-amber-600 dark:text-amber-400 font-medium">{{ inactive_memberships|length }} inactive/suspended membership(s)</span>
+            {% endif %}
         </div>
 
         <div class="overflow-x-auto">

@@ -358,41 +358,19 @@ def attach_file_to_bug(bug, actor, file_obj):
     if ext in DANGEROUS_EXTENSIONS:
         raise ValueError(f"Files with extension '.{ext}' are not permitted.")
 
-    from files.services import get_workspace_storage_metrics
-    storage_metrics = get_workspace_storage_metrics(workspace=bug.workspace, user=actor)
-    if storage_metrics.get('remaining_bytes', 0) < file_obj.size:
-        raise ValueError(f"Upload exceeds workspace storage quota ({storage_metrics.get('quota_label', 'quota limit')}).")
-
-    import mimetypes
-    from files.models import StoredFile
-    from files.services import detect_file_category, compute_sha256, SupabaseStorageService
+    from django.core.exceptions import ValidationError
+    from files.services import store_private_workspace_file
     from .models import BugAttachment
 
-    original_name = file_obj.name
-    checksum = compute_sha256(file_obj)
-    mime_type, _ = mimetypes.guess_type(original_name)
-    mime_type = mime_type or getattr(file_obj, 'content_type', None) or 'application/octet-stream'
-    category = detect_file_category(original_name, mime_type)
-
-    storage_path = SupabaseStorageService.upload_file(
-        file_obj=file_obj,
-        workspace_id=bug.workspace.id,
-        filename=original_name,
-        content_type=mime_type
-    )
-
-    stored_file = StoredFile.objects.create(
-        workspace=bug.workspace,
-        uploaded_by=actor,
-        name=original_name,
-        original_name=original_name,
-        storage_path=storage_path,
-        mime_type=mime_type,
-        category=category,
-        size_bytes=file_obj.size,
-        checksum=checksum,
-        description=f"Attached to defect {bug.bug_code}"
-    )
+    try:
+        stored_file = store_private_workspace_file(
+            workspace=bug.workspace,
+            uploaded_by=actor,
+            file_obj=file_obj,
+            description=f"Attached to defect {bug.bug_code}",
+        )
+    except ValidationError as exc:
+        raise ValueError("; ".join(exc.messages) if hasattr(exc, 'messages') else str(exc))
 
     attachment = BugAttachment.objects.create(bug=bug, file=stored_file)
 
@@ -400,7 +378,7 @@ def attach_file_to_bug(bug, actor, file_obj):
         bug=bug,
         actor=actor,
         action=BugActivity.Action.ATTACHMENT_ADDED,
-        message=f"Attached file '{original_name}' ({stored_file.formatted_size})"
+        message=f"Attached file '{stored_file.original_name}' ({stored_file.formatted_size})"
     )
     return attachment
 

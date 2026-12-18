@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Support Email Previews — AetherSpace Centralized Email Engine</title>
+  <meta name="description" content="HTML and plain-text email previews built on AetherSpace's existing base_email.html template architecture for support confirmations, admin alerts, status changes, responses, and resolution notices.">
+  <link rel="icon" type="image/png" href="./assets/logo.png">
+  <link rel="stylesheet" href="./assets/styles.css">
+</head>
+<body>
+  <a href="#main-content" class="skip-link">Skip to main content</a>
+  <div class="ambient-backdrop" aria-hidden="true"></div>
+  <div class="ambient-grid" aria-hidden="true"></div>
+
+  <!-- Preview Bar -->
+  <div class="preview-bar" role="region" aria-label="Design preview navigation">
+    <div class="container preview-bar-inner">
+      <div class="preview-bar-label">
+        <span class="preview-dot" aria-hidden="true"></span>
+        <span>Centralized Email Engine Reuse (<span class="mono">notifications/email_service.py</span>) · No Real Delivery</span>
+      </div>
+      <nav class="preview-bar-links" aria-label="Preview pages">
+        <a href="./index.html">Hub</a>
+        <a href="./privacy.html">Privacy</a>
+        <a href="./terms.html">Terms</a>
+        <a href="./contact.html">Contact &amp; Support</a>
+        <a href="./my-support-requests.html">My Requests</a>
+        <a href="./admin-support-requests.html">Admin Queue</a>
+        <a href="./support-request-detail.html">Admin Detail</a>
+        <a href="./email-previews.html" class="is-current">Emails</a>
+        <a href="./navigation-preview.html">Nav Map</a>
+      </nav>
+    </div>
+  </div>
+
+  <header class="site-header" id="site-header">
+    <div class="container">
+      <nav class="nav-shell" aria-label="Primary navigation">
+        <a href="../landing-page/index.html" class="brand-link">
+          <img src="./assets/logo.png" alt="AetherSpace logo" class="brand-logo" width="32" height="32">
+          <span>AetherSpace</span>
+        </a>
+        <ul class="nav-links">
+          <li><a href="./index.html" class="nav-link">Hub</a></li>
+          <li><a href="./contact.html" class="nav-link">Contact &amp; Support</a></li>
+          <li><a href="./admin-support-requests.html" class="nav-link">Admin Queue</a></li>
+          <li><a href="./email-previews.html" class="nav-link is-active">Email Previews</a></li>
+        </ul>
+        <div class="nav-actions">
+          <a href="./navigation-preview.html" class="btn btn-primary btn-sm">Nav Map</a>
+        </div>
+        <button type="button" class="mobile-menu-btn" id="mobile-menu-btn" aria-expanded="false" aria-controls="mobile-drawer" aria-label="Toggle navigation menu">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 7h16M4 12h16M4 17h16"/></svg>
+        </button>
+      </nav>
+      <div class="mobile-drawer" id="mobile-drawer" aria-hidden="true">
+        <a href="./index.html">Preview Hub</a>
+        <a href="./contact.html">Contact &amp; Support</a>
+        <a href="./admin-support-requests.html">Admin Queue</a>
+        <a href="./email-previews.html" class="is-active">Email Previews</a>
+      </div>
+    </div>
+  </header>
+
+  <main id="main-content">
+    <section class="page-hero">
+      <div class="container">
+        <div class="breadcrumb">
+          <a href="./index.html">Public Pages</a>
+          <span aria-hidden="true">/</span>
+          <span>Support Email Previews</span>
+        </div>
+        <span class="page-kicker">REUSING TEMPLATES/EMAILS/BASE/BASE_EMAIL.HTML</span>
+        <h1 class="page-title">Support Email Templates</h1>
+        <p class="page-lead">
+          Visualizations of the five transactional support templates designed to extend AetherSpace's existing <span class="mono">notifications.email_service</span> pipeline, <span class="mono">EmailDeliveryLog</span> audit table, and <span class="mono">CleanConsoleEmailBackend</span> dev fallback.
+        </p>
+      </div>
+    </section>
+
+    <section class="container">
+      <div class="email-studio-grid">
+        <!-- Template Picker -->
+        <aside aria-label="Email template selector">
+          <div class="mono" style="font-size:0.7rem;text-transform:uppercase;letter-spacing:0.08em;color:var(--text-muted);margin-bottom:10px;">
+            Select Notification Event (5)
+          </div>
+          <div class="email-nav-list">
+            <button type="button" class="email-nav-btn is-active" data-email-template="confirmation">
+              <span class="email-nav-num">01 / TO REQUESTER</span>
+              <span style="font-weight:700;">Support Request Confirmation</span>
+            </button>
+            <button type="button" class="email-nav-btn" data-email-template="admin_notify">
+              <span class="email-nav-num">02 / TO ADMINS</span>
+              <span style="font-weight:700;">New Support Request — Admin Alert</span>
+            </button>
+            <button type="button" class="email-nav-btn" data-email-template="status_update">
+              <span class="email-nav-num">03 / TO REQUESTER</span>
+              <span style="font-weight:700;">Support Status Update</span>
+            </button>
+            <button type="button" class="email-nav-btn" data-email-template="admin_response">
+              <span class="email-nav-num">04 / TO REQUESTER</span>
+              <span style="font-weight:700;">Administrator Response</span>
+            </button>
+            <button type="button" class="email-nav-btn" data-email-template="resolved">
+              <span class="email-nav-num">05 / TO REQUESTER</span>
+              <span style="font-weight:700;">Support Request Resolved</span>
+            </button>
+          </div>
+        </aside>
+
+        <!-- Email Preview Canvas -->
+        <div>
+          <div class="email-controls-bar">
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button type="button" class="error-tab-btn is-active" data-email-format="html">HTML Email View</button>
+              <button type="button" class="error-tab-btn" data-email-format="text">Plain-Text Fallback</button>
+            </div>
+
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button type="button" class="error-tab-btn is-active" data-email-client-theme="light">Light Inbox</button>
+              <button type="button" class="error-tab-btn" data-email-client-theme="dark">Dark Inbox (prefers-color-scheme)</button>
+            </div>
+          </div>
+
+          <div class="email-envelope-meta">
+            <div><strong>To:</strong> <span id="em-meta-to"></span></div>
+            <div><strong>From:</strong> <span class="mono" id="em-meta-from"></span></div>
+            <div><strong>Event:</strong> <span class="mono" id="em-meta-event"></span></div>
+            <div><strong>Subject:</strong> <span id="em-meta-subject"></span></div>
+          </div>
+
+          <!-- Matches templates/emails/base/base_email.html -->
+          <div class="email-viewport" id="email-html-viewport">
+            <div class="email-card-frame">
+              <div class="email-card-head">
+                <img src="./assets/logo.png" alt="AetherSpace Logo" width="36" height="36">
+                <div>
+                  <div style="font-size:19px;font-weight:800;color:#2563eb;line-height:1.1;">AetherSpace</div>
+                  <div style="font-size:11px;color:#64748b;margin-top:2px;">High-Performance Agile Team Platform</div>
+                </div>
+              </div>
+
+              <span class="em-badge em-blue" id="em-card-badge">Support Confirmation</span>
+              <h2 id="em-card-heading" style="margin:0 0 12px;font-size:20px;font-weight:700;letter-spacing:-0.02em;"></h2>
+              <p id="em-card-intro" style="margin:0 0 16px;font-size:14px;line-height:1.6;"></p>
+
+              <table class="em-meta-table" role="presentation">
+                <tbody id="em-card-rows"></tbody>
+              </table>
+
+              <div class="em-quote" id="em-card-quote"></div>
+
+              <div style="margin-top:20px;">
+                <a href="./my-support-requests.html" id="em-card-cta" style="display:inline-block;padding:11px 22px;background:#2563eb;color:#ffffff;border-radius:8px;font-weight:600;font-size:14px;">View Request</a>
+              </div>
+
+              <div class="email-card-foot">
+                <p style="margin:0 0 4px;font-weight:600;">&copy; 2026 AetherSpace. Independently Developed Internal Collaboration Platform.</p>
+                <p style="margin:0;font-size:11px;opacity:0.8;">Transactional Support Notification · Sent via centralized AetherSpace Email Engine.</p>
+              </div>
+            </div>
+          </div>
+
+          <!-- Plain Text Equivalent (CleanConsoleEmailBackend / html_to_plain_text) -->
+          <pre class="email-plain-box" id="email-plain-box"></pre>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <button type="button" class="back-to-top" id="back-to-top" aria-label="Back to top">&uarr; Back to top</button>
+  <script src="./assets/script.js"></script>
+</body>
+</html>

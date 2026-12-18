@@ -13,6 +13,9 @@ This document inventories the automated test suites, testing conventions, and ma
 
 ---
 
+<details markdown="1">
+<summary>Technical Reference: App Test Files, Security Regression Suites & Execution Commands</summary>
+
 ## 2. Automated Test Inventory
 
 ### 2.1 Modular Application Backend Tests
@@ -81,6 +84,8 @@ npx playwright test
 
 ---
 
+</details>
+
 ## 4. Manual QA Verification Procedures
 
 ### Two-User Meeting Verification Matrix (Hardware Required)
@@ -88,8 +93,8 @@ Conducted across two separate physical machines or mobile devices:
 
 | Step | Action Performed | Expected Behavior | Result |
 |:---:|---|---|:---:|
-| 1 | User A calls User B via Direct Message audio button. | User A sees outgoing modal; User B hears ringtone on any page. | Pending Owner Verification |
-| 2 | User B clicks "Accept & Join". | Ringtone halts; both browsers redirect to meeting room. | Pending Owner Verification |
+| 1 | User A calls User B via Direct Message audio button. | User A sees outgoing modal; User B hears `Ready_State.mp3` ringtone on any page in a single lock-holding tab. | Pending Staging Multi-User QA |
+| 2 | User B clicks "Accept & Join". | Ringtone halts; both browsers redirect to meeting room cleanly within 30s accept grace. | Pending Staging Multi-User QA |
 | 3 | User A speaks into microphone. | User B hears clean audio without acoustic feedback. | Pending Owner Verification |
 | 4 | User B toggles video on. | User A sees User B's video stream rendered in Jitsi frame. | Pending Owner Verification |
 | 5 | User A clicks "Share Screen". | Browser prompts for window/screen; User B sees shared display. | Pending Owner Verification |

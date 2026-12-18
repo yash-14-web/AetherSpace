@@ -23,7 +23,7 @@ sequenceDiagram
     end
 
     Note over User, AppView: Accessing Protected Workspace Resource (/workspaces/w/<slug>/tasks/)
-    User->>WorkspaceGuard: GET /workspaces/w/<slug>/tasks/ [Cookie: sessionid]
+    User->>WorkspaceGuard: GET /workspaces/w/<slug>/tasks/ ["Cookie: sessionid"]
     WorkspaceGuard->>Gateway: Validate Session & User.is_authenticated
     Gateway-->>WorkspaceGuard: Authenticated User
     

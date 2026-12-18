@@ -1090,8 +1090,11 @@ def bug_attachment_upload_view(request, slug, bug_code):
         from .services import attach_file_to_bug
         attach_file_to_bug(bug=bug, actor=request.user, file_obj=file_obj)
         messages.success(request, f"File '{file_obj.name}' uploaded successfully.")
-    except Exception as e:
+    except ValueError as e:
         messages.error(request, str(e))
+    except Exception:
+        logger.exception("File upload failed for bug %s", getattr(bug, 'id', None))
+        messages.error(request, "File upload failed. An unexpected error occurred.")
 
     return redirect(f"{reverse('bugs:bug_detail', kwargs={'slug': slug, 'bug_code': bug.bug_code})}?tab=attachments")
 
@@ -1117,15 +1120,21 @@ def bug_attachment_delete_view(request, slug, bug_code, attachment_id):
     if not can_delete:
         raise PermissionDenied("You do not have permission to delete this attachment.")
 
-    file_name = attachment.file.name
-    attachment.delete()
+    from django.db import transaction
+    from files.services import cleanup_unreferenced_attachment_file
 
-    BugActivity.objects.create(
-        bug=bug,
-        actor=request.user,
-        action=BugActivity.Action.UPDATED,
-        message=f"Removed attachment '{file_name}'"
-    )
+    stored_file = attachment.file
+    file_name = stored_file.name
+    with transaction.atomic():
+        attachment.delete()
+        cleanup_unreferenced_attachment_file(stored_file)
+
+        BugActivity.objects.create(
+            bug=bug,
+            actor=request.user,
+            action=BugActivity.Action.UPDATED,
+            message=f"Removed attachment '{file_name}'"
+        )
 
     messages.success(request, f"Attachment '{file_name}' removed.")
     return redirect(f"{reverse('bugs:bug_detail', kwargs={'slug': slug, 'bug_code': bug.bug_code})}?tab=attachments")

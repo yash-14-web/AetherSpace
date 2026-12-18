@@ -34,6 +34,7 @@ DOCS_ALLOWED_TAGS = [
     'blockquote', 'ul', 'ol', 'li', 'a', 'br', 'span', 'input', 'div',
     'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'hr',
     'table', 'thead', 'tbody', 'tfoot', 'tr', 'th', 'td', 'img',
+    'details', 'summary',
 ]
 
 DOCS_ALLOWED_ATTRIBUTES = {
@@ -60,6 +61,8 @@ DOCS_ALLOWED_ATTRIBUTES = {
     'code': ['class'],
     'pre': ['class'],
     'img': ['src', 'alt', 'title', 'class', 'width', 'height'],
+    'details': ['class', 'open'],
+    'summary': ['class'],
 }
 
 DOCS_ALLOWED_PROTOCOLS = ['http', 'https', 'mailto']
@@ -67,13 +70,28 @@ DOCS_ALLOWED_PROTOCOLS = ['http', 'https', 'mailto']
 _FRONTMATTER_RE = re.compile(r'^\s*---\s*\r?\n(.*?)\r?\n---\s*\r?\n', re.DOTALL)
 _HEADING_RE = re.compile(r'^\s*#\s+(.+?)\s*$', re.MULTILINE)
 _ORDER_PREFIX_RE = re.compile(r'^(\d+)[-_](.+)$')
-_INTERNAL_META_GROUP_LABELS = {
-    '': 'Core Architecture & Operations',
-    '05_MODULES': 'Module Specifications',
-    'decisions': 'Architecture Decisions & Policy',
-    'diagrams': 'Architecture Diagrams',
+_PUBLIC_CATEGORY_RANK = {
+    'Foundations': 0,
+    'Engineering Execution': 1,
+    'Collaboration & Storage': 2,
+    'Preferences & Administration': 3,
+    'Reference & Governance': 4,
+    'Guides': 5,
 }
-_EXCLUDED_INTERNAL_DIRS = {'CHAT_TRANSFER'}
+_INTERNAL_META_GROUP_LABELS = {
+    '': 'Architecture & Operations',
+    '05_MODULES': 'Module Specifications',
+    'guides': 'Service Integration Guides',
+    'decisions': 'Architecture Decisions & Governance',
+    'diagrams': 'Architecture Diagrams',
+    'proposals': 'Pending Governance & Legal Proposals',
+    'archive': 'Archived Blueprint Drafts (05-09-2026)',
+}
+_EXCLUDED_INTERNAL_DIRS = {'CHAT_TRANSFER', 'archive'}
+_EXCLUDED_INTERNAL_FILES = {
+    '15_DOCUMENTATION_AUDIT.md',
+    '16_DEVELOPMENT_AND_ENHANCEMENT_TRACKER.md',
+}
 _LEGACY_SEPTEMBER_FILES = {
     '00_PROJECT_BLUEPRINT.md',
     '02_ARCHITECTURE.md',
@@ -86,6 +104,16 @@ _LEGACY_SEPTEMBER_FILES = {
     '11_PAGE_ACCEPTANCE_CRITERIA.md',
     '12_FUTURE_OPTIONAL_FEATURES.md',
 }
+
+PUBLIC_DOC_SLUG_ALIASES = {
+    'tasks-sprints-and-reviews': 'tasks-sprints-and-backlog',
+    'bug-tracking': 'bug-management',
+    'chat-calendar-and-files': 'team-chat-and-dms',
+    'meet-hub': 'meet-hub-and-calling',
+    'shortcuts-and-faq': 'shortcuts-and-faqs',
+}
+
+INTERNAL_DOC_PATH_ALIASES = {}
 
 
 @dataclass
@@ -104,6 +132,7 @@ class DocPage:
     html_content: str = ''
     toc: list = field(default_factory=list)
     is_legacy: bool = False
+    last_reviewed: str = ''
 
 
 def _parse_frontmatter(raw_text: str):
@@ -221,7 +250,7 @@ def _rewrite_markdown_links(raw_html: str, is_internal: bool = False, current_re
             anchor.unwrap()
             continue
 
-        # 2. Handle relative .md links inside docs/ or docs_public/
+            # 2. Handle relative .md links inside docs/ or docs_public/
         if decoded_path.lower().endswith('.md'):
             candidates = []
             joined = posixpath.normpath(posixpath.join(current_dir, decoded_path)) if current_dir else posixpath.normpath(decoded_path)
@@ -235,6 +264,13 @@ def _rewrite_markdown_links(raw_html: str, is_internal: bool = False, current_re
                 for cand_rel in candidates:
                     if cand_rel.startswith('..'):
                         continue
+                    cand_rel = INTERNAL_DOC_PATH_ALIASES.get(cand_rel, cand_rel)
+                    cand_parts = Path(cand_rel).parts
+                    if (
+                        any(part in _EXCLUDED_INTERNAL_DIRS for part in cand_parts)
+                        or posixpath.basename(cand_rel) in _EXCLUDED_INTERNAL_FILES
+                    ):
+                        continue
                     candidate_file = INTERNAL_DOCS_DIR / cand_rel
                     if candidate_file.is_file() and _is_safe_subpath(INTERNAL_DOCS_DIR, candidate_file):
                         resolved_href = reverse('core:internal_docs_detail', kwargs={'doc_path': cand_rel}) + frag_suffix
@@ -245,10 +281,19 @@ def _rewrite_markdown_links(raw_html: str, is_internal: bool = False, current_re
                     if base_name in public_slug_by_rel:
                         resolved_href = reverse('core:docs_detail', kwargs={'slug': public_slug_by_rel[base_name]}) + frag_suffix
                         break
+                    stem_name = posixpath.splitext(base_name)[0]
+                    alias_match = _ORDER_PREFIX_RE.match(stem_name)
+                    alias_slug = alias_match.group(2) if alias_match else stem_name.lower().replace('_', '-')
+                    canonical_slug = PUBLIC_DOC_SLUG_ALIASES.get(alias_slug)
+                    if canonical_slug:
+                        resolved_href = reverse('core:docs_detail', kwargs={'slug': canonical_slug}) + frag_suffix
+                        break
 
             if resolved_href:
                 anchor['href'] = resolved_href
                 continue
+            anchor.unwrap()
+            continue
 
     return str(soup)
 
@@ -283,14 +328,18 @@ def _normalize_markdown_lists(markdown_body: str) -> str:
 
 def render_markdown_document(
     markdown_body: str,
-    preserve_mermaid: bool = False,
+    preserve_mermaid: bool = True,
     current_rel_path: str = '',
+    is_internal: bool = None,
 ):
     """
     Convert Markdown into sanitized HTML and return (mark_safe(html), flat_toc).
     Heading anchor IDs are preserved for interactive Table of Contents navigation,
-    and local/relative `.md` cross-links resolve to live HTML doc routes.
+    and local/relative `.md` cross-links resolve strictly within public or internal boundaries.
     """
+    if is_internal is None:
+        is_internal = bool(preserve_mermaid)
+
     md = markdown.Markdown(
         extensions=[
             'extra',
@@ -307,10 +356,17 @@ def render_markdown_document(
         },
     )
     normalized_md = _normalize_markdown_lists(markdown_body or '')
+    # Enable md_in_html inside collapsible <details> panels so lists/bold/code render cleanly.
+    normalized_md = re.sub(
+        r'<details(?![^>]*\bmarkdown\s*=)([^>]*)>',
+        r'<details\1 markdown="1">',
+        normalized_md,
+        flags=re.IGNORECASE,
+    )
     raw_html = md.convert(normalized_md)
     rewritten_html = _rewrite_markdown_links(
         raw_html,
-        is_internal=preserve_mermaid,
+        is_internal=is_internal,
         current_rel_path=current_rel_path,
     )
     cleaned_html = bleach.clean(
@@ -323,9 +379,15 @@ def render_markdown_document(
     if preserve_mermaid:
         def _replace_mermaid_block(match):
             source_raw = html.unescape(match.group(1)).strip()
-            # Mermaid v10 flowcharts reject `<-->|label|` and `-.x|label|`; normalize defensively.
-            source_safe = re.sub(r'<-->\|([^|\n]+)\|', r'-->|\1|', source_raw)
+            # Mermaid v10/v11 strict flowcharts reject <br/>, <-->|label|, -.x|label|, and unquoted parens/slashes in |label|.
+            source_safe = re.sub(r'<br\s*/?>', ' - ', source_raw, flags=re.IGNORECASE)
+            source_safe = re.sub(r'<-->\|([^|\n]+)\|', r'-->|\1|', source_safe)
             source_safe = re.sub(r'-\.x\|([^|\n]+)\|', r'-.->|\1|', source_safe)
+            source_safe = re.sub(
+                r'\|([^"\n|][^|\n]*[()/&<>:][^|\n]*)\|',
+                lambda m: '|"' + m.group(1).strip() + '"|',
+                source_safe,
+            )
             escaped_source = html.escape(source_safe)
             return (
                 '<div class="mermaid-card my-6 rounded-2xl border border-slate-200 dark:border-zinc-700/80 '
@@ -391,10 +453,13 @@ def _build_doc_page(
     if parent_rel == '.':
         parent_rel = ''
 
-    is_legacy = is_internal and (parent_rel == '' and file_path.name in _LEGACY_SEPTEMBER_FILES)
+    is_legacy = is_internal and (
+        parent_rel == 'archive'
+        or (parent_rel == '' and file_path.name in _LEGACY_SEPTEMBER_FILES)
+    )
     if is_internal:
-        if is_legacy:
-            default_category = 'Legacy Blueprint Drafts (05-09-2026)'
+        if is_legacy and parent_rel == '':
+            default_category = 'Archived Blueprint Drafts (05-09-2026)'
         else:
             default_category = _INTERNAL_META_GROUP_LABELS.get(parent_rel, parent_rel.replace('_', ' ').title())
     else:
@@ -404,6 +469,7 @@ def _build_doc_page(
     slug = meta.get('slug') or default_slug
     category = meta.get('category') or default_category
     description = meta.get('description') or _infer_summary(body)
+    last_reviewed = meta.get('last_reviewed') or ''
     try:
         order = int(meta.get('order', default_order))
     except (TypeError, ValueError):
@@ -420,7 +486,8 @@ def _build_doc_page(
     if render_html:
         html_content, toc = render_markdown_document(
             body,
-            preserve_mermaid=is_internal,
+            preserve_mermaid=True,
+            is_internal=is_internal,
             current_rel_path=rel_path,
         )
 
@@ -439,6 +506,7 @@ def _build_doc_page(
         html_content=html_content,
         toc=toc,
         is_legacy=is_legacy,
+        last_reviewed=last_reviewed,
     )
 
 
@@ -465,7 +533,7 @@ def get_public_docs(query: str = '') -> list:
         doc = _build_doc_page(file_path, PUBLIC_DOCS_DIR, is_internal=False, render_html=False)
         docs.append(doc)
 
-    docs.sort(key=lambda d: (d.order, d.rel_path))
+    docs.sort(key=lambda d: (_PUBLIC_CATEGORY_RANK.get(d.category, 99), d.order, d.rel_path))
     if query:
         q_lower = query.strip().lower()
         docs = [d for d in docs if q_lower in d.search_text]
@@ -507,20 +575,25 @@ def get_internal_docs(query: str = '') -> list:
         if not file_path.is_file() or not _is_safe_subpath(INTERNAL_DOCS_DIR, file_path):
             continue
         rel_parts = file_path.relative_to(INTERNAL_DOCS_DIR).parts
-        if any(part.startswith('.') or part in _EXCLUDED_INTERNAL_DIRS for part in rel_parts):
+        if (
+            any(part.startswith('.') or part in _EXCLUDED_INTERNAL_DIRS for part in rel_parts)
+            or file_path.name in _EXCLUDED_INTERNAL_FILES
+        ):
             continue
         doc = _build_doc_page(file_path, INTERNAL_DOCS_DIR, is_internal=True, render_html=False)
         docs.append(doc)
 
     def _sort_key(doc: DocPage):
         group_rank = {
-            'Core Architecture & Operations': 0,
+            'Architecture & Operations': 0,
             'Module Specifications': 1,
-            'Architecture Diagrams': 2,
-            'Architecture Decisions & Policy': 3,
-            'Legacy Blueprint Drafts (05-09-2026)': 4,
-        }.get(doc.category, 5)
-        return (group_rank, doc.rel_path)
+            'Service Integration Guides': 2,
+            'Architecture Decisions & Governance': 3,
+            'Architecture Diagrams': 4,
+            'Pending Governance & Legal Proposals': 5,
+            'Archived Blueprint Drafts (05-09-2026)': 6,
+        }.get(doc.category, 7)
+        return (group_rank, doc.order, doc.rel_path)
 
     docs.sort(key=_sort_key)
     if query:
@@ -542,7 +615,10 @@ def get_internal_doc_by_path(rel_path: str):
     is_diagram = len(parts) == 2 and parts[0] == 'diagrams' and normalized.endswith('.mmd')
     if not (is_markdown or is_diagram):
         return None
-    if any(part in _EXCLUDED_INTERNAL_DIRS for part in parts):
+    if (
+        any(part in _EXCLUDED_INTERNAL_DIRS for part in parts)
+        or Path(normalized).name in _EXCLUDED_INTERNAL_FILES
+    ):
         return None
 
     candidate = INTERNAL_DOCS_DIR / normalized

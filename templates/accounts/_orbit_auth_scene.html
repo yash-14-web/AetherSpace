@@ -1,0 +1,16 @@
+{% load static %}
+<section class="orbit-scene" id="orbit-scene" aria-label="AetherSpace animated workspace illustration">
+    <a href="{% url 'core:landing' %}" class="orbit-brand">
+        <img src="{% static 'images/logo.png' %}" alt="AetherSpace Logo" class="orbit-logo-img">
+        <span>AetherSpace</span>
+    </a>
+    <canvas id="orbit-space" class="orbit-canvas" data-logo-url="{% static 'images/logo.png' %}" aria-hidden="true"></canvas>
+    <div class="orbit-label" id="orbit-tasks"><b>✓</b>Task Hub</div>
+    <div class="orbit-label" id="orbit-meet"><b>◉</b>Meet Hub</div>
+    <div class="orbit-label" id="orbit-chat"><b>···</b>Team Chat</div>
+    <div class="orbit-label" id="orbit-files"><b>▤</b>Files Hub</div>
+    <div class="orbit-scene-text">
+        <h1>Work together.<br><span>Go further.</span></h1>
+        <p>Connect your team, manage projects and bring every conversation into one workspace.</p>
+    </div>
+</section>

@@ -84,6 +84,9 @@ Provides real-time work stopwatches, glowing circular SVG timer cockpit, start/e
 * **Workspace Admin & Manager**: Inspect team aggregate metrics (`Workspace Team` card), filter by any member, edit any entry, and export timesheet CSV.
 * **Workspace Contributor**: Start/pause/stop live timers, create manual time entries, and edit/delete their own time records.
 
+<details markdown="1">
+<summary>Technical Reference: Time Tracking Templates, URLs, Business Rules & Test Evidence</summary>
+
 ## 5. Pages & Templates
 * `templates/timetracking/timesheet.html`: Comprehensive dashboard cockpit matching the approved mockups.
 * `templates/components/people_hover_card.html`: Teleported contributor profile hover card.
@@ -111,4 +114,6 @@ Provides real-time work stopwatches, glowing circular SVG timer cockpit, start/e
 * `timetracking/tests.py`: 24 Django unit tests covering timer lifecycle, start/end time manual duration calculation, defect association, 9 categories validation, entry source distinction (`⏱️ Timer Entry` vs `📝 Manual Entry`), safe rich text rendering, membership pre-fetching, authorized editing, unauthorized edit protection, View Day banner filtering, and bullet/numbered list rich text rendering (100% OK, 24/24 passing).
 * `tests/e2e/timetracking_redesign.spec.ts`: 11 automated Playwright browser tests verifying dashboard rendering, three-dot options menu, functional navigation links, modal duration calculations, bug defect selection, 9 categories, markdown toolbar with preview, source pills, hover cards, timer persistence, mobile responsiveness, dark/light modes, active timer in-flow task selector without overlap, View Day banner and day navigation, and timesheet rich-text list styling (100% OK, 11/11 passing).
 * `tests/e2e/chat/chat_rich_text_lists.spec.ts`: 2 Playwright browser tests verifying composer bullet and numbered lists, continuation on Enter, nested indent/outdent with Tab/Shift+Tab, and post-reload persistence (100% OK, 2/2 passing).
+
+</details>
 

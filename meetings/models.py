@@ -70,6 +70,7 @@ class Meeting(models.Model):
     scheduled_end = models.DateTimeField(null=True, blank=True)
     actual_start = models.DateTimeField(null=True, blank=True)
     actual_end = models.DateTimeField(null=True, blank=True)
+    empty_since = models.DateTimeField(null=True, blank=True, db_index=True)
     external_room_url = models.URLField(blank=True, default='')
     passcode = models.CharField(max_length=20, blank=True, default='')
     is_audio_only = models.BooleanField(default=False)
@@ -208,6 +209,9 @@ class MeetingParticipant(models.Model):
     is_hand_raised = models.BooleanField(default=False)
     is_removed = models.BooleanField(default=False)
     removed_at = models.DateTimeField(null=True, blank=True)
+    client_browser = models.CharField(max_length=32, blank=True, default='')
+    client_os = models.CharField(max_length=32, blank=True, default='')
+    client_device_type = models.CharField(max_length=16, blank=True, default='')
 
     class Meta:
         ordering = ['-joined_at']
@@ -352,6 +356,30 @@ class CallSession(models.Model):
             models.Index(fields=['caller', 'status']),
             models.Index(fields=['created_at']),
         ]
+        constraints = [
+            models.UniqueConstraint(
+                fields=['caller'],
+                condition=models.Q(
+                    status__in=[
+                        CallStatus.RINGING,
+                        CallStatus.ACCEPTED,
+                        CallStatus.CONNECTED,
+                    ]
+                ),
+                name='uniq_active_call_per_caller',
+            ),
+            models.UniqueConstraint(
+                fields=['recipient'],
+                condition=models.Q(
+                    status__in=[
+                        CallStatus.RINGING,
+                        CallStatus.ACCEPTED,
+                        CallStatus.CONNECTED,
+                    ]
+                ),
+                name='uniq_active_call_per_recipient',
+            ),
+        ]
 
     def __str__(self):
         caller_name = self.caller.full_name or self.caller.email
@@ -455,4 +483,206 @@ class CallSession(models.Model):
         self.ended_reason = reason
         self.save(update_fields=['status', 'ended_at', 'ended_reason'])
         return True, "Call ended"
+
+
+# ==============================================================================
+# ASP-PROP-MEET-001 — MEET SERVICE GOVERNANCE & ANALYTICS MODELS
+# ==============================================================================
+
+class MeetRestrictionStatus(models.TextChoices):
+    RESTRICTED = 'RESTRICTED', _('Restricted')
+    RESTORED = 'RESTORED', _('Restored')
+    EXPIRED = 'EXPIRED', _('Expired')
+
+
+class MeetViolationStatus(models.TextChoices):
+    PENDING = 'PENDING', _('Pending Review')
+    CONFIRMED = 'CONFIRMED', _('Confirmed')
+    DISMISSED = 'DISMISSED', _('Dismissed')
+
+
+class MeetAppealStatus(models.TextChoices):
+    PENDING = 'PENDING', _('Pending Review')
+    APPROVED = 'APPROVED', _('Approved')
+    REJECTED = 'REJECTED', _('Rejected')
+
+
+class MeetAccessRestriction(models.Model):
+    """
+    Platform Admin-managed Meet & Chat Call access restriction record.
+    Default restriction duration is 31 days. History is retained permanently.
+    """
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name='meet_restrictions'
+    )
+    status = models.CharField(
+        max_length=20,
+        choices=MeetRestrictionStatus.choices,
+        default=MeetRestrictionStatus.RESTRICTED,
+        db_index=True
+    )
+    reason = models.TextField()
+    evidence_reference = models.CharField(max_length=255, blank=True, default='')
+    restricted_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='issued_meet_restrictions'
+    )
+    restricted_at = models.DateTimeField(default=timezone.now, db_index=True)
+    restricted_until = models.DateTimeField(db_index=True)
+    lifted_at = models.DateTimeField(null=True, blank=True)
+    lifted_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='lifted_meet_restrictions'
+    )
+    lift_reason = models.CharField(max_length=255, blank=True, default='')
+    restoration_notified_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ['-restricted_at']
+        indexes = [
+            models.Index(fields=['user', 'status', 'restricted_until']),
+        ]
+        constraints = [
+            models.UniqueConstraint(
+                fields=['user'],
+                condition=models.Q(status='RESTRICTED'),
+                name='unique_active_meet_restriction_per_user',
+            ),
+        ]
+
+    def __str__(self):
+        return f"MeetAccessRestriction({self.user_id}, {self.status}, until={self.restricted_until})"
+
+
+class MeetViolationLog(models.Model):
+    """
+    Evidence-based violation log reviewed manually by Platform Administrators.
+    """
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name='meet_violations'
+    )
+    workspace = models.ForeignKey(
+        'workspaces.Workspace',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='meet_violations'
+    )
+    meeting = models.ForeignKey(
+        Meeting,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='violation_logs'
+    )
+    violation_type = models.CharField(max_length=64, db_index=True)
+    evidence_summary = models.TextField()
+    evidence_metadata = models.JSONField(default=dict, blank=True)
+    status = models.CharField(
+        max_length=20,
+        choices=MeetViolationStatus.choices,
+        default=MeetViolationStatus.PENDING,
+        db_index=True
+    )
+    reviewed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='reviewed_meet_violations'
+    )
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        ordering = ['-created_at']
+        indexes = [
+            models.Index(fields=['user', 'status', '-created_at']),
+        ]
+
+    def __str__(self):
+        return f"MeetViolationLog({self.user_id}, {self.violation_type}, {self.status})"
+
+
+class MeetAccessAppeal(models.Model):
+    """
+    User-submitted appeal against an active MeetAccessRestriction.
+    At most one PENDING appeal per user is permitted.
+    """
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    restriction = models.ForeignKey(
+        MeetAccessRestriction,
+        on_delete=models.CASCADE,
+        related_name='appeals'
+    )
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name='meet_appeals'
+    )
+    message = models.TextField()
+    status = models.CharField(
+        max_length=20,
+        choices=MeetAppealStatus.choices,
+        default=MeetAppealStatus.PENDING,
+        db_index=True
+    )
+    reviewed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='reviewed_meet_appeals'
+    )
+    decision_notes = models.TextField(blank=True, default='')
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        ordering = ['-created_at']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['user'],
+                condition=models.Q(status='PENDING'),
+                name='unique_pending_meet_appeal_per_user',
+            ),
+        ]
+
+    def __str__(self):
+        return f"MeetAccessAppeal({self.user_id}, {self.status})"
+
+
+class MeetUsageAlertLog(models.Model):
+    """
+    Idempotent monthly estimated-MAU alert log (thresholds: 10, 15, 20, 23, 25).
+    """
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    year_month = models.CharField(max_length=7, db_index=True)
+    threshold = models.PositiveSmallIntegerField()
+    estimated_mau = models.PositiveIntegerField()
+    triggered_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-year_month', '-threshold']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['year_month', 'threshold'],
+                name='unique_meet_usage_alert_per_month_threshold',
+            ),
+        ]
+
+    def __str__(self):
+        return f"MeetUsageAlertLog({self.year_month}, threshold={self.threshold}, est={self.estimated_mau})"
 

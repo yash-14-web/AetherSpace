@@ -8,21 +8,22 @@ Provides multi-tenant project isolation for agile teams of 5–15 members. All t
 * **Evidence**: `workspaces/models.py`, `workspaces/views.py`, `workspaces/decorators.py`, `workspaces/tests.py`.
 
 ## 3. Main User Workflows
-1. **Workspace Creation**: Platform Admins and authorized managers create a workspace with a unique name, slug, description, max seats (default 15), and storage quota (default 50 MB).
-2. **Member Invitation**: Workspace Admins invite users via email with an assigned role (`ADMIN`, `MANAGER`, `CONTRIBUTOR`). System generates a secure 64-char token expiring in 7 days (`WorkspaceInvitation`).
-3. **Invitation Acceptance**: Invitee accepts via `/workspaces/invitations/<token>/accept/`, creating an active `WorkspaceMembership`.
-4. **Access Request Flow**: When an unauthorized user attempts to visit a workspace, they encounter the custom 403 page and submit a `WorkspaceAccessRequest` with an optional note.
-5. **Workspace Visual Identity & Branding**: Workspace Admins customize branding in Workspace Settings:
-   - Curated built-in icons (14 options: `#`, `</>`, `🚀`, `✨`, `📢`, `💬`, `💼`, `💡`, `🪲`, `📁`, `🔒`, `🌐`, `🛡️`, `🧊`) persisted with canonical `icon:<key>` format.
-   - Live responsive selector grid (4 columns on mobile, 6 columns on desktop) with active state rings.
-   - Custom square image uploads with local preview, or default 2-letter uppercase initials fallback.
-   - Enforced backend allowlist validation (`ALLOWED_WORKSPACE_ICONS`) and server-side RBAC.
-6. **Temporary Privilege Elevation**: Contributors submit `GlobalAccessRequest` for specific actions (`task.delete`, `file.upload`), and Admins grant time-bounded `TemporaryAccessGrant` records without permanent role elevation.
+1. **Workspace Creation**: Platform Admins and authorized managers create a workspace with a unique name, slug, description, default max seats (`15`), and default storage quota (`50 MB`). Global Managers creating a workspace automatically become **Workspace Admin** of that workspace without gaining Platform Admin privileges.
+2. **Quota Governance (`M1.5-01` — Platform Admin Only)**: Seat limits and storage quotas are displayed read-only to Workspace Admins (`workspaces:settings`) and can be modified solely by **Platform Administrators** (`/admin-panel/workspaces/<slug>/quota/`). Reductions below active seats or live deduplicated storage usage are rejected server-side.
+3. **Member Invitation**: Workspace Admins invite users via email with an assigned role (`ADMIN`, `MANAGER`, `CONTRIBUTOR`). System generates a secure 64-char token expiring in 7 days (`WorkspaceInvitation`). Active seats only count toward capacity (pending invitations do not reserve seats); capacity checks acquire row locks transactionally (`M1.5-02`).
+4. **Invitation Acceptance & Membership Removal**: Invitee accepts via invitation link to create an active `WorkspaceMembership`. Workspace Admins (and Platform Admins) may remove/revoke memberships atomically while preserving historical tasks, bugs, messages, files, and time logs (protecting the final active Workspace Admin).
+5. **Access Request Flow**: When an unauthorized user attempts to visit a workspace, they encounter the custom 403 page and submit a `WorkspaceAccessRequest` (`7-day` lazy expiry if unreviewed).
+6. **Workspace Visual Identity & Branding**: Workspace Admins customize branding in Workspace Settings (14 curated icons, custom PNG/JPG/WEBP/SVG image upload with SVG XML validation, or 2-letter initials fallback), while Workspace Admins & Managers may direct-add approved users (`ADMIN` role assignment restricted to Admins).
+7. **Temporary Privilege Elevation**: Contributors submit `GlobalAccessRequest` (`7-day` unreviewed expiry) for specific actions (`task.create`, `task.delete`), and Admins grant time-bounded `TemporaryAccessGrant` records (`One-Time`, `1h`, `4h`, `Today`, or custom `1–720h`).
 
 ## 4. User Roles & Permissions
-* **Workspace Admin**: Can edit workspace profile, manage seat allocations, revoke invitations, change member roles, and approve access requests.
-* **Workspace Manager**: Can coordinate sprints, view member reporting structures, and assign tasks across members.
-* **Workspace Contributor**: Can participate in daily operations within assigned workspaces; cannot modify workspace settings or seat allocations.
+* **Platform Admin**: Sole role authorized to modify workspace `max_seats` and `storage_quota_mb` (`M1.5-01`).
+* **Workspace Admin**: Can edit workspace profile & branding, toggle workspace modules, view read-only quotas, invite/remove members, assign any workspace role, and approve access requests.
+* **Workspace Manager**: Can coordinate sprints, view member reporting structures, direct-add Contributors/Managers, and assign tasks across members.
+* **Workspace Contributor**: Can participate in daily operations within assigned workspaces; cannot modify workspace settings or quotas.
+
+<details markdown="1">
+<summary>Technical Reference: Workspaces Pages, URLs, Views, Models & Phase 17 Details</summary>
 
 ## 5. Pages & Templates
 * `templates/workspaces/workspace_dashboard.html`: Main workspace cockpit.
@@ -131,8 +132,8 @@ Provides multi-tenant project isolation for agile teams of 5–15 members. All t
 2. **Main Configuration Sections**:
    - **Section 1 (General Information)**: Workspace name (`required`), tagline/description, and workspace URL with animated 1-click clipboard copy.
    - **Section 2 (Visual Identity & Branding)**: Reusable `identity_picker.html` supporting uploaded logo and curated icon avatars.
-   - **Section 3 (Team Seats & Capacity)**: Real-time seats usage badge, seat capacity input (`max_seats`), and square-corner capacity bar.
-   - **Section 4 (Storage Quota Allocation)**: Storage quota input (`storage_quota_mb`), limit badge, and Supabase Free Tier allocation guidelines.
+   - **Section 3 (Team Seats & Capacity)**: Read-only seat usage badge, current seat cap (`max_seats`), and square-corner capacity bar for Workspace Admins (`M1.5-01`: Platform Admin-only quota modification in `/admin-panel/workspaces/<slug>/quota/`).
+   - **Section 4 (Storage Quota Allocation)**: Read-only storage allocation display (`storage_quota_mb`), deduplicated usage badge, and Supabase Free Tier guidelines (`M1.5-01`: Platform Admin-only edit).
    - **Section 5 (GitHub Repository Integration)**:
      - Clear status badge (`Connected` in emerald vs `Unconfigured` in slate).
      - Primary Repository URL (`github_repo_url`, required for integration).
@@ -150,3 +151,5 @@ Provides multi-tenant project isolation for agile teams of 5–15 members. All t
    - Standardized section headers across all 6 sections with consistent indicator dot (`bg-blue-600`), uppercase tracking, typography, and `divide-y divide-slate-200 dark:divide-zinc-800` section separation.
    - Enforced consistent `px-3.5 py-2 text-xs rounded-none border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#0c1322]` sizing, focus rings, and font styling across all input fields.
    - Standardized capacity progress bar with `h-2 rounded-none` and high-contrast `bg-blue-600` / `bg-rose-500` fill on `bg-slate-200 dark:bg-zinc-800` track.
+
+</details>

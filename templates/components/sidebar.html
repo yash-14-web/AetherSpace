@@ -28,14 +28,9 @@
     <div :class="{'translate-x-0': mobileSidebarOpen, '-translate-x-full': !mobileSidebarOpen}"
          class="fixed inset-y-0 left-0 z-50 flex transition-transform duration-200 ease-in-out lg:static lg:translate-x-0 lg:z-auto shrink-0">
         
-        <!-- 1. Global Narrow Icon Rail (Obsidian Dark / Slate Light - 64px) -->
-        <aside class="w-16 bg-white dark:bg-obsidian-950 border-r border-slate-200 dark:border-zinc-800/80 flex flex-col items-center py-4 justify-between shrink-0 select-none z-30 shadow-sm">
-            <div class="flex flex-col items-center space-y-3">
-                <!-- App Logo Icon -->
-                <a href="{% if user.is_authenticated %}{% url 'workspaces:dashboard' %}{% else %}{% url 'core:landing' %}{% endif %}" class="w-10 h-10 rounded-xl flex items-center justify-center shadow-md hover:scale-105 transition-transform overflow-hidden group" title="AetherSpace">
-                    <img src="{% static 'images/logo.png' %}" alt="AetherSpace Logo" class="w-full h-full object-contain drop-shadow-md">
-                </a>
-
+        <!-- 1. Global Narrow Icon Rail (Obsidian Dark / Slate Light - 64px, unified below header) -->
+        <aside class="w-16 bg-white dark:bg-obsidian-900 border-r border-slate-200 dark:border-zinc-800 flex flex-col items-center py-3 justify-between shrink-0 select-none z-20 shadow-sm">
+            <div class="flex flex-col items-center space-y-2.5">
                 <!-- Sidebar Collapse / Expand Toggle Button -->
                 <button type="button" 
                         @click="toggleTreeSidebar()" 
@@ -179,309 +174,355 @@
             </div>
         </aside>
 
-        <!-- 2. Workspace / Admin Navigation Tree (240px wide or 0px when collapsed) -->
+        <!-- 2. Workspace / Admin Navigation Tree (256px wide or 0px when collapsed) -->
         <div x-show="!treeSidebarCollapsed"
              :style="treeSidebarCollapsed ? 'display: none !important; width: 0 !important; max-width: 0 !important; min-width: 0 !important; border: 0 !important; padding: 0 !important;' : ''"
-             class="w-64 py-4 px-3.5 bg-slate-50 dark:bg-obsidian-900 border-r border-slate-200 dark:border-zinc-800 flex flex-col overflow-y-auto shrink-0 z-20 transition-all duration-200 ease-in-out">
+             class="w-64 bg-slate-50 dark:bg-obsidian-900 border-r border-slate-200 dark:border-zinc-800 flex flex-col min-h-0 shrink-0 z-20 transition-all duration-200 ease-in-out"
+             {% if current_workspace %}
+             x-data="{
+                 openGroups: {
+                     tasks: {% if request.resolver_match.app_name == 'tasks' and 'code_review' not in request.resolver_match.url_name|default:'' %}true{% else %}false{% endif %},
+                     code_reviews: {% if 'code_review' in request.resolver_match.url_name|default:'' %}true{% else %}false{% endif %},
+                     bugs: {% if request.resolver_match.app_name == 'bugs' %}true{% else %}false{% endif %},
+                     chat: {% if request.resolver_match.app_name == 'chat' %}true{% else %}false{% endif %},
+                     meetings: {% if request.resolver_match.app_name == 'meetings' %}true{% else %}false{% endif %},
+                     calendar: {% if request.resolver_match.app_name == 'calendars' %}true{% else %}false{% endif %},
+                     files: {% if request.resolver_match.app_name == 'files' %}true{% else %}false{% endif %}
+                 },
+                 toggleGroup(key) {
+                     this.openGroups[key] = !this.openGroups[key];
+                 }
+             }"
+             {% endif %}>
             
             {% if request.resolver_match.app_name == 'admin_panel' %}
                 <!-- Admin Panel Navigation Tree -->
-                {% include 'admin_panel/partials/admin_tree.html' %}
+                <div class="flex-1 min-h-0 overflow-y-auto py-4 px-3.5">
+                    {% include 'admin_panel/partials/admin_tree.html' %}
+                </div>
             {% elif current_workspace %}
-                <!-- Active Workspace Header Card -->
-                <div class="p-3 rounded-xl bg-white dark:bg-[#0c1322] border border-slate-200 dark:border-zinc-800 shadow-xs mb-3">
-                    <div class="flex items-center justify-between">
-                        <span class="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400">Workspace</span>
-                        <div class="flex items-center space-x-1.5">
-                            <span class="text-[11px] font-bold px-2 py-0.5 rounded {% if current_membership.is_admin %}bg-purple-50 dark:bg-purple-950/70 text-purple-600 dark:text-purple-300 border border-purple-200 dark:border-purple-800/60{% elif current_membership.is_manager %}bg-blue-50 dark:bg-blue-950/70 text-blue-600 dark:text-blue-300 border border-blue-200 dark:border-blue-800/60{% else %}bg-slate-100 dark:bg-zinc-800 text-slate-600 dark:text-zinc-400 border border-slate-200 dark:border-zinc-700{% endif %}">
+                <!-- Flat Workspace Identity Header -->
+                <div class="px-3.5 pt-3.5 pb-3 border-b border-slate-200 dark:border-zinc-800 flex items-center justify-between gap-2 shrink-0">
+                    <a href="{% url 'workspaces:workspace_dashboard' slug=current_workspace.slug %}" class="flex items-center space-x-2.5 min-w-0 group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 rounded-lg">
+                        {% include 'components/identity_badge.html' with entity=current_workspace size='w-8 h-8' radius='rounded-lg' text_size='text-xs' %}
+                        <div class="min-w-0">
+                            <span class="block text-[14px] font-bold text-slate-900 dark:text-zinc-100 truncate leading-tight group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors">{{ current_workspace.name }}</span>
+                            <span class="inline-block text-[10px] font-bold tracking-wide {% if current_membership.is_admin %}text-purple-600 dark:text-purple-400{% elif current_membership.is_manager %}text-blue-600 dark:text-blue-400{% else %}text-slate-500 dark:text-zinc-400{% endif %}">
                                 {{ current_membership.get_role_display }}
                             </span>
-                            <button type="button" @click="toggleTreeSidebar()" 
-                                    title="Collapse sidebar to save screen space (Ctrl+B)" 
-                                    class="p-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-zinc-200 hover:bg-slate-100 dark:hover:bg-zinc-800 transition">
-                                <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7" />
-                                </svg>
-                            </button>
                         </div>
-                    </div>
-                    <div class="flex items-center space-x-2.5 mt-2 truncate">
-                        {% include 'components/identity_badge.html' with entity=current_workspace size='w-7 h-7' radius='rounded-lg' text_size='text-xs' %}
-                        <span class="text-[14.5px] font-bold text-slate-900 dark:text-zinc-100 truncate tracking-tight">{{ current_workspace.name }}</span>
-                    </div>
+                    </a>
+                    <button type="button" @click="toggleTreeSidebar()" 
+                            title="Collapse sidebar to save screen space (Ctrl+B)" 
+                            aria-label="Collapse sidebar"
+                            class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-zinc-200 hover:bg-slate-200/70 dark:hover:bg-zinc-800 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 shrink-0">
+                        <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7" />
+                        </svg>
+                    </button>
                 </div>
 
-                <!-- Workspace Tree Items (per AGENTS.md: Workspace, Team, Dashboard, Project Details, Chat) -->
-                <div class="space-y-1">
-                    <span class="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400 px-3 py-1.5 block">
-                        Workspace
-                    </span>
-
-                    <!-- Overview & Dashboard -->
+                <!-- Independently Scrolling Flat Navigation -->
+                <nav class="flex-1 min-h-0 overflow-y-auto px-2.5 py-2.5 space-y-0.5" aria-label="Workspace Modules">
+                    <!-- Dashboard -->
                     <a href="{% url 'workspaces:workspace_dashboard' slug=current_workspace.slug %}" 
-                       class="flex items-center space-x-2.5 px-3 py-2.5 text-[14px] font-semibold rounded-xl hover:bg-slate-200/60 dark:hover:bg-zinc-800/60 text-slate-800 dark:text-zinc-200 transition-colors">
-                        <svg class="w-4 h-4 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                       class="flex items-center space-x-2.5 px-2.5 py-2 text-[14px] font-semibold rounded-xl transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 {% if request.resolver_match.url_name == 'workspace_dashboard' %}bg-blue-600/10 text-blue-600 dark:text-blue-400{% else %}text-slate-700 dark:text-zinc-300 hover:bg-slate-200/60 dark:hover:bg-zinc-800/60 hover:text-slate-900 dark:hover:text-zinc-100{% endif %}">
+                        <svg class="shrink-0 opacity-85" style="width: 18px; height: 18px;" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z"/>
                         </svg>
-                        <span>Dashboard</span>
+                        <span class="truncate">Dashboard</span>
                     </a>
 
-                    <!-- Tasks (List & Board) -->
+                    <!-- Tasks (Collapsible) -->
                     <div>
-                        <a href="{% url 'tasks:task_list' slug=current_workspace.slug %}" 
-                           class="flex items-center space-x-2.5 px-3 py-2.5 text-[14px] font-semibold rounded-xl text-slate-700 dark:text-zinc-300 hover:bg-slate-200/60 dark:hover:bg-zinc-800/60 transition-colors">
-                            <svg class="w-4 h-4 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4"/>
+                        <button type="button" @click="toggleGroup('tasks')" :aria-expanded="openGroups.tasks"
+                                class="w-full flex items-center justify-between px-2.5 py-2 text-[14px] font-semibold rounded-xl transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 {% if request.resolver_match.app_name == 'tasks' and 'code_review' not in request.resolver_match.url_name|default:'' %}bg-blue-600/10 text-blue-600 dark:text-blue-400{% else %}text-slate-700 dark:text-zinc-300 hover:bg-slate-200/60 dark:hover:bg-zinc-800/60 hover:text-slate-900 dark:hover:text-zinc-100{% endif %}">
+                            <span class="flex items-center space-x-2.5 min-w-0">
+                                <svg class="shrink-0 opacity-85" style="width: 18px; height: 18px;" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4"/>
+                                </svg>
+                                <span class="truncate">Tasks</span>
+                            </span>
+                            <svg class="w-3.5 h-3.5 text-slate-400 transition-transform duration-150 shrink-0" :class="openGroups.tasks ? 'rotate-90' : ''" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/>
                             </svg>
-                            <span>Tasks</span>
-                        </a>
-                        <div class="pl-7 pr-1 space-y-0.5 pb-1.5">
+                        </button>
+                        <div x-show="openGroups.tasks" style="display: none;" class="ml-4 pl-3 mt-0.5 mb-1.5 space-y-0.5 border-l border-slate-200 dark:border-zinc-800">
                             <a href="{% url 'tasks:task_list' slug=current_workspace.slug %}" 
-                               class="block py-1.5 px-2.5 text-[13.5px] font-medium text-slate-600 dark:text-zinc-400 hover:text-blue-600 dark:hover:text-zinc-100 hover:bg-slate-100 dark:hover:bg-zinc-800/50 rounded-lg transition-colors">
-                                • Task List
+                               class="block py-1.5 px-2.5 text-[13px] rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 {% if request.resolver_match.url_name == 'task_list' %}bg-blue-600/10 text-blue-600 dark:text-blue-400 font-semibold{% else %}font-medium text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100 hover:bg-slate-200/50 dark:hover:bg-zinc-800/50{% endif %}">
+                                Task List
                             </a>
                             <a href="{% url 'tasks:task_board' slug=current_workspace.slug %}" 
-                               class="block py-1.5 px-2.5 text-[13.5px] font-medium text-slate-600 dark:text-zinc-400 hover:text-blue-600 dark:hover:text-zinc-100 hover:bg-slate-100 dark:hover:bg-zinc-800/50 rounded-lg transition-colors">
-                                • Kanban Board
+                               class="block py-1.5 px-2.5 text-[13px] rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 {% if request.resolver_match.url_name == 'task_board' %}bg-blue-600/10 text-blue-600 dark:text-blue-400 font-semibold{% else %}font-medium text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100 hover:bg-slate-200/50 dark:hover:bg-zinc-800/50{% endif %}">
+                                Kanban Board
                             </a>
                             <a href="{% url 'tasks:sprint_planning' slug=current_workspace.slug %}" 
-                               class="block py-1.5 px-2.5 text-[13.5px] font-medium text-slate-600 dark:text-zinc-400 hover:text-blue-600 dark:hover:text-zinc-100 hover:bg-slate-100 dark:hover:bg-zinc-800/50 rounded-lg transition-colors">
-                                • Sprint Planning
+                               class="block py-1.5 px-2.5 text-[13px] rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 {% if request.resolver_match.url_name == 'sprint_planning' %}bg-blue-600/10 text-blue-600 dark:text-blue-400 font-semibold{% else %}font-medium text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100 hover:bg-slate-200/50 dark:hover:bg-zinc-800/50{% endif %}">
+                                Sprint Planning
                             </a>
                         </div>
                     </div>
 
-                    <!-- Code Reviews -->
+                    <!-- Code Reviews (Collapsible) -->
                     <div>
-                        <a href="{% url 'tasks:code_review_list' slug=current_workspace.slug %}" 
-                           class="flex items-center space-x-2.5 px-3 py-2.5 text-[14px] font-semibold rounded-xl text-slate-700 dark:text-zinc-300 hover:bg-slate-200/60 dark:hover:bg-zinc-800/60 transition-colors {% if request.resolver_match.url_name == 'code_review_list' or request.resolver_match.url_name == 'code_review_request_workspace' %}bg-slate-200/50 dark:bg-zinc-800/50 text-blue-600 dark:text-blue-400 font-bold{% endif %}">
-                            <svg class="w-4 h-4 text-slate-400 {% if request.resolver_match.url_name == 'code_review_list' %}text-blue-600 dark:text-blue-400{% endif %}" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 9l3 3-3 3m5 0h3M5 20h14a2 2 0 002-2V6a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/>
+                        <button type="button" @click="toggleGroup('code_reviews')" :aria-expanded="openGroups.code_reviews"
+                                class="w-full flex items-center justify-between px-2.5 py-2 text-[14px] font-semibold rounded-xl transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 {% if 'code_review' in request.resolver_match.url_name|default:'' %}bg-blue-600/10 text-blue-600 dark:text-blue-400{% else %}text-slate-700 dark:text-zinc-300 hover:bg-slate-200/60 dark:hover:bg-zinc-800/60 hover:text-slate-900 dark:hover:text-zinc-100{% endif %}">
+                            <span class="flex items-center space-x-2.5 min-w-0">
+                                <svg class="shrink-0 opacity-85" style="width: 18px; height: 18px;" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 9l3 3-3 3m5 0h3M5 20h14a2 2 0 002-2V6a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/>
+                                </svg>
+                                <span class="truncate">Code Reviews</span>
+                            </span>
+                            <svg class="w-3.5 h-3.5 text-slate-400 transition-transform duration-150 shrink-0" :class="openGroups.code_reviews ? 'rotate-90' : ''" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/>
                             </svg>
-                            <span>Code Reviews</span>
-                        </a>
-                        <div class="pl-7 pr-1 space-y-0.5 pb-1.5">
+                        </button>
+                        <div x-show="openGroups.code_reviews" style="display: none;" class="ml-4 pl-3 mt-0.5 mb-1.5 space-y-0.5 border-l border-slate-200 dark:border-zinc-800">
                             <a href="{% url 'tasks:code_review_list' slug=current_workspace.slug %}" 
-                               class="block py-1.5 px-2.5 text-[13.5px] font-medium text-slate-600 dark:text-zinc-400 hover:text-blue-600 dark:hover:text-zinc-100 hover:bg-slate-100 dark:hover:bg-zinc-800/50 rounded-lg transition-colors {% if request.resolver_match.url_name == 'code_review_list' and not request.GET.filter %}text-blue-600 dark:text-blue-400 font-bold bg-blue-50/50 dark:bg-blue-950/30{% endif %}">
-                                • All Reviews
+                               class="block py-1.5 px-2.5 text-[13px] rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 {% if request.resolver_match.url_name == 'code_review_list' and not request.GET.filter %}bg-blue-600/10 text-blue-600 dark:text-blue-400 font-semibold{% else %}font-medium text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100 hover:bg-slate-200/50 dark:hover:bg-zinc-800/50{% endif %}">
+                                All Reviews
                             </a>
                             <a href="{% url 'tasks:code_review_list' slug=current_workspace.slug %}?filter=assigned_to_me" 
-                               class="block py-1.5 px-2.5 text-[13.5px] font-medium text-slate-600 dark:text-zinc-400 hover:text-blue-600 dark:hover:text-zinc-100 hover:bg-slate-100 dark:hover:bg-zinc-800/50 rounded-lg transition-colors {% if request.GET.filter == 'assigned_to_me' %}text-blue-600 dark:text-blue-400 font-bold bg-blue-50/50 dark:bg-blue-950/30{% endif %}">
-                                • Assigned to Me
+                               class="block py-1.5 px-2.5 text-[13px] rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 {% if request.GET.filter == 'assigned_to_me' %}bg-blue-600/10 text-blue-600 dark:text-blue-400 font-semibold{% else %}font-medium text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100 hover:bg-slate-200/50 dark:hover:bg-zinc-800/50{% endif %}">
+                                Assigned to Me
                             </a>
                             <a href="{% url 'tasks:code_review_list' slug=current_workspace.slug %}?filter=requested_by_me" 
-                               class="block py-1.5 px-2.5 text-[13.5px] font-medium text-slate-600 dark:text-zinc-400 hover:text-blue-600 dark:hover:text-zinc-100 hover:bg-slate-100 dark:hover:bg-zinc-800/50 rounded-lg transition-colors {% if request.GET.filter == 'requested_by_me' %}text-blue-600 dark:text-blue-400 font-bold bg-blue-50/50 dark:bg-blue-950/30{% endif %}">
-                                • Requested by Me
+                               class="block py-1.5 px-2.5 text-[13px] rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 {% if request.GET.filter == 'requested_by_me' %}bg-blue-600/10 text-blue-600 dark:text-blue-400 font-semibold{% else %}font-medium text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100 hover:bg-slate-200/50 dark:hover:bg-zinc-800/50{% endif %}">
+                                Requested by Me
                             </a>
                             <a href="{% url 'tasks:code_review_list' slug=current_workspace.slug %}?filter=pending" 
-                               class="block py-1.5 px-2.5 text-[13.5px] font-medium text-slate-600 dark:text-zinc-400 hover:text-blue-600 dark:hover:text-zinc-100 hover:bg-slate-100 dark:hover:bg-zinc-800/50 rounded-lg transition-colors {% if request.GET.filter == 'pending' %}text-blue-600 dark:text-blue-400 font-bold bg-blue-50/50 dark:bg-blue-950/30{% endif %}">
-                                • Pending Reviews
+                               class="block py-1.5 px-2.5 text-[13px] rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 {% if request.GET.filter == 'pending' %}bg-blue-600/10 text-blue-600 dark:text-blue-400 font-semibold{% else %}font-medium text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100 hover:bg-slate-200/50 dark:hover:bg-zinc-800/50{% endif %}">
+                                Pending Reviews
                             </a>
                             <a href="{% url 'tasks:code_review_list' slug=current_workspace.slug %}?filter=completed" 
-                               class="block py-1.5 px-2.5 text-[13.5px] font-medium text-slate-600 dark:text-zinc-400 hover:text-blue-600 dark:hover:text-zinc-100 hover:bg-slate-100 dark:hover:bg-zinc-800/50 rounded-lg transition-colors {% if request.GET.filter == 'completed' %}text-blue-600 dark:text-blue-400 font-bold bg-blue-50/50 dark:bg-blue-950/30{% endif %}">
-                                • Completed Reviews
+                               class="block py-1.5 px-2.5 text-[13px] rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 {% if request.GET.filter == 'completed' %}bg-blue-600/10 text-blue-600 dark:text-blue-400 font-semibold{% else %}font-medium text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100 hover:bg-slate-200/50 dark:hover:bg-zinc-800/50{% endif %}">
+                                Completed Reviews
                             </a>
                         </div>
                     </div>
 
-                    <!-- Bugs (Dashboard & List) -->
+                    <!-- Bugs (Collapsible) -->
                     <div>
-                        <a href="{% url 'bugs:bug_list' slug=current_workspace.slug %}" 
-                           class="flex items-center space-x-2.5 px-3 py-2.5 text-[14px] font-semibold rounded-xl text-slate-700 dark:text-zinc-300 hover:bg-slate-200/60 dark:hover:bg-zinc-800/60 transition-colors">
-                            <svg class="w-4 h-4 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                        <button type="button" @click="toggleGroup('bugs')" :aria-expanded="openGroups.bugs"
+                                class="w-full flex items-center justify-between px-2.5 py-2 text-[14px] font-semibold rounded-xl transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 {% if request.resolver_match.app_name == 'bugs' %}bg-blue-600/10 text-blue-600 dark:text-blue-400{% else %}text-slate-700 dark:text-zinc-300 hover:bg-slate-200/60 dark:hover:bg-zinc-800/60 hover:text-slate-900 dark:hover:text-zinc-100{% endif %}">
+                            <span class="flex items-center space-x-2.5 min-w-0">
+                                <svg class="shrink-0 opacity-85" style="width: 18px; height: 18px;" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                                </svg>
+                                <span class="truncate">Bugs</span>
+                            </span>
+                            <svg class="w-3.5 h-3.5 text-slate-400 transition-transform duration-150 shrink-0" :class="openGroups.bugs ? 'rotate-90' : ''" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/>
                             </svg>
-                            <span>Bugs</span>
-                        </a>
-                        <div class="pl-7 pr-1 space-y-0.5 pb-1.5">
+                        </button>
+                        <div x-show="openGroups.bugs" style="display: none;" class="ml-4 pl-3 mt-0.5 mb-1.5 space-y-0.5 border-l border-slate-200 dark:border-zinc-800">
                             <a href="{% url 'bugs:bug_dashboard' slug=current_workspace.slug %}" 
-                               class="block py-1.5 px-2.5 text-[13.5px] font-medium text-slate-600 dark:text-zinc-400 hover:text-rose-500 dark:hover:text-zinc-100 hover:bg-slate-100 dark:hover:bg-zinc-800/50 rounded-lg transition-colors">
-                                • Bug Dashboard
+                               class="block py-1.5 px-2.5 text-[13px] rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 {% if request.resolver_match.url_name == 'bug_dashboard' %}bg-blue-600/10 text-blue-600 dark:text-blue-400 font-semibold{% else %}font-medium text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100 hover:bg-slate-200/50 dark:hover:bg-zinc-800/50{% endif %}">
+                                Bug Dashboard
                             </a>
                             <a href="{% url 'bugs:bug_list' slug=current_workspace.slug %}" 
-                               class="block py-1.5 px-2.5 text-[13.5px] font-medium text-slate-600 dark:text-zinc-400 hover:text-rose-500 dark:hover:text-zinc-100 hover:bg-slate-100 dark:hover:bg-zinc-800/50 rounded-lg transition-colors">
-                                • Bug List
+                               class="block py-1.5 px-2.5 text-[13px] rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 {% if request.resolver_match.url_name == 'bug_list' %}bg-blue-600/10 text-blue-600 dark:text-blue-400 font-semibold{% else %}font-medium text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100 hover:bg-slate-200/50 dark:hover:bg-zinc-800/50{% endif %}">
+                                Bug List
                             </a>
                         </div>
                     </div>
 
                     <!-- Team Members -->
                     <a href="{% url 'workspaces:team' slug=current_workspace.slug %}" 
-                       class="flex items-center space-x-2.5 px-3 py-2.5 text-[14px] font-semibold rounded-xl text-slate-700 dark:text-zinc-300 hover:bg-slate-200/60 dark:hover:bg-zinc-800/60 transition-colors">
-                        <svg class="w-4 h-4 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                       class="flex items-center space-x-2.5 px-2.5 py-2 text-[14px] font-semibold rounded-xl transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 {% if request.resolver_match.url_name == 'team' %}bg-blue-600/10 text-blue-600 dark:text-blue-400{% else %}text-slate-700 dark:text-zinc-300 hover:bg-slate-200/60 dark:hover:bg-zinc-800/60 hover:text-slate-900 dark:hover:text-zinc-100{% endif %}">
+                        <svg class="shrink-0 opacity-85" style="width: 18px; height: 18px;" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z"/>
                         </svg>
-                        <span>Team Members</span>
+                        <span class="truncate">Team Members</span>
                     </a>
 
                     <!-- Project Details -->
                     <a href="{% url 'workspaces:project_details' slug=current_workspace.slug %}" 
-                       class="flex items-center space-x-2.5 px-3 py-2.5 text-[14px] font-semibold rounded-xl text-slate-700 dark:text-zinc-300 hover:bg-slate-200/60 dark:hover:bg-zinc-800/60 transition-colors">
-                        <svg class="w-4 h-4 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                       class="flex items-center space-x-2.5 px-2.5 py-2 text-[14px] font-semibold rounded-xl transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 {% if request.resolver_match.url_name == 'project_details' %}bg-blue-600/10 text-blue-600 dark:text-blue-400{% else %}text-slate-700 dark:text-zinc-300 hover:bg-slate-200/60 dark:hover:bg-zinc-800/60 hover:text-slate-900 dark:hover:text-zinc-100{% endif %}">
+                        <svg class="shrink-0 opacity-85" style="width: 18px; height: 18px;" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
                         </svg>
-                        <span>Project Details</span>
+                        <span class="truncate">Project Details</span>
                     </a>
 
-                    <!-- Team Chat -->
+                    <!-- Team Chat (Collapsible) -->
                     <div>
-                        <a href="{% url 'chat:chat_home' slug=current_workspace.slug %}" 
-                           class="flex items-center space-x-2.5 px-3 py-2.5 text-[14px] font-semibold rounded-xl text-slate-700 dark:text-zinc-300 hover:bg-slate-200/60 dark:hover:bg-zinc-800/60 transition-colors">
-                            <svg class="w-4 h-4 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"/>
+                        <button type="button" @click="toggleGroup('chat')" :aria-expanded="openGroups.chat"
+                                class="w-full flex items-center justify-between px-2.5 py-2 text-[14px] font-semibold rounded-xl transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 {% if request.resolver_match.app_name == 'chat' %}bg-blue-600/10 text-blue-600 dark:text-blue-400{% else %}text-slate-700 dark:text-zinc-300 hover:bg-slate-200/60 dark:hover:bg-zinc-800/60 hover:text-slate-900 dark:hover:text-zinc-100{% endif %}">
+                            <span class="flex items-center space-x-2.5 min-w-0">
+                                <svg class="shrink-0 opacity-85" style="width: 18px; height: 18px;" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"/>
+                                </svg>
+                                <span class="truncate">Team Chat</span>
+                            </span>
+                            <svg class="w-3.5 h-3.5 text-slate-400 transition-transform duration-150 shrink-0" :class="openGroups.chat ? 'rotate-90' : ''" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/>
                             </svg>
-                            <span>Team Chat</span>
-                        </a>
-                        <div class="pl-7 pr-1 space-y-0.5 pb-1.5">
+                        </button>
+                        <div x-show="openGroups.chat" style="display: none;" class="ml-4 pl-3 mt-0.5 mb-1.5 space-y-0.5 border-l border-slate-200 dark:border-zinc-800">
                             <a href="{% url 'chat:chat_home' slug=current_workspace.slug %}" 
-                               class="block py-1.5 px-2.5 text-[13.5px] font-medium text-slate-600 dark:text-zinc-400 hover:text-blue-600 dark:hover:text-zinc-100 hover:bg-slate-100 dark:hover:bg-zinc-800/50 rounded-lg transition-colors">
-                                • Chat Home
+                               class="block py-1.5 px-2.5 text-[13px] rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 {% if request.resolver_match.app_name == 'chat' and request.resolver_match.url_name == 'chat_home' %}bg-blue-600/10 text-blue-600 dark:text-blue-400 font-semibold{% else %}font-medium text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100 hover:bg-slate-200/50 dark:hover:bg-zinc-800/50{% endif %}">
+                                Chat Home
                             </a>
                             <a href="{% url 'chat:pinned_assets' slug=current_workspace.slug %}" 
-                               class="block py-1.5 px-2.5 text-[13.5px] font-medium text-slate-600 dark:text-zinc-400 hover:text-blue-600 dark:hover:text-zinc-100 hover:bg-slate-100 dark:hover:bg-zinc-800/50 rounded-lg transition-colors">
-                                • Pinned Assets
+                               class="block py-1.5 px-2.5 text-[13px] rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 {% if request.resolver_match.app_name == 'chat' and request.resolver_match.url_name == 'pinned_assets' %}bg-blue-600/10 text-blue-600 dark:text-blue-400 font-semibold{% else %}font-medium text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100 hover:bg-slate-200/50 dark:hover:bg-zinc-800/50{% endif %}">
+                                Pinned Assets
                             </a>
                             <a href="{% url 'chat:shared_files' slug=current_workspace.slug %}" 
-                               class="block py-1.5 px-2.5 text-[13.5px] font-medium text-slate-600 dark:text-zinc-400 hover:text-blue-600 dark:hover:text-zinc-100 hover:bg-slate-100 dark:hover:bg-zinc-800/50 rounded-lg transition-colors">
-                                • Shared Files
+                               class="block py-1.5 px-2.5 text-[13px] rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 {% if request.resolver_match.app_name == 'chat' and request.resolver_match.url_name == 'shared_files' %}bg-blue-600/10 text-blue-600 dark:text-blue-400 font-semibold{% else %}font-medium text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100 hover:bg-slate-200/50 dark:hover:bg-zinc-800/50{% endif %}">
+                                Shared Files
                             </a>
                         </div>
                     </div>
 
-                    <!-- Meet Hub -->
+                    <!-- Meet Hub (Collapsible) -->
                     <div>
-                        <a href="{% url 'meetings:meet_hub' slug=current_workspace.slug %}" 
-                           class="flex items-center justify-between px-3 py-2.5 text-[14px] font-semibold rounded-xl text-slate-700 dark:text-zinc-300 hover:bg-slate-200/60 dark:hover:bg-zinc-800/60 transition-colors">
-                            <div class="flex items-center space-x-2.5">
-                                <svg class="w-4 h-4 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <button type="button" @click="toggleGroup('meetings')" :aria-expanded="openGroups.meetings"
+                                class="w-full flex items-center justify-between px-2.5 py-2 text-[14px] font-semibold rounded-xl transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 {% if request.resolver_match.app_name == 'meetings' %}bg-blue-600/10 text-blue-600 dark:text-blue-400{% else %}text-slate-700 dark:text-zinc-300 hover:bg-slate-200/60 dark:hover:bg-zinc-800/60 hover:text-slate-900 dark:hover:text-zinc-100{% endif %}">
+                            <span class="flex items-center space-x-2.5 min-w-0">
+                                <svg class="shrink-0 opacity-85" style="width: 18px; height: 18px;" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z"/>
                                 </svg>
-                                <span>Meet Hub</span>
-                            </div>
-                            {% if MODULE_STATUSES.meetings.is_under_maintenance %}
-                                <span class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 dark:bg-amber-950/80 dark:text-amber-300 border border-amber-300 dark:border-amber-700/50">MNT</span>
-                            {% endif %}
-                        </a>
-                        <div class="pl-7 pr-1 space-y-0.5 pb-1.5">
+                                <span class="truncate">Meet Hub</span>
+                            </span>
+                            <span class="flex items-center space-x-1.5 shrink-0">
+                                {% if MODULE_STATUSES.meetings.is_under_maintenance %}
+                                    <span class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 dark:bg-amber-950/80 dark:text-amber-300 border border-amber-300 dark:border-amber-700/50">MNT</span>
+                                {% endif %}
+                                <svg class="w-3.5 h-3.5 text-slate-400 transition-transform duration-150" :class="openGroups.meetings ? 'rotate-90' : ''" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/>
+                                </svg>
+                            </span>
+                        </button>
+                        <div x-show="openGroups.meetings" style="display: none;" class="ml-4 pl-3 mt-0.5 mb-1.5 space-y-0.5 border-l border-slate-200 dark:border-zinc-800">
                             <a href="{% url 'meetings:meet_hub' slug=current_workspace.slug %}" 
-                               class="block py-1.5 px-2.5 text-[13.5px] font-medium text-slate-600 dark:text-zinc-400 hover:text-blue-600 dark:hover:text-zinc-100 hover:bg-slate-100 dark:hover:bg-zinc-800/50 rounded-lg transition-colors">
-                                • Meet Overview
+                               class="block py-1.5 px-2.5 text-[13px] rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 {% if request.resolver_match.url_name == 'meet_hub' %}bg-blue-600/10 text-blue-600 dark:text-blue-400 font-semibold{% else %}font-medium text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100 hover:bg-slate-200/50 dark:hover:bg-zinc-800/50{% endif %}">
+                                Meet Overview
                             </a>
                             <a href="{% url 'meetings:meeting_start' slug=current_workspace.slug %}" 
-                               class="block py-1.5 px-2.5 text-[13.5px] font-medium text-slate-600 dark:text-zinc-400 hover:text-blue-600 dark:hover:text-zinc-100 hover:bg-slate-100 dark:hover:bg-zinc-800/50 rounded-lg transition-colors">
-                                • Start Instant Call
+                               class="block py-1.5 px-2.5 text-[13px] rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 {% if request.resolver_match.url_name == 'meeting_start' %}bg-blue-600/10 text-blue-600 dark:text-blue-400 font-semibold{% else %}font-medium text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100 hover:bg-slate-200/50 dark:hover:bg-zinc-800/50{% endif %}">
+                                Start Instant Call
                             </a>
                             <a href="{% url 'meetings:meeting_schedule' slug=current_workspace.slug %}" 
-                               class="block py-1.5 px-2.5 text-[13.5px] font-medium text-slate-600 dark:text-zinc-400 hover:text-blue-600 dark:hover:text-zinc-100 hover:bg-slate-100 dark:hover:bg-zinc-800/50 rounded-lg transition-colors">
-                                • Schedule Meeting
+                               class="block py-1.5 px-2.5 text-[13px] rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 {% if request.resolver_match.url_name == 'meeting_schedule' %}bg-blue-600/10 text-blue-600 dark:text-blue-400 font-semibold{% else %}font-medium text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100 hover:bg-slate-200/50 dark:hover:bg-zinc-800/50{% endif %}">
+                                Schedule Meeting
                             </a>
                             <a href="{% url 'meetings:meeting_join' slug=current_workspace.slug %}" 
-                               class="block py-1.5 px-2.5 text-[13.5px] font-medium text-slate-600 dark:text-zinc-400 hover:text-blue-600 dark:hover:text-zinc-100 hover:bg-slate-100 dark:hover:bg-zinc-800/50 rounded-lg transition-colors">
-                                • Join with Code / Link
+                               class="block py-1.5 px-2.5 text-[13px] rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 {% if request.resolver_match.url_name == 'meeting_join' %}bg-blue-600/10 text-blue-600 dark:text-blue-400 font-semibold{% else %}font-medium text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100 hover:bg-slate-200/50 dark:hover:bg-zinc-800/50{% endif %}">
+                                Join with Code / Link
                             </a>
                             <a href="{% url 'meetings:meeting_history' slug=current_workspace.slug %}" 
-                               class="block py-1.5 px-2.5 text-[13.5px] font-medium text-slate-600 dark:text-zinc-400 hover:text-blue-600 dark:hover:text-zinc-100 hover:bg-slate-100 dark:hover:bg-zinc-800/50 rounded-lg transition-colors">
-                                • History & Logs
+                               class="block py-1.5 px-2.5 text-[13px] rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 {% if request.resolver_match.url_name == 'meeting_history' %}bg-blue-600/10 text-blue-600 dark:text-blue-400 font-semibold{% else %}font-medium text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100 hover:bg-slate-200/50 dark:hover:bg-zinc-800/50{% endif %}">
+                                History &amp; Logs
                             </a>
                         </div>
                     </div>
 
-                    <!-- Calendar & Agenda -->
+                    <!-- Calendar (Collapsible) -->
                     <div>
-                        <a href="{% url 'calendars:calendar_view' slug=current_workspace.slug %}" 
-                           class="flex items-center space-x-2.5 px-3 py-2.5 text-[14px] font-semibold rounded-xl text-slate-700 dark:text-zinc-300 hover:bg-slate-200/60 dark:hover:bg-zinc-800/60 transition-colors">
-                            <svg class="w-4 h-4 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/>
+                        <button type="button" @click="toggleGroup('calendar')" :aria-expanded="openGroups.calendar"
+                                class="w-full flex items-center justify-between px-2.5 py-2 text-[14px] font-semibold rounded-xl transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 {% if request.resolver_match.app_name == 'calendars' %}bg-blue-600/10 text-blue-600 dark:text-blue-400{% else %}text-slate-700 dark:text-zinc-300 hover:bg-slate-200/60 dark:hover:bg-zinc-800/60 hover:text-slate-900 dark:hover:text-zinc-100{% endif %}">
+                            <span class="flex items-center space-x-2.5 min-w-0">
+                                <svg class="shrink-0 opacity-85" style="width: 18px; height: 18px;" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/>
+                                </svg>
+                                <span class="truncate">Calendar</span>
+                            </span>
+                            <svg class="w-3.5 h-3.5 text-slate-400 transition-transform duration-150 shrink-0" :class="openGroups.calendar ? 'rotate-90' : ''" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/>
                             </svg>
-                            <span>Calendar</span>
-                        </a>
-                        <div class="pl-7 pr-1 space-y-0.5 pb-1.5">
+                        </button>
+                        <div x-show="openGroups.calendar" style="display: none;" class="ml-4 pl-3 mt-0.5 mb-1.5 space-y-0.5 border-l border-slate-200 dark:border-zinc-800">
                             <a href="{% url 'calendars:calendar_view' slug=current_workspace.slug %}" 
-                               class="block py-1.5 px-2.5 text-[13.5px] font-medium text-slate-600 dark:text-zinc-400 hover:text-blue-600 dark:hover:text-zinc-100 hover:bg-slate-100 dark:hover:bg-zinc-800/50 rounded-lg transition-colors">
-                                • Month Calendar
+                               class="block py-1.5 px-2.5 text-[13px] rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 {% if request.resolver_match.url_name == 'calendar_view' %}bg-blue-600/10 text-blue-600 dark:text-blue-400 font-semibold{% else %}font-medium text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100 hover:bg-slate-200/50 dark:hover:bg-zinc-800/50{% endif %}">
+                                Month Calendar
                             </a>
                             <a href="{% url 'calendars:agenda_view' slug=current_workspace.slug %}" 
-                               class="block py-1.5 px-2.5 text-[13.5px] font-medium text-slate-600 dark:text-zinc-400 hover:text-blue-600 dark:hover:text-zinc-100 hover:bg-slate-100 dark:hover:bg-zinc-800/50 rounded-lg transition-colors">
-                                • Agenda
+                               class="block py-1.5 px-2.5 text-[13px] rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 {% if request.resolver_match.url_name == 'agenda_view' %}bg-blue-600/10 text-blue-600 dark:text-blue-400 font-semibold{% else %}font-medium text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100 hover:bg-slate-200/50 dark:hover:bg-zinc-800/50{% endif %}">
+                                Agenda
                             </a>
                             <a href="{% url 'calendars:upcoming_deadlines' slug=current_workspace.slug %}" 
-                               class="block py-1.5 px-2.5 text-[13.5px] font-medium text-slate-600 dark:text-zinc-400 hover:text-blue-600 dark:hover:text-zinc-100 hover:bg-slate-100 dark:hover:bg-zinc-800/50 rounded-lg transition-colors">
-                                • Upcoming Deadlines
+                               class="block py-1.5 px-2.5 text-[13px] rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 {% if request.resolver_match.url_name == 'upcoming_deadlines' %}bg-blue-600/10 text-blue-600 dark:text-blue-400 font-semibold{% else %}font-medium text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100 hover:bg-slate-200/50 dark:hover:bg-zinc-800/50{% endif %}">
+                                Upcoming Deadlines
                             </a>
                         </div>
                     </div>
 
-                    <!-- Files & Storage -->
+                    <!-- Files (Collapsible) -->
                     <div>
-                        <a href="{% url 'files:files_home' slug=current_workspace.slug %}" 
-                           class="flex items-center space-x-2.5 px-3 py-2.5 text-[14px] font-semibold rounded-xl text-slate-700 dark:text-zinc-300 hover:bg-slate-200/60 dark:hover:bg-zinc-800/60 transition-colors">
-                            <svg class="w-4 h-4 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z"/>
+                        <button type="button" @click="toggleGroup('files')" :aria-expanded="openGroups.files"
+                                class="w-full flex items-center justify-between px-2.5 py-2 text-[14px] font-semibold rounded-xl transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 {% if request.resolver_match.app_name == 'files' %}bg-blue-600/10 text-blue-600 dark:text-blue-400{% else %}text-slate-700 dark:text-zinc-300 hover:bg-slate-200/60 dark:hover:bg-zinc-800/60 hover:text-slate-900 dark:hover:text-zinc-100{% endif %}">
+                            <span class="flex items-center space-x-2.5 min-w-0">
+                                <svg class="shrink-0 opacity-85" style="width: 18px; height: 18px;" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z"/>
+                                </svg>
+                                <span class="truncate">Files</span>
+                            </span>
+                            <svg class="w-3.5 h-3.5 text-slate-400 transition-transform duration-150 shrink-0" :class="openGroups.files ? 'rotate-90' : ''" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/>
                             </svg>
-                            <span>Files</span>
-                        </a>
-                        <div class="pl-7 pr-1 space-y-0.5 pb-1.5">
+                        </button>
+                        <div x-show="openGroups.files" style="display: none;" class="ml-4 pl-3 mt-0.5 mb-1.5 space-y-0.5 border-l border-slate-200 dark:border-zinc-800">
                             <a href="{% url 'files:files_home' slug=current_workspace.slug %}" 
-                               class="block py-1.5 px-2.5 text-[13.5px] font-medium text-slate-600 dark:text-zinc-400 hover:text-blue-600 dark:hover:text-zinc-100 hover:bg-slate-100 dark:hover:bg-zinc-800/50 rounded-lg transition-colors">
-                                • Files Home
+                               class="block py-1.5 px-2.5 text-[13px] rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 {% if request.resolver_match.app_name == 'files' and request.resolver_match.url_name == 'files_home' %}bg-blue-600/10 text-blue-600 dark:text-blue-400 font-semibold{% else %}font-medium text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100 hover:bg-slate-200/50 dark:hover:bg-zinc-800/50{% endif %}">
+                                Files Home
                             </a>
                             <a href="{% url 'files:recent_files' slug=current_workspace.slug %}" 
-                               class="block py-1.5 px-2.5 text-[13.5px] font-medium text-slate-600 dark:text-zinc-400 hover:text-blue-600 dark:hover:text-zinc-100 hover:bg-slate-100 dark:hover:bg-zinc-800/50 rounded-lg transition-colors">
-                                • Recent Files
+                               class="block py-1.5 px-2.5 text-[13px] rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 {% if request.resolver_match.url_name == 'recent_files' %}bg-blue-600/10 text-blue-600 dark:text-blue-400 font-semibold{% else %}font-medium text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100 hover:bg-slate-200/50 dark:hover:bg-zinc-800/50{% endif %}">
+                                Recent Files
                             </a>
                             <a href="{% url 'files:shared_files' slug=current_workspace.slug %}" 
-                               class="block py-1.5 px-2.5 text-[13.5px] font-medium text-slate-600 dark:text-zinc-400 hover:text-blue-600 dark:hover:text-zinc-100 hover:bg-slate-100 dark:hover:bg-zinc-800/50 rounded-lg transition-colors">
-                                • Shared Files
+                               class="block py-1.5 px-2.5 text-[13px] rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 {% if request.resolver_match.app_name == 'files' and request.resolver_match.url_name == 'shared_files' %}bg-blue-600/10 text-blue-600 dark:text-blue-400 font-semibold{% else %}font-medium text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100 hover:bg-slate-200/50 dark:hover:bg-zinc-800/50{% endif %}">
+                                Shared Files
                             </a>
                         </div>
                     </div>
 
                     <!-- Workspace Notifications -->
-                    <div>
-                        <a href="{% url 'notifications:workspace_notifications' slug=current_workspace.slug %}" 
-                           class="flex items-center justify-between px-3 py-2.5 text-[14px] font-semibold rounded-xl text-slate-700 dark:text-zinc-300 hover:bg-slate-200/60 dark:hover:bg-zinc-800/60 transition-colors">
-                            <div class="flex items-center space-x-2.5">
-                                <svg class="w-4 h-4 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9"/>
-                                </svg>
-                                <span>Notifications</span>
-                            </div>
-                            {% if unread_notifications_count > 0 %}
-                                <span class="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-blue-50 dark:bg-blue-950/60 text-aether-blue">
-                                    {{ unread_notifications_count }}
-                                </span>
-                            {% endif %}
-                        </a>
-                    </div>
+                    <a href="{% url 'notifications:workspace_notifications' slug=current_workspace.slug %}" 
+                       class="flex items-center justify-between px-2.5 py-2 text-[14px] font-semibold rounded-xl transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 {% if request.resolver_match.app_name == 'notifications' %}bg-blue-600/10 text-blue-600 dark:text-blue-400{% else %}text-slate-700 dark:text-zinc-300 hover:bg-slate-200/60 dark:hover:bg-zinc-800/60 hover:text-slate-900 dark:hover:text-zinc-100{% endif %}">
+                        <span class="flex items-center space-x-2.5 min-w-0">
+                            <svg class="shrink-0 opacity-85" style="width: 18px; height: 18px;" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9"/>
+                            </svg>
+                            <span class="truncate">Notifications</span>
+                        </span>
+                        {% if unread_notifications_count > 0 %}
+                            <span class="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-blue-600/15 text-blue-600 dark:text-blue-400 shrink-0">
+                                {{ unread_notifications_count }}
+                            </span>
+                        {% endif %}
+                    </a>
 
                     <!-- Workspace Settings (RBAC: Admin / Manager only) -->
                     {% if current_membership.can_manage_workspace %}
-                        <div class="pt-2 mt-2 border-t border-slate-200/60 dark:border-zinc-800/60">
+                        <div class="pt-1.5 mt-1.5 border-t border-slate-200/80 dark:border-zinc-800/80">
                             <a href="{% url 'workspaces:settings' slug=current_workspace.slug %}" 
-                               class="flex items-center space-x-2.5 px-3 py-2.5 text-[14px] font-semibold rounded-xl text-slate-700 dark:text-zinc-300 hover:bg-slate-200/60 dark:hover:bg-zinc-800/60 transition-colors">
-                                <svg class="w-4 h-4 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                               class="flex items-center space-x-2.5 px-2.5 py-2 text-[14px] font-semibold rounded-xl transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 {% if request.resolver_match.app_name == 'workspaces' and request.resolver_match.url_name == 'settings' %}bg-blue-600/10 text-blue-600 dark:text-blue-400{% else %}text-slate-700 dark:text-zinc-300 hover:bg-slate-200/60 dark:hover:bg-zinc-800/60 hover:text-slate-900 dark:hover:text-zinc-100{% endif %}">
+                                <svg class="shrink-0 opacity-85" style="width: 18px; height: 18px;" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/>
                                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/>
                                 </svg>
-                                <span>Settings</span>
+                                <span class="truncate">Settings</span>
                             </a>
                         </div>
                     {% endif %}
+                </nav>
 
-                    <!-- Storage Widget (Dynamic Workspace Quota) -->
-                    <div class="mt-4 p-3 rounded-xl bg-slate-100/80 dark:bg-zinc-800/40 border border-slate-200/60 dark:border-zinc-800/80 space-y-2">
-                        <div class="flex items-center justify-between text-[10px] font-bold tracking-wider text-slate-400 dark:text-zinc-500 uppercase">
-                            <span>STORAGE</span>
-                            <span class="text-aether-blue font-semibold">{{ current_workspace.storage_quota_formatted|default:"50 MB" }}</span>
-                        </div>
-                        <div class="w-full h-1.5 bg-slate-200 dark:bg-zinc-700 rounded-full overflow-hidden">
-                            <div class="h-full bg-aether-blue rounded-full" style="width: {% if storage_metrics %}{{ storage_metrics.percentage }}{% else %}5{% endif %}%;"></div>
-                        </div>
-                        <div class="flex items-center justify-between text-[10px] text-slate-500 dark:text-zinc-400 font-medium px-0.5">
-                            <span>{% if storage_metrics %}{{ storage_metrics.formatted_used }}{% else %}0 B{% endif %} used</span>
-                            <span class="text-[9px] text-slate-400">Free Tier</span>
-                        </div>
-                        <a href="{% url 'files:files_home' slug=current_workspace.slug %}" class="block text-center py-1 text-[11px] font-semibold rounded-lg bg-white dark:bg-zinc-800 text-aether-blue dark:text-blue-400 border border-slate-200/80 dark:border-zinc-700 hover:bg-slate-50 dark:hover:bg-zinc-700/60 shadow-xs transition-colors">
+                <!-- Anchored Bottom Storage Quota Footer -->
+                <div class="shrink-0 px-3.5 py-3 border-t border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-obsidian-900 space-y-2">
+                    <div class="flex items-center justify-between text-[11px] font-bold text-slate-500 dark:text-zinc-400">
+                        <span>Storage</span>
+                        <span class="text-slate-800 dark:text-zinc-200 font-semibold">
+                            {% if storage_metrics %}{{ storage_metrics.formatted_used }} / {{ current_workspace.storage_quota_formatted }}{% else %}{{ current_workspace.storage_quota_formatted }}{% endif %}
+                        </span>
+                    </div>
+                    <div class="w-full h-1.5 bg-slate-200 dark:bg-zinc-800 rounded-full overflow-hidden">
+                        <div class="h-full bg-blue-600 rounded-full transition-all duration-300" style="width: {% if storage_metrics %}{{ storage_metrics.percentage }}{% else %}0{% endif %}%;"></div>
+                    </div>
+                    <div class="flex items-center justify-between text-[11px] text-slate-500 dark:text-zinc-400">
+                        <span>{% if storage_metrics %}{{ storage_metrics.percentage }}% used{% else %}—{% endif %}</span>
+                        <a href="{% url 'files:files_home' slug=current_workspace.slug %}" class="font-semibold text-blue-600 dark:text-blue-400 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 rounded">
                             Storage Hub
                         </a>
                     </div>

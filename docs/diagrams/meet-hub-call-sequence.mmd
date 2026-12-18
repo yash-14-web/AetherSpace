@@ -15,15 +15,15 @@ sequenceDiagram
     ModalA->>WS_A: WS send: {"action": "initiate", "recipient_id": "B", "call_mode": "AUDIO"}
     
     WS_A->>Services: initiate_call_session(workspace, caller=A, recipient=B)
-    Services->>Services: reconcile_and_prune_stale_calls(A, B)
+    Services->>Services: Lock User rows in deterministic ascending ID order
     Services->>DB: Create Meeting(type='CHAT_CALL') + CallSession(status=RINGING)
-    DB-->>Services: CallSession ID, Meeting Code
+    DB-->>Services: CallSession ID, Meeting Code (No premature participant yet)
     
     Services->>WS_A: group_send("user_calls_A", "call_outgoing", ...)
     Services->>WS_B: group_send("user_calls_B", "call_incoming", ...)
     
     WS_B-->>ModalB: JSON: {"type": "call_incoming", "caller": "A", "call_id": "...", ...}
-    ModalB-->>Callee: Plays synthesized web audio ringtone & shows modal on any active page
+    ModalB-->>Callee: Plays Ready_State.mp3 in single owner tab & shows modal
     
     alt Callee Accepts
         Callee->>ModalB: Clicks "Accept & Join"
@@ -46,7 +46,7 @@ sequenceDiagram
         Services->>WS_A: group_send("user_calls_A", "call_declined")
         WS_A-->>ModalA: JSON: {"type": "call_declined"}
         ModalA-->>Caller: Plays busy tone & dismisses modal
-    else Ringing Times Out (30-45s)
+    else Ringing Times Out (45s Ring / 30s Accept Grace)
         ModalA->>WS_A: WS send: {"action": "timeout", "call_id": "..."}
         WS_A->>Services: mark_call_missed(call_id)
         Services->>DB: CallSession.status = MISSED

@@ -131,7 +131,9 @@
           </p>
           <ul class="legal-list">
             <li><strong>Contributor IDs:</strong> Each account receives a unique 6-character identifier (<span class="mono">#####C</span>) used for sign-in, mentions, and search-first direct messaging lookup.</li>
+            <li><strong>Email Verification &amp; Reset Tokens:</strong> Accounts complete mandatory one-time email verification using cryptographic links valid for <strong>24 hours</strong> (matching the 24-hour expiration applied to password reset links).</li>
             <li><strong>Admin Approval Gate:</strong> Self-registered accounts start in <span class="mono">PENDING</span> status until reviewed and approved by Platform Administrators.</li>
+            <li><strong>Authentication Rate-Limit Counters:</strong> To prevent brute-force abuse, ephemeral client IP and normalized account identifier attempt counters (<span class="mono">SEC-01</span>) are maintained temporarily across sign-in, registration, password reset, and verification endpoints, enforcing HTTP <span class="mono">429</span> cooldowns when limits are exceeded.</li>
           </ul>
         </section>
 
@@ -141,13 +143,24 @@
           <p>
             Workspaces enforce server-side multi-tenant isolation via Admin, Manager, and Contributor memberships (plus time-bounded Temporary Access Grants). Users outside a workspace cannot list, view, or modify that workspace's data.
           </p>
+          <ul class="legal-list">
+            <li><strong>Capacity &amp; Quotas:</strong> Only active workspace memberships count toward seat limits (pending invitations do not reserve seats), and only Platform Administrators may modify workspace seat limits or storage allocations.</li>
+            <li><strong>Access Requests &amp; Temporary Grants:</strong> Unreviewed workspace or global access requests expire automatically after <strong>7 days</strong>; approved custom temporary access grants run strictly between <strong>1 and 720 hours</strong> before automatically expiring.</li>
+            <li><strong>Membership Removal Integrity:</strong> When a workspace membership is revoked or removed, future access to that workspace ends immediately while historical collaboration records (tasks, defects, code reviews, messages, file activity, and time entries) remain attributed cleanly for team auditability.</li>
+          </ul>
         </section>
 
         <section class="legal-clause" id="p-05">
           <span class="clause-num">SECTION 05</span>
           <h2>Tasks, Bugs, Code Reviews, Comms &amp; Support Requests</h2>
           <p>
-            Engineering records (tasks, subtasks, stopwatch entries, <span class="mono">B-######</span> defects, <span class="mono">CR-######</span> PR reviews, channels, direct messages, and Meet Hub room metadata) are stored in PostgreSQL and attributed to the acting Contributor.
+            Engineering records (tasks, subtasks, stopwatch entries, <span class="mono">B-######</span> defects, <span class="mono">CR-######</span> PR reviews, channels, direct messages, calendar events, and Meet Hub room metadata) are stored in PostgreSQL and attributed to the acting Contributor.
+          </p>
+          <p>
+            <strong>Calendar &amp; Meet Hub Email RSVP Links:</strong> Invitation, reschedule, cancellation, and participant-update emails dispatched via Brevo SMTP include recipient-bound signed confirmation links expiring after <strong>72 hours</strong>. Opening an RSVP link displays an authenticated confirmation page first so automated email scanners cannot modify your attendance status without an explicit POST submission.
+          </p>
+          <p>
+            <strong>Meet Admission Metadata &amp; Retention:</strong> When you join a Meet Hub room, AetherSpace records coarse browser, operating system, and device category labels derived once from standard HTTP <span class="mono">User-Agent</span> headers (without browser fingerprinting or continuous tracking) for Platform Admin capacity and compatibility analytics. This coarse admission metadata is automatically cleared after <strong>90 days</strong>, while administrative governance audit records and 31-day calling restriction records are retained for accountability.
           </p>
           <p>
             When you submit a platform enquiry through the native Contact &amp; Support System (<span class="mono">/contact/</span>), AetherSpace stores your full name, email address, optional Contributor ID, category, subject, description, and generated ticket ID (<span class="mono">SUP-####</span>). Administrator triage actions, public responses, and internal private notes are recorded for administration; <strong>private administrator notes are strictly internal and never disclosed or emailed to requesters</strong>. Attachments are excluded from the support form, and users must not submit passwords, tokens, or API keys.
@@ -158,7 +171,10 @@
           <span class="clause-num">SECTION 06</span>
           <h2>Uploaded Files and Attachments</h2>
           <p>
-            Workspace file uploads validate quotas, extensions, and MIME rules. Raw binary files are never stored inside PostgreSQL; binaries stream to isolated Supabase Storage while PostgreSQL retains metadata, folder hierarchy, and SHA-256 checksums. Authenticated permission checks guard downloads.
+            Workspace file uploads, historical file versions, task attachments, bug evidence, and chat uploads enforce a centralized <strong>20 MB per-file cap</strong>, extension/binary safety rules, SVG sanitization, and workspace storage quotas. Raw binary files are never stored inside PostgreSQL; workspace and attachment binaries stream to private cloud storage (<span class="mono">aetherspace-private</span>) and are accessible solely to authorized workspace members via server-validated, short-lived <strong>60-second signed URLs</strong> (public workspace logos and user avatars reside separately in the public branding bucket).
+          </p>
+          <p>
+            Historical file versions, trashed items (<span class="mono">is_trashed</span>), non-deleted chat attachments, and files permanently purged by users remain counted toward workspace storage capacity inside a transactional backend deletion queue (<span class="mono">PendingStorageDeletion</span>) until physical object cleanup completes cleanly.
           </p>
         </section>
 
@@ -183,8 +199,12 @@
               <div class="spec-val">Hosts the Daphne ASGI web server and HTTPS reverse proxy.</div>
             </div>
             <div class="spec-row">
-              <div class="spec-key">Configured SMTP Relay</div>
-              <div class="spec-val">Dispatches transactional account and support email notifications via Django's centralized <span class="mono">notifications.email_service</span> (logging delivery status in <span class="mono">EmailDeliveryLog</span> without secrets).</div>
+              <div class="spec-key">Brevo (Transactional SMTP Relay)</div>
+              <div class="spec-val">Dispatches verification links, password resets, workspace invitations, Calendar/Meet RSVP notifications, and support alerts via Django's centralized <span class="mono">notifications.email_service</span> (logging delivery status in <span class="mono">EmailDeliveryLog</span> without secrets).</div>
+            </div>
+            <div class="spec-row">
+              <div class="spec-key">Upstash Redis (TLS <span class="mono">rediss://</span> Cache)</div>
+              <div class="spec-val">Stores ephemeral IP/account authentication throttling counters and debounced online presence / socket reference counts only, with zero behavioral advertising or third-party tracking.</div>
             </div>
             <div class="spec-row">
               <div class="spec-key">Jitsi / 8&times;8 JaaS &amp; GitHub Links</div>
@@ -197,7 +217,7 @@
           <span class="clause-num">SECTION 09</span>
           <h2>Security and Workspace Access Controls</h2>
           <p>
-            Protections implemented in the codebase include server-side workspace decorators, Platform Admin role guards, Django ORM parameterized queries, <span class="mono">bleach</span> HTML sanitization, safe redirect checks, HTTPS/HSTS production cookie flags, and keeping Supabase service-role keys strictly server-side. AetherSpace does not claim commercial compliance certifications or client-side zero-knowledge encryption.
+            Protections implemented in the codebase include server-side workspace decorators, Platform Admin role guards, PostgreSQL Row-Level Security (RLS) on internal deletion outbox, support, and Meet Governance tables, Django ORM parameterized queries, <span class="mono">bleach</span> HTML sanitization, safe redirect checks, HTTPS/HSTS production cookie flags, and keeping Supabase service-role keys strictly server-side. AetherSpace does not claim commercial compliance certifications or client-side zero-knowledge encryption.
           </p>
         </section>
 
@@ -208,12 +228,13 @@
           <ul class="legal-list">
             <li><strong>Soft Deletion Flags:</strong> Chat messages use an <span class="mono">is_deleted</span> flag and workspace files use <span class="mono">is_trashed</span> until permanently purged by authorized Administrators.</li>
             <li><strong>Pre-Deletion Excel Backup (<span class="mono">.xlsx</span>):</strong> Before deleting a workspace, Platform Administrators can download a multi-sheet <span class="mono">.xlsx</span> backup covering workspace metadata, members, modules, tasks, bugs, sprints, code reviews, calendar events, meetings, notifications, time entries, and file metadata (raw binary files and workspace chat messages are strictly excluded from <span class="mono">.xlsx</span> exports).</li>
+            <li><strong>Time-Bounded Security &amp; Governance Windows:</strong> Coarse Meet admission labels expire after <strong>90 days</strong>, pending workspace/global access requests expire after <strong>7 days</strong>, approved custom temporary grants expire within <strong>1&ndash;720 hours</strong>, signed file URLs expire in <strong>60 seconds</strong>, verification/reset links expire in <strong>24 hours</strong>, and email RSVP confirmation links expire in <strong>72 hours</strong>.</li>
             <li><strong>Active Database &amp; Audit Records:</strong> Account profiles, tasks, bugs, support requests, audit logs, and <span class="mono">EmailDeliveryLog</span> records persist in PostgreSQL unless manually deleted or purged by Administrators.</li>
             <li><strong>Session Termination:</strong> Password resets and password changes revoke active session state immediately.</li>
           </ul>
           <h3>Unsupported / Future Retention Policies</h3>
           <p>
-            Automated timed deletion schedules (for example, auto-purging inactive accounts, deleted attachments, closed support tickets, or audit logs after fixed days) are <strong>not currently implemented in code</strong> and are left open for future consideration rather than promised here.
+            Automated timed deletion schedules for general account histories (for example, auto-purging inactive accounts, deleted chat histories, closed support tickets, or system audit logs after fixed days) are <strong>not currently implemented in code</strong> and are not promised here.
           </p>
         </section>
 

@@ -77,7 +77,8 @@
 
                     {% if contributor_id %}
                     <button type="button" 
-                            @click="navigator.clipboard.writeText('{{ contributor_id }}'); copied = true; setTimeout(() => copied = false, 2500)"
+                            data-cid="{{ contributor_id }}"
+                            @click="navigator.clipboard.writeText($el.dataset.cid || ''); copied = true; setTimeout(() => copied = false, 2500)"
                             class="relative p-3.5 rounded-xl border border-cyan-500/40 bg-slate-950 text-cyan-400 hover:text-cyan-200 hover:border-cyan-400 transition-all shadow-md active:scale-95 group focus:outline-none"
                             title="Copy Contributor ID">
                         <svg x-show="!copied" class="w-5 h-5 group-hover:scale-110 transition-transform" fill="none" viewBox="0 0 24 24" stroke="currentColor">

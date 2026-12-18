@@ -49,7 +49,7 @@
                     <!-- Thumbnail preview if image -->
                     {% if att.is_image %}
                         <div class="h-32 rounded-xl bg-slate-100 dark:bg-zinc-800 overflow-hidden mb-3 border border-slate-100 dark:border-zinc-700/60">
-                            <img src="{{ att.file.url }}" alt="{{ att.file_name }}" class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200">
+                            <img src="{% url 'chat:attachment_download' slug=workspace.slug attachment_id=att.id %}?inline=1" alt="{{ att.file_name }}" class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200">
                         </div>
                     {% else %}
                         <div class="h-20 rounded-xl bg-slate-50 dark:bg-zinc-900/60 flex items-center justify-center text-3xl mb-3 border border-slate-100 dark:border-zinc-800">
@@ -78,7 +78,7 @@
 
                 <!-- Download Action Button -->
                 <div class="mt-4 pt-3 border-t border-slate-100 dark:border-zinc-800 flex items-center justify-between">
-                    <a href="{{ att.file.url }}" target="_blank" download
+                    <a href="{% url 'chat:attachment_download' slug=workspace.slug attachment_id=att.id %}" target="_blank" download
                        class="inline-flex items-center space-x-1.5 text-xs font-bold text-emerald-600 dark:text-emerald-400 hover:text-emerald-700 transition-colors">
                         <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/>

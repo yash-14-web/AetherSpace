@@ -111,37 +111,38 @@ def workspace_manager_required(view_func):
     return _wrapped_view
 
 
-def can_user_perform_action(user, workspace, action, target_resource_id=None):
+def can_user_perform_action(user, workspace, action, target_resource_id=None, membership=None):
     """
     Evaluates whether a user is authorized to perform an action in a workspace.
     Authoritatively checks:
     1. Superuser / Platform Admin
-    2. Active TemporaryAccessGrant for this specific action & workspace
-    3. Active WorkspaceMembership role permissions
+    2. Active WorkspaceMembership role permissions
+    3. Active TemporaryAccessGrant for this specific action & workspace
     """
     if not user or not user.is_authenticated:
         return False
     if user.is_superuser or getattr(user, 'is_admin_role', False):
         return True
 
-    # Check active temporary grant first
+    # Reuse already-resolved active membership when passed to avoid redundant queries
+    if membership is None and workspace:
+        membership = workspace.memberships.filter(user=user, status=MembershipStatus.ACTIVE).first()
+
+    # Check if active membership already grants the capability before hitting TemporaryAccessGrant
+    if membership and membership.status == MembershipStatus.ACTIVE:
+        if action in ['bug.create', 'file.upload', 'calendar.create', 'meeting.create', 'task.edit', 'bug.edit']:
+            return True
+        if action in ['task.create', 'task.delete', 'bug.delete', 'sprint.manage']:
+            if membership.role in [WorkspaceRole.ADMIN, WorkspaceRole.MANAGER]:
+                return True
+        elif action in ['workspace.manage', 'member.manage', 'workspace.delete']:
+            if membership.role == WorkspaceRole.ADMIN:
+                return True
+
+    # Check active temporary grant if membership role alone didn't authorize
     from .models import TemporaryAccessGrant
     if TemporaryAccessGrant.has_active_grant(user, workspace, action, target_resource_id):
         return True
-
-    # Check workspace membership
-    membership = workspace.memberships.filter(user=user, status=MembershipStatus.ACTIVE).first() if workspace else None
-    if not membership:
-        return False
-
-    if action in ['bug.create', 'file.upload', 'calendar.create', 'meeting.create']:
-        return True
-    elif action in ['task.create', 'task.delete', 'bug.delete', 'sprint.manage']:
-        return membership.role in [WorkspaceRole.ADMIN, WorkspaceRole.MANAGER]
-    elif action in ['task.edit', 'bug.edit']:
-        return True
-    elif action in ['workspace.manage', 'member.manage', 'workspace.delete']:
-        return membership.role == WorkspaceRole.ADMIN
 
     return False
 

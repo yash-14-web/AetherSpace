@@ -1,0 +1,721 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AetherSpace — Landing Page Readability &amp; WCAG AA Contrast Refinement</title>
+  <style>
+    :root {
+      --bg-deep: #02050d;
+      --bg-navy: #050a18;
+      --bg-glass: rgba(5, 10, 24, 0.86);
+      --bg-glass-strong: rgba(4, 8, 20, 0.94);
+      --border-subtle: rgba(148, 163, 184, 0.24);
+      --border-bright: rgba(56, 189, 248, 0.55);
+
+      /* WCAG AA Refined Foreground Tokens */
+      --text-primary: #f8fafc;      /* > 17:1 on #02050d */
+      --text-secondary: #e2e8f0;    /* ~13.8:1 on #02050d */
+      --text-muted: #cbd5e1;        /* ~11.2:1 on #02050d, > 8.5:1 on glass */
+      --accent-blue: #2563eb;
+      --accent-blue-bright: #60a5fa;
+      --accent-cyan: #38bdf8;
+      --accent-emerald: #34d399;
+      --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+
+    /* Simulated "Before" baseline mode for direct owner comparison */
+    body.mode-before {
+      --bg-glass: rgba(5, 10, 24, 0.72);
+      --text-secondary: #cbd5e1;
+      --text-muted: #94a3b8;
+    }
+
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+
+    body {
+      margin: 0;
+      background: var(--bg-deep);
+      color: var(--text-primary);
+      font-family: var(--font-sans);
+      line-height: 1.65;
+      overflow-x: clip;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* Fixed 3D Animated Particle & Orbital Canvas (Preserved) */
+    #three-bg-canvas {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      z-index: 0;
+      pointer-events: none;
+    }
+
+    .webgl-vignette {
+      position: fixed;
+      inset: 0;
+      z-index: 1;
+      pointer-events: none;
+      background: radial-gradient(ellipse 74% 52% at 50% 20%, rgba(2, 5, 13, 0.52), rgba(2, 5, 13, 0.25) 75%);
+      transition: background 0.3s ease;
+    }
+
+    body.mode-before .webgl-vignette {
+      background: radial-gradient(ellipse 68% 45% at 50% 18%, rgba(2, 5, 13, 0.28), transparent 75%);
+    }
+
+    /* Preview Comparison Bar */
+    .preview-bar {
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      background: rgba(2, 5, 13, 0.94);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid rgba(56, 189, 248, 0.3);
+      padding: 10px 20px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      font-size: 12px;
+    }
+
+    .preview-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+    }
+
+    .wcag-pill {
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+      background: rgba(16, 185, 129, 0.18);
+      color: #6ee7b7;
+      border: 1px solid rgba(52, 211, 153, 0.4);
+    }
+
+    body.mode-before .wcag-pill {
+      background: rgba(245, 158, 11, 0.18);
+      color: #fcd34d;
+      border-color: rgba(245, 158, 11, 0.4);
+    }
+
+    .preview-controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+    }
+
+    .p-btn {
+      border: 1px solid rgba(148, 163, 184, 0.3);
+      background: rgba(15, 23, 42, 0.85);
+      color: #f8fafc;
+      padding: 6px 12px;
+      border-radius: 8px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .p-btn.active {
+      background: #2563eb;
+      border-color: #3b82f6;
+    }
+
+    /* Main Landing Layout */
+    .site-header, main, .site-footer {
+      position: relative;
+      z-index: 2;
+    }
+
+    .container {
+      width: 100%;
+      max-width: 1200px;
+      margin: 0 auto;
+      padding: 0 24px;
+    }
+
+    .site-header {
+      padding: 18px 0;
+    }
+
+    .nav-shell {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 10px 18px;
+      border-radius: 16px;
+      background: var(--bg-glass);
+      border: 1px solid var(--border-subtle);
+      backdrop-filter: blur(14px);
+    }
+
+    .brand-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 800;
+      font-size: 18px;
+      color: #f8fafc;
+      text-decoration: none;
+    }
+
+    .nav-links {
+      display: flex;
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      gap: 22px;
+    }
+
+    @media (max-width: 820px) {
+      .nav-links { display: none; }
+    }
+
+    .nav-link {
+      color: var(--text-secondary);
+      font-size: 13px;
+      font-weight: 600;
+      text-decoration: none;
+    }
+
+    .nav-link.is-active,
+    .nav-link:hover {
+      color: #ffffff;
+    }
+
+    .nav-actions {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      border-radius: 10px;
+      font-size: 13px;
+      font-weight: 700;
+      padding: 9px 16px;
+      text-decoration: none;
+      border: 1px solid transparent;
+      transition: transform 0.15s ease, background 0.15s ease;
+    }
+
+    .btn-primary {
+      background: #2563eb;
+      color: #ffffff;
+      box-shadow: 0 8px 24px rgba(37, 99, 235, 0.45);
+    }
+
+    .btn-secondary {
+      background: rgba(15, 23, 42, 0.85);
+      color: #f8fafc;
+      border-color: rgba(148, 163, 184, 0.35);
+    }
+
+    .btn-ghost {
+      color: #f8fafc;
+      background: transparent;
+    }
+
+    .btn-lg {
+      padding: 12px 22px;
+      font-size: 14px;
+    }
+
+    /* Localized Gradient Scrims for Readability Over 3D Particles */
+    .scrim-block {
+      position: relative;
+      padding: 22px 26px;
+      border-radius: 22px;
+      background: radial-gradient(ellipse at center, rgba(2, 5, 13, 0.82) 0%, rgba(2, 5, 13, 0.56) 65%, rgba(2, 5, 13, 0) 100%);
+    }
+
+    body.mode-before .scrim-block {
+      background: transparent;
+      padding: 0;
+    }
+
+    /* Hero Section */
+    .hero {
+      padding: 54px 0 64px;
+      text-align: center;
+    }
+
+    .hero-copy {
+      max-width: 780px;
+      margin: 0 auto 38px;
+    }
+
+    .eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 5px 14px;
+      border-radius: 999px;
+      background: rgba(15, 23, 42, 0.88);
+      border: 1px solid rgba(56, 189, 248, 0.42);
+      color: #e0f2fe;
+      font-size: 12px;
+      font-weight: 600;
+      margin-bottom: 18px;
+    }
+
+    .eyebrow-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #38bdf8;
+      box-shadow: 0 0 10px #38bdf8;
+    }
+
+    .hero-title {
+      margin: 0 0 16px;
+      font-size: clamp(36px, 5.5vw, 64px);
+      font-weight: 800;
+      line-height: 1.08;
+      letter-spacing: -0.04em;
+      color: #ffffff;
+      text-shadow: 0 4px 28px rgba(2, 5, 13, 0.9);
+    }
+
+    body.mode-before .hero-title {
+      text-shadow: none;
+    }
+
+    .gradient-text {
+      background: linear-gradient(90deg, #93c5fd 0%, #67e8f9 50%, #c4b5fd 100%);
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+    }
+
+    body.mode-before .gradient-text {
+      background: linear-gradient(90deg, #60a5fa, #6366f1);
+      -webkit-background-clip: text;
+      background-clip: text;
+    }
+
+    .hero-subtitle {
+      margin: 0 auto 26px;
+      max-width: 640px;
+      font-size: 16px;
+      font-weight: 500;
+      color: var(--text-secondary);
+      text-shadow: 0 2px 16px rgba(2, 5, 13, 0.92);
+    }
+
+    body.mode-before .hero-subtitle {
+      font-weight: 400;
+      color: #94a3b8;
+      text-shadow: none;
+    }
+
+    .hero-cta-row {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 12px;
+      margin-bottom: 22px;
+    }
+
+    .hero-meta-strip {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 14px;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-muted);
+      text-shadow: 0 2px 12px rgba(2, 5, 13, 0.9);
+    }
+
+    .hero-meta-strip code {
+      font-family: var(--font-mono);
+      color: #93c5fd;
+      background: rgba(15, 23, 42, 0.85);
+      padding: 2px 6px;
+      border-radius: 5px;
+      border: 1px solid rgba(56, 189, 248, 0.25);
+    }
+
+    /* Preserved Hero App Window */
+    .app-window {
+      max-width: 960px;
+      margin: 0 auto;
+      background: var(--bg-glass-strong);
+      border: 1px solid var(--border-subtle);
+      border-radius: 18px;
+      overflow: hidden;
+      text-align: left;
+      box-shadow: 0 30px 80px -20px rgba(2, 6, 23, 0.95);
+    }
+
+    .app-chrome {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--border-subtle);
+      background: rgba(2, 6, 23, 0.8);
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+
+    .chrome-dots { display: flex; gap: 6px; }
+    .chrome-dots span { width: 9px; height: 9px; border-radius: 50%; background: rgba(148, 163, 184, 0.4); }
+
+    .app-body-grid {
+      display: grid;
+      grid-template-columns: 220px 1fr;
+    }
+
+    @media (max-width: 720px) {
+      .app-body-grid { grid-template-columns: 1fr; }
+    }
+
+    .app-sidebar {
+      padding: 16px;
+      border-right: 1px solid var(--border-subtle);
+      background: rgba(9, 18, 41, 0.65);
+    }
+
+    .sidebar-item {
+      display: flex;
+      justify-content: space-between;
+      padding: 7px 10px;
+      border-radius: 8px;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-secondary);
+      margin-bottom: 4px;
+    }
+
+    .sidebar-item.is-active {
+      background: rgba(37, 99, 235, 0.28);
+      color: #ffffff;
+    }
+
+    .app-main {
+      padding: 20px;
+    }
+
+    .app-main h3 {
+      margin: 0 0 6px;
+      font-size: 16px;
+      color: #f8fafc;
+    }
+
+    .app-main p {
+      margin: 0;
+      font-size: 13px;
+      color: var(--text-muted);
+    }
+
+    /* Sections */
+    .section {
+      padding: 64px 0;
+    }
+
+    .section-head {
+      max-width: 700px;
+      margin: 0 auto 36px;
+      text-align: center;
+    }
+
+    .section-heading {
+      margin: 0 0 10px;
+      font-size: clamp(26px, 3.5vw, 40px);
+      font-weight: 800;
+      letter-spacing: -0.03em;
+      color: #ffffff;
+      text-shadow: 0 3px 20px rgba(2, 5, 13, 0.9);
+    }
+
+    .section-subtitle {
+      margin: 0;
+      font-size: 15px;
+      font-weight: 500;
+      color: var(--text-secondary);
+      text-shadow: 0 2px 14px rgba(2, 5, 13, 0.9);
+    }
+
+    body.mode-before .section-subtitle {
+      font-weight: 400;
+      color: #94a3b8;
+      text-shadow: none;
+    }
+
+    .features-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 18px;
+    }
+
+    @media (max-width: 860px) {
+      .features-grid { grid-template-columns: 1fr; }
+    }
+
+    .feature-card {
+      background: var(--bg-glass);
+      border: 1px solid var(--border-subtle);
+      border-radius: 16px;
+      padding: 22px;
+      backdrop-filter: blur(14px);
+    }
+
+    .feature-card h3 {
+      margin: 0 0 8px;
+      font-size: 16px;
+      font-weight: 700;
+      color: #ffffff;
+    }
+
+    .feature-card p {
+      margin: 0;
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--text-muted);
+    }
+
+    body.mode-before .feature-card p {
+      font-weight: 400;
+    }
+
+    .closing-cta {
+      padding: 64px 0 80px;
+      text-align: center;
+    }
+
+    .site-footer {
+      border-top: 1px solid var(--border-subtle);
+      background: rgba(2, 5, 13, 0.9);
+      padding: 24px 0;
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+
+    .footer-row {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      #three-bg-canvas { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <canvas id="three-bg-canvas" aria-hidden="true"></canvas>
+  <div class="webgl-vignette" aria-hidden="true"></div>
+
+  <div class="preview-bar" role="region" aria-label="Contrast Comparison Controls">
+    <div class="preview-left">
+      <span>AetherSpace Landing Contrast Refinement</span>
+      <span class="wcag-pill" id="wcag-status">WCAG AA Refined • Body 11.2:1 • Headings 17.4:1</span>
+    </div>
+    <div class="preview-controls">
+      <button type="button" class="p-btn active" id="btn-after" onclick="setComparison('after')">After (WCAG AA Refined)</button>
+      <button type="button" class="p-btn" id="btn-before" onclick="setComparison('before')">Before (Original Baseline)</button>
+    </div>
+  </div>
+
+  <header class="site-header">
+    <div class="container">
+      <nav class="nav-shell" aria-label="Primary navigation">
+        <a href="#hero" class="brand-link">
+          <img src="../../static/images/logo.png" alt="AetherSpace logo" width="30" height="30" style="object-fit:contain;" />
+          <span>AetherSpace</span>
+        </a>
+        <ul class="nav-links">
+          <li><a href="#hero" class="nav-link is-active">Product</a></li>
+          <li><a href="#features" class="nav-link">Features</a></li>
+          <li><a href="#ecosystem" class="nav-link">Ecosystem</a></li>
+          <li><a href="#cta" class="nav-link">Get Started</a></li>
+        </ul>
+        <div class="nav-actions">
+          <a href="#login" class="btn btn-ghost" onclick="event.preventDefault();">Sign In</a>
+          <a href="#register" class="btn btn-primary" onclick="event.preventDefault();">Create Account</a>
+        </div>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main-content">
+    <section class="hero" id="hero">
+      <div class="container">
+        <div class="hero-copy scrim-block">
+          <div class="eyebrow">
+            <span class="eyebrow-dot" aria-hidden="true"></span>
+            <span>Built for Small, Focused Engineering Teams</span>
+          </div>
+          <h1 class="hero-title">
+            One workspace.<br>
+            <span class="gradient-text">Infinite possibilities.</span>
+          </h1>
+          <p class="hero-subtitle">
+            Plan projects, build software, review code and collaborate with your small team — all within one connected workspace engineered for clarity, isolation, and speed.
+          </p>
+          <div class="hero-cta-row">
+            <a href="#ecosystem" class="btn btn-primary btn-lg">Explore AetherSpace &rarr;</a>
+            <a href="#features" class="btn btn-secondary btn-lg">Discover Features</a>
+          </div>
+          <div class="hero-meta-strip">
+            <span>Identity <code>#####C</code></span>
+            <span>Tasks <code>619347</code> &middot; Bugs <code>B-882316</code></span>
+            <span>Reviews <code>CR-746685</code></span>
+          </div>
+        </div>
+
+        <div class="app-window" id="ecosystem">
+          <div class="app-chrome">
+            <div class="chrome-dots"><span></span><span></span><span></span></div>
+            <span>Search tasks (619347), bugs (B-...), reviews...</span>
+            <span style="color:#6ee7b7;font-weight:700;">Workspace Isolated</span>
+          </div>
+          <div class="app-body-grid">
+            <aside class="app-sidebar">
+              <div class="sidebar-item is-active"><span>Workspace Cockpit</span><span>Live</span></div>
+              <div class="sidebar-item"><span>Tasks &amp; Sprints</span><span>18</span></div>
+              <div class="sidebar-item"><span>Code Reviews</span><span>4</span></div>
+              <div class="sidebar-item"><span>Chat &amp; Meet Hub</span><span>#6</span></div>
+            </aside>
+            <div class="app-main">
+              <h3>Product Engineering — Sprint 14</h3>
+              <p>Localized scrims, crisp slate-200/300 body copy, and stronger glass opacity keep every label readable even as 3D particles pass behind the cockpit.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="features">
+      <div class="container">
+        <div class="section-head scrim-block">
+          <h2 class="section-heading">Everything your engineering team needs</h2>
+          <p class="section-subtitle">
+            Unified agile delivery, code reviews, real-time chat, video meetings, and private file storage without enterprise bloat.
+          </p>
+        </div>
+
+        <div class="features-grid">
+          <article class="feature-card">
+            <h3>Tasks, Sprints &amp; Reviews</h3>
+            <p>Track 6-digit tasks (#619347), enforce non-author code review approvals, and keep sprint commitments synchronized.</p>
+          </article>
+          <article class="feature-card">
+            <h3>Real-Time Chat &amp; Meet Hub</h3>
+            <p>Collaborate in workspace channels and DMs with live delivery receipts, JaaS video rooms, and unified meeting presence.</p>
+          </article>
+          <article class="feature-card">
+            <h3>Private Storage &amp; RBAC</h3>
+            <p>Workspace-isolated permissions, short-lived signed URLs, and centralized storage quota governance.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="closing-cta" id="cta">
+      <div class="container">
+        <div class="scrim-block" style="max-width:700px;margin:0 auto;">
+          <h2 class="section-heading">Ready to bring your team into orbit?</h2>
+          <p class="section-subtitle" style="margin-bottom:22px;">
+            Start with one workspace and scale cleanly with built-in security and clarity.
+          </p>
+          <a href="#register" class="btn btn-primary btn-lg" onclick="event.preventDefault();">Create Your Workspace</a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-row">
+      <div style="display:flex;align-items:center;gap:8px;font-weight:700;color:#f8fafc;">
+        <img src="../../static/images/logo.png" alt="AetherSpace logo" width="22" height="22" style="object-fit:contain;" />
+        <span>AetherSpace</span>
+      </div>
+      <span>© 2026 AetherSpace • WCAG AA Contrast Refined Preview</span>
+    </div>
+  </footer>
+
+  <script>
+    function setComparison(mode) {
+      const isBefore = mode === 'before';
+      document.body.classList.toggle('mode-before', isBefore);
+      document.getElementById('btn-before').classList.toggle('active', isBefore);
+      document.getElementById('btn-after').classList.toggle('active', !isBefore);
+      document.getElementById('wcag-status').textContent = isBefore
+        ? 'Before Baseline • Weak Vignette & Muted #94a3b8'
+        : 'WCAG AA Refined • Body 11.2:1 • Headings 17.4:1';
+    }
+
+    // Animated 3D particle & orbital starfield (simulates the Three.js WebGL background)
+    (function () {
+      const cvs = document.getElementById('three-bg-canvas');
+      if (!cvs) return;
+      const ctx = cvs.getContext('2d');
+      if (!ctx) return;
+      let W = 0, H = 0, t = 0;
+      const particles = Array.from({ length: 140 }, (_, i) => ({
+        x: (i * 73) % 100 / 100,
+        y: (i * 137) % 100 / 100,
+        r: 1 + (i % 3) * 0.9,
+        vx: ((i % 5) - 2) * 0.00015,
+        vy: ((i % 7) - 3) * 0.00012
+      }));
+
+      function resize() {
+        W = cvs.width = window.innerWidth;
+        H = cvs.height = window.innerHeight;
+      }
+      window.addEventListener('resize', resize);
+      resize();
+
+      function tick() {
+        t += 0.012;
+        ctx.clearRect(0, 0, W, H);
+        // Subtle 3D orbital rings
+        ctx.save();
+        ctx.translate(W * 0.5, H * 0.36);
+        for (let k = 0; k < 3; k++) {
+          ctx.beginPath();
+          ctx.ellipse(0, 0, Math.min(W, H) * (0.28 + k * 0.11), Math.min(W, H) * (0.11 + k * 0.05), t * (0.12 + k * 0.04), 0, Math.PI * 2);
+          ctx.strokeStyle = k === 1 ? 'rgba(56, 189, 248, 0.22)' : 'rgba(99, 102, 241, 0.18)';
+          ctx.lineWidth = 1.3;
+          ctx.stroke();
+        }
+        ctx.restore();
+
+        particles.forEach((p, idx) => {
+          p.x = (p.x + p.vx + 1) % 1;
+          p.y = (p.y + p.vy + 1) % 1;
+          ctx.fillStyle = idx % 3 === 0 ? 'rgba(56, 189, 248, 0.55)' : 'rgba(147, 197, 253, 0.4)';
+          ctx.beginPath();
+          ctx.arc(p.x * W, p.y * H, p.r, 0, Math.PI * 2);
+          ctx.fill();
+        });
+        requestAnimationFrame(tick);
+      }
+      if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        requestAnimationFrame(tick);
+      }
+    })();
+  </script>
+</body>
+</html>

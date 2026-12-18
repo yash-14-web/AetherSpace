@@ -1,0 +1,1946 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AetherSpace — Code Review Comments & Decision Prototype</title>
+    <!-- Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    colors: {
+                        obsidian: {
+                            950: '#09090b',
+                            900: '#0f172a',
+                            850: '#121215',
+                            800: '#18181b',
+                            750: '#202024',
+                            700: '#27272a',
+                            border: '#27272a',
+                            subtle: '#3f3f46',
+                        },
+                        slate: {
+                            canvas: '#f8fafc',
+                            subtle: '#f1f5f9',
+                            card: '#ffffff',
+                            border: '#e2e8f0',
+                        },
+                        aether: {
+                            blue: '#2563eb',
+                            purple: '#9333ea',
+                            rose: '#e11d48',
+                            emerald: '#059669',
+                            amber: '#d97706',
+                        }
+                    },
+                    fontFamily: {
+                        sans: ['Inter', '-apple-system', 'BlinkMacSystemFont', 'Segoe UI', 'Roboto', 'sans-serif'],
+                        mono: ['JetBrains Mono', 'Fira Code', 'Consolas', 'monospace'],
+                    }
+                }
+            }
+        }
+    </script>
+    <!-- Alpine.js CDN -->
+    <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.3/dist/cdn.min.js"></script>
+    <style>
+        [x-cloak] { display: none !important; }
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: #3f3f46; border-radius: 3px; }
+        ::-webkit-scrollbar-thumb:hover { background: #52525b; }
+        .dark ::-webkit-scrollbar-thumb { background: #27272a; }
+        .dark ::-webkit-scrollbar-thumb:hover { background: #3f3f46; }
+
+        /* Rendered Markdown Styling in Discussion Feed */
+        .markdown-rendered h1 { font-size: 1.15rem; font-weight: 800; margin: 0.75rem 0 0.4rem; color: inherit; }
+        .markdown-rendered h2 { font-size: 1.05rem; font-weight: 700; margin: 0.6rem 0 0.35rem; color: inherit; }
+        .markdown-rendered h3 { font-size: 0.95rem; font-weight: 700; margin: 0.5rem 0 0.3rem; color: inherit; }
+        .markdown-rendered p { margin-bottom: 0.5rem; line-height: 1.55; }
+        .markdown-rendered p:last-child { margin-bottom: 0; }
+        .markdown-rendered ul { list-style-type: disc; margin-left: 1.25rem; margin-bottom: 0.5rem; }
+        .markdown-rendered ol { list-style-type: decimal; margin-left: 1.25rem; margin-bottom: 0.5rem; }
+        .markdown-rendered li { margin-bottom: 0.2rem; }
+        .markdown-rendered code {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.82em;
+            padding: 0.15rem 0.4rem;
+            border-radius: 0.35rem;
+            background: rgba(148, 163, 184, 0.18);
+            color: #2563eb;
+        }
+        .dark .markdown-rendered code {
+            background: rgba(39, 39, 42, 0.8);
+            color: #60a5fa;
+            border: 1px solid rgba(63, 63, 70, 0.5);
+        }
+        .markdown-rendered pre {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.8em;
+            padding: 0.75rem 1rem;
+            background: #0f172a;
+            color: #f8fafc;
+            border-radius: 0.5rem;
+            border: 1px solid #1e293b;
+            overflow-x: auto;
+            margin: 0.5rem 0;
+        }
+        .dark .markdown-rendered pre {
+            background: #09090b;
+            border: 1px solid #27272a;
+            color: #e4e4e7;
+        }
+        .markdown-rendered blockquote {
+            border-left: 3px solid #2563eb;
+            padding-left: 0.75rem;
+            margin: 0.5rem 0;
+            font-style: italic;
+            opacity: 0.9;
+        }
+        .markdown-rendered table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 0.5rem 0;
+            font-size: 0.8rem;
+        }
+        .markdown-rendered th, .markdown-rendered td {
+            border: 1px solid rgba(148, 163, 184, 0.25);
+            padding: 0.4rem 0.6rem;
+            text-align: left;
+        }
+        .dark .markdown-rendered th, .dark .markdown-rendered td {
+            border-color: #27272a;
+        }
+        .markdown-rendered th {
+            background: rgba(148, 163, 184, 0.1);
+            font-weight: 600;
+        }
+        .dark .markdown-rendered th {
+            background: #18181b;
+        }
+        .mention-badge {
+            display: inline-flex;
+            align-items: center;
+            font-weight: 600;
+            font-size: 0.82em;
+            padding: 0.1rem 0.4rem;
+            border-radius: 0.35rem;
+            background: rgba(37, 99, 235, 0.12);
+            color: #2563eb;
+            border: 1px solid rgba(37, 99, 235, 0.25);
+        }
+        .dark .mention-badge {
+            background: rgba(37, 99, 235, 0.2);
+            color: #93c5fd;
+            border-color: rgba(59, 130, 246, 0.35);
+        }
+    </style>
+</head>
+<body x-data="codeReviewCommentsMockup()" class="min-h-screen bg-slate-canvas dark:bg-obsidian-950 text-slate-900 dark:text-zinc-100 font-sans antialiased transition-colors duration-200">
+
+    <!-- Top Floating Toast Notification Container -->
+    <div class="fixed top-4 right-4 z-50 flex flex-col space-y-2 pointer-events-none">
+        <template x-for="toast in toasts" :key="toast.id">
+            <div x-show="toast.visible" 
+                 x-transition:enter="transform ease-out duration-300 transition"
+                 x-transition:enter-start="translate-y-2 opacity-0 sm:translate-y-0 sm:translate-x-2"
+                 x-transition:enter-end="translate-y-0 opacity-100 sm:translate-x-0"
+                 x-transition:leave="transition ease-in duration-200"
+                 x-transition:leave-start="opacity-100"
+                 x-transition:leave-end="opacity-0"
+                 class="pointer-events-auto max-w-sm w-full shadow-xl rounded-xl border p-3.5 flex items-start space-x-3 backdrop-blur-md"
+                 :class="{
+                     'bg-emerald-950/90 border-emerald-700/60 text-emerald-100': toast.type === 'success',
+                     'bg-blue-950/90 border-blue-700/60 text-blue-100': toast.type === 'info',
+                     'bg-rose-950/90 border-rose-700/60 text-rose-100': toast.type === 'error',
+                     'bg-amber-950/90 border-amber-700/60 text-amber-100': toast.type === 'warning'
+                 }">
+                <div class="shrink-0 mt-0.5">
+                    <template x-if="toast.type === 'success'">
+                        <svg class="w-4 h-4 text-emerald-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"/>
+                        </svg>
+                    </template>
+                    <template x-if="toast.type === 'info'">
+                        <svg class="w-4 h-4 text-blue-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
+                        </svg>
+                    </template>
+                    <template x-if="toast.type === 'error'">
+                        <svg class="w-4 h-4 text-rose-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
+                        </svg>
+                    </template>
+                    <template x-if="toast.type === 'warning'">
+                        <svg class="w-4 h-4 text-amber-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/>
+                        </svg>
+                    </template>
+                </div>
+                <div class="flex-1 min-w-0">
+                    <p class="text-xs font-bold" x-text="toast.title"></p>
+                    <p class="text-[11px] opacity-90 mt-0.5 leading-relaxed" x-text="toast.message"></p>
+                </div>
+                <button type="button" @click="toast.visible = false" class="text-white/60 hover:text-white shrink-0">
+                    <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
+                    </svg>
+                </button>
+            </div>
+        </template>
+    </div>
+
+    <!-- Top Interactive Demo Controls Bar -->
+    <header class="sticky top-0 z-40 bg-white/95 dark:bg-obsidian-900/95 backdrop-blur-md border-b border-slate-200 dark:border-zinc-800 px-4 py-2.5">
+        <div class="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3 text-xs">
+            
+            <!-- Left: Scope Indicator -->
+            <div class="flex items-center space-x-2">
+                <span class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-bold bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20">
+                    HTML Prototype
+                </span>
+                <span class="font-bold text-slate-800 dark:text-zinc-200">Code Review Detail</span>
+                <span class="text-slate-400 dark:text-zinc-500">/</span>
+                <span class="text-blue-600 dark:text-blue-400 font-semibold">Comments & Decision Tab</span>
+            </div>
+
+            <!-- Right: Interactive Controls -->
+            <div class="flex flex-wrap items-center gap-2.5">
+                
+                <!-- Perspective Switcher -->
+                <div class="flex items-center space-x-1.5 border border-slate-200 dark:border-zinc-700 rounded-lg px-2 py-1 bg-slate-50 dark:bg-zinc-900">
+                    <span class="text-[11px] font-semibold text-slate-400 dark:text-zinc-500">Perspective:</span>
+                    <select x-model="currentUserId" @change="switchPerspective()" class="bg-transparent text-xs font-bold text-slate-800 dark:text-zinc-200 focus:outline-none cursor-pointer">
+                        <option value="ramu" class="bg-white dark:bg-zinc-800 text-slate-900 dark:text-zinc-100">Ramu M (Assigned Reviewer)</option>
+                        <option value="yaswanth" class="bg-white dark:bg-zinc-800 text-slate-900 dark:text-zinc-100">Yaswanth M (Requester & Admin)</option>
+                        <option value="rajesh" class="bg-white dark:bg-zinc-800 text-slate-900 dark:text-zinc-100">Rajesh (Contributor / Developer)</option>
+                    </select>
+                </div>
+
+                <!-- Reset Demo State Button -->
+                <button type="button" @click="resetDemoState()"
+                        class="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-slate-600 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-700 transition cursor-pointer text-xs font-medium">
+                    Reset Demo
+                </button>
+
+                <!-- Theme Switcher -->
+                <button type="button" @click="toggleTheme()"
+                        class="p-1.5 rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-slate-600 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-700 transition cursor-pointer flex items-center space-x-1"
+                        title="Toggle Obsidian Dark / Clean Slate Light">
+                    <template x-if="isDark">
+                        <svg class="w-4 h-4 text-amber-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z" />
+                        </svg>
+                    </template>
+                    <template x-if="!isDark">
+                        <svg class="w-4 h-4 text-slate-700" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z" />
+                        </svg>
+                    </template>
+                    <span class="font-semibold text-xs" x-text="isDark ? 'Obsidian Dark' : 'Clean Slate Light'"></span>
+                </button>
+
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Container -->
+    <main class="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-6">
+
+        <!-- Top Navigation / Breadcrumbs -->
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div class="flex items-center space-x-2 text-xs font-semibold text-slate-500 dark:text-zinc-400">
+                <a href="#code-reviews" class="inline-flex items-center space-x-1.5 hover:text-blue-600 dark:hover:text-blue-400 transition">
+                    <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/>
+                    </svg>
+                    <span>Code Reviews</span>
+                </a>
+                <span>/</span>
+                <span class="font-mono font-bold text-slate-900 dark:text-zinc-100">CR-746685</span>
+            </div>
+
+            <!-- View Task Link -->
+            <div class="flex items-center space-x-2.5">
+                <a href="#task-detail"
+                   class="inline-flex items-center space-x-2 px-3.5 py-1.5 text-xs font-semibold rounded-xl border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-800/80 text-slate-700 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-800 transition shadow-xs">
+                    <span>View Task</span>
+                    <span class="font-mono text-blue-600 dark:text-blue-400 font-bold">#217161</span>
+                    <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"/>
+                    </svg>
+                </a>
+            </div>
+        </div>
+
+        <!-- Review Header Card (Identical Structure to Overview Tab) -->
+        <section class="rounded-2xl border border-slate-200/90 dark:border-zinc-800 bg-white dark:bg-obsidian-800 shadow-xs p-6 space-y-5 transition-all">
+            <div class="flex flex-col lg:flex-row lg:items-start justify-between gap-4">
+                <div class="space-y-2.5 flex-1 min-w-0">
+                    <div class="flex flex-wrap items-center gap-2">
+                        <!-- Review ID -->
+                        <span class="px-2.5 py-1 rounded-lg text-xs font-mono font-bold bg-purple-500/10 text-purple-700 dark:text-purple-300 border border-purple-500/20">
+                            CR-746685
+                        </span>
+
+                        <!-- Review Lifecycle Status -->
+                        <span class="inline-flex items-center space-x-1.5 px-3 py-1 rounded-full text-xs font-bold border transition-colors"
+                              :class="{
+                                  'bg-blue-500/10 text-blue-700 dark:text-blue-400 border-blue-500/20': lifecycleStatus === 'IN_REVIEW',
+                                  'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/20': lifecycleStatus === 'ACCEPTED',
+                                  'bg-purple-500/10 text-purple-700 dark:text-purple-400 border-purple-500/20': lifecycleStatus === 'MERGED',
+                                  'bg-zinc-500/10 text-zinc-700 dark:text-zinc-400 border-zinc-500/20': lifecycleStatus === 'CLOSED'
+                              }">
+                            <span class="w-1.5 h-1.5 rounded-full"
+                                  :class="{
+                                      'bg-blue-500 animate-pulse': lifecycleStatus === 'IN_REVIEW',
+                                      'bg-emerald-500': lifecycleStatus === 'ACCEPTED',
+                                      'bg-purple-500': lifecycleStatus === 'MERGED',
+                                      'bg-zinc-500': lifecycleStatus === 'CLOSED'
+                                  }"></span>
+                            <span x-text="getLifecycleDisplay()"></span>
+                        </span>
+
+                        <!-- Priority -->
+                        <span class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-bold uppercase tracking-wider bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20">
+                            ★ Medium Priority
+                        </span>
+
+                        <!-- Branch Name -->
+                        <span class="inline-flex items-center space-x-1 px-2.5 py-0.5 rounded text-xs font-mono bg-slate-100 dark:bg-zinc-800 text-slate-700 dark:text-zinc-300 border border-slate-200 dark:border-zinc-700">
+                            <svg class="w-3.5 h-3.5 text-slate-400 dark:text-zinc-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7v8a2 2 0 002 2h6M8 7V5a2 2 0 012-2h4.586a1 1 0 01.707.293l4.414 4.414a1 1 0 01.293.707V15a2 2 0 01-2 2h-2M8 7H6a2 2 0 00-2 2v10a2 2 0 002 2h8a2 2 0 002-2v-2" />
+                            </svg>
+                            <span>feat/task-217161</span>
+                        </span>
+                    </div>
+
+                    <h1 class="text-xl sm:text-2xl font-black text-slate-900 dark:text-zinc-50 tracking-tight break-words">
+                        Code Review: Implemented Test task
+                    </h1>
+                </div>
+
+                <!-- GitHub PR Action -->
+                <div class="flex items-center space-x-2 shrink-0">
+                    <a href="https://github.com/aetherspace/web/pull/5" target="_blank" rel="noopener noreferrer"
+                       class="inline-flex items-center space-x-2 px-3.5 py-2 text-xs font-semibold rounded-xl border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-zinc-800 text-slate-700 dark:text-zinc-200 hover:bg-slate-100 dark:hover:bg-zinc-700/80 transition shadow-2xs group">
+                        <svg class="w-4 h-4 text-slate-800 dark:text-zinc-200" fill="currentColor" viewBox="0 0 24 24">
+                            <path fill-rule="evenodd" clip-rule="evenodd" d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0112 6.844c.85.004 1.705.115 2.504.337 1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0022 12.017C22 6.484 17.522 2 12 2z"/>
+                        </svg>
+                        <span>View GitHub PR</span>
+                        <span class="font-mono text-purple-600 dark:text-purple-400 font-bold">#5</span>
+                        <svg class="w-3 h-3 text-slate-400 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"/>
+                        </svg>
+                    </a>
+                </div>
+            </div>
+
+            <!-- Meta Ribbon -->
+            <div class="grid grid-cols-2 md:grid-cols-4 gap-4 pt-4 border-t border-slate-100 dark:border-zinc-800 text-xs">
+                <div>
+                    <span class="block text-[11px] font-semibold text-slate-400 dark:text-zinc-500 uppercase tracking-wider mb-1">Linked Task</span>
+                    <a href="#task-detail" class="font-bold text-slate-800 dark:text-zinc-200 hover:text-blue-600 dark:hover:text-blue-400 flex items-center space-x-1 truncate">
+                        <span class="font-mono text-blue-600 dark:text-blue-400 font-bold">#217161</span>
+                        <span class="truncate">- Test Task</span>
+                    </a>
+                </div>
+                <div>
+                    <span class="block text-[11px] font-semibold text-slate-400 dark:text-zinc-500 uppercase tracking-wider mb-1">Due Date</span>
+                    <span class="font-bold text-slate-800 dark:text-zinc-200">Oct 31, 2026</span>
+                </div>
+                <div>
+                    <span class="block text-[11px] font-semibold text-slate-400 dark:text-zinc-500 uppercase tracking-wider mb-1">Requested By</span>
+                    <div class="flex items-center space-x-2">
+                        <img class="w-5 h-5 rounded-full ring-1 ring-slate-200 dark:ring-zinc-700 object-cover" 
+                             src="https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=64" alt="Yaswanth M">
+                        <span class="font-bold text-slate-800 dark:text-zinc-200 truncate">Yaswanth M</span>
+                    </div>
+                </div>
+                <div>
+                    <span class="block text-[11px] font-semibold text-slate-400 dark:text-zinc-500 uppercase tracking-wider mb-1">Reviewer</span>
+                    <div class="flex items-center space-x-2">
+                        <img class="w-5 h-5 rounded-full ring-1 ring-slate-200 dark:ring-zinc-700 object-cover" 
+                             src="https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&q=80&w=64" alt="Ramu M">
+                        <span class="font-bold text-slate-800 dark:text-zinc-200 truncate">Ramu M</span>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Tab Navigation Ribbon -->
+        <div class="border-b border-slate-200 dark:border-zinc-800">
+            <nav class="flex space-x-6" aria-label="Code Review Tabs">
+                <!-- Tab 1: Overview -->
+                <button type="button" @click="notify('Tab Switch Simulation', 'In the production app, this switches to the Overview tab. You can view the Overview mockup in design-previews/code-review-overview/index.html', 'info')"
+                        class="py-3 px-1 border-b-2 border-transparent text-slate-500 hover:text-slate-700 dark:text-zinc-400 dark:hover:text-zinc-200 font-semibold text-xs sm:text-sm flex items-center space-x-2 transition cursor-pointer">
+                    <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
+                    </svg>
+                    <span>Overview</span>
+                </button>
+
+                <!-- Tab 2: Comments & Decision (ACTIVE) -->
+                <button type="button"
+                        class="py-3 px-1 border-b-2 border-blue-600 text-blue-600 dark:text-blue-400 font-bold text-xs sm:text-sm flex items-center space-x-2">
+                    <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 5v-5z"/>
+                    </svg>
+                    <span>Comments & Decision</span>
+                    <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-100 dark:bg-blue-900/50 text-blue-700 dark:text-blue-300 font-mono" x-text="discussionItems.length"></span>
+                </button>
+
+                <!-- Tab 3: Activity & History -->
+                <button type="button" @click="notify('Tab Switch Simulation', 'Switches to the Activity & History tab (3 events recorded).', 'info')"
+                        class="py-3 px-1 border-b-2 border-transparent text-slate-500 hover:text-slate-700 dark:text-zinc-400 dark:hover:text-zinc-200 font-semibold text-xs sm:text-sm flex items-center space-x-2 transition cursor-pointer">
+                    <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/>
+                    </svg>
+                    <span>Activity & History</span>
+                    <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 dark:bg-zinc-800 text-slate-600 dark:text-zinc-400 font-mono">3</span>
+                </button>
+            </nav>
+        </div>
+
+        <!-- MAIN LAYOUT: 2-COLUMN GRID (COMMENTS & DECISION) -->
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+
+            <!-- LEFT 2 COLS: DISCUSSION FEED & COMPOSER -->
+            <div class="lg:col-span-2 space-y-6">
+
+                <!-- 1. Centralized Rich Text Markdown Composer -->
+                <div class="rounded-2xl border border-slate-200/90 dark:border-zinc-800 bg-white dark:bg-obsidian-800 shadow-xs p-5 space-y-4">
+                    
+                    <!-- Composer Header: Current User & Mode Toggle -->
+                    <div class="flex items-center justify-between border-b border-slate-100 dark:border-zinc-800/80 pb-3">
+                        <div class="flex items-center space-x-2.5">
+                            <img class="w-7 h-7 rounded-full object-cover ring-1 ring-slate-200 dark:ring-zinc-700"
+                                 :src="currentUser.avatar" :alt="currentUser.name">
+                            <div>
+                                <div class="text-xs font-bold text-slate-900 dark:text-zinc-100 flex items-center space-x-1.5">
+                                    <span x-text="currentUser.name"></span>
+                                    <span class="text-[10px] px-1.5 py-0.2 rounded font-semibold uppercase font-mono"
+                                          :class="currentUser.roleBadge" x-text="currentUser.role"></span>
+                                </div>
+                                <span class="text-[11px] text-slate-400 dark:text-zinc-500">Add feedback, code questions, or architectural suggestions</span>
+                            </div>
+                        </div>
+
+                        <!-- Write / Preview Mode Switcher -->
+                        <div class="flex items-center space-x-1 bg-slate-100 dark:bg-zinc-900 p-0.5 rounded-lg text-xs">
+                            <button type="button" @click="composerMode = 'write'"
+                                    :class="composerMode === 'write' ? 'bg-white dark:bg-zinc-800 font-bold text-blue-600 dark:text-blue-400 shadow-2xs' : 'text-slate-500 dark:text-zinc-400 hover:text-slate-700 dark:hover:text-zinc-200'"
+                                    class="px-2.5 py-1 rounded-md transition cursor-pointer">
+                                Write
+                            </button>
+                            <button type="button" @click="composerMode = 'preview'"
+                                    :class="composerMode === 'preview' ? 'bg-white dark:bg-zinc-800 font-bold text-blue-600 dark:text-blue-400 shadow-2xs' : 'text-slate-500 dark:text-zinc-400 hover:text-slate-700 dark:hover:text-zinc-200'"
+                                    class="px-2.5 py-1 rounded-md transition cursor-pointer">
+                                Preview
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Markdown Toolbar (Active in Write Mode) -->
+                    <div x-show="composerMode === 'write'" class="flex flex-wrap items-center gap-1 p-1 bg-slate-50 dark:bg-zinc-900/60 rounded-xl border border-slate-200/60 dark:border-zinc-800/60 text-xs">
+                        <!-- Headings -->
+                        <button type="button" @click="insertFormat('# ', '', 'Heading 1')" title="Heading 1" class="px-2 py-1 rounded hover:bg-slate-200 dark:hover:bg-zinc-800 font-bold text-slate-700 dark:text-zinc-300">H1</button>
+                        <button type="button" @click="insertFormat('## ', '', 'Heading 2')" title="Heading 2" class="px-2 py-1 rounded hover:bg-slate-200 dark:hover:bg-zinc-800 font-bold text-slate-700 dark:text-zinc-300">H2</button>
+                        <button type="button" @click="insertFormat('### ', '', 'Heading 3')" title="Heading 3" class="px-2 py-1 rounded hover:bg-slate-200 dark:hover:bg-zinc-800 font-bold text-slate-700 dark:text-zinc-300">H3</button>
+                        <span class="w-px h-4 bg-slate-300 dark:bg-zinc-700 mx-0.5"></span>
+                        
+                        <!-- Text Formatting -->
+                        <button type="button" @click="insertFormat('**', '**', 'bold text')" title="Bold (Ctrl+B)" class="px-2 py-1 rounded hover:bg-slate-200 dark:hover:bg-zinc-800 font-black text-slate-700 dark:text-zinc-300">B</button>
+                        <button type="button" @click="insertFormat('*', '*', 'italic text')" title="Italic (Ctrl+I)" class="px-2 py-1 rounded hover:bg-slate-200 dark:hover:bg-zinc-800 italic font-serif text-slate-700 dark:text-zinc-300">I</button>
+                        <button type="button" @click="insertFormat('~~', '~~', 'strikethrough')" title="Strikethrough" class="px-2 py-1 rounded hover:bg-slate-200 dark:hover:bg-zinc-800 line-through text-slate-700 dark:text-zinc-300">S</button>
+                        <span class="w-px h-4 bg-slate-300 dark:bg-zinc-700 mx-0.5"></span>
+
+                        <!-- Code -->
+                        <button type="button" @click="insertFormat('`', '`', 'code')" title="Inline Code" class="px-2 py-1 rounded hover:bg-slate-200 dark:hover:bg-zinc-800 font-mono text-slate-700 dark:text-zinc-300">&lt;/&gt;</button>
+                        <button type="button" @click="insertFormat('\n```python\n', '\n```\n', '# write python code here')" title="Code Block" class="px-2 py-1 rounded hover:bg-slate-200 dark:hover:bg-zinc-800 font-mono text-slate-700 dark:text-zinc-300">{&nbsp;}</button>
+                        <button type="button" @click="insertFormat('> ', '', 'quoted message')" title="Quote" class="px-2 py-1 rounded hover:bg-slate-200 dark:hover:bg-zinc-800 text-slate-700 dark:text-zinc-300">&ldquo;</button>
+                        <span class="w-px h-4 bg-slate-300 dark:bg-zinc-700 mx-0.5"></span>
+
+                        <!-- Lists & Links -->
+                        <button type="button" @click="insertFormat('- ', '', 'list item')" title="Bullet List" class="px-2 py-1 rounded hover:bg-slate-200 dark:hover:bg-zinc-800 text-slate-700 dark:text-zinc-300 flex items-center space-x-1">
+                            <span>&bull; List</span>
+                        </button>
+                        <button type="button" @click="insertFormat('1. ', '', 'first item')" title="Numbered List" class="px-2 py-1 rounded hover:bg-slate-200 dark:hover:bg-zinc-800 text-slate-700 dark:text-zinc-300 flex items-center space-x-1">
+                            <span>1. List</span>
+                        </button>
+                        <button type="button" @click="insertFormat('[', '](https://example.com)', 'link text')" title="Hyperlink" class="px-2 py-1 rounded hover:bg-slate-200 dark:hover:bg-zinc-800 text-slate-700 dark:text-zinc-300">
+                            Link
+                        </button>
+                        <button type="button" @click="insertTable()" title="Insert Markdown Table" class="px-2 py-1 rounded hover:bg-slate-200 dark:hover:bg-zinc-800 text-slate-700 dark:text-zinc-300">
+                            Table
+                        </button>
+
+                        <span class="w-px h-4 bg-slate-300 dark:bg-zinc-700 mx-0.5"></span>
+
+                        <!-- @ Mention Trigger Button -->
+                        <button type="button" @click="openMentionDropdown()" title="Mention Contributor (@)"
+                                class="px-2.5 py-1 rounded bg-blue-500/10 text-blue-600 dark:text-blue-400 hover:bg-blue-500/20 font-bold transition flex items-center space-x-1">
+                            <span>@ Mention</span>
+                        </button>
+                    </div>
+
+                    <!-- Relative Container for Textarea and Mention Autocomplete -->
+                    <div class="relative">
+                        <!-- Write Mode Textarea -->
+                        <div x-show="composerMode === 'write'">
+                            <textarea x-ref="commentInput"
+                                      x-model="newCommentText"
+                                      @input="handleComposerInput($event)"
+                                      @keydown="handleComposerKeydown($event)"
+                                      rows="4"
+                                      placeholder="Leave a comment, code suggestions, or test observations... Type @ to mention a team member."
+                                      class="w-full px-4 py-3 rounded-xl border border-slate-200 dark:border-zinc-700/80 bg-slate-50/70 dark:bg-zinc-900/80 text-slate-900 dark:text-zinc-100 placeholder-slate-400 dark:placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-blue-500/40 focus:border-blue-500 text-xs sm:text-sm font-sans transition resize-y"></textarea>
+                        </div>
+
+                        <!-- Preview Mode Display -->
+                        <div x-show="composerMode === 'preview'" class="min-h-[110px] p-4 rounded-xl border border-slate-200 dark:border-zinc-700/80 bg-slate-50/50 dark:bg-zinc-900/50 text-xs sm:text-sm">
+                            <template x-if="!newCommentText.trim()">
+                                <p class="text-xs text-slate-400 dark:text-zinc-500 italic">Nothing to preview. Enter markdown text in Write mode.</p>
+                            </template>
+                            <template x-if="newCommentText.trim()">
+                                <div class="markdown-rendered text-slate-800 dark:text-zinc-200" x-html="renderMarkdown(newCommentText)"></div>
+                            </template>
+                        </div>
+
+                        <!-- @Mentions Autocomplete Popup Menu -->
+                        <div x-show="showMentionMenu" x-cloak
+                             @click.away="showMentionMenu = false"
+                             class="absolute z-30 left-4 top-12 w-72 rounded-xl border border-slate-200 dark:border-zinc-700 bg-white dark:bg-obsidian-800 shadow-2xl p-2 space-y-1.5 transition">
+                            <div class="px-2 py-1 text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-zinc-500 flex items-center justify-between border-b border-slate-100 dark:border-zinc-800 pb-1.5">
+                                <span>Mention Team Member</span>
+                                <span class="font-mono text-[10px]" x-text="mentionQuery ? 'Filter: @' + mentionQuery : 'All Members'"></span>
+                            </div>
+
+                            <div class="max-h-48 overflow-y-auto space-y-1">
+                                <template x-for="(member, idx) in filteredMembers" :key="member.id">
+                                    <div @click="selectMention(member)"
+                                         :class="selectedMentionIndex === idx ? 'bg-blue-50 dark:bg-blue-900/40 text-blue-600 dark:text-blue-300' : 'hover:bg-slate-100 dark:hover:bg-zinc-800/80 text-slate-800 dark:text-zinc-200'"
+                                         class="px-2.5 py-1.5 rounded-lg flex items-center justify-between cursor-pointer transition select-none">
+                                        <div class="flex items-center space-x-2.5">
+                                            <img class="w-6 h-6 rounded-full object-cover" :src="member.avatar" :alt="member.name">
+                                            <div>
+                                                <div class="text-xs font-bold" x-text="member.name"></div>
+                                                <div class="text-[10px] text-slate-400 dark:text-zinc-500 font-mono" x-text="member.handle + ' • ID: ' + member.contributorId"></div>
+                                            </div>
+                                        </div>
+                                        <span class="text-[10px] px-1.5 py-0.5 rounded font-mono font-semibold"
+                                              :class="member.roleBadge" x-text="member.role"></span>
+                                    </div>
+                                </template>
+                                <template x-if="filteredMembers.length === 0">
+                                    <div class="p-3 text-center text-xs text-slate-400 dark:text-zinc-500">
+                                        No team members found for "@<span x-text="mentionQuery"></span>"
+                                    </div>
+                                </template>
+                            </div>
+
+                            <div class="pt-1.5 border-t border-slate-100 dark:border-zinc-800 text-[10px] text-slate-400 dark:text-zinc-500 px-2 flex items-center justify-between">
+                                <span>Press <kbd class="px-1 py-0.5 bg-slate-100 dark:bg-zinc-800 rounded font-mono">Tab</kbd> or click to insert</span>
+                                <span><kbd class="px-1 py-0.5 bg-slate-100 dark:bg-zinc-800 rounded font-mono">Esc</kbd> to close</span>
+                            </div>
+                        </div>
+
+                    </div>
+
+                    <!-- Composer Actions Row -->
+                    <div class="flex flex-wrap items-center justify-between gap-3 pt-1">
+                        <div class="flex items-center space-x-3 text-[11px] text-slate-400 dark:text-zinc-500">
+                            <span>Markdown & @mentions supported</span>
+                            <span class="font-mono" x-text="newCommentText.length + ' chars'"></span>
+                        </div>
+
+                        <div class="flex items-center space-x-2">
+                            <button type="button" @click="newCommentText = ''" x-show="newCommentText.trim().length > 0"
+                                    class="px-3 py-1.5 text-xs text-slate-500 hover:text-slate-700 dark:text-zinc-400 dark:hover:text-zinc-200 transition">
+                                Clear
+                            </button>
+                            <button type="button" @click="submitComment()"
+                                    :disabled="isSubmittingComment || !newCommentText.trim()"
+                                    class="inline-flex items-center space-x-1.5 px-4 py-2 text-xs font-bold rounded-xl bg-blue-600 hover:bg-blue-700 text-white shadow-xs transition disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer">
+                                <template x-if="!isSubmittingComment">
+                                    <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8"/>
+                                    </svg>
+                                </template>
+                                <template x-if="isSubmittingComment">
+                                    <svg class="animate-spin w-3.5 h-3.5 text-white" fill="none" viewBox="0 0 24 24">
+                                        <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                                        <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"></path>
+                                    </svg>
+                                </template>
+                                <span x-text="isSubmittingComment ? 'Posting...' : 'Post Comment'"></span>
+                            </button>
+                        </div>
+                    </div>
+
+                </div>
+
+                <!-- 2. Discussion Filters & Sorting Bar -->
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-200 dark:border-zinc-800 pb-3">
+                    <!-- Filter Pills -->
+                    <div class="flex flex-wrap items-center gap-1.5 text-xs">
+                        <button type="button" @click="discussionFilter = 'all'"
+                                :class="discussionFilter === 'all' ? 'bg-blue-600 text-white font-bold' : 'bg-slate-100 dark:bg-zinc-800 text-slate-600 dark:text-zinc-400 hover:bg-slate-200 dark:hover:bg-zinc-700 font-medium'"
+                                class="px-2.5 py-1 rounded-lg transition cursor-pointer">
+                            All (<span x-text="discussionItems.length"></span>)
+                        </button>
+                        <button type="button" @click="discussionFilter = 'comments'"
+                                :class="discussionFilter === 'comments' ? 'bg-blue-600 text-white font-bold' : 'bg-slate-100 dark:bg-zinc-800 text-slate-600 dark:text-zinc-400 hover:bg-slate-200 dark:hover:bg-zinc-700 font-medium'"
+                                class="px-2.5 py-1 rounded-lg transition cursor-pointer">
+                            Comments (<span x-text="discussionItems.filter(i => i.type === 'comment').length"></span>)
+                        </button>
+                        <button type="button" @click="discussionFilter = 'decisions'"
+                                :class="discussionFilter === 'decisions' ? 'bg-blue-600 text-white font-bold' : 'bg-slate-100 dark:bg-zinc-800 text-slate-600 dark:text-zinc-400 hover:bg-slate-200 dark:hover:bg-zinc-700 font-medium'"
+                                class="px-2.5 py-1 rounded-lg transition cursor-pointer">
+                            Decisions (<span x-text="discussionItems.filter(i => i.type === 'decision').length"></span>)
+                        </button>
+                        <button type="button" @click="discussionFilter = 'system'"
+                                :class="discussionFilter === 'system' ? 'bg-blue-600 text-white font-bold' : 'bg-slate-100 dark:bg-zinc-800 text-slate-600 dark:text-zinc-400 hover:bg-slate-200 dark:hover:bg-zinc-700 font-medium'"
+                                class="px-2.5 py-1 rounded-lg transition cursor-pointer">
+                            System Events (<span x-text="discussionItems.filter(i => i.type === 'system').length"></span>)
+                        </button>
+                    </div>
+
+                    <!-- Search & Sort -->
+                    <div class="flex items-center space-x-2 text-xs">
+                        <div class="relative">
+                            <input type="text" x-model="searchQuery" placeholder="Filter discussion..."
+                                   class="pl-7 pr-3 py-1 rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-slate-800 dark:text-zinc-200 placeholder-slate-400 text-xs focus:outline-none focus:border-blue-500 w-36 sm:w-44">
+                            <svg class="w-3.5 h-3.5 text-slate-400 absolute left-2 top-2" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
+                            </svg>
+                        </div>
+                        <select x-model="sortOrder" class="px-2 py-1 rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-slate-700 dark:text-zinc-300 text-xs focus:outline-none cursor-pointer">
+                            <option value="asc">Oldest first</option>
+                            <option value="desc">Newest first</option>
+                        </select>
+                    </div>
+                </div>
+
+                <!-- 3. Discussion Feed Items -->
+                <div class="space-y-4">
+                    <template x-for="item in visibleDiscussionItems" :key="item.id">
+                        
+                        <!-- ITEM TYPE A: FORMAL REVIEW DECISION RECORD (Prominently Differentiated Card) -->
+                        <div x-show="item.type === 'decision'"
+                             :class="{
+                                 'border-emerald-500/50 bg-emerald-500/5 dark:bg-emerald-950/20': item.decision === 'APPROVED',
+                                 'border-rose-500/50 bg-rose-500/5 dark:bg-rose-950/20': item.decision === 'CHANGES_REQUESTED',
+                                 'border-zinc-400 dark:border-zinc-700 bg-slate-100/60 dark:bg-zinc-900/50': item.decision === 'REJECTED'
+                             }"
+                             class="rounded-2xl border-2 p-5 shadow-xs space-y-3.5 transition">
+                            
+                            <!-- Decision Card Header -->
+                            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b pb-3"
+                                 :class="{
+                                     'border-emerald-500/20': item.decision === 'APPROVED',
+                                     'border-rose-500/20': item.decision === 'CHANGES_REQUESTED',
+                                     'border-zinc-300 dark:border-zinc-800': item.decision === 'REJECTED'
+                                 }">
+                                <div class="flex items-center space-x-3">
+                                    <img class="w-8 h-8 rounded-full object-cover ring-2"
+                                         :class="{
+                                             'ring-emerald-500': item.decision === 'APPROVED',
+                                             'ring-rose-500': item.decision === 'CHANGES_REQUESTED',
+                                             'ring-zinc-400': item.decision === 'REJECTED'
+                                         }"
+                                         :src="item.author.avatar" :alt="item.author.name">
+                                    <div>
+                                        <div class="flex items-center space-x-2">
+                                            <span class="text-xs font-bold text-slate-900 dark:text-zinc-100" x-text="item.author.name"></span>
+                                            <span class="text-[10px] font-mono px-1.5 py-0.2 rounded font-bold uppercase"
+                                                  :class="item.author.roleBadge" x-text="item.author.role"></span>
+                                            <span class="text-[11px] text-slate-500 dark:text-zinc-400">recorded review decision</span>
+                                        </div>
+                                        <div class="text-[11px] text-slate-400 dark:text-zinc-500 font-mono" x-text="item.timestamp"></div>
+                                    </div>
+                                </div>
+
+                                <!-- Decision Badge -->
+                                <div class="flex items-center space-x-2">
+                                    <span class="inline-flex items-center space-x-1.5 px-3 py-1 rounded-full text-xs font-black uppercase tracking-wider"
+                                          :class="{
+                                              'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30': item.decision === 'APPROVED',
+                                              'bg-rose-500/15 text-rose-700 dark:text-rose-300 border border-rose-500/30': item.decision === 'CHANGES_REQUESTED',
+                                              'bg-zinc-500/15 text-zinc-700 dark:text-zinc-300 border border-zinc-500/30': item.decision === 'REJECTED'
+                                          }">
+                                        <template x-if="item.decision === 'APPROVED'">
+                                            <svg class="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"/>
+                                            </svg>
+                                        </template>
+                                        <template x-if="item.decision === 'CHANGES_REQUESTED'">
+                                            <svg class="w-3.5 h-3.5 text-rose-600 dark:text-rose-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/>
+                                            </svg>
+                                        </template>
+                                        <template x-if="item.decision === 'REJECTED'">
+                                            <svg class="w-3.5 h-3.5 text-zinc-600 dark:text-zinc-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M6 18L18 6M6 6l12 12"/>
+                                            </svg>
+                                        </template>
+                                        <span x-text="item.decision.replace('_', ' ')"></span>
+                                    </span>
+                                    
+                                    <span class="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-slate-200 dark:bg-zinc-800 text-slate-600 dark:text-zinc-400">
+                                        Audit Logged
+                                    </span>
+                                </div>
+                            </div>
+
+                            <!-- Decision Rationale Callout -->
+                            <div class="space-y-1">
+                                <span class="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400">Decision Rationale:</span>
+                                <div class="markdown-rendered text-xs sm:text-sm text-slate-800 dark:text-zinc-200 leading-relaxed pl-3 border-l-2"
+                                     :class="{
+                                         'border-emerald-500': item.decision === 'APPROVED',
+                                         'border-rose-500': item.decision === 'CHANGES_REQUESTED',
+                                         'border-zinc-500': item.decision === 'REJECTED'
+                                     }"
+                                     x-html="renderMarkdown(item.content)"></div>
+                            </div>
+
+                        </div>
+
+                        <!-- ITEM TYPE B: STANDARD USER DISCUSSION COMMENT (Threaded & Editable) -->
+                        <div x-show="item.type === 'comment'" 
+                             class="rounded-2xl border border-slate-200/90 dark:border-zinc-800 bg-white dark:bg-obsidian-800 shadow-xs p-5 space-y-3.5 transition">
+                            
+                            <!-- Comment Header -->
+                            <div class="flex items-center justify-between">
+                                <div class="flex items-center space-x-2.5">
+                                    <img class="w-7 h-7 rounded-full object-cover ring-1 ring-slate-200 dark:ring-zinc-700"
+                                         :src="item.author.avatar" :alt="item.author.name">
+                                    <div>
+                                        <div class="flex items-center space-x-1.5">
+                                            <span class="text-xs font-bold text-slate-900 dark:text-zinc-100" x-text="item.author.name"></span>
+                                            <span class="text-[10px] px-1.5 py-0.2 rounded font-mono font-semibold"
+                                                  :class="item.author.roleBadge" x-text="item.author.role"></span>
+                                            <template x-if="item.isEdited">
+                                                <span class="text-[10px] text-slate-400 dark:text-zinc-500 italic">(edited)</span>
+                                            </template>
+                                        </div>
+                                        <span class="text-[11px] text-slate-400 dark:text-zinc-500 font-mono" x-text="item.timestamp"></span>
+                                    </div>
+                                </div>
+
+                                <!-- Action Buttons (Edit / Delete if author or admin) -->
+                                <div class="flex items-center space-x-1 text-xs">
+                                    <template x-if="canModifyComment(item)">
+                                        <div class="flex items-center space-x-1">
+                                            <button type="button" @click="startEditComment(item)"
+                                                    class="p-1 text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 rounded transition" title="Edit comment">
+                                                <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/>
+                                                </svg>
+                                            </button>
+                                            <button type="button" @click="promptDeleteComment(item)"
+                                                    class="p-1 text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 rounded transition" title="Delete comment">
+                                                <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/>
+                                                </svg>
+                                            </button>
+                                        </div>
+                                    </template>
+                                </div>
+                            </div>
+
+                            <!-- Comment Content (Normal View or Inline Editor) -->
+                            <div>
+                                <!-- View Mode -->
+                                <div x-show="!item.isEditing" class="markdown-rendered text-xs sm:text-sm text-slate-800 dark:text-zinc-200 leading-relaxed"
+                                     x-html="renderMarkdown(item.content)"></div>
+
+                                <!-- Inline Edit Mode -->
+                                <div x-show="item.isEditing" class="space-y-3 pt-1">
+                                    <textarea x-model="item.editBuffer" rows="3"
+                                              class="w-full px-3 py-2 rounded-xl border border-blue-500 dark:border-blue-500 bg-slate-50 dark:bg-zinc-900 text-xs sm:text-sm text-slate-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-blue-500/40 resize-y font-sans"></textarea>
+                                    <div class="flex items-center justify-end space-x-2">
+                                        <button type="button" @click="item.isEditing = false"
+                                                class="px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 dark:border-zinc-700 text-slate-700 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-800 transition cursor-pointer">
+                                            Cancel
+                                        </button>
+                                        <button type="button" @click="saveEditComment(item)"
+                                                :disabled="!item.editBuffer.trim()"
+                                                class="px-3 py-1.5 text-xs font-bold rounded-lg bg-blue-600 hover:bg-blue-700 text-white transition disabled:opacity-40 cursor-pointer">
+                                            Save Changes
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Comment Footer: Reactions & Reply Action -->
+                            <div class="flex items-center justify-between pt-2 border-t border-slate-100 dark:border-zinc-800/80 text-xs">
+                                <div class="flex items-center space-x-2">
+                                    <!-- Reaction Toggle (Thumbs Up) -->
+                                    <button type="button" @click="toggleReaction(item)"
+                                            :class="item.userHasReacted ? 'bg-blue-500/10 text-blue-600 dark:text-blue-400 border-blue-500/30' : 'bg-slate-100 dark:bg-zinc-800 text-slate-600 dark:text-zinc-400 border-slate-200 dark:border-zinc-700 hover:bg-slate-200 dark:hover:bg-zinc-700'"
+                                            class="px-2.5 py-1 rounded-lg border font-semibold flex items-center space-x-1.5 transition cursor-pointer select-none">
+                                        <span>👍</span>
+                                        <span class="font-mono text-[11px]" x-text="item.reactionCount"></span>
+                                    </button>
+
+                                    <!-- Reply Trigger -->
+                                    <button type="button" @click="item.showReplyBox = !item.showReplyBox"
+                                            class="px-2.5 py-1 rounded-lg text-slate-600 dark:text-zinc-400 hover:bg-slate-100 dark:hover:bg-zinc-800 font-semibold flex items-center space-x-1 transition cursor-pointer">
+                                        <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 10h10a8 8 0 018 8v2M3 10l6 6m-6-6l6-6"/>
+                                        </svg>
+                                        <span>Reply</span>
+                                    </button>
+                                </div>
+
+                                <div class="text-[11px] text-slate-400 dark:text-zinc-500">
+                                    <span x-text="item.replies ? item.replies.length : 0"></span> replies
+                                </div>
+                            </div>
+
+                            <!-- THREADED REPLIES CONTAINER -->
+                            <div x-show="item.replies && item.replies.length > 0" class="pt-2 pl-4 sm:pl-6 border-l-2 border-slate-200 dark:border-zinc-800 space-y-3 mt-3">
+                                <template x-for="reply in item.replies" :key="reply.id">
+                                    <div class="rounded-xl p-3.5 bg-slate-50 dark:bg-zinc-900/60 border border-slate-200/70 dark:border-zinc-800/80 space-y-2">
+                                        <div class="flex items-center justify-between">
+                                            <div class="flex items-center space-x-2">
+                                                <img class="w-5 h-5 rounded-full object-cover" :src="reply.author.avatar" :alt="reply.author.name">
+                                                <span class="text-xs font-bold text-slate-900 dark:text-zinc-100" x-text="reply.author.name"></span>
+                                                <span class="text-[9px] px-1 py-0.2 rounded font-mono font-semibold"
+                                                      :class="reply.author.roleBadge" x-text="reply.author.role"></span>
+                                                <span class="text-[10px] text-slate-400 dark:text-zinc-500 font-mono" x-text="reply.timestamp"></span>
+                                            </div>
+                                            <template x-if="canModifyComment(reply)">
+                                                <button type="button" @click="deleteReply(item, reply)"
+                                                        class="text-slate-400 hover:text-rose-500 transition p-1" title="Delete reply">
+                                                    <svg class="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
+                                                    </svg>
+                                                </button>
+                                            </template>
+                                        </div>
+                                        <div class="markdown-rendered text-xs text-slate-800 dark:text-zinc-200 leading-relaxed"
+                                             x-html="renderMarkdown(reply.content)"></div>
+                                    </div>
+                                </template>
+                            </div>
+
+                            <!-- INLINE NESTED REPLY COMPOSER -->
+                            <div x-show="item.showReplyBox" x-cloak class="pt-3 pl-4 sm:pl-6 border-l-2 border-blue-500/40 space-y-2.5">
+                                <div class="text-[11px] font-bold text-slate-600 dark:text-zinc-400 flex items-center space-x-1.5">
+                                    <span>Reply to</span>
+                                    <span class="text-blue-600 dark:text-blue-400" x-text="item.author.name"></span>
+                                </div>
+                                <textarea x-model="item.replyBuffer" rows="2"
+                                          placeholder="Write a concise reply... Markdown supported."
+                                          class="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-zinc-900 text-xs text-slate-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-blue-500/40 resize-y font-sans"></textarea>
+                                <div class="flex items-center justify-end space-x-2">
+                                    <button type="button" @click="item.showReplyBox = false; item.replyBuffer = ''"
+                                            class="px-3 py-1 text-xs rounded-lg border border-slate-200 dark:border-zinc-700 text-slate-600 dark:text-zinc-400 hover:bg-slate-100 dark:hover:bg-zinc-800 transition">
+                                        Cancel
+                                    </button>
+                                    <button type="button" @click="submitReply(item)"
+                                            :disabled="!item.replyBuffer.trim()"
+                                            class="px-3 py-1 text-xs font-bold rounded-lg bg-blue-600 hover:bg-blue-700 text-white transition disabled:opacity-40">
+                                        Post Reply
+                                    </button>
+                                </div>
+                            </div>
+
+                        </div>
+
+                        <!-- ITEM TYPE C: SYSTEM & AUDIT EVENTS -->
+                        <div x-show="item.type === 'system'"
+                             class="py-2.5 px-4 rounded-xl border border-slate-200/60 dark:border-zinc-800/60 bg-slate-50/50 dark:bg-zinc-900/30 flex items-center space-x-3 text-xs text-slate-600 dark:text-zinc-400">
+                            <div class="p-1.5 rounded-lg bg-blue-500/10 text-blue-600 dark:text-blue-400 shrink-0">
+                                <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
+                                </svg>
+                            </div>
+                            <div class="flex-1 min-w-0">
+                                <span class="font-bold text-slate-800 dark:text-zinc-200" x-text="item.author.name"></span>
+                                <span x-text="' ' + item.content"></span>
+                            </div>
+                            <span class="text-[11px] font-mono text-slate-400 dark:text-zinc-500 shrink-0" x-text="item.timestamp"></span>
+                        </div>
+
+                    </template>
+
+                    <!-- Empty State When No Items Match -->
+                    <div x-show="visibleDiscussionItems.length === 0"
+                         class="rounded-2xl border border-dashed border-slate-200 dark:border-zinc-800 p-10 text-center space-y-2">
+                        <div class="w-10 h-10 rounded-full bg-slate-100 dark:bg-zinc-800 text-slate-400 flex items-center justify-center mx-auto">
+                            <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"/>
+                            </svg>
+                        </div>
+                        <h4 class="text-xs font-bold text-slate-700 dark:text-zinc-300">No matching discussion items found</h4>
+                        <p class="text-xs text-slate-400 dark:text-zinc-500 max-w-sm mx-auto">
+                            Adjust your active filter or search query, or post a new feedback comment above.
+                        </p>
+                        <button type="button" @click="discussionFilter = 'all'; searchQuery = ''"
+                                class="inline-flex items-center text-xs font-bold text-blue-600 dark:text-blue-400 hover:underline pt-1">
+                            Clear filters
+                        </button>
+                    </div>
+
+                </div>
+
+            </div>
+
+            <!-- RIGHT 1 COL: REVIEW DECISION PANEL & LIFECYCLE CONTROLS -->
+            <div class="space-y-6">
+
+                <!-- 1. REVIEW DECISION PANEL -->
+                <div class="rounded-2xl border border-slate-200/90 dark:border-zinc-800 bg-white dark:bg-obsidian-800 shadow-xs p-6 space-y-5">
+                    
+                    <!-- Panel Header -->
+                    <div class="flex items-center justify-between border-b border-slate-100 dark:border-zinc-800 pb-3">
+                        <h3 class="text-sm font-bold text-slate-900 dark:text-zinc-100 flex items-center space-x-2">
+                            <svg class="w-4 h-4 text-blue-600 dark:text-blue-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/>
+                            </svg>
+                            <span>Reviewer Decision</span>
+                        </h3>
+                        <!-- Decision Badge -->
+                        <span class="text-[10px] font-bold px-2 py-0.5 rounded uppercase font-mono"
+                              :class="{
+                                  'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20': currentDecision === 'APPROVED',
+                                  'bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20': currentDecision === 'CHANGES_REQUESTED',
+                                  'bg-zinc-500/10 text-zinc-600 dark:text-zinc-400 border border-zinc-500/20': currentDecision === 'REJECTED',
+                                  'bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20': currentDecision === 'PENDING'
+                              }"
+                              x-text="currentDecision === 'PENDING' ? 'Pending Review' : currentDecision.replace('_', ' ')">
+                        </span>
+                    </div>
+
+                    <!-- CONDITIONAL: If user is Assigned Reviewer or Workspace Admin -->
+                    <template x-if="canSubmitDecision">
+                        <div class="space-y-4">
+                            <div class="p-3 rounded-xl bg-blue-50/50 dark:bg-blue-950/20 border border-blue-200/60 dark:border-blue-900/40 text-[11px] text-blue-800 dark:text-blue-300 leading-relaxed">
+                                <strong>Reviewer Authorization:</strong> You are evaluating this code review as <span class="font-bold" x-text="currentUser.name"></span>. Submitting a decision will formally record it in the audit feed.
+                            </div>
+
+                            <!-- 3 Decision Cards -->
+                            <div class="space-y-2.5">
+                                
+                                <!-- Card 1: Approved -->
+                                <div @click="selectedDecision = 'APPROVED'"
+                                     :class="selectedDecision === 'APPROVED' ? 'ring-2 ring-emerald-500 border-emerald-500 bg-emerald-50/70 dark:bg-emerald-950/40' : 'border-slate-200 dark:border-zinc-800 hover:border-emerald-300 dark:hover:border-emerald-700/60'"
+                                     class="p-3.5 rounded-xl border flex items-center space-x-3 cursor-pointer transition select-none">
+                                    <div class="p-2 rounded-lg bg-emerald-100 dark:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300 shrink-0">
+                                        <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"/>
+                                        </svg>
+                                    </div>
+                                    <div class="flex-1 min-w-0">
+                                        <div class="font-bold text-xs text-emerald-800 dark:text-emerald-300">Approve</div>
+                                        <div class="text-[11px] text-emerald-700/80 dark:text-emerald-400/80">Code meets standards and is ready to merge.</div>
+                                    </div>
+                                    <div x-show="selectedDecision === 'APPROVED'" class="text-emerald-600 dark:text-emerald-400">
+                                        <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 20 20">
+                                            <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"/>
+                                        </svg>
+                                    </div>
+                                </div>
+
+                                <!-- Card 2: Request Changes -->
+                                <div @click="selectedDecision = 'CHANGES_REQUESTED'"
+                                     :class="selectedDecision === 'CHANGES_REQUESTED' ? 'ring-2 ring-rose-500 border-rose-500 bg-rose-50/70 dark:bg-rose-950/40' : 'border-slate-200 dark:border-zinc-800 hover:border-rose-300 dark:hover:border-rose-700/60'"
+                                     class="p-3.5 rounded-xl border flex items-center space-x-3 cursor-pointer transition select-none">
+                                    <div class="p-2 rounded-lg bg-rose-100 dark:bg-rose-900/60 text-rose-700 dark:text-rose-300 shrink-0">
+                                        <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/>
+                                        </svg>
+                                    </div>
+                                    <div class="flex-1 min-w-0">
+                                        <div class="font-bold text-xs text-rose-800 dark:text-rose-300">Request Changes</div>
+                                        <div class="text-[11px] text-rose-700/80 dark:text-rose-400/80">Revisions or fixes required before approval.</div>
+                                    </div>
+                                    <div x-show="selectedDecision === 'CHANGES_REQUESTED'" class="text-rose-600 dark:text-rose-400">
+                                        <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 20 20">
+                                            <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"/>
+                                        </svg>
+                                    </div>
+                                </div>
+
+                                <!-- Card 3: Reject -->
+                                <div @click="selectedDecision = 'REJECTED'"
+                                     :class="selectedDecision === 'REJECTED' ? 'ring-2 ring-zinc-500 border-zinc-500 bg-slate-100 dark:bg-zinc-800' : 'border-slate-200 dark:border-zinc-800 hover:border-slate-300 dark:hover:border-zinc-700'"
+                                     class="p-3.5 rounded-xl border flex items-center space-x-3 cursor-pointer transition select-none">
+                                    <div class="p-2 rounded-lg bg-slate-200 dark:bg-zinc-700 text-slate-700 dark:text-zinc-300 shrink-0">
+                                        <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M6 18L18 6M6 6l12 12"/>
+                                        </svg>
+                                    </div>
+                                    <div class="flex-1 min-w-0">
+                                        <div class="font-bold text-xs text-slate-800 dark:text-zinc-200">Reject</div>
+                                        <div class="text-[11px] text-slate-500 dark:text-zinc-400">Review dismissed or approach discarded.</div>
+                                    </div>
+                                    <div x-show="selectedDecision === 'REJECTED'" class="text-slate-600 dark:text-zinc-300">
+                                        <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 20 20">
+                                            <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"/>
+                                        </svg>
+                                    </div>
+                                </div>
+
+                            </div>
+
+                            <!-- Decision Rationale Input (Mandatory, Min 5 Chars) -->
+                            <div class="space-y-1.5">
+                                <div class="flex items-center justify-between">
+                                    <label class="block text-xs font-bold text-slate-700 dark:text-zinc-300">
+                                        Decision Rationale / Guidance <span class="text-rose-500">*</span>
+                                    </label>
+                                    <span class="text-[11px] font-mono"
+                                          :class="decisionRationale.trim().length >= 5 ? 'text-emerald-600 dark:text-emerald-400 font-semibold' : 'text-slate-400 dark:text-zinc-500'"
+                                          x-text="decisionRationale.trim().length + '/5 min'"></span>
+                                </div>
+                                <textarea x-model="decisionRationale" rows="3"
+                                          placeholder="Provide clear rationale, verified testing results, or actionable revision items for the author (min 5 chars)..."
+                                          class="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-zinc-900 text-slate-900 dark:text-zinc-100 placeholder-slate-400 dark:placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-blue-500/40 text-xs transition"></textarea>
+                                
+                                <p x-show="decisionRationale.length > 0 && decisionRationale.trim().length < 5"
+                                   class="text-[11px] text-amber-600 dark:text-amber-400 flex items-center space-x-1">
+                                    <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/>
+                                    </svg>
+                                    <span>Please enter at least 5 characters to provide a meaningful decision rationale.</span>
+                                </p>
+                            </div>
+
+                            <!-- Submit Decision Button -->
+                            <button type="button" @click="submitDecision()"
+                                    :disabled="isSubmittingDecision || decisionRationale.trim().length < 5"
+                                    :class="{
+                                        'bg-emerald-600 hover:bg-emerald-700': selectedDecision === 'APPROVED',
+                                        'bg-rose-600 hover:bg-rose-700': selectedDecision === 'CHANGES_REQUESTED',
+                                        'bg-zinc-800 hover:bg-zinc-900 dark:bg-zinc-700 dark:hover:bg-zinc-600': selectedDecision === 'REJECTED'
+                                    }"
+                                    class="w-full inline-flex items-center justify-center space-x-1.5 px-4 py-2.5 text-xs font-bold rounded-xl text-white shadow-xs transition disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer">
+                                <template x-if="!isSubmittingDecision">
+                                    <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/>
+                                    </svg>
+                                </template>
+                                <template x-if="isSubmittingDecision">
+                                    <svg class="animate-spin w-3.5 h-3.5 text-white" fill="none" viewBox="0 0 24 24">
+                                        <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                                        <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"></path>
+                                    </svg>
+                                </template>
+                                <span x-text="selectedDecision === 'APPROVED' ? 'Submit Code Approval' : (selectedDecision === 'CHANGES_REQUESTED' ? 'Submit Changes Request' : 'Submit Code Rejection')"></span>
+                            </button>
+                        </div>
+                    </template>
+
+                    <!-- CONDITIONAL: If user is not reviewer/admin (Read-only contributor notice) -->
+                    <template x-if="!canSubmitDecision">
+                        <div class="p-4 rounded-xl border border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-zinc-900/40 space-y-3 text-xs">
+                            <div class="flex items-center space-x-2 text-slate-800 dark:text-zinc-200 font-bold">
+                                <svg class="w-4 h-4 text-blue-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/>
+                                </svg>
+                                <span>Assigned Reviewer Restricton</span>
+                            </div>
+                            <p class="text-slate-600 dark:text-zinc-400 leading-relaxed">
+                                You are viewing this review as <strong class="text-slate-900 dark:text-zinc-100" x-text="currentUser.name"></strong> (<span x-text="currentUser.role"></span>). Formal decisions can only be submitted by assigned reviewer <strong>Ramu M</strong> or a workspace Admin.
+                            </p>
+                            <p class="text-[11px] text-blue-600 dark:text-blue-400 font-medium">
+                                Tip: Switch to "Ramu M" in the top perspective bar to test decision submission.
+                            </p>
+                        </div>
+                    </template>
+
+                </div>
+
+                <!-- 2. REVIEW LIFECYCLE MANAGEMENT PANEL (Separated from Decision) -->
+                <div class="rounded-2xl border border-slate-200/90 dark:border-zinc-800 bg-white dark:bg-obsidian-800 shadow-xs p-6 space-y-4">
+                    
+                    <div class="flex items-center justify-between border-b border-slate-100 dark:border-zinc-800 pb-3">
+                        <div>
+                            <h3 class="text-sm font-bold text-slate-900 dark:text-zinc-100 flex items-center space-x-2">
+                                <svg class="w-4 h-4 text-purple-600 dark:text-purple-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/>
+                                </svg>
+                                <span>Review Lifecycle</span>
+                            </h3>
+                            <p class="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5">Separate from reviewer code quality verdict</p>
+                        </div>
+                        <span class="text-[10px] font-mono font-bold px-2 py-0.5 rounded uppercase"
+                              :class="{
+                                  'bg-blue-500/10 text-blue-600 dark:text-blue-400': lifecycleStatus === 'IN_REVIEW',
+                                  'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400': lifecycleStatus === 'ACCEPTED',
+                                  'bg-purple-500/10 text-purple-600 dark:text-purple-400': lifecycleStatus === 'MERGED',
+                                  'bg-zinc-500/10 text-zinc-600 dark:text-zinc-400': lifecycleStatus === 'CLOSED'
+                              }"
+                              x-text="getLifecycleDisplay()"></span>
+                    </div>
+
+                    <!-- Architectural Separation Explanation Banner -->
+                    <div class="p-3 rounded-xl bg-slate-50 dark:bg-zinc-900/60 border border-slate-200/60 dark:border-zinc-800 text-[11px] text-slate-600 dark:text-zinc-400 space-y-1">
+                        <div class="font-bold text-slate-800 dark:text-zinc-200 flex items-center space-x-1.5">
+                            <svg class="w-3.5 h-3.5 text-purple-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
+                            </svg>
+                            <span>Architectural Separation</span>
+                        </div>
+                        <p class="leading-relaxed">
+                            Reviewer decisions evaluate code quality. The lifecycle tracks branch deployment and merge status. Reviews are not auto-merged on approval.
+                        </p>
+                    </div>
+
+                    <!-- 4-Stage Lifecycle Stepper -->
+                    <div class="space-y-1.5 pt-1 text-xs">
+                        <div class="flex items-center justify-between text-[11px] font-semibold text-slate-500 dark:text-zinc-400">
+                            <span>Stage Pipeline</span>
+                            <span class="font-mono" x-text="getStageNumber() + ' of 4'"></span>
+                        </div>
+                        <div class="grid grid-cols-4 gap-1.5">
+                            <!-- Step 1: In Review -->
+                            <div class="h-1.5 rounded-full"
+                                 :class="['IN_REVIEW', 'ACCEPTED', 'MERGED', 'CLOSED'].includes(lifecycleStatus) ? 'bg-blue-500' : 'bg-slate-200 dark:bg-zinc-800'"></div>
+                            <!-- Step 2: Decision Accepted -->
+                            <div class="h-1.5 rounded-full"
+                                 :class="['ACCEPTED', 'MERGED'].includes(lifecycleStatus) || (currentDecision === 'APPROVED') ? 'bg-emerald-500' : 'bg-slate-200 dark:bg-zinc-800'"></div>
+                            <!-- Step 3: Merged -->
+                            <div class="h-1.5 rounded-full"
+                                 :class="lifecycleStatus === 'MERGED' ? 'bg-purple-500' : 'bg-slate-200 dark:bg-zinc-800'"></div>
+                            <!-- Step 4: Closed -->
+                            <div class="h-1.5 rounded-full"
+                                 :class="lifecycleStatus === 'CLOSED' ? 'bg-zinc-500' : 'bg-slate-200 dark:bg-zinc-800'"></div>
+                        </div>
+                        <div class="flex justify-between text-[10px] text-slate-400 dark:text-zinc-500 font-mono pt-0.5">
+                            <span>Review</span>
+                            <span>Accepted</span>
+                            <span>Merged</span>
+                            <span>Closed</span>
+                        </div>
+                    </div>
+
+                    <!-- Lifecycle Action Buttons -->
+                    <div class="space-y-2 pt-2">
+                        
+                        <!-- Mark as Merged Action (Available when In Review or Accepted) -->
+                        <template x-if="['IN_REVIEW', 'ACCEPTED'].includes(lifecycleStatus)">
+                            <button type="button" @click="showMergeModal = true"
+                                    class="w-full flex items-center justify-center space-x-2 px-4 py-2 text-xs font-bold rounded-xl bg-purple-600 hover:bg-purple-700 text-white shadow-xs transition cursor-pointer">
+                                <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7v8a2 2 0 002 2h6M8 7V5a2 2 0 012-2h4.586a1 1 0 01.707.293l4.414 4.414a1 1 0 01.293.707V15a2 2 0 01-2 2h-2M8 7H6a2 2 0 00-2 2v10a2 2 0 002 2h8a2 2 0 002-2v-2" />
+                                </svg>
+                                <span>Mark Review as Merged</span>
+                            </button>
+                        </template>
+
+                        <!-- Close Review Action -->
+                        <template x-if="['IN_REVIEW', 'ACCEPTED'].includes(lifecycleStatus)">
+                            <button type="button" @click="showCloseModal = true"
+                                    class="w-full flex items-center justify-center space-x-1.5 px-4 py-2 text-xs font-semibold rounded-xl border border-slate-200 dark:border-zinc-700 text-slate-700 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-800 transition cursor-pointer">
+                                <svg class="w-3.5 h-3.5 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
+                                </svg>
+                                <span>Close Review</span>
+                            </button>
+                        </template>
+
+                        <!-- Reopen Review Action (When Merged or Closed) -->
+                        <template x-if="['MERGED', 'CLOSED'].includes(lifecycleStatus)">
+                            <div class="space-y-2">
+                                <div class="p-3 rounded-xl border text-xs"
+                                     :class="lifecycleStatus === 'MERGED' ? 'border-purple-500/30 bg-purple-500/10 text-purple-700 dark:text-purple-300' : 'border-zinc-500/30 bg-zinc-500/10 text-zinc-700 dark:text-zinc-300'">
+                                    <span class="font-bold" x-text="lifecycleStatus === 'MERGED' ? 'Review Merged' : 'Review Closed'"></span>
+                                    <p class="text-[11px] opacity-90 mt-0.5">
+                                        This code review lifecycle is concluded. Discussion remains open for questions and audit history.
+                                    </p>
+                                </div>
+                                <button type="button" @click="reopenReview()"
+                                        class="w-full flex items-center justify-center space-x-1.5 px-3 py-1.5 text-xs font-medium rounded-xl border border-slate-200 dark:border-zinc-700 text-slate-600 dark:text-zinc-400 hover:bg-slate-100 dark:hover:bg-zinc-800 transition cursor-pointer">
+                                    <span>Reopen Review (Testing Simulation)</span>
+                                </button>
+                            </div>
+                        </template>
+
+                    </div>
+
+                </div>
+
+                <!-- 3. QUICK METADATA & REPO DETAILS -->
+                <div class="rounded-2xl border border-slate-200/90 dark:border-zinc-800 bg-white dark:bg-obsidian-800 shadow-xs p-5 space-y-3.5 text-xs">
+                    <h4 class="font-bold uppercase text-[11px] tracking-wider text-slate-400 dark:text-zinc-500">
+                        Review Verification Summary
+                    </h4>
+
+                    <div class="space-y-2.5">
+                        <div class="flex items-center justify-between">
+                            <span class="text-slate-500 dark:text-zinc-400">Quality Gates</span>
+                            <span class="font-bold text-emerald-600 dark:text-emerald-400">5 / 5 Verified</span>
+                        </div>
+                        <div class="flex items-center justify-between">
+                            <span class="text-slate-500 dark:text-zinc-400">Target Branch</span>
+                            <span class="font-mono text-slate-800 dark:text-zinc-200">main</span>
+                        </div>
+                        <div class="flex items-center justify-between">
+                            <span class="text-slate-500 dark:text-zinc-400">Pull Request</span>
+                            <span class="font-mono font-bold text-purple-600 dark:text-purple-400">PR #5</span>
+                        </div>
+                        <div class="flex items-center justify-between">
+                            <span class="text-slate-500 dark:text-zinc-400">Comments Count</span>
+                            <span class="font-mono text-slate-800 dark:text-zinc-200" x-text="discussionItems.filter(i => i.type === 'comment').length"></span>
+                        </div>
+                    </div>
+
+                    <div class="pt-3 border-t border-slate-100 dark:border-zinc-800">
+                        <button type="button" @click="copyPrUrl()"
+                                class="w-full flex items-center justify-center space-x-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-zinc-700 text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-200 hover:bg-slate-50 dark:hover:bg-zinc-800 transition cursor-pointer">
+                            <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 5H6a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2v-1M8 5a2 2 0 002 2h2a2 2 0 002-2M8 5a2 2 0 012-2h2a2 2 0 012 2m0 0h2a2 2 0 012 2v3m2 4H10m0 0l3-3m-3 3l3 3" />
+                            </svg>
+                            <span x-text="copiedPr ? 'PR URL Copied to Clipboard!' : 'Copy GitHub PR URL'"></span>
+                        </button>
+                    </div>
+                </div>
+
+            </div>
+
+        </div>
+
+    </main>
+
+    <!-- MODAL 1: CONFIRM DELETE COMMENT -->
+    <div x-show="showDeleteModal" x-cloak
+         class="fixed inset-0 z-50 overflow-y-auto flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs transition">
+        <div @click.away="showDeleteModal = false"
+             class="relative w-full max-w-md bg-white dark:bg-obsidian-800 border border-slate-200 dark:border-zinc-800 rounded-2xl shadow-2xl p-6 space-y-4">
+            
+            <div class="flex items-center space-x-3 text-rose-600 dark:text-rose-400">
+                <div class="p-2.5 rounded-xl bg-rose-500/10">
+                    <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/>
+                    </svg>
+                </div>
+                <div>
+                    <h3 class="text-sm font-bold text-slate-900 dark:text-zinc-100">Delete Discussion Comment</h3>
+                    <p class="text-xs text-slate-500 dark:text-zinc-400">Permanent action</p>
+                </div>
+            </div>
+
+            <p class="text-xs text-slate-600 dark:text-zinc-300 leading-relaxed">
+                Are you sure you want to permanently delete this comment? This will remove the comment and any threaded replies.
+            </p>
+
+            <div class="flex items-center justify-end space-x-3 pt-2">
+                <button type="button" @click="showDeleteModal = false"
+                        class="px-4 py-2 text-xs font-semibold rounded-xl border border-slate-200 dark:border-zinc-700 text-slate-700 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-800 transition cursor-pointer">
+                    Cancel
+                </button>
+                <button type="button" @click="confirmDeleteComment()"
+                        class="px-4 py-2 text-xs font-bold rounded-xl bg-rose-600 hover:bg-rose-700 text-white shadow-xs transition cursor-pointer">
+                    Delete Comment
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL 2: CONFIRM MARK AS MERGED -->
+    <div x-show="showMergeModal" x-cloak
+         class="fixed inset-0 z-50 overflow-y-auto flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs transition">
+        <div @click.away="showMergeModal = false"
+             class="relative w-full max-w-lg bg-white dark:bg-obsidian-800 border border-slate-200 dark:border-zinc-800 rounded-2xl shadow-2xl p-6 space-y-4">
+            
+            <div class="flex items-center space-x-3 text-purple-600 dark:text-purple-400">
+                <div class="p-2.5 rounded-xl bg-purple-500/10">
+                    <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7v8a2 2 0 002 2h6M8 7V5a2 2 0 012-2h4.586a1 1 0 01.707.293l4.414 4.414a1 1 0 01.293.707V15a2 2 0 01-2 2h-2M8 7H6a2 2 0 00-2 2v10a2 2 0 002 2h8a2 2 0 002-2v-2" />
+                    </svg>
+                </div>
+                <div>
+                    <h3 class="text-sm font-bold text-slate-900 dark:text-zinc-100">Confirm Code Merged</h3>
+                    <p class="text-xs text-slate-500 dark:text-zinc-400">Pull Request #5 &bull; main &larr; feat/task-217161</p>
+                </div>
+            </div>
+
+            <div class="p-3.5 rounded-xl bg-purple-500/10 border border-purple-500/20 text-xs text-purple-900 dark:text-purple-200 leading-relaxed space-y-1.5">
+                <p class="font-bold">Explicit Manual Confirmation:</p>
+                <p>
+                    Please verify that Pull Request #5 has been merged into <code class="font-mono font-bold">main</code> on GitHub. This action updates the AetherSpace review status to <strong>Merged</strong> and records an audit log.
+                </p>
+                <p class="text-[11px] opacity-80 italic">
+                    Note: AetherSpace does not execute Git commands or fake external webhook synchronizations.
+                </p>
+            </div>
+
+            <div class="flex items-center justify-end space-x-3 pt-2">
+                <button type="button" @click="showMergeModal = false"
+                        class="px-4 py-2 text-xs font-semibold rounded-xl border border-slate-200 dark:border-zinc-700 text-slate-700 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-800 transition cursor-pointer">
+                    Cancel
+                </button>
+                <button type="button" @click="confirmMerge()"
+                        class="px-5 py-2 text-xs font-bold rounded-xl bg-purple-600 hover:bg-purple-700 text-white shadow-xs transition cursor-pointer">
+                    Confirm &amp; Mark Merged
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL 3: CONFIRM CLOSE REVIEW -->
+    <div x-show="showCloseModal" x-cloak
+         class="fixed inset-0 z-50 overflow-y-auto flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs transition">
+        <div @click.away="showCloseModal = false"
+             class="relative w-full max-w-md bg-white dark:bg-obsidian-800 border border-slate-200 dark:border-zinc-800 rounded-2xl shadow-2xl p-6 space-y-4">
+            
+            <div class="flex items-center space-x-3 text-slate-700 dark:text-zinc-300">
+                <div class="p-2.5 rounded-xl bg-slate-100 dark:bg-zinc-800">
+                    <svg class="w-5 h-5 text-slate-600 dark:text-zinc-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
+                    </svg>
+                </div>
+                <div>
+                    <h3 class="text-sm font-bold text-slate-900 dark:text-zinc-100">Close Code Review</h3>
+                    <p class="text-xs text-slate-500 dark:text-zinc-400">Conclude without merging</p>
+                </div>
+            </div>
+
+            <p class="text-xs text-slate-600 dark:text-zinc-300 leading-relaxed">
+                Are you sure you want to close this code review? You can reopen it later if needed.
+            </p>
+
+            <div class="flex items-center justify-end space-x-3 pt-2">
+                <button type="button" @click="showCloseModal = false"
+                        class="px-4 py-2 text-xs font-semibold rounded-xl border border-slate-200 dark:border-zinc-700 text-slate-700 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-800 transition cursor-pointer">
+                    Cancel
+                </button>
+                <button type="button" @click="confirmClose()"
+                        class="px-4 py-2 text-xs font-bold rounded-xl bg-zinc-800 hover:bg-zinc-900 dark:bg-zinc-700 dark:hover:bg-zinc-600 text-white shadow-xs transition cursor-pointer">
+                    Close Review
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Alpine App Logic -->
+    <script>
+        function codeReviewCommentsMockup() {
+            return {
+                isDark: true,
+                currentUserId: 'ramu',
+                lifecycleStatus: 'IN_REVIEW', // 'IN_REVIEW', 'ACCEPTED', 'MERGED', 'CLOSED'
+                currentDecision: 'PENDING',  // 'PENDING', 'APPROVED', 'CHANGES_REQUESTED', 'REJECTED'
+                selectedDecision: 'APPROVED',
+                decisionRationale: '',
+                isSubmittingDecision: false,
+
+                // Composer State
+                composerMode: 'write',
+                newCommentText: '',
+                isSubmittingComment: false,
+                showMentionMenu: false,
+                mentionQuery: '',
+                selectedMentionIndex: 0,
+
+                // Filters & Feed State
+                discussionFilter: 'all', // 'all', 'comments', 'decisions', 'system'
+                searchQuery: '',
+                sortOrder: 'asc',
+
+                // Modals
+                showDeleteModal: false,
+                itemToDelete: null,
+                showMergeModal: false,
+                showCloseModal: false,
+                copiedPr: false,
+
+                // Toast Notifications
+                toasts: [],
+
+                // Team Members Catalogue (with Contributor IDs for @mentions)
+                members: [
+                    {
+                        id: 'ramu',
+                        name: 'Ramu M',
+                        handle: '@ramu',
+                        contributorId: '26457B',
+                        email: 'ramu@gmail.com',
+                        role: 'Assigned Reviewer',
+                        roleBadge: 'bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20',
+                        avatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&q=80&w=120'
+                    },
+                    {
+                        id: 'yaswanth',
+                        name: 'Yaswanth M',
+                        handle: '@yaswanth',
+                        contributorId: '26457A',
+                        email: 'yaswanth@aetherspace.dev',
+                        role: 'Workspace Admin',
+                        roleBadge: 'bg-purple-500/10 text-purple-600 dark:text-purple-400 border border-purple-500/20',
+                        avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=120'
+                    },
+                    {
+                        id: 'rajesh',
+                        name: 'Rajesh',
+                        handle: '@rajesh',
+                        contributorId: '26457C',
+                        email: 'rajesh@aetherspace.dev',
+                        role: 'Contributor',
+                        roleBadge: 'bg-slate-500/10 text-slate-600 dark:text-zinc-400 border border-slate-500/20',
+                        avatar: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&q=80&w=120'
+                    },
+                    {
+                        id: 'chandrakala',
+                        name: 'Chandrakala Bevara',
+                        handle: '@chandrakala',
+                        contributorId: '26457D',
+                        email: 'chandra@aetherspace.dev',
+                        role: 'Workspace Manager',
+                        roleBadge: 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20',
+                        avatar: 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?auto=format&fit=crop&q=80&w=120'
+                    }
+                ],
+
+                // Sample Discussion Items Feed
+                discussionItems: [
+                    {
+                        id: 1,
+                        type: 'system',
+                        author: { name: 'Yaswanth M', role: 'Workspace Admin', roleBadge: 'bg-purple-500/10 text-purple-400' },
+                        content: 'submitted code review request CR-746685 and assigned Ramu M as reviewer.',
+                        timestamp: 'Oct 26, 2026 • 11:04 PM',
+                    },
+                    {
+                        id: 2,
+                        type: 'comment',
+                        author: {
+                            id: 'yaswanth',
+                            name: 'Yaswanth M',
+                            avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=120',
+                            role: 'Requester / Admin',
+                            roleBadge: 'bg-purple-500/10 text-purple-600 dark:text-purple-400 border border-purple-500/20'
+                        },
+                        timestamp: 'Oct 26, 2026 • 11:15 PM',
+                        content: 'Hi @Ramu M, please take a look at the changes in PR #5.\n\n### Key Highlights\n- Fixed the Task membership query issue by switching to `MembershipStatus.ACTIVE`\n- Added full markdown rendering and sanitization tests in `tasks/tests.py`\n- Verified no N+1 query regression exists in the review list view\n\n```python\n# Verify active members correctly\nmembers = WorkspaceMembership.objects.filter(\n    workspace=workspace, status=MembershipStatus.ACTIVE\n)\n```\n\nLet me know if you would like me to adjust the test fixture!',
+                        isEdited: false,
+                        reactionCount: 2,
+                        userHasReacted: false,
+                        showReplyBox: false,
+                        replyBuffer: '',
+                        isEditing: false,
+                        editBuffer: '',
+                        replies: [
+                            {
+                                id: 201,
+                                author: {
+                                    id: 'ramu',
+                                    name: 'Ramu M',
+                                    avatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&q=80&w=120',
+                                    role: 'Assigned Reviewer',
+                                    roleBadge: 'bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20'
+                                },
+                                timestamp: 'Oct 27, 2026 • 09:30 AM',
+                                content: 'Thanks @Yaswanth M! Checking out `feat/task-217161` locally now. Running the automated test suite against the new membership status filter.',
+                            }
+                        ]
+                    },
+                    {
+                        id: 3,
+                        type: 'comment',
+                        author: {
+                            id: 'rajesh',
+                            name: 'Rajesh',
+                            avatar: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&q=80&w=120',
+                            role: 'Contributor',
+                            roleBadge: 'bg-slate-500/10 text-slate-600 dark:text-zinc-400 border border-slate-500/20'
+                        },
+                        timestamp: 'Oct 27, 2026 • 10:12 AM',
+                        content: 'I verified the mobile layout on iOS Safari and Android Chrome. The top toolbar wraps cleanly without horizontal overflow. Great job on the responsive flexbox layout!',
+                        isEdited: false,
+                        reactionCount: 1,
+                        userHasReacted: true,
+                        showReplyBox: false,
+                        replyBuffer: '',
+                        isEditing: false,
+                        editBuffer: '',
+                        replies: []
+                    }
+                ],
+
+                // Computed: Current Active User
+                get currentUser() {
+                    return this.members.find(m => m.id === this.currentUserId) || this.members[0];
+                },
+
+                // Computed: Can current perspective submit review decision?
+                get canSubmitDecision() {
+                    return this.currentUserId === 'ramu' || this.currentUserId === 'yaswanth';
+                },
+
+                // Computed: Filtered members for @mentions
+                get filteredMembers() {
+                    if (!this.mentionQuery) return this.members;
+                    const q = this.mentionQuery.toLowerCase();
+                    return this.members.filter(m => 
+                        m.name.toLowerCase().includes(q) || 
+                        m.handle.toLowerCase().includes(q) ||
+                        m.contributorId.toLowerCase().includes(q)
+                    );
+                },
+
+                // Computed: Visible Discussion Items based on filter, search, sort
+                get visibleDiscussionItems() {
+                    let items = [...this.discussionItems];
+
+                    // Filter
+                    if (this.discussionFilter === 'comments') {
+                        items = items.filter(i => i.type === 'comment');
+                    } else if (this.discussionFilter === 'decisions') {
+                        items = items.filter(i => i.type === 'decision');
+                    } else if (this.discussionFilter === 'system') {
+                        items = items.filter(i => i.type === 'system');
+                    }
+
+                    // Search Query
+                    if (this.searchQuery.trim()) {
+                        const q = this.searchQuery.toLowerCase();
+                        items = items.filter(i => 
+                            (i.content && i.content.toLowerCase().includes(q)) ||
+                            (i.author && i.author.name.toLowerCase().includes(q))
+                        );
+                    }
+
+                    // Sort Order
+                    if (this.sortOrder === 'desc') {
+                        items.reverse();
+                    }
+
+                    return items;
+                },
+
+                // Lifecycle Display Helper
+                getLifecycleDisplay() {
+                    switch(this.lifecycleStatus) {
+                        case 'IN_REVIEW': return 'In Review';
+                        case 'ACCEPTED': return 'Code Review Accepted';
+                        case 'MERGED': return 'Merged';
+                        case 'CLOSED': return 'Closed';
+                        default: return this.lifecycleStatus;
+                    }
+                },
+
+                getStageNumber() {
+                    switch(this.lifecycleStatus) {
+                        case 'IN_REVIEW': return 1;
+                        case 'ACCEPTED': return 2;
+                        case 'MERGED': return 3;
+                        case 'CLOSED': return 4;
+                        default: return 1;
+                    }
+                },
+
+                // Perspective Switch
+                switchPerspective() {
+                    this.notify('Perspective Switched', `Now acting as ${this.currentUser.name} (${this.currentUser.role})`, 'info');
+                },
+
+                // Theme Toggle
+                toggleTheme() {
+                    this.isDark = !this.isDark;
+                    if (this.isDark) {
+                        document.documentElement.classList.add('dark');
+                    } else {
+                        document.documentElement.classList.remove('dark');
+                    }
+                },
+
+                // Reset Demo State
+                resetDemoState() {
+                    this.lifecycleStatus = 'IN_REVIEW';
+                    this.currentDecision = 'PENDING';
+                    this.selectedDecision = 'APPROVED';
+                    this.decisionRationale = '';
+                    this.discussionFilter = 'all';
+                    this.searchQuery = '';
+                    this.notify('Demo State Reset', 'Restored initial In Review state with sample comments.', 'info');
+                },
+
+                // Markdown Toolbar Inserter
+                insertFormat(prefix, suffix, placeholder) {
+                    const el = this.$refs.commentInput;
+                    if (!el) return;
+                    el.focus();
+                    const start = el.selectionStart || 0;
+                    const end = el.selectionEnd || 0;
+                    const val = el.value || '';
+                    const selected = val.substring(start, end);
+                    const insertText = selected || (placeholder || '');
+                    const replacement = prefix + insertText + suffix;
+                    
+                    this.newCommentText = val.substring(0, start) + replacement + val.substring(end);
+                    
+                    this.$nextTick(() => {
+                        if (!selected && placeholder) {
+                            el.setSelectionRange(start + prefix.length, start + prefix.length + placeholder.length);
+                        } else {
+                            el.setSelectionRange(start + replacement.length, start + replacement.length);
+                        }
+                    });
+                },
+
+                insertTable() {
+                    const tableTpl = '\n| Quality Gate | Status | Notes |\n| :--- | :--- | :--- |\n| Architectural Standards | Pass | Conforms to blueprint |\n| XSS & Security | Pass | Sanitized and safe |\n';
+                    this.insertFormat(tableTpl, '', '');
+                },
+
+                // @Mention Autocomplete Handling
+                openMentionDropdown() {
+                    this.showMentionMenu = true;
+                    this.mentionQuery = '';
+                    this.selectedMentionIndex = 0;
+                },
+
+                handleComposerInput(e) {
+                    const val = this.newCommentText;
+                    const pos = e.target.selectionStart;
+                    const textBeforeCursor = val.substring(0, pos);
+                    const match = textBeforeCursor.match(/@([a-zA-Z0-9_\s]*)$/);
+
+                    if (match) {
+                        this.showMentionMenu = true;
+                        this.mentionQuery = match[1].trim();
+                        this.selectedMentionIndex = 0;
+                    } else {
+                        this.showMentionMenu = false;
+                    }
+                },
+
+                handleComposerKeydown(e) {
+                    if (!this.showMentionMenu) return;
+
+                    if (e.key === 'ArrowDown') {
+                        e.preventDefault();
+                        if (this.selectedMentionIndex < this.filteredMembers.length - 1) {
+                            this.selectedMentionIndex++;
+                        }
+                    } else if (e.key === 'ArrowUp') {
+                        e.preventDefault();
+                        if (this.selectedMentionIndex > 0) {
+                            this.selectedMentionIndex--;
+                        }
+                    } else if (e.key === 'Enter' || e.key === 'Tab') {
+                        if (this.filteredMembers.length > 0) {
+                            e.preventDefault();
+                            this.selectMention(this.filteredMembers[this.selectedMentionIndex]);
+                        }
+                    } else if (e.key === 'Escape') {
+                        this.showMentionMenu = false;
+                    }
+                },
+
+                selectMention(member) {
+                    const el = this.$refs.commentInput;
+                    const val = this.newCommentText;
+                    const pos = el ? el.selectionStart : val.length;
+                    const textBeforeCursor = val.substring(0, pos);
+                    const textAfterCursor = val.substring(pos);
+                    
+                    const atIndex = textBeforeCursor.lastIndexOf('@');
+                    const mentionTag = `@${member.name} `;
+                    
+                    if (atIndex !== -1) {
+                        this.newCommentText = textBeforeCursor.substring(0, atIndex) + mentionTag + textAfterCursor;
+                    } else {
+                        this.newCommentText = val + ' ' + mentionTag;
+                    }
+
+                    this.showMentionMenu = false;
+                    this.mentionQuery = '';
+                    
+                    // Simulate In-App Notification Trigger
+                    this.notify('Notification Dispatched', `Simulated mention alert sent to ${member.name} (${member.email})`, 'info');
+                    
+                    if (el) {
+                        this.$nextTick(() => {
+                            el.focus();
+                            const newPos = atIndex !== -1 ? atIndex + mentionTag.length : this.newCommentText.length;
+                            el.setSelectionRange(newPos, newPos);
+                        });
+                    }
+                },
+
+                // Submit New Discussion Comment
+                submitComment() {
+                    if (!this.newCommentText.trim()) return;
+                    this.isSubmittingComment = true;
+
+                    setTimeout(() => {
+                        const newComment = {
+                            id: Date.now(),
+                            type: 'comment',
+                            author: {
+                                id: this.currentUser.id,
+                                name: this.currentUser.name,
+                                avatar: this.currentUser.avatar,
+                                role: this.currentUser.role,
+                                roleBadge: this.currentUser.roleBadge
+                            },
+                            timestamp: 'Just now',
+                            content: this.newCommentText,
+                            isEdited: false,
+                            reactionCount: 0,
+                            userHasReacted: false,
+                            showReplyBox: false,
+                            replyBuffer: '',
+                            isEditing: false,
+                            editBuffer: '',
+                            replies: []
+                        };
+
+                        this.discussionItems.unshift(newComment);
+                        this.newCommentText = '';
+                        this.composerMode = 'write';
+                        this.isSubmittingComment = false;
+                        this.notify('Comment Posted', 'Your feedback was successfully published to the discussion stream.', 'success');
+                    }, 350);
+                },
+
+                // Reactions
+                toggleReaction(item) {
+                    if (item.userHasReacted) {
+                        item.reactionCount--;
+                        item.userHasReacted = false;
+                    } else {
+                        item.reactionCount++;
+                        item.userHasReacted = true;
+                    }
+                },
+
+                // Permissions Helper
+                canModifyComment(comment) {
+                    return this.currentUserId === 'yaswanth' || (comment.author && comment.author.id === this.currentUserId);
+                },
+
+                // Edit Comment
+                startEditComment(item) {
+                    item.isEditing = true;
+                    item.editBuffer = item.content;
+                },
+
+                saveEditComment(item) {
+                    if (!item.editBuffer.trim()) return;
+                    item.content = item.editBuffer;
+                    item.isEditing = false;
+                    item.isEdited = true;
+                    this.notify('Comment Updated', 'Your edits were saved and marked as (edited).', 'success');
+                },
+
+                // Delete Comment
+                promptDeleteComment(item) {
+                    this.itemToDelete = item;
+                    this.showDeleteModal = true;
+                },
+
+                confirmDeleteComment() {
+                    if (this.itemToDelete) {
+                        this.discussionItems = this.discussionItems.filter(i => i.id !== this.itemToDelete.id);
+                        this.showDeleteModal = false;
+                        this.itemToDelete = null;
+                        this.notify('Comment Deleted', 'Discussion comment removed from the feed.', 'info');
+                    }
+                },
+
+                // Threaded Replies
+                submitReply(item) {
+                    if (!item.replyBuffer.trim()) return;
+                    if (!item.replies) item.replies = [];
+
+                    item.replies.push({
+                        id: Date.now(),
+                        author: {
+                            id: this.currentUser.id,
+                            name: this.currentUser.name,
+                            avatar: this.currentUser.avatar,
+                            role: this.currentUser.role,
+                            roleBadge: this.currentUser.roleBadge
+                        },
+                        timestamp: 'Just now',
+                        content: item.replyBuffer
+                    });
+
+                    item.replyBuffer = '';
+                    item.showReplyBox = false;
+                    this.notify('Reply Posted', 'Your reply was added to the discussion thread.', 'success');
+                },
+
+                deleteReply(item, reply) {
+                    item.replies = item.replies.filter(r => r.id !== reply.id);
+                    this.notify('Reply Removed', 'The threaded reply was deleted.', 'info');
+                },
+
+                // Submit Formal Review Decision
+                submitDecision() {
+                    if (this.decisionRationale.trim().length < 5) return;
+                    this.isSubmittingDecision = true;
+
+                    setTimeout(() => {
+                        this.currentDecision = this.selectedDecision;
+
+                        // Lifecycle update rule:
+                        // An APPROVED decision transitions lifecycle to 'ACCEPTED' (ready to merge), but NEVER auto-merges!
+                        if (this.selectedDecision === 'APPROVED') {
+                            this.lifecycleStatus = 'ACCEPTED';
+                        } else if (this.selectedDecision === 'CHANGES_REQUESTED') {
+                            this.lifecycleStatus = 'IN_REVIEW';
+                        } else if (this.selectedDecision === 'REJECTED') {
+                            // Status remains in review or can be formally closed
+                        }
+
+                        // Add Formal Decision Record to the Discussion Feed
+                        const decisionRecord = {
+                            id: Date.now(),
+                            type: 'decision',
+                            decision: this.selectedDecision,
+                            author: {
+                                id: this.currentUser.id,
+                                name: this.currentUser.name,
+                                avatar: this.currentUser.avatar,
+                                role: this.currentUser.role,
+                                roleBadge: this.currentUser.roleBadge
+                            },
+                            timestamp: 'Just now',
+                            content: this.decisionRationale
+                        };
+
+                        this.discussionItems.unshift(decisionRecord);
+                        this.isSubmittingDecision = false;
+                        this.decisionRationale = '';
+
+                        const decisionLabel = this.selectedDecision.replace('_', ' ');
+                        this.notify('Review Decision Submitted', `Formal decision "${decisionLabel}" was recorded in the audit trail.`, 'success');
+                    }, 400);
+                },
+
+                // Merge & Close Lifecycle Actions
+                confirmMerge() {
+                    this.lifecycleStatus = 'MERGED';
+                    this.showMergeModal = false;
+
+                    // Add system audit record
+                    this.discussionItems.unshift({
+                        id: Date.now(),
+                        type: 'system',
+                        author: { name: this.currentUser.name, role: this.currentUser.role, roleBadge: this.currentUser.roleBadge },
+                        content: 'confirmed Pull Request #5 merged into main and updated review lifecycle to Merged.',
+                        timestamp: 'Just now'
+                    });
+
+                    this.notify('Code Review Merged', 'Pull Request #5 marked as Merged into main.', 'success');
+                },
+
+                confirmClose() {
+                    this.lifecycleStatus = 'CLOSED';
+                    this.showCloseModal = false;
+
+                    this.discussionItems.unshift({
+                        id: Date.now(),
+                        type: 'system',
+                        author: { name: this.currentUser.name, role: this.currentUser.role, roleBadge: this.currentUser.roleBadge },
+                        content: 'closed code review CR-746685 without merge.',
+                        timestamp: 'Just now'
+                    });
+
+                    this.notify('Review Closed', 'Code review marked as Closed.', 'info');
+                },
+
+                reopenReview() {
+                    this.lifecycleStatus = 'IN_REVIEW';
+                    this.notify('Review Reopened', 'Lifecycle restored to In Review for further testing.', 'info');
+                },
+
+                // Copy PR URL
+                copyPrUrl() {
+                    const prUrl = 'https://github.com/aetherspace/web/pull/5';
+                    if (navigator.clipboard) {
+                        navigator.clipboard.writeText(prUrl);
+                    }
+                    this.copiedPr = true;
+                    this.notify('Copied to Clipboard', prUrl, 'info');
+                    setTimeout(() => { this.copiedPr = false; }, 2500);
+                },
+
+                // Toast Notification Trigger
+                notify(title, message, type = 'info') {
+                    const id = Date.now() + Math.random();
+                    const toast = { id, title, message, type, visible: true };
+                    this.toasts.push(toast);
+
+                    setTimeout(() => {
+                        toast.visible = false;
+                        setTimeout(() => {
+                            this.toasts = this.toasts.filter(t => t.id !== id);
+                        }, 300);
+                    }, 4000);
+                },
+
+                // Client-Side Markdown Parser (Matches AetherSpace markdown spec)
+                renderMarkdown(text) {
+                    if (!text) return '';
+
+                    let escaped = text
+                        .replace(/&/g, '&amp;')
+                        .replace(/</g, '&lt;')
+                        .replace(/>/g, '&gt;');
+
+                    // Headings
+                    escaped = escaped.replace(/^### (.*$)/gim, '<h3>$1</h3>');
+                    escaped = escaped.replace(/^## (.*$)/gim, '<h2>$1</h2>');
+                    escaped = escaped.replace(/^# (.*$)/gim, '<h1>$1</h1>');
+
+                    // Bold, Italic, Strikethrough
+                    escaped = escaped.replace(/\*\*(.*?)\*\*/gim, '<strong>$1</strong>');
+                    escaped = escaped.replace(/\*(.*?)\*/gim, '<em>$1</em>');
+                    escaped = escaped.replace(/~~(.*?)~~/gim, '<del>$1</del>');
+
+                    // Code blocks (multiline)
+                    escaped = escaped.replace(/```([a-zA-Z0-9_-]*)\n([\s\S]*?)```/gim, '<pre><code>$2</code></pre>');
+
+                    // Inline code
+                    escaped = escaped.replace(/`([^`]+)`/gim, '<code>$1</code>');
+
+                    // Blockquotes
+                    escaped = escaped.replace(/^\> (.*$)/gim, '<blockquote>$1</blockquote>');
+
+                    // Links
+                    escaped = escaped.replace(/\[([^\]]+)\]\((https?:\/\/[^\)]+)\)/gim, '<a href="$2" target="_blank" rel="noopener noreferrer" class="text-blue-600 dark:text-blue-400 hover:underline font-semibold">$1</a>');
+
+                    // Highlight @mentions: @Name or @Handle
+                    escaped = escaped.replace(/@([A-Z][a-zA-Z0-9_\s]{1,24})(?=\s|$|[.,!?])/g, '<span class="mention-badge">@$1</span>');
+
+                    // Unordered Lists
+                    escaped = escaped.replace(/(?:^\s*-\s+.*(?:\r?\n|$))+/gm, (match) => {
+                        const items = match.trim().split('\n').map(l => `<li>${l.replace(/^\s*-\s+/, '')}</li>`).join('');
+                        return `<ul>${items}</ul>`;
+                    });
+
+                    // Ordered Lists
+                    escaped = escaped.replace(/(?:^\s*\d+\.\s+.*(?:\r?\n|$))+/gm, (match) => {
+                        const items = match.trim().split('\n').map(l => `<li>${l.replace(/^\s*\d+\.\s+/, '')}</li>`).join('');
+                        return `<ol>${items}</ol>`;
+                    });
+
+                    // Line breaks
+                    escaped = escaped.replace(/\n/gim, '<br>');
+
+                    return escaped;
+                }
+            };
+        }
+    </script>
+</body>
+</html>
+

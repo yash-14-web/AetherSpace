@@ -220,7 +220,7 @@
                     {% if recent_tasks %}
                         <div class="space-y-2">
                             {% for task in recent_tasks|slice:":3" %}
-                                <a href="/tasks/w/{{ task.workspace.slug }}/{{ task.id }}/" 
+                                <a href="{% url 'tasks:task_detail' slug=task.workspace.slug task_code=task.task_code %}" 
                                    class="block p-2.5 rounded-xl border border-slate-100 dark:border-zinc-800 hover:bg-slate-50 dark:hover:bg-zinc-800/40 transition-colors">
                                     <div class="flex items-center justify-between text-[11px]">
                                         <span class="font-mono font-bold text-blue-600 dark:text-blue-400">#{{ task.task_code }}</span>
@@ -249,7 +249,7 @@
                     {% if recent_bugs %}
                         <div class="space-y-2">
                             {% for bug in recent_bugs|slice:":3" %}
-                                <a href="/bugs/w/{{ bug.workspace.slug }}/{{ bug.id }}/" 
+                                <a href="{% url 'bugs:bug_detail' slug=bug.workspace.slug bug_code=bug.bug_code %}" 
                                    class="block p-2.5 rounded-xl border border-slate-100 dark:border-zinc-800 hover:bg-slate-50 dark:hover:bg-zinc-800/40 transition-colors">
                                     <div class="flex items-center justify-between text-[11px]">
                                         <span class="font-mono font-bold text-rose-600 dark:text-rose-400">{{ bug.bug_code }}</span>

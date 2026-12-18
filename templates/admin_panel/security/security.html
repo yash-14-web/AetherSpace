@@ -32,23 +32,27 @@
         <!-- CSRF Protection -->
         <div class="bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-xl p-5 shadow-sm space-y-2">
             <div class="flex items-center justify-between">
-                <span class="text-xs font-bold text-slate-700 dark:text-zinc-300">CSRF Defense</span>
-                <span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>
+                <span class="text-xs font-bold text-slate-700 dark:text-zinc-300">CSRF &amp; Secret Posture</span>
+                <span class="w-2.5 h-2.5 rounded-full {% if security_info.secret_key_configured and security_info.csrf_cookie_secure %}bg-emerald-500{% elif security_info.secret_key_configured %}bg-amber-500{% else %}bg-rose-500{% endif %}"></span>
             </div>
-            <p class="text-sm font-semibold text-slate-900 dark:text-zinc-100">CSRF Tokens Mandatory</p>
-            <p class="text-[11px] text-slate-500 dark:text-zinc-400">All state-changing POST/PUT requests protected via Django CSRF middleware.</p>
+            <p class="text-sm font-semibold text-slate-900 dark:text-zinc-100">
+                CSRF Mandatory • Cookie Secure: {{ security_info.csrf_cookie_secure|yesno:"On,Off (Dev HTTP)" }}
+            </p>
+            <p class="text-[11px] text-slate-500 dark:text-zinc-400">
+                SECRET_KEY: {{ security_info.secret_key_configured|yesno:"Configured,Missing" }} • Throttling: {% if security_info.redis_cache_enabled %}Redis Active{% else %}Local Cache{% endif %}
+            </p>
         </div>
 
         <!-- Session Security -->
         <div class="bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-xl p-5 shadow-sm space-y-2">
             <div class="flex items-center justify-between">
-                <span class="text-xs font-bold text-slate-700 dark:text-zinc-300">Session Cookie HTTPOnly</span>
-                <span class="w-2.5 h-2.5 rounded-full {% if security_info.session_cookie_httponly %}bg-emerald-500{% else %}bg-amber-500{% endif %}"></span>
+                <span class="text-xs font-bold text-slate-700 dark:text-zinc-300">Session Cookie Security</span>
+                <span class="w-2.5 h-2.5 rounded-full {% if security_info.session_cookie_httponly and security_info.session_cookie_secure %}bg-emerald-500{% elif security_info.session_cookie_httponly %}bg-amber-500{% else %}bg-rose-500{% endif %}"></span>
             </div>
             <p class="text-sm font-semibold text-slate-900 dark:text-zinc-100">
-                {% if security_info.session_cookie_httponly %}Protected Against XSS Exfiltration{% else %}Standard Mode{% endif %}
+                HttpOnly: {{ security_info.session_cookie_httponly|yesno:"On,Off" }} • Secure: {{ security_info.session_cookie_secure|yesno:"On,Off (Dev HTTP)" }}
             </p>
-            <p class="text-[11px] text-slate-500 dark:text-zinc-400">HTTPOnly cookies cannot be read by browser JavaScript document.cookie.</p>
+            <p class="text-[11px] text-slate-500 dark:text-zinc-400">HttpOnly blocks JS document.cookie access; Secure enforces HTTPS transport.</p>
         </div>
 
         <!-- Server-Side RBAC -->
@@ -58,7 +62,7 @@
                 <span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>
             </div>
             <p class="text-sm font-semibold text-slate-900 dark:text-zinc-100">Zero UI-Only Hiding</p>
-            <p class="text-[11px] text-slate-500 dark:text-zinc-400">Platform Admin decorator raises HTTP 403 Forbidden for Managers and Contributors.</p>
+            <p class="text-[11px] text-slate-500 dark:text-zinc-400">Platform Admin decorator enforces HTTP 403 Forbidden server-side for non-admins.</p>
         </div>
     </div>
 
@@ -66,8 +70,8 @@
     <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div class="bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-xl p-5 shadow-sm flex items-center justify-between">
             <div>
-                <span class="text-xs font-medium text-slate-500 dark:text-zinc-400">Active Sessions (Past 24h)</span>
-                <div class="text-2xl font-bold text-slate-900 dark:text-zinc-100 mt-1">{{ security_info.total_active_sessions }} users</div>
+                <span class="text-xs font-medium text-slate-500 dark:text-zinc-400">Users Logged In (Past 24h)</span>
+                <div class="text-2xl font-bold text-slate-900 dark:text-zinc-100 mt-1">{{ security_info.recent_login_users_24h }} users</div>
             </div>
             <div class="p-3 bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 rounded-xl">
                 <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -110,7 +114,7 @@
                     </span>
                 </div>
                 <div class="flex items-center space-x-3 text-slate-500 dark:text-zinc-400 text-[11px]">
-                    <span class="font-mono">IP: {{ evt.ip_address|default:"127.0.0.1" }}</span>
+                    <span class="font-mono">IP: {{ evt.ip_address|default:"—" }}</span>
                     <span>•</span>
                     <span>{{ evt.created_at|date:"M d, H:i:s" }}</span>
                 </div>

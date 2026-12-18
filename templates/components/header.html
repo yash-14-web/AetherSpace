@@ -1,5 +1,5 @@
 {% load static %}
-<header class="h-16 bg-white dark:bg-obsidian-900 border-b border-slate-200 dark:border-zinc-800 px-4 sm:px-6 flex items-center justify-between z-20 shrink-0 select-none"
+<header class="w-full h-16 bg-white dark:bg-obsidian-900 border-b border-slate-200 dark:border-zinc-800 px-3.5 sm:px-5 flex items-center justify-between z-30 shrink-0 select-none"
         x-data="{ searchModalOpen: false, notifOpen: false, wsOpen: false, userMenuOpen: false, statusOpen: false }"
         @keydown.window.cmd.k="if (!['INPUT', 'TEXTAREA'].includes($event.target.tagName)) { $event.preventDefault(); searchModalOpen = true; }"
         @keydown.window.ctrl.k="if (!['INPUT', 'TEXTAREA'].includes($event.target.tagName)) { $event.preventDefault(); searchModalOpen = true; }">
@@ -513,6 +513,7 @@
                      }
                  }"
                  @aetherspace:status_updated.window="currentStatus = $event.detail.status"
+                 @aether:presence-change.window="if ($event.detail && String($event.detail.user_id) === '{{ user.id }}') { currentStatus = $event.detail.status; }"
                  @click.outside="userMenuOpen = false; profilePanel = 'main'"
                  @keydown.escape.window="if (userMenuOpen) { if (profilePanel !== 'main') { profilePanel = 'main'; } else { userMenuOpen = false; } }">
 
@@ -529,6 +530,7 @@
                               'bg-red-600': currentStatus === 'dnd',
                               'bg-amber-400': currentStatus === 'away',
                               'bg-slate-400': currentStatus === 'ooo',
+                              'bg-blue-500': currentStatus === 'in_meeting',
                               'bg-zinc-500': currentStatus === 'offline'
                           }"></span>
                 </button>
@@ -595,10 +597,11 @@
                                               'bg-red-600': currentStatus === 'dnd',
                                               'bg-amber-400': currentStatus === 'away',
                                               'bg-slate-400': currentStatus === 'ooo',
+                                              'bg-blue-500': currentStatus === 'in_meeting',
                                               'bg-zinc-500': currentStatus === 'offline'
                                           }"></span>
                                     <span class="truncate capitalize text-slate-800 dark:text-zinc-200" 
-                                          x-text="currentStatus === 'dnd' ? 'Do Not Disturb' : (currentStatus === 'ooo' ? 'Out of Office' : currentStatus)"></span>
+                                          x-text="currentStatus === 'in_meeting' ? 'In a meeting' : (currentStatus === 'dnd' ? 'Do Not Disturb' : (currentStatus === 'ooo' ? 'Out of Office' : currentStatus))"></span>
                                 </div>
                                 <svg class="w-3.5 h-3.5 text-slate-400 group-hover:text-aether-blue group-hover:translate-x-0.5 transition" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/>
@@ -667,9 +670,12 @@
                         </div>
 
                         <div class="py-1">
-                            <a href="{% url 'accounts:logout' %}" class="block px-4 py-2 text-xs font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30">
-                                Sign Out
-                            </a>
+                            <form method="post" action="{% url 'accounts:logout' %}">
+                                {% csrf_token %}
+                                <button type="submit" class="w-full text-left block px-4 py-2 text-xs font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30">
+                                    Sign Out
+                                </button>
+                            </form>
                         </div>
                     </div>
 
@@ -1123,6 +1129,7 @@
                                                   'bg-red-600/10 text-red-600 dark:text-red-400 border-red-600/20': activeHoverPerson.availability_status === 'dnd',
                                                   'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20': activeHoverPerson.availability_status === 'away',
                                                   'bg-slate-400/10 text-slate-600 dark:text-slate-400 border-slate-400/20': activeHoverPerson.availability_status === 'ooo',
+                                                  'bg-blue-500/10 text-blue-600 dark:text-blue-400 border-blue-500/20': activeHoverPerson.availability_status === 'in_meeting',
                                                   'bg-zinc-500/10 text-zinc-500 dark:text-zinc-400 border-zinc-500/20': activeHoverPerson.availability_status === 'offline'
                                               }">
                                             <span class="w-1.5 h-1.5 rounded-full"
@@ -1132,9 +1139,10 @@
                                                       'bg-red-600': activeHoverPerson.availability_status === 'dnd',
                                                       'bg-amber-400': activeHoverPerson.availability_status === 'away',
                                                       'bg-slate-400': activeHoverPerson.availability_status === 'ooo',
+                                                      'bg-blue-500': activeHoverPerson.availability_status === 'in_meeting',
                                                       'bg-zinc-500': activeHoverPerson.availability_status === 'offline'
                                                   }"></span>
-                                            <span x-text="activeHoverPerson.availability_status ? (activeHoverPerson.availability_status === 'dnd' ? 'Do Not Disturb' : (activeHoverPerson.availability_status === 'ooo' ? 'Out of Office' : activeHoverPerson.availability_status.charAt(0).toUpperCase() + activeHoverPerson.availability_status.slice(1))) : 'Available'"></span>
+                                            <span x-text="activeHoverPerson.availability_status ? (activeHoverPerson.availability_status === 'in_meeting' ? 'In a meeting' : (activeHoverPerson.availability_status === 'dnd' ? 'Do Not Disturb' : (activeHoverPerson.availability_status === 'ooo' ? 'Out of Office' : activeHoverPerson.availability_status.charAt(0).toUpperCase() + activeHoverPerson.availability_status.slice(1)))) : 'Available'"></span>
                                         </span>
                                     </div>
                                     <p class="text-xs text-slate-500 dark:text-zinc-400 truncate" x-text="activeHoverPerson.email"></p>

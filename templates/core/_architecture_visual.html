@@ -1,0 +1,39 @@
+{% load static %}
+<div class="visual" id="visual">
+  <div class="visual-label">Architecture illustration</div>
+  <span class="visual-state" id="visualState">Identity</span>
+  <div class="diagram" id="diagram">
+    <canvas class="network" id="network" aria-hidden="true"></canvas>
+    <div class="platform">
+      <div class="base"></div>
+      <div class="base"></div>
+      <div class="core">
+        <img src="{% static 'images/logo.png' %}" alt="AetherSpace logo">
+      </div>
+      <span class="core-label">AetherSpace Core</span>
+    </div>
+    <button type="button" class="node active" data-node="0" aria-pressed="true">
+      <span aria-hidden="true">#</span>
+      <span>Identity<small>Contributor ID</small></span>
+    </button>
+    <button type="button" class="node" data-node="1" aria-pressed="false">
+      <span aria-hidden="true">&#x25A3;</span>
+      <span>Access<small>Scoped roles</small></span>
+    </button>
+    <button type="button" class="node" data-node="2" aria-pressed="false">
+      <span aria-hidden="true">&#x25C8;</span>
+      <span>Workspaces<small>Membership</small></span>
+    </button>
+    <button type="button" class="node" data-node="3" aria-pressed="false">
+      <span aria-hidden="true">&#x25A4;</span>
+      <span>Storage<small>Quota &amp; cleanup</small></span>
+    </button>
+  </div>
+  <div class="visual-foot" aria-live="polite">
+    <span class="dot"></span>
+    <div>
+      <b id="visualTitle">One identity. Controlled access.</b>
+      <p id="visualDesc">Register &rarr; Contributor ID &rarr; Review &rarr; Approved access</p>
+    </div>
+  </div>
+</div>

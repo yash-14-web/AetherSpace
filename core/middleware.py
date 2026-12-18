@@ -209,11 +209,26 @@ class ModuleMaintenanceMiddleware:
 
     # Modules where the entire URL prefix is restricted during maintenance
     STRICT_PREFIX_MODULES = {
-        # Can be expanded for other modules when total blackout is required
+        'chat': ('/chat/',),
+        'calendars': ('/calendar/', '/calendars/'),
+        'files': ('/files/',),
+        'tasks': ('/tasks/',),
+        'bugs': ('/bugs/',),
+        'notifications': ('/notifications/',),
+        'timetracking': ('/timetracking/',),
     }
 
     def __init__(self, get_response):
         self.get_response = get_response
+
+    def is_enforced_module_path(self, path):
+        if path.startswith('/meetings/'):
+            is_blocked_action = any(sub in path for sub in self.MAINTENANCE_BLOCKED_SUBPATHS['meetings'])
+            return is_blocked_action or ('/room/' in path)
+        for prefixes in self.STRICT_PREFIX_MODULES.values():
+            if any(path.startswith(prefix) for prefix in prefixes):
+                return True
+        return False
 
     def __call__(self, request):
         # 1. Always bypass static assets, media, favicon, and cloud healthchecks
@@ -222,26 +237,39 @@ class ModuleMaintenanceMiddleware:
             path == '/favicon.ico' or path.startswith('/healthz')):
             return self.get_response(request)
 
-        # 2. Always bypass admin panel and core auth/management views
-        if path.startswith('/admin/') or path.startswith('/admin-panel/') or path.startswith('/accounts/'):
+        # 2. Always bypass admin panel, django-admin, essential authentication, and account recovery routes
+        if (
+            path.startswith('/admin/')
+            or path.startswith('/admin-panel/')
+            or path.startswith('/django-admin/')
+            or path.startswith('/accounts/')
+            or path.startswith('/auth/')
+        ):
             return self.get_response(request)
 
-        # 3. Check module maintenance rules
-        from core.models import ModuleStatus
-        module_statuses = ModuleStatus.get_all_statuses()
+        # 3. Skip DB lookup cleanly when request path does not target an enforced module
+        if not self.is_enforced_module_path(path):
+            return self.get_response(request)
 
-        # Check Meetings Module
+        # 4. Enforce live authoritative DB status (no stale process-local cache) and share on request
+        from core.models import ModuleStatus
+        module_statuses = ModuleStatus.get_all_statuses(request=request, use_cache=False)
+
+        # Check Meetings Module (preserves Meet Hub overview banner while blocking live/join/room/call/API paths)
         meetings_status = module_statuses.get('meetings')
         if meetings_status and not meetings_status.is_available:
             if path.startswith('/meetings/'):
-                # Block real-time action paths: starting, joining room, calls, APIs
                 is_blocked_action = any(sub in path for sub in self.MAINTENANCE_BLOCKED_SUBPATHS['meetings'])
-                # If meeting room direct URL: /meetings/w/<slug>/<code/
-                # Note: overview is /meetings/w/<slug>/ and history is /meetings/w/<slug>/history/
                 is_room_url = '/room/' in path
-                
                 if is_blocked_action or is_room_url:
                     return self.render_maintenance_response(request, meetings_status)
+
+        # Check remaining operational modules across their URL prefixes
+        for module_key, prefixes in self.STRICT_PREFIX_MODULES.items():
+            mod_status = module_statuses.get(module_key)
+            if mod_status and not mod_status.is_available:
+                if any(path.startswith(prefix) for prefix in prefixes):
+                    return self.render_maintenance_response(request, mod_status)
 
         return self.get_response(request)
 
@@ -278,11 +306,14 @@ class UserActivityMiddleware:
         self.get_response = get_response
 
     def __call__(self, request):
-        if hasattr(request, 'user') and request.user.is_authenticated:
+        if (
+            hasattr(request, 'user')
+            and request.user.is_authenticated
+            and request.path != '/auth/api/heartbeat/'
+        ):
             try:
-                from django.core.cache import cache
-                from django.utils import timezone
-                cache.set(f'user_last_seen_{request.user.id}', timezone.now().timestamp(), timeout=300)
+                from core.cache_utils import record_user_activity_debounced
+                record_user_activity_debounced(request.user.id, min_interval_seconds=60, ttl=360)
             except Exception:
                 pass
         return self.get_response(request)

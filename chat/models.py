@@ -307,6 +307,8 @@ class Message(models.Model):
     created_at = models.DateTimeField(auto_now_add=True, db_index=True)
     edited_at = models.DateTimeField(null=True, blank=True)
     is_deleted = models.BooleanField(default=False)
+    deleted_at = models.DateTimeField(null=True, blank=True)
+    client_msg_id = models.CharField(max_length=64, null=True, blank=True)
 
     class Meta:
         ordering = ['created_at']
@@ -314,6 +316,13 @@ class Message(models.Model):
             models.Index(fields=['channel', 'created_at']),
             models.Index(fields=['conversation', 'created_at']),
             models.Index(fields=['workspace', 'is_pinned']),
+        ]
+        constraints = [
+            models.UniqueConstraint(
+                fields=['sender', 'client_msg_id'],
+                condition=models.Q(client_msg_id__isnull=False),
+                name='unique_message_sender_client_id'
+            )
         ]
 
     def __str__(self):
@@ -339,6 +348,42 @@ class Message(models.Model):
         return list(groups.values())
 
 
+class MessageReceipt(models.Model):
+    """
+    Tracks per-recipient delivery and seen acknowledgments for chat messages.
+    Never inferred from online presence or database persistence alone.
+    """
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    message = models.ForeignKey(
+        Message,
+        on_delete=models.CASCADE,
+        related_name='receipts'
+    )
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name='chat_message_receipts'
+    )
+    delivered_at = models.DateTimeField(null=True, blank=True)
+    seen_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=['message', 'user'],
+                name='unique_message_user_receipt'
+            )
+        ]
+        indexes = [
+            models.Index(fields=['message', 'seen_at'], name='idx_msg_receipt_seen'),
+            models.Index(fields=['message', 'delivered_at'], name='idx_msg_receipt_delivered'),
+            models.Index(fields=['user', 'seen_at'], name='idx_user_receipt_seen'),
+        ]
+
+    def __str__(self):
+        return f"Receipt({self.message_id}, {self.user_id})"
+
+
 class MessageAttachment(models.Model):
     """
     File or image asset attached to a chat message.
@@ -350,7 +395,10 @@ class MessageAttachment(models.Model):
         on_delete=models.CASCADE,
         related_name='attachments'
     )
-    file = models.FileField(upload_to='chat/%Y/%m/')
+    file = models.FileField(upload_to='chat/%Y/%m/', blank=True, null=True)
+    storage_path = models.CharField(max_length=500, blank=True, default='', db_index=True)
+    storage_bucket = models.CharField(max_length=100, blank=True, default='')
+    sha256 = models.CharField(max_length=64, blank=True, default='')
     file_name = models.CharField(max_length=255)
     file_size = models.PositiveIntegerField(default=0)  # bytes
     mime_type = models.CharField(max_length=100, blank=True, default='')

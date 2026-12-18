@@ -229,12 +229,14 @@
                     </svg>
                     <span>Direct Add</span>
                 </button>
+                {% if membership.can_manage_workspace %}
                 <button type="button" @click="inviteModalOpen = true" class="aether-button-primary text-xs px-3.5 py-1.5 flex items-center space-x-1.5 shadow-md shadow-blue-500/20">
                     <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"/>
                     </svg>
                     <span>Invite</span>
                 </button>
+                {% endif %}
             {% endif %}
         </div>
     </div>
@@ -1184,7 +1186,9 @@
                             <select name="role" x-model="directRole" class="w-full text-xs px-3 py-2 rounded-lg border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#0c1322] text-slate-900 dark:text-zinc-100 focus:outline-none focus:ring-1 focus:ring-purple-500">
                                 <option value="CONTRIBUTOR">Contributor — Standard member</option>
                                 <option value="MANAGER">Manager — Manage tasks/bugs, team oversight</option>
+                                {% if membership.is_admin or user.is_superuser or user.is_admin_role %}
                                 <option value="ADMIN">Admin — Full workspace management</option>
+                                {% endif %}
                             </select>
                         </div>
 

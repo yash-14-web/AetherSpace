@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>My Support Requests — AetherSpace (Requester Preview)</title>
+  <meta name="description" content="Authenticated requester view showing only the signed-in contributor's own AetherSpace support requests, status, Administrator responses, and resolution summary.">
+  <link rel="icon" type="image/png" href="./assets/logo.png">
+  <link rel="stylesheet" href="./assets/styles.css">
+</head>
+<body>
+  <a href="#main-content" class="skip-link">Skip to main content</a>
+  <div class="ambient-backdrop" aria-hidden="true"></div>
+  <div class="ambient-grid" aria-hidden="true"></div>
+
+  <!-- Preview Bar -->
+  <div class="preview-bar" role="region" aria-label="Design preview navigation">
+    <div class="container preview-bar-inner">
+      <div class="preview-bar-label">
+        <span class="preview-dot" aria-hidden="true"></span>
+        <span>Proposed Route: <span class="mono">/support/my-requests/</span> · Authenticated Requester View</span>
+      </div>
+      <nav class="preview-bar-links" aria-label="Preview pages">
+        <a href="./index.html">Hub</a>
+        <a href="./privacy.html">Privacy</a>
+        <a href="./terms.html">Terms</a>
+        <a href="./contact.html">Contact &amp; Support</a>
+        <a href="./my-support-requests.html" class="is-current">My Requests</a>
+        <a href="./admin-support-requests.html">Admin Queue</a>
+        <a href="./support-request-detail.html">Admin Detail</a>
+        <a href="./email-previews.html">Emails</a>
+        <a href="./navigation-preview.html">Nav Map</a>
+      </nav>
+    </div>
+  </div>
+
+  <main id="main-content" class="app-preview-shell is-requester">
+    <!-- Left Global Icon Rail (Matches templates/components/sidebar.html) -->
+    <aside class="app-icon-rail" aria-label="Application global rail">
+      <div class="rail-stack">
+        <a href="../landing-page/index.html" class="rail-icon" title="AetherSpace Home">
+          <img src="./assets/logo.png" alt="AetherSpace logo" width="24" height="24">
+        </a>
+        <a href="./navigation-preview.html#app-shell-preview" class="rail-icon" title="Dashboard">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3"/></svg>
+        </a>
+        <a href="./my-support-requests.html" class="rail-icon is-active" title="My Support Requests (Active)">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M18.364 5.636l-3.536 3.536m0 5.656l3.536 3.536M9.172 9.172L5.636 5.636m3.536 9.192l-3.536 3.536M21 12a9 9 0 11-18 0 9 9 0 0118 0zm-5 0a4 4 0 11-8 0 4 4 0 018 0z"/></svg>
+        </a>
+        <a href="./admin-support-requests.html" class="rail-icon" title="Admin Console (Admins Only)">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/></svg>
+        </a>
+      </div>
+      <div class="rail-stack">
+        <a href="./contact.html" class="rail-icon" title="New Support Request">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
+        </a>
+      </div>
+    </aside>
+
+    <!-- Main Requester Content -->
+    <div class="shell-main">
+      <div class="shell-topbar">
+        <div>
+          <div class="breadcrumb" style="margin-bottom:6px;">
+            <a href="./navigation-preview.html#app-shell-preview">Workspace Shell</a>
+            <span aria-hidden="true">/</span>
+            <span>My Support Requests</span>
+          </div>
+          <h1 style="margin:0;font-size:1.75rem;font-weight:800;letter-spacing:-0.03em;">My Support Requests</h1>
+          <p style="margin:4px 0 0;font-size:0.86rem;color:var(--text-secondary);">
+            Signed in as <strong>Jordan Patel</strong> (<span class="mono" style="color:#7dd3fc;">41820C</span>). Scoped strictly to requests owned by your account.
+          </p>
+        </div>
+
+        <div style="display:flex;gap:10px;flex-wrap:wrap;">
+          <a href="./contact.html" class="btn btn-primary btn-sm">+ New Support Request</a>
+        </div>
+      </div>
+
+      <div class="editorial-info" style="margin-top:0;margin-bottom:24px;">
+        <strong>Access Isolation Rule:</strong> Queries filter by <span class="mono">user=request.user</span> server-side. Private Administrator Notes and internal Admin priority fields are never serialized to this view.
+      </div>
+
+      <!-- Filter Bar -->
+      <div class="filter-toolbar" style="grid-template-columns:minmax(220px, 1.6fr) minmax(160px, 0.7fr);">
+        <div class="underline-field">
+          <label for="my-search-input" class="underline-label"><span>Search My Requests</span></label>
+          <input type="search" id="my-search-input" class="underline-input" placeholder="Search by ID (SUP-0038), subject, or category...">
+        </div>
+        <div class="underline-field">
+          <label for="my-status-filter" class="underline-label"><span>Status</span></label>
+          <select id="my-status-filter" class="underline-select">
+            <option value="">All Statuses</option>
+            <option value="Open">Open</option>
+            <option value="In Progress">In Progress</option>
+            <option value="Resolved">Resolved</option>
+            <option value="Closed">Closed</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- Split List & Selected Request Thread -->
+      <div class="detail-split" style="margin-top:24px;">
+        <div class="support-table-wrap">
+          <table class="support-table" aria-label="My support requests">
+            <thead>
+              <tr>
+                <th>ID</th>
+                <th>Subject</th>
+                <th>Category</th>
+                <th>Status</th>
+                <th>Submitted</th>
+              </tr>
+            </thead>
+            <tbody id="my-tickets-tbody"></tbody>
+          </table>
+        </div>
+
+        <!-- Selected Request Readout (No Admin Private Notes Shown) -->
+        <aside aria-label="Selected support request details" style="border-left:1px solid var(--border-subtle);padding-left:28px;">
+          <div class="detail-block">
+            <div class="mono" id="my-detail-id" style="font-size:0.82rem;color:var(--accent-cyan-soft);font-weight:700;">SUP-0038</div>
+            <h2 id="my-detail-subject" style="margin:6px 0 10px;font-size:1.18rem;line-height:1.3;">Loading...</h2>
+            <div id="my-detail-meta" style="font-size:0.8rem;color:var(--text-muted);"></div>
+          </div>
+
+          <div class="detail-block">
+            <div class="mono" style="font-size:0.7rem;text-transform:uppercase;letter-spacing:0.08em;color:var(--text-muted);margin-bottom:8px;">Your Submitted Description</div>
+            <p id="my-detail-desc" style="margin:0;font-size:0.9rem;color:var(--text-secondary);"></p>
+          </div>
+
+          <div class="detail-block">
+            <div class="mono" style="font-size:0.7rem;text-transform:uppercase;letter-spacing:0.08em;color:var(--text-muted);">Administrator Responses</div>
+            <div id="my-detail-responses"></div>
+          </div>
+
+          <div class="detail-block">
+            <div class="mono" style="font-size:0.7rem;text-transform:uppercase;letter-spacing:0.08em;color:var(--text-muted);margin-bottom:6px;">Resolution Summary</div>
+            <p id="my-detail-resolution" style="margin:0;font-size:0.88rem;color:#6ee7b7;"></p>
+          </div>
+        </aside>
+      </div>
+    </div>
+  </main>
+
+  <script src="./assets/script.js"></script>
+</body>
+</html>

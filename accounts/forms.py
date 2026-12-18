@@ -102,6 +102,7 @@ class RegisterForm(forms.Form):
         })
     )
     email = forms.EmailField(
+        max_length=150,
         label=_("Email address"),
         widget=forms.EmailInput(attrs={
             'id': 'register-email',
@@ -142,6 +143,8 @@ class RegisterForm(forms.Form):
 
     def clean_email(self):
         email = self.cleaned_data.get('email').lower().strip()
+        if len(email) > 150:
+            raise forms.ValidationError(_("Email address must be 150 characters or fewer."))
         if User.objects.filter(email=email).exists():
             raise forms.ValidationError(_("An account with this email address already exists."))
         return email
@@ -161,6 +164,7 @@ class RegisterForm(forms.Form):
 
 class ForgotPasswordForm(forms.Form):
     email = forms.EmailField(
+        max_length=150,
         label=_("Email address"),
         widget=forms.EmailInput(attrs={
             'id': 'forgot-email',
@@ -209,6 +213,7 @@ class ResetPasswordForm(forms.Form):
 
 class ResendVerificationForm(forms.Form):
     email = forms.EmailField(
+        max_length=150,
         label=_("Email address"),
         widget=forms.EmailInput(attrs={
             'id': 'resend-email',

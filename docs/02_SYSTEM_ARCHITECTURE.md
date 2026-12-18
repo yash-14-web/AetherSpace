@@ -1,48 +1,67 @@
 # AetherSpace System Architecture
 
-## 1. High-Level Architectural Overview
+## 1. Plain-English Overview: What the Architecture Does & Why
 
-AetherSpace is architected as an asynchronous, monolithic web application leveraging **Django 4.2 LTS**, **Django Channels 4**, and **Daphne ASGI**. The platform couples server-side rendered (SSR) templates with real-time bidirectional WebSocket event streams, backed by **Supabase PostgreSQL** for relational persistence and **Supabase Storage** for binary asset handling.
+AetherSpace is structured as a single, maintainable web monolith built with Django and Django Channels so small teams (5–15 people) get fast server-rendered pages alongside live team chat, incoming 1-on-1 call signaling, and instant presence updates without microservice operational overhead. All permanent state lives outside the ephemeral application server: relational business data sits in Supabase PostgreSQL (with Row-Level Security on internal outbox and governance tables), sensitive uploaded workspace files sit in a private Supabase storage bucket accessed through short-lived authorized links, and authentication cooldowns run on TLS-secured Upstash Redis with automatic local fallback during outages.
 
 ```mermaid
 flowchart TB
     subgraph Client["Client Browser"]
-        HTML["Django SSR (Tailwind CSS)"]
-        Alpine["Alpine.js Interactive Components"]
-        Jitsi["Jitsi Meet External API IFrame"]
+        HTML["Django SSR + Tailwind"]
+        Alpine["Alpine.js UI Controls"]
+        Jitsi["Jitsi / 8x8 JaaS Frame"]
         WS["WebSocket Client"]
     end
 
-    subgraph Server["Render Application Container (Daphne ASGI)"]
-        Daphne["Daphne ASGI Server (Port $PORT)"]
-        HTTPRouter["Django HTTP Request Pipeline"]
-        WSRouter["Django Channels ProtocolTypeRouter"]
-        ORM["Django ORM (psycopg2-binary)"]
+    subgraph Server["Render Singapore Container (Daphne ASGI)"]
+        Daphne["Daphne ASGI Server"]
+        HTTPRouter["HTTP Request Pipeline"]
+        WSRouter["Channels WebSocket Router"]
+        ORM["Django ORM"]
     end
 
-    subgraph Data["Supabase Cloud Infrastructure"]
-        Postgres[("Supabase PostgreSQL (Port 5432)")]
-        Storage[("Supabase Object Storage (REST API)")]
+    subgraph Data["Supabase Mumbai + Upstash Singapore"]
+        Postgres[("PostgreSQL 15+ & RLS")]
+        PrivateStorage[("Private Bucket: aetherspace-private")]
+        PublicStorage[("Public Branding: Aether Space 1")]
+        Redis[("Upstash Redis (TLS rediss://)")]
     end
 
-    subgraph Media["External Conferencing"]
-        JitsiSFU["Jitsi Media Bridge (meet.jit.si / 8x8.vc JaaS)"]
+    subgraph External["Email & Conferencing"]
+        Brevo["Brevo SMTP Relay"]
+        JitsiSFU["8x8 JaaS / Jitsi Media SFU"]
     end
 
     HTML -->|HTTPS| Daphne
     WS -->|WSS| Daphne
     Jitsi -->|WebRTC SFU Media| JitsiSFU
-    JitsiSFU -->|Live Audio/Video| Jitsi
-    
     Daphne --> HTTPRouter
     Daphne --> WSRouter
-    
     HTTPRouter --> ORM
     WSRouter --> ORM
-    
     ORM --> Postgres
-    HTTPRouter -->|"File Uploads (HTTPS)"| Storage
+    HTTPRouter -->|Private Signed URLs| PrivateStorage
+    HTTPRouter -->|Public Logos/Avatars| PublicStorage
+    HTTPRouter -->|Auth Rate Limits| Redis
+    HTTPRouter -->|72h RSVP Mail| Brevo
 ```
+
+<details>
+<summary>Technical Reference: ASGI Pipeline, Channel Layers & Concurrency Controls</summary>
+
+* **Runtime Stack:** Python 3.12+ / 3.13, Django 5.2 LTS (`STORAGES` configured), Django Channels 4, Daphne 4.x (`Procfile` / `render.yaml`), WhiteNoise static compression.
+* **Redis Flags (`aetherspace/settings.py`):** `REDIS_CACHE_ENABLED=True` attaches native `RedisCache` (`Upstash` TLS) for authentication cooldowns and debounced presence; `REDIS_CHANNEL_LAYER_ENABLED=False` preserves single-worker `InMemoryChannelLayer` initially to conserve free-tier quota (`500k` commands/month).
+* **Concurrent Call Serialization (`meetings/services.py`):** `initiate_call_session()` pairs deterministic `User.objects.select_for_update().order_by('id')` row locking with partial unique indexes (`uniq_active_call_per_caller`, `uniq_active_call_per_recipient`) to prevent simultaneous cross-calling or multi-caller race conditions. Note: Live multi-user, PostgreSQL concurrency, and cross-browser QA remain pending staging deployment.
+* **Phase A Request, Presence & Display Caching (2026-12-18):**
+  * **Batched Presence (`core/cache_utils.py`, `accounts/models.py`):** `get_users_availability_map()` / `attach_users_availability()` batch `user_last_seen_<id>` lookups via one Redis `MGET` (`safe_cache_get_many`) plus `<=2` SQL queries (`get_active_meeting_user_ids`) and populate `_availability_status_cache` and `_status_message_cache` on each `User` instance.
+  * **Module Status Reuse & Live Enforcement (`core/models.py`, `core/middleware.py`, `core/context_processors.py`):** `ModuleMaintenanceMiddleware` skips DB queries on non-enforced paths (`is_enforced_module_path`) and reads authoritative DB status (`use_cache=False`) on enforced module routes, sharing `request._module_statuses` with `aetherspace_global_context()` (`0` extra queries). `ModuleStatus.get_status_obj()` / `is_module_available()` query DB directly without process-local cache so enforcement never uses stale local state; `caches['local']` (30s TTL) is reserved strictly for unauthenticated public UI rendering.
+  * **Read-Only Storage Display Cache (`files/services.py`, `files/apps.py`, `workspaces/context_processors.py`):** Sidebar/display callers pass `use_cache=True, include_shared_count=False` to cache `ws_storage_display_v1:<workspace_id>` in `caches['local']` (`30s` TTL, invalidated by `FilesConfig.ready()` `post_save`/`post_delete` signals across `StoredFile`, `Folder`, `PendingStorageDeletion`, `FileVersion`, `MessageAttachment`), while transactional quota enforcement keeps `use_cache=False`.
+* **Phase B Static Versioning, WebSocket Connect & Read-Only DB Pooling Evaluation (2026-12-18):**
+  * **Content-Based Asset Versioning (`core/templatetags/static_assets.py`, `templates/base.html`, `templates/chat/base_chat.html`, `templates/core/landing.html`):** Replaced per-second `?v={% now 'U' %}` cache-busting with `{% asset_version '<path>' %}` (12-char SHA-256 hash cached by `(st_mtime_ns, st_size)` and auto-updated on file change).
+  * **WebSocket Connect Optimization (`meetings/consumers.py`, `core/cache_utils.py`):** `GlobalCallConsumer.connect()` runs `_bootstrap_connect()` (1 PG connection combining `workspace_ids`, fast `CallSession.exists()` pre-check, and `presence_info`) in parallel (`asyncio.gather`) with `record_socket_connect_cache()` (`incr`/`decr`-first `safe_cache_adjust()` reducing Redis calls), eliminating post-accept `@transaction.atomic` call locking on idle connects.
+  * **Database Endpoint Evaluation (Read-Only, Unchanged):** Live config inspects as Supabase Supavisor Session Pooler (`port=5432`, project-qualified user, `CONN_MAX_AGE=0`, `DISABLE_SERVER_SIDE_CURSORS=False`, PostgreSQL `17.11`). With `CONN_MAX_AGE=0`, each cold request or `@database_sync_to_async` hop pays ~`200ms` TLS/auth connect overhead; switching to Supavisor Transaction Mode (`port=6543`, `DISABLE_SERVER_SIDE_CURSORS=True`) or bounded persistence requires separate owner approval.
+
+</details>
 
 ---
 
@@ -78,19 +97,19 @@ The codebase is partitioned into distinct, modular Django applications:
 
 ```mermaid
 flowchart LR
-    accounts["accounts<br/>Authoritative Identity"]
-    core["core<br/>Feature Gates & Utils"]
-    workspaces["workspaces<br/>Multi-Tenancy Isolation"]
-    tasks["tasks<br/>Backlog, Sprints, Code Reviews"]
-    bugs["bugs<br/>Defects, Severity, Repro Steps"]
-    chat["chat<br/>Channels, DMs, WebSockets"]
-    meetings["meetings<br/>Jitsi Rooms, 1-on-1 Calling"]
-    calendars["calendars<br/>Milestones & Scheduling"]
-    files["files<br/>Cloud Storage & Versioning"]
-    timetracking["timetracking<br/>Stopwatches & Time Logs"]
-    notifications["notifications<br/>Real-Time Alerts & Email Logs"]
-    admin_panel["admin_panel<br/>Governance, Audit Logs, Backups"]
-    user_settings["user_settings<br/>Preferences & Dark Mode"]
+    accounts["accounts — Authoritative Identity"]
+    core["core — Gates, Docs & Utils"]
+    workspaces["workspaces — Multi-Tenancy Isolation"]
+    tasks["tasks — Backlog, Sprints, Code Reviews"]
+    bugs["bugs — Defects, Severity, Repro Steps"]
+    chat["chat — Channels, DMs, WebSockets"]
+    meetings["meetings — Jitsi Rooms, 1-on-1 Calling"]
+    calendars["calendars — Milestones, RSVP & Sync"]
+    files["files — Private Cloud Storage & Quotas"]
+    timetracking["timetracking — Stopwatches & Effort Logs"]
+    notifications["notifications — Alerts & Email Logs"]
+    admin_panel["admin_panel — Governance, Quotas & Backups"]
+    user_settings["user_settings — Preferences & Themes"]
 
     accounts --> workspaces
     core --> workspaces
@@ -136,9 +155,11 @@ flowchart LR
   - Contributor ID: 5 numeric digits + `C` suffix (e.g. `26457C`).
 * **Connection Pooling**: `CONN_MAX_AGE=0` in production settings to support Supabase's transaction pooler (PgBouncer) without connection starvation.
 
-### Storage Strategy (Supabase Cloud Object Storage)
-* **Metadata vs Binary Separation**: Binary file payloads are **never** stored inside PostgreSQL. Files are streamed to the `aetherspace-storage` bucket in Supabase Storage.
-* **Security**: Supabase service-role keys are strictly server-side and never exposed to browser JavaScript. File downloads and previews are proxied through authenticated Django endpoints (`files:file_download`, `files:file_preview`).
+### Storage Strategy (Two-Bucket Supabase Separation)
+* **Metadata vs Binary Separation:** Binary file payloads are **never** stored inside PostgreSQL.
+* **Private Workspace Bucket (`aetherspace-private`):** Files Hub, historical revisions, Task attachments, Bug evidence, and Chat uploads upload fail-closed (`20 MB` cap per file) via `store_private_workspace_file()` and `lock_workspace_for_quota()`. Access requires active workspace membership and serves short-lived signed URLs (`SUPABASE_SIGNED_URL_TTL=60`) or CSP-sandboxed SVG proxies. Deletions queue into RLS-protected `PendingStorageDeletion` until physical cleanup finishes.
+* **Public Branding Bucket (`Aether Space 1`):** Holds strictly non-sensitive public branding assets (workspace logos and user avatars).
+* **Quota Governance (`M1.5`):** Only Platform Administrators alter `max_seats` or `storage_quota_mb` (`/admin-panel/`); Workspace Admins inspect capacity as read-only. Active files, versions, trashed items, and pending physical deletions all consume workspace quota until physically removed.
 
 ---
 

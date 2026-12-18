@@ -1,3 +1,4 @@
+import asyncio
 import json
 import logging
 from channels.generic.websocket import AsyncJsonWebsocketConsumer
@@ -25,6 +26,11 @@ class MeetingSignalingConsumer(AsyncJsonWebsocketConsumer):
         if not self.user or not self.user.is_authenticated:
             logger.warning("Meeting WebSocket rejected: unauthenticated user")
             await self.close(code=4001)
+            return
+
+        if not await self.check_meetings_module_available():
+            logger.info("Meeting WebSocket rejected: Meet Hub under maintenance")
+            await self.close(code=4503)
             return
 
         kwargs = self.scope.get("url_route", {}).get("kwargs", {})
@@ -395,6 +401,11 @@ class MeetingSignalingConsumer(AsyncJsonWebsocketConsumer):
     # ------------------------------------------------------------------
 
     @database_sync_to_async
+    def check_meetings_module_available(self):
+        from core.models import ModuleStatus
+        return ModuleStatus.is_module_available('meetings')
+
+    @database_sync_to_async
     def validate_meeting_access(self, slug, meeting_code, user):
         from .services import extract_meeting_code, user_can_access_meeting
         clean_code = extract_meeting_code(meeting_code)
@@ -438,27 +449,17 @@ class MeetingSignalingConsumer(AsyncJsonWebsocketConsumer):
 
     @database_sync_to_async
     def record_join(self, meeting_id, user):
+        from .services import record_participant_join, mark_call_connected
+        from .governance import parse_client_metadata
         meeting = Meeting.objects.get(id=meeting_id)
-        now = timezone.now()
-
-        participant = MeetingParticipant.objects.filter(
-            meeting=meeting,
-            user=user
-        ).order_by('-joined_at').first()
-
-        if participant:
-            participant.left_at = None
-            participant.is_removed = False
-            participant.save(update_fields=["left_at", "is_removed"])
-            # Remove any stray duplicate records
-            MeetingParticipant.objects.filter(meeting=meeting, user=user).exclude(id=participant.id).delete()
-        else:
-            participant = MeetingParticipant.objects.create(
-                meeting=meeting,
-                user=user,
-                role=ParticipantRole.HOST if meeting.host == user else ParticipantRole.ATTENDEE,
-                joined_at=now,
-            )
+        ua = ""
+        for k, v in self.scope.get("headers", []):
+            if k == b"user-agent":
+                ua = v.decode("latin-1", errors="ignore")
+                break
+        cm = parse_client_metadata(ua)
+        participant = record_participant_join(meeting, user, client_meta=cm)
+        mark_call_connected(meeting.meeting_code, user)
 
         name = user.full_name or user.get_full_name() or user.username or user.email.split("@")[0]
         initials = "".join([part[0].upper() for part in name.split()[:2]]) or name[:1].upper()
@@ -508,20 +509,15 @@ class MeetingSignalingConsumer(AsyncJsonWebsocketConsumer):
 
     @database_sync_to_async
     def record_meeting_socket_connect(self, meeting_id, user_id):
-        from django.core.cache import cache
+        from core.cache_utils import safe_cache_adjust
         key = f"meeting_{meeting_id}_user_{user_id}_sockets"
-        count = cache.get(key, 0) + 1
-        cache.set(key, count, timeout=86400)
-        return count
+        return safe_cache_adjust(key, delta=1, timeout=86400, floor=0)
 
     @database_sync_to_async
     def record_meeting_socket_disconnect(self, meeting_id, user_id):
-        from django.core.cache import cache
+        from core.cache_utils import safe_cache_adjust
         key = f"meeting_{meeting_id}_user_{user_id}_sockets"
-        count = cache.get(key, 1)
-        new_count = max(0, count - 1)
-        cache.set(key, new_count, timeout=86400)
-        return new_count
+        return safe_cache_adjust(key, delta=-1, timeout=86400, floor=0)
 
     @database_sync_to_async
     def record_leave(self, meeting_id, user_id):
@@ -533,8 +529,8 @@ class MeetingSignalingConsumer(AsyncJsonWebsocketConsumer):
         ).update(left_at=now, is_hand_raised=False)
 
         # Clear socket count in cache upon explicit leave
-        from django.core.cache import cache
-        cache.delete(f"meeting_{meeting_id}_user_{user_id}_sockets")
+        from core.cache_utils import safe_cache_delete
+        safe_cache_delete(f"meeting_{meeting_id}_user_{user_id}_sockets")
 
     @database_sync_to_async
     def update_hand_raise(self, meeting_id, user_id, raised):
@@ -560,20 +556,21 @@ class MeetingSignalingConsumer(AsyncJsonWebsocketConsumer):
 
     @database_sync_to_async
     def end_call_session_if_active(self, meeting_id, user, reason=CallEndedReason.NORMAL):
-        now = timezone.now()
-        active_sessions = CallSession.objects.filter(
-            meeting_id=meeting_id,
-            status__in=[CallStatus.RINGING, CallStatus.ACCEPTED, CallStatus.CONNECTED]
-        )
-        ended = False
-        for session in active_sessions:
-            session.status = CallStatus.ENDED
-            session.ended_at = now
-            session.ended_reason = reason
-            session.save(update_fields=['status', 'ended_at', 'ended_reason'])
-            ended = True
-            logger.info(f"[CALL-DIAG] Consumer marked CallSession {session.id} as ENDED")
-        return ended
+        from django.db import transaction
+        from .services import end_call_session_for_meeting, _close_backing_call_meeting
+        with transaction.atomic():
+            meeting = Meeting.objects.filter(id=meeting_id).first()
+            if not meeting:
+                return False
+            has_active = CallSession.objects.filter(
+                meeting=meeting,
+                status__in=[CallStatus.RINGING, CallStatus.ACCEPTED, CallStatus.CONNECTED]
+            ).exists()
+            if has_active:
+                end_call_session_for_meeting(meeting, user=user, reason=reason)
+                _close_backing_call_meeting(meeting, was_connected=True)
+                return True
+        return False
 
     @database_sync_to_async
     def close_meeting_in_db(self, meeting_id, user=None):
@@ -618,23 +615,27 @@ class GlobalCallConsumer(AsyncJsonWebsocketConsumer):
 
         self.group_name = f"user_calls_{self.user.id}"
 
-        # Join authenticated user's private call channel group
+        # Run DB bootstrap (workspace memberships, lightweight active-call check, presence info)
+        # and Redis socket/heartbeat tracking concurrently before accept to minimize handshake latency.
+        bootstrap, active_sockets = await asyncio.gather(
+            self._bootstrap_connect(self.user),
+            self.record_socket_connect(self.user.id),
+        )
+        workspace_ids = bootstrap["workspace_ids"]
+        presence_info = bootstrap["presence_info"]
+        active_call = bootstrap["active_call"]
+
+        # Join user call group and workspace presence groups
+        self.workspace_groups = [f"workspace_presence_{wid}" for wid in workspace_ids]
         await self.channel_layer.group_add(
             self.group_name,
             self.channel_name
         )
-
-        # Join workspace presence groups for all active workspaces
-        workspace_ids = await self.get_user_workspace_ids(self.user)
-        self.workspace_groups = [f"workspace_presence_{wid}" for wid in workspace_ids]
         for wgroup in self.workspace_groups:
             await self.channel_layer.group_add(
                 wgroup,
                 self.channel_name
             )
-
-        # Track active socket count and update heartbeat
-        active_sockets = await self.record_socket_connect(self.user.id)
 
         await self.accept()
         # [CALL-DIAG] Log successful connection
@@ -643,7 +644,6 @@ class GlobalCallConsumer(AsyncJsonWebsocketConsumer):
 
         # If this is the user's first active socket, broadcast online/preference status to peers
         if active_sockets == 1:
-            presence_info = await self.get_user_presence_info(self.user)
             for wgroup in self.workspace_groups:
                 await self.channel_layer.group_send(
                     wgroup,
@@ -657,7 +657,6 @@ class GlobalCallConsumer(AsyncJsonWebsocketConsumer):
                 )
 
         # Re-hydrate active incoming or outgoing ringing call if user refreshed or navigated
-        active_call = await self.fetch_active_call(self.user)
         if active_call:
             logger.info("[CALL-DIAG] GlobalCallConsumer RE-HYDRATING active call for user=%s type=%s",
                         self.user.id, active_call.get('type', 'unknown'))
@@ -751,7 +750,12 @@ class GlobalCallConsumer(AsyncJsonWebsocketConsumer):
 
         elif action == "timeout":
             call_id = content.get("call_id")
-            await self.handle_timeout(call_id)
+            res = await self.handle_timeout(call_id)
+            if isinstance(res, tuple) and not res[0] and res[1] == "Permission denied":
+                await self.send_json({
+                    "type": "call_error",
+                    "message": "Not authorized to time out this call."
+                })
 
     # --------------------------------------------------------------------------
     # Channel Layer Event Relays (dispatched from services / group_send)
@@ -887,10 +891,60 @@ class GlobalCallConsumer(AsyncJsonWebsocketConsumer):
     def handle_timeout(self, call_id):
         from .services import timeout_call_session
         try:
-            return timeout_call_session(call_id)
+            return timeout_call_session(call_id, actor=self.user, enforce_elapsed=True)
+        except PermissionError:
+            logger.warning("Unauthorized timeout attempt on call %s by user %s", call_id, self.user.id)
+            return False, "Permission denied"
         except Exception as e:
             logger.warning(f"Error timing out call {call_id}: {e}")
             return False, str(e)
+
+    @database_sync_to_async
+    def _bootstrap_connect(self, user):
+        """
+        Consolidate GlobalCallConsumer connect DB reads onto a single PostgreSQL connection:
+        - Active workspace IDs for presence groups
+        - Non-locking active CallSession pre-check (invoking full reconcile only when a call exists)
+        - Derived user presence info assuming online heartbeat without extra Redis/User queries
+        """
+        from accounts.models import UserProfile, _resolve_profile_availability, get_active_meeting_user_ids
+        from workspaces.models import WorkspaceMembership, MembershipStatus
+        from .services import ACTIVE_CALL_STATUSES, get_active_call_for_user
+
+        workspace_ids = list(
+            WorkspaceMembership.objects.filter(
+                user=user,
+                status=MembershipStatus.ACTIVE,
+            ).values_list('workspace_id', flat=True)
+        )
+
+        has_active_call = CallSession.objects.filter(
+            Q(caller=user) | Q(recipient=user),
+            status__in=ACTIVE_CALL_STATUSES,
+        ).exists()
+        active_call = get_active_call_for_user(user) if has_active_call else None
+
+        profile = UserProfile.objects.filter(user_id=user.id).first()
+        active_meeting = bool(get_active_meeting_user_ids([user.id]))
+        status_val = _resolve_profile_availability(
+            profile,
+            user_id=user.id,
+            assume_online=True,
+            active_meeting=active_meeting,
+        )
+        try:
+            status_msg = profile.status_message if profile else ''
+        except Exception:
+            status_msg = ''
+
+        return {
+            "workspace_ids": workspace_ids,
+            "active_call": active_call,
+            "presence_info": {
+                "status": status_val,
+                "status_message": status_msg,
+            },
+        }
 
     @database_sync_to_async
     def get_user_workspace_ids(self, user):
@@ -914,27 +968,18 @@ class GlobalCallConsumer(AsyncJsonWebsocketConsumer):
 
     @database_sync_to_async
     def record_socket_connect(self, user_id):
-        from django.core.cache import cache
-        from django.utils import timezone
-        count = cache.get(f"user_active_sockets_{user_id}", 0) + 1
-        cache.set(f"user_active_sockets_{user_id}", count, timeout=86400)
-        cache.set(f"user_last_seen_{user_id}", timezone.now().timestamp(), timeout=300)
-        return count
+        from core.cache_utils import record_socket_connect_cache
+        return record_socket_connect_cache(user_id, last_seen_ttl=360, socket_ttl=86400)
 
     @database_sync_to_async
     def record_socket_disconnect(self, user_id):
-        from django.core.cache import cache
-        count = cache.get(f"user_active_sockets_{user_id}", 1)
-        new_count = max(0, count - 1)
-        cache.set(f"user_active_sockets_{user_id}", new_count, timeout=86400)
-        if new_count == 0:
-            cache.delete(f"user_last_seen_{user_id}")
-        return new_count
+        from core.cache_utils import record_socket_disconnect_cache
+        return record_socket_disconnect_cache(user_id, socket_ttl=86400)
 
     @database_sync_to_async
     def record_heartbeat(self, user_id):
-        from django.core.cache import cache
         from django.utils import timezone
-        cache.set(f"user_last_seen_{user_id}", timezone.now().timestamp(), timeout=300)
+        from core.cache_utils import safe_cache_set
+        safe_cache_set(f"user_last_seen_{user_id}", timezone.now().timestamp(), timeout=360)
 
 

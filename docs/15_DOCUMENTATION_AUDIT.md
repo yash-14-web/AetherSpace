@@ -7,15 +7,13 @@ This report summarizes the forensic documentation audit conducted across the Aet
 ## 1. Executive Summary
 
 * **Scope Audited**: 100% of Django applications (`accounts`, `core`, `workspaces`, `tasks`, `bugs`, `chat`, `meetings`, `calendars`, `files`, `notifications`, `timetracking`, `admin_panel`, `user_settings`), routing configuration, ASGI pipeline, settings, deployment descriptors (`render.yaml`, `Procfile`), and security test suites.
-* **Documentation Volume**:
-  - 16 core documentation chapters in `docs/` (`00_` through `15_`).
-  - 14 modular technical specifications in `docs/05_MODULES/`.
-  - 9 Mermaid architecture and sequence diagrams in `docs/diagrams/`.
-  - 2 governance policy documents in `docs/decisions/`.
-  - Updated root `README.md` and `AGENTS.md`.
+* **Documentation Volume (`ASP-PROP-DOC-001` — Completed 17 Dec 2026)**:
+  - **16 public user guides** in `docs_public/` (`01-getting-started.md` through `16-shortcuts-and-faqs.md`) with permanent `301` URL aliases for earlier slugs (`PUBLIC_DOC_SLUG_ALIASES`).
+  - **Numbered internal engineering chapters** (`00_` through `16_`), **14 module specifications** (`docs/05_MODULES/`), **5 dedicated service integration guides** (`docs/guides/`), **9 Mermaid `.mmd` diagrams** (`docs/diagrams/`), **2 governance policy docs** (`docs/decisions/`), **Owner Legal Revision Proposals** (`docs/proposals/`), and **10 archived `05-09-2026` drafts** (`docs/archive/`, with `301` URL continuity via `INTERNAL_DOC_PATH_ALIASES`).
+  - Strict Bleach XSS sanitization (`details`/`summary` support) + strict Mermaid `securityLevel: 'strict'` rendering across both public and internal viewers.
 * **System Health Check**: `python manage.py check` reports **0 issues (0 silenced)**.
 * **Active Operational Gates & Owner Decisions (Dec 10, 2026)**: Meet Hub requires successful **multi-party manual verification** prior to general launch, while preserving existing **one-to-one DM calling**. Live Supabase `core_modulestatus` currently holds `status='AVAILABLE'` across all 8 modules; owner gate confirmation (`DEP-GATE`) is tracked for pre-launch alignment.
-* **Phase 0 Reconciled Baseline**: **52 unique work items** (`13` Implemented / `25.0%`, `3` In Progress, `36` Not Started, `0` Blocked); **5 unresolved P0 implementation blockers** + `M6.3` live QA gate; pending `tasks/migrations/0011_alter_taskcomment_system_event_type.py` (`choices`-only); live Supabase Storage bucket mismatch verified (`'Aether Space 1'` active with files vs `'aetherspace-storage'` empty in `render.yaml`). No post-launch deferrals approved yet.
+* **Phase 1C Reconciled Progress (`2026-12-11`)**: **60 unique work items** (`29` Implemented / `48.3%`, `2` In Progress [`M5.2`, `M5.4`], `29` Pending, `0` Blocked). Phase 0 (`5ed0e6d`) completed locally, not pushed. Phase 1A (`M1.1`, `M1.2`, `M1.3`, `M1.4`, `M2.4`, `M3.2`) is owner verified, except `M1.6` production-mode (`DEBUG=False`) verification remains pending. Phase 1B `MIG-011` is applied cleanly (`[X]`); `M1.7` (`openpyxl==3.1.5`), `DEP-BKT` (`'Aether Space 1'`), and production config hardening remain **IMPLEMENTED — OWNER VERIFICATION PENDING**. Under Phase 1C, **`CHAT-01`–`CHAT-06` are IMPLEMENTED — OWNER VERIFICATION PENDING**, while `M3.1` attachment storage migration awaits separate owner + migration approval (read-only audit of `'Aether Space 1'` confirmed `public=True`, `file_size_limit=512000`, `60` local files in `media/chat/`). `DEP-HB` preserved; `M3.6` & `CHAT-07` are P2 later enhancements; `CHAT-08` is optional P3; `M6.3` QA covers live Chat verification.
 
 ---
 
@@ -27,7 +25,7 @@ This report summarizes the forensic documentation audit conducted across the Aet
 | **Workspace Multi-Tenancy** | **Implemented and Tested** | 100% Passing | Verified |
 | **Agile Tasks & Sprints** | **Implemented and Tested** | 100% Passing | Verified |
 | **Bug Tracking & Triage** | **Implemented and Tested** | 100% Passing | Verified |
-| **Team Chat & DMs** | **Implemented and Tested** | 100% Passing | Verified |
+| **Team Chat & DMs** | **Implemented (`CHAT-01`–`06` Hardening Implemented / Verification Pending; `M3.1` Pending Approval)** | `chat.tests` passing | Two-account `CHAT-01`–`CHAT-06` QA + `M3.1` private attachment verification required in `M6.3` |
 | **Meet Hub Conferencing** | **Implemented, JaaS-Enabled & Policy-Gated / Live-Call Hardened** | `meetings` + `test_calls` + `test_jaas` passing | 1-on-1 DM calling verified; **multi-party room verification required before launch** |
 | **Native Support & Public Pages** | **Implemented & Automated Tests Passing (`/privacy/`, `/terms/`, `/contact/`, `SUP-####`)** | `core.tests_support` + `core.tests` + RLS tests passing (`56` tests) | Live owner E2E walkthrough & Brevo workspace-routing QA pending |
 | **Calendar & Milestones** | **Implemented and Tested** | 100% Passing | Verified |
@@ -37,7 +35,7 @@ This report summarizes the forensic documentation audit conducted across the Aet
 | **System Administration** | **Implemented and Tested** | 100% Passing | Verified |
 | **Settings & Themes** | **Implemented and Tested** | 100% Passing | Verified |
 | **JaaS (8x8) Integration** | **Implemented & Tested (RS256 JWT + Config Mode)** | `meetings/test_jaas.py` Passing | Live config verified; multi-party rollout pending |
-| **Hybrid Documentation Hub** | **Standalone Public (`/docs/`) + Per-User Gated Standalone Internal (`/internal-docs/`)** | `core/tests.py` + `admin_panel/tests.py` | Verified via `docs_public/` & `docs/` renderers + `can_access_internal_docs` |
+| **Hybrid Documentation Hub** | **16-Guide Public (`/docs/`) + Gated Internal (`/internal-docs/`) + Service Guides & Archive (`ASP-PROP-DOC-001`)** | `core/tests.py` + `admin_panel/tests.py` | Strict Mermaid, collapsible sidebars, URL aliases, and documentation audit completed 17 Dec 2026 |
 
 ---
 

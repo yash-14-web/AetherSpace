@@ -1,0 +1,821 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AetherSpace — 3D Authentication Experience (ASP-PROP-AUTH-001)</title>
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --surface: #ffffff;
+      --surface-alt: #f1f5f9;
+      --border: #e2e8f0;
+      --text: #0f172a;
+      --muted: #64748b;
+      --accent: #2563eb;
+      --accent-hover: #1d4ed8;
+      --indigo: #4f46e5;
+      --cyan: #06b6d4;
+      --emerald: #059669;
+      --amber: #d97706;
+      --rose: #dc2626;
+      --stage-bg: radial-gradient(circle at 25% 20%, #1e3a8a 0%, #0f172a 55%, #020617 100%);
+    }
+
+    body.dark {
+      --bg: #09090b;
+      --surface: #18181b;
+      --surface-alt: #111114;
+      --border: #27272a;
+      --text: #f4f4f5;
+      --muted: #a1a1aa;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      display: flex;
+      flex-direction: column;
+      transition: background 0.2s ease, color 0.2s ease;
+    }
+
+    /* Preview Studio Toolbar */
+    .preview-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 10px 20px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      font-size: 12px;
+      z-index: 20;
+    }
+
+    .preview-brand {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-weight: 700;
+    }
+
+    .pill {
+      font-size: 10px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: #dbeafe;
+      color: #1e40af;
+    }
+
+    body.dark .pill {
+      background: rgba(37, 99, 235, 0.25);
+      color: #93c5fd;
+    }
+
+    .toolbar-actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .t-btn {
+      border: 1px solid var(--border);
+      background: var(--surface-alt);
+      color: var(--text);
+      padding: 5px 10px;
+      border-radius: 7px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .t-btn.active {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #ffffff;
+    }
+
+    .t-btn:focus-visible,
+    input:focus-visible,
+    button:focus-visible,
+    a:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+
+    /* Main Auth Stage */
+    .auth-main {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px 16px;
+    }
+
+    .auth-shell {
+      width: 100%;
+      max-width: 960px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      overflow: hidden;
+      display: grid;
+      grid-template-columns: 5fr 7fr;
+      box-shadow: 0 24px 50px -16px rgba(15, 23, 42, 0.22);
+    }
+
+    @media (max-width: 860px) {
+      .auth-shell {
+        grid-template-columns: 1fr;
+        max-width: 460px;
+      }
+    }
+
+    /* Left 3D Orbital Stage */
+    .orbital-stage {
+      position: relative;
+      background: var(--stage-bg);
+      color: #ffffff;
+      padding: 36px 32px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      overflow: hidden;
+      min-height: 540px;
+    }
+
+    @media (max-width: 860px) {
+      .orbital-stage {
+        min-height: 150px;
+        padding: 20px 22px;
+      }
+      .orbital-canvas,
+      .stage-footer {
+        display: none;
+      }
+    }
+
+    .brand-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      color: #ffffff;
+      text-decoration: none;
+      font-weight: 800;
+      font-size: 20px;
+      letter-spacing: -0.02em;
+      position: relative;
+      z-index: 3;
+    }
+
+    .brand-mark {
+      width: 36px;
+      height: 36px;
+      border-radius: 10px;
+      background: linear-gradient(135deg, #2563eb, #4f46e5);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 900;
+      font-size: 17px;
+      box-shadow: 0 8px 20px rgba(37, 99, 235, 0.45);
+    }
+
+    .orbital-canvas {
+      position: relative;
+      height: 240px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      perspective: 900px;
+      z-index: 2;
+      margin: 10px 0;
+    }
+
+    .orbit-cluster {
+      position: relative;
+      width: 190px;
+      height: 190px;
+      transform-style: preserve-3d;
+      transition: transform 0.12s ease-out;
+      will-change: transform;
+    }
+
+    .orbit-core {
+      position: absolute;
+      inset: 50%;
+      width: 58px;
+      height: 58px;
+      transform: translate(-50%, -50%) translateZ(18px);
+      border-radius: 16px;
+      background: linear-gradient(135deg, #3b82f6, #4f46e5);
+      box-shadow: 0 0 36px rgba(59, 130, 246, 0.65), inset 0 1px 1px rgba(255, 255, 255, 0.35);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 900;
+      font-size: 24px;
+      letter-spacing: -0.03em;
+    }
+
+    .orbit-ring {
+      position: absolute;
+      inset: 0;
+      border-radius: 50%;
+      border: 1.5px solid rgba(147, 197, 253, 0.32);
+      transform-style: preserve-3d;
+    }
+
+    .ring-1 {
+      transform: rotateX(68deg) rotateY(18deg);
+      animation: spin1 14s linear infinite;
+    }
+
+    .ring-2 {
+      inset: 14px;
+      border-color: rgba(165, 180, 252, 0.38);
+      transform: rotateX(-58deg) rotateY(36deg);
+      animation: spin2 18s linear infinite reverse;
+    }
+
+    .ring-3 {
+      inset: 28px;
+      border-color: rgba(103, 232, 249, 0.35);
+      transform: rotateX(45deg) rotateY(-48deg);
+      animation: spin3 11s linear infinite;
+    }
+
+    .orbit-node {
+      position: absolute;
+      top: -5px;
+      left: 50%;
+      width: 10px;
+      height: 10px;
+      margin-left: -5px;
+      border-radius: 50%;
+      background: #60a5fa;
+      box-shadow: 0 0 12px #60a5fa;
+    }
+
+    .ring-2 .orbit-node { background: #a5b4fc; box-shadow: 0 0 12px #a5b4fc; }
+    .ring-3 .orbit-node { background: #22d3ee; box-shadow: 0 0 12px #22d3ee; width: 8px; height: 8px; top: -4px; margin-left: -4px; }
+
+    @keyframes spin1 {
+      from { transform: rotateX(68deg) rotateY(18deg) rotateZ(0deg); }
+      to   { transform: rotateX(68deg) rotateY(18deg) rotateZ(360deg); }
+    }
+    @keyframes spin2 {
+      from { transform: rotateX(-58deg) rotateY(36deg) rotateZ(0deg); }
+      to   { transform: rotateX(-58deg) rotateY(36deg) rotateZ(360deg); }
+    }
+    @keyframes spin3 {
+      from { transform: rotateX(45deg) rotateY(-48deg) rotateZ(0deg); }
+      to   { transform: rotateX(45deg) rotateY(-48deg) rotateZ(360deg); }
+    }
+
+    /* Reduced motion support */
+    @media (prefers-reduced-motion: reduce) {
+      .orbit-ring { animation: none !important; }
+      .orbit-cluster { transition: none !important; transform: none !important; }
+      .auth-panel { transition: none !important; }
+    }
+    body.reduced-motion .orbit-ring { animation: none !important; }
+    body.reduced-motion .orbit-cluster { transition: none !important; transform: none !important; }
+
+    .stage-copy {
+      position: relative;
+      z-index: 3;
+    }
+
+    .stage-copy h2 {
+      margin: 0 0 8px 0;
+      font-size: 24px;
+      font-weight: 800;
+      line-height: 1.2;
+      letter-spacing: -0.02em;
+    }
+
+    .stage-copy h2 span {
+      background: linear-gradient(90deg, #60a5fa, #67e8f9);
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+    }
+
+    .stage-copy p {
+      margin: 0;
+      font-size: 13px;
+      color: #cbd5e1;
+      line-height: 1.5;
+    }
+
+    .stage-footer {
+      position: relative;
+      z-index: 3;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 11px;
+      color: #94a3b8;
+      padding-top: 16px;
+      border-top: 1px solid rgba(148, 163, 184, 0.2);
+    }
+
+    /* Right Auth Form Side */
+    .auth-form-side {
+      padding: 36px 38px;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      background: var(--surface);
+    }
+
+    @media (max-width: 520px) {
+      .auth-form-side {
+        padding: 24px 20px;
+      }
+    }
+
+    .mode-tabs {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 3px;
+      margin-bottom: 22px;
+    }
+
+    .mode-tab {
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      font-size: 13px;
+      font-weight: 700;
+      padding: 8px 12px;
+      border-radius: 7px;
+      cursor: pointer;
+      transition: all 0.18s ease;
+    }
+
+    .mode-tab.active {
+      background: var(--surface);
+      color: var(--text);
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+    }
+
+    .auth-panel {
+      transition: opacity 0.2s ease, transform 0.2s ease;
+    }
+
+    .auth-panel.hidden {
+      display: none;
+    }
+
+    .form-head h1 {
+      margin: 0 0 4px 0;
+      font-size: 22px;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+    }
+
+    .form-head p {
+      margin: 0 0 18px 0;
+      font-size: 13px;
+      color: var(--muted);
+    }
+
+    .error-banner {
+      display: none;
+      margin-bottom: 14px;
+      padding: 10px 12px;
+      border-radius: 8px;
+      background: rgba(220, 38, 38, 0.1);
+      border: 1px solid rgba(220, 38, 38, 0.35);
+      color: var(--rose);
+      font-size: 12px;
+      font-weight: 600;
+    }
+
+    body.show-errors .error-banner {
+      display: block;
+    }
+
+    .field {
+      margin-bottom: 14px;
+    }
+
+    .field-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 5px;
+    }
+
+    .field label {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--text);
+    }
+
+    .field-hint {
+      font-size: 11px;
+      color: var(--muted);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+
+    .input-wrap {
+      position: relative;
+    }
+
+    .input-wrap input {
+      width: 100%;
+      padding: 10px 38px 10px 12px;
+      border-radius: 9px;
+      border: 1px solid var(--border);
+      background: var(--surface-alt);
+      color: var(--text);
+      font-size: 14px;
+      transition: border-color 0.15s ease;
+    }
+
+    .input-wrap input:focus {
+      border-color: var(--accent);
+      outline: none;
+    }
+
+    .eye-btn {
+      position: absolute;
+      right: 8px;
+      top: 50%;
+      transform: translateY(-50%);
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      cursor: pointer;
+      padding: 4px;
+      font-size: 12px;
+      font-weight: 600;
+    }
+
+    .field-error {
+      display: none;
+      margin-top: 4px;
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--rose);
+    }
+
+    body.show-errors .field-error {
+      display: block;
+    }
+
+    .check-row {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+      font-size: 12px;
+      color: var(--muted);
+      margin: 10px 0 16px 0;
+    }
+
+    .check-row input {
+      margin-top: 2px;
+      accent-color: var(--accent);
+    }
+
+    .link-accent {
+      color: var(--accent);
+      text-decoration: none;
+      font-weight: 600;
+      font-size: 12px;
+    }
+
+    .link-accent:hover { text-decoration: underline; }
+
+    .submit-btn {
+      width: 100%;
+      border: none;
+      border-radius: 10px;
+      padding: 11px 16px;
+      background: var(--accent);
+      color: #ffffff;
+      font-size: 14px;
+      font-weight: 700;
+      cursor: pointer;
+      box-shadow: 0 8px 20px -6px rgba(37, 99, 235, 0.55);
+      transition: background 0.15s ease, transform 0.1s ease;
+    }
+
+    .submit-btn:hover { background: var(--accent-hover); }
+    .submit-btn:active { transform: translateY(1px); }
+
+    .strength-meter {
+      margin-top: 6px;
+      display: none;
+    }
+    .strength-meter.visible { display: block; }
+
+    .strength-track {
+      height: 4px;
+      border-radius: 999px;
+      background: var(--border);
+      overflow: hidden;
+      margin-top: 4px;
+    }
+
+    .strength-fill {
+      height: 100%;
+      width: 0%;
+      background: var(--rose);
+      transition: width 0.2s ease, background 0.2s ease;
+    }
+
+    .form-foot {
+      margin-top: 16px;
+      text-align: center;
+      font-size: 12px;
+      color: var(--muted);
+      display: grid;
+      gap: 6px;
+    }
+  </style>
+</head>
+<body>
+  <!-- Design Preview Studio Controls -->
+  <div class="preview-bar" role="region" aria-label="Design Preview Controls">
+    <div class="preview-brand">
+      <span class="brand-mark" style="width:24px;height:24px;font-size:12px;border-radius:6px;">A</span>
+      <span>ASP-PROP-AUTH-001 — 3D Authentication Preview</span>
+      <span class="pill">Mockup Only</span>
+    </div>
+    <div class="toolbar-actions">
+      <button type="button" class="t-btn active" id="btn-mode-login" onclick="switchMode('login')">Sign In</button>
+      <button type="button" class="t-btn" id="btn-mode-register" onclick="switchMode('register')">Register</button>
+      <button type="button" class="t-btn" id="btn-theme" onclick="toggleTheme()">Dark Mode</button>
+      <button type="button" class="t-btn" id="btn-errors" onclick="toggleErrors()">Validation Errors</button>
+      <button type="button" class="t-btn" id="btn-motion" onclick="toggleReducedMotion()">Reduced Motion</button>
+    </div>
+  </div>
+
+  <main class="auth-main">
+    <div class="auth-shell" id="auth-shell">
+      <!-- Left 3D Orbital Brand Stage -->
+      <section class="orbital-stage" id="orbital-stage" aria-label="AetherSpace Brand Showcase">
+        <a href="#login" class="brand-link" onclick="event.preventDefault();">
+          <span class="brand-mark">A</span>
+          <span>AetherSpace</span>
+        </a>
+
+        <div class="orbital-canvas" aria-hidden="true">
+          <div class="orbit-cluster" id="orbit-cluster">
+            <div class="orbit-ring ring-1"><span class="orbit-node"></span></div>
+            <div class="orbit-ring ring-2"><span class="orbit-node"></span></div>
+            <div class="orbit-ring ring-3"><span class="orbit-node"></span></div>
+            <div class="orbit-core">A</div>
+          </div>
+        </div>
+
+        <div class="stage-copy">
+          <h2>One Workspace.<br>All your work. <span>Together.</span></h2>
+          <p>Tasks, bugs, code reviews, chat, meetings, and files unified with workspace RBAC.</p>
+        </div>
+
+        <div class="stage-footer">
+          <span>TLS • Rate-Limited Auth</span>
+          <span>© 2026 AetherSpace</span>
+        </div>
+      </section>
+
+      <!-- Right Form Container -->
+      <section class="auth-form-side" aria-label="Authentication Form">
+        <div class="mode-tabs" role="tablist" aria-label="Authentication Mode">
+          <button type="button" role="tab" aria-selected="true" class="mode-tab active" id="tab-login" onclick="switchMode('login')">Sign In</button>
+          <button type="button" role="tab" aria-selected="false" class="mode-tab" id="tab-register" onclick="switchMode('register')">Create Account</button>
+        </div>
+
+        <!-- SIGN IN PANEL -->
+        <div class="auth-panel" id="panel-login" role="tabpanel" aria-labelledby="tab-login">
+          <div class="form-head">
+            <h1>Welcome back</h1>
+            <p>Sign in with your Contributor ID or registered email.</p>
+          </div>
+
+          <div class="error-banner" role="alert" aria-live="polite">
+            Invalid Contributor ID/email or password. (Rate limit: 5 attempts / 15 min)
+          </div>
+
+          <form onsubmit="event.preventDefault();">
+            <div class="field">
+              <div class="field-row">
+                <label for="login-contributor-id">Contributor ID or Email</label>
+                <span class="field-hint">#####C or email</span>
+              </div>
+              <div class="input-wrap">
+                <input type="text" id="login-contributor-id" name="contributor_id" required autocomplete="username" placeholder="e.g. 26457C or name@example.com" />
+              </div>
+              <div class="field-error">Enter a valid Contributor ID or email address.</div>
+            </div>
+
+            <div class="field">
+              <div class="field-row">
+                <label for="login-password">Password</label>
+                <a href="#forgot" class="link-accent" onclick="event.preventDefault();">Forgot password?</a>
+              </div>
+              <div class="input-wrap">
+                <input type="password" id="login-password" name="password" required autocomplete="current-password" placeholder="••••••••••••" />
+                <button type="button" class="eye-btn" onclick="togglePassword('login-password', this)" aria-label="Toggle password visibility">Show</button>
+              </div>
+              <div class="field-error">Password is required.</div>
+            </div>
+
+            <label class="check-row" for="remember-me">
+              <input type="checkbox" id="remember-me" name="remember_me" checked />
+              <span>Remember me for 14 days</span>
+            </label>
+
+            <button type="submit" class="submit-btn">Sign In &rarr;</button>
+          </form>
+
+          <div class="form-foot">
+            <div>Don't have an account? <a href="#register" class="link-accent" onclick="event.preventDefault(); switchMode('register');">Accept invitation / Register</a></div>
+            <div>Trouble signing in? <a href="#support" class="link-accent" onclick="event.preventDefault();">Account &amp; Access Assistance</a></div>
+          </div>
+        </div>
+
+        <!-- REGISTER PANEL -->
+        <div class="auth-panel hidden" id="panel-register" role="tabpanel" aria-labelledby="tab-register">
+          <div class="form-head">
+            <h1>Create your account</h1>
+            <p>Join your team and start collaborating in seconds.</p>
+          </div>
+
+          <div class="error-banner" role="alert" aria-live="polite">
+            Please correct the highlighted fields before submitting.
+          </div>
+
+          <form onsubmit="event.preventDefault();">
+            <div class="field">
+              <div class="field-row">
+                <label for="register-fullname">Full name</label>
+              </div>
+              <div class="input-wrap">
+                <input type="text" id="register-fullname" name="full_name" required autocomplete="name" placeholder="Alex Rivera" />
+              </div>
+              <div class="field-error">Full name is required.</div>
+            </div>
+
+            <div class="field">
+              <div class="field-row">
+                <label for="register-email">Email address</label>
+              </div>
+              <div class="input-wrap">
+                <input type="email" id="register-email" name="email" required autocomplete="email" placeholder="name@example.com" />
+              </div>
+              <div class="field-error">An account with this email already exists.</div>
+            </div>
+
+            <div class="field">
+              <div class="field-row">
+                <label for="register-password">Password</label>
+                <span class="field-hint" id="strength-label">Min 8 chars</span>
+              </div>
+              <div class="input-wrap">
+                <input type="password" id="register-password" name="password" required autocomplete="new-password" placeholder="Minimum 8 characters" oninput="updateStrength(this.value)" />
+                <button type="button" class="eye-btn" onclick="togglePassword('register-password', this)" aria-label="Toggle password visibility">Show</button>
+              </div>
+              <div class="strength-meter" id="strength-meter">
+                <div class="strength-track"><div class="strength-fill" id="strength-fill"></div></div>
+              </div>
+              <div class="field-error">Password must be at least 8 characters.</div>
+            </div>
+
+            <div class="field">
+              <div class="field-row">
+                <label for="register-confirm-password">Confirm password</label>
+              </div>
+              <div class="input-wrap">
+                <input type="password" id="register-confirm-password" name="confirm_password" required autocomplete="new-password" placeholder="••••••••••••" />
+                <button type="button" class="eye-btn" onclick="togglePassword('register-confirm-password', this)" aria-label="Toggle confirm password visibility">Show</button>
+              </div>
+              <div class="field-error">Passwords do not match.</div>
+            </div>
+
+            <label class="check-row" for="agree-terms">
+              <input type="checkbox" id="agree-terms" name="agree_terms" required />
+              <span>I agree to the <a href="#terms" class="link-accent" onclick="event.preventDefault();">Terms of Service</a> and <a href="#privacy" class="link-accent" onclick="event.preventDefault();">Privacy Policy</a></span>
+            </label>
+
+            <button type="submit" class="submit-btn">Create Account &rarr;</button>
+          </form>
+
+          <div class="form-foot">
+            <div>Already have an account? <a href="#login" class="link-accent" onclick="event.preventDefault(); switchMode('login');">Sign In</a></div>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <script>
+    function switchMode(mode) {
+      const isLogin = mode === 'login';
+      document.getElementById('panel-login').classList.toggle('hidden', !isLogin);
+      document.getElementById('panel-register').classList.toggle('hidden', isLogin);
+      document.getElementById('tab-login').classList.toggle('active', isLogin);
+      document.getElementById('tab-register').classList.toggle('active', !isLogin);
+      document.getElementById('tab-login').setAttribute('aria-selected', String(isLogin));
+      document.getElementById('tab-register').setAttribute('aria-selected', String(!isLogin));
+      document.getElementById('btn-mode-login').classList.toggle('active', isLogin);
+      document.getElementById('btn-mode-register').classList.toggle('active', !isLogin);
+    }
+
+    function toggleTheme() {
+      const dark = document.body.classList.toggle('dark');
+      const btn = document.getElementById('btn-theme');
+      btn.classList.toggle('active', dark);
+      btn.textContent = dark ? 'Light Mode' : 'Dark Mode';
+    }
+
+    function toggleErrors() {
+      const on = document.body.classList.toggle('show-errors');
+      document.getElementById('btn-errors').classList.toggle('active', on);
+    }
+
+    function toggleReducedMotion() {
+      const on = document.body.classList.toggle('reduced-motion');
+      document.getElementById('btn-motion').classList.toggle('active', on);
+    }
+
+    function togglePassword(inputId, btn) {
+      const el = document.getElementById(inputId);
+      const isPass = el.type === 'password';
+      el.type = isPass ? 'text' : 'password';
+      btn.textContent = isPass ? 'Hide' : 'Show';
+    }
+
+    function updateStrength(val) {
+      const meter = document.getElementById('strength-meter');
+      const fill = document.getElementById('strength-fill');
+      const label = document.getElementById('strength-label');
+      if (!val) {
+        meter.classList.remove('visible');
+        label.textContent = 'Min 8 chars';
+        return;
+      }
+      meter.classList.add('visible');
+      let score = 0;
+      if (val.length >= 8) score++;
+      if (/[A-Z]/.test(val)) score++;
+      if (/[0-9]/.test(val)) score++;
+      if (/[^A-Za-z0-9]/.test(val)) score++;
+      const pct = [0, 25, 50, 75, 100][score];
+      fill.style.width = pct + '%';
+      if (score <= 1) {
+        fill.style.background = '#dc2626';
+        label.textContent = 'Weak';
+      } else if (score <= 3) {
+        fill.style.background = '#d97706';
+        label.textContent = 'Medium';
+      } else {
+        fill.style.background = '#059669';
+        label.textContent = 'Strong';
+      }
+    }
+
+    // Subtle cursor-tracked 3D orbital tilt (lightweight, disabled on mobile & reduced-motion)
+    (function () {
+      const stage = document.getElementById('orbital-stage');
+      const cluster = document.getElementById('orbit-cluster');
+      if (!stage || !cluster) return;
+      const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+      let rafId = null;
+
+      stage.addEventListener('pointermove', (e) => {
+        if (mq.matches || document.body.classList.contains('reduced-motion') || window.innerWidth <= 860) return;
+        const rect = stage.getBoundingClientRect();
+        const x = (e.clientX - rect.left) / rect.width - 0.5;
+        const y = (e.clientY - rect.top) / rect.height - 0.5;
+        if (rafId) cancelAnimationFrame(rafId);
+        rafId = requestAnimationFrame(() => {
+          cluster.style.transform = `rotateX(${(-y * 16).toFixed(2)}deg) rotateY(${(x * 16).toFixed(2)}deg)`;
+        });
+      });
+
+      stage.addEventListener('pointerleave', () => {
+        cluster.style.transform = 'rotateX(0deg) rotateY(0deg)';
+      });
+    })();
+  </script>
+</body>
+</html>

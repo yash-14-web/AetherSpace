@@ -1,0 +1,20 @@
+CALENDAR & MEET — {{ action_label|default:"INVITATION"|upper }}
+============================================================
+{{ event.title }}
+
+Hello {{ user.full_name|default:user.email|default:"there" }},
+
+{% if actor %}{{ actor.full_name|default:actor.email }}{% else %}An organizer{% endif %} {% if action == 'cancelled' %}cancelled this event{% elif action == 'rescheduled' %}rescheduled this event{% elif action == 'added' %}added you to this event{% elif action == 'removed' %}removed you from this event{% elif action == 'updated' %}updated this event{% else %}invited you to this event{% endif %}.
+
+Workspace : {{ event.workspace.name }}
+{% if old_local_start %}Previous  : {{ old_local_start|date:"D, M d, Y g:i A" }}{% if old_local_end %} - {{ old_local_end|date:"g:i A T" }}{% endif %}
+{% endif %}{% if local_start %}When      : {{ local_start|date:"D, M d, Y g:i A" }}{% if local_end %} - {{ local_end|date:"g:i A T" }}{% endif %} ({{ event.start_at|utc|date:"M d, Y H:i" }} UTC)
+{% endif %}{% if meeting %}Meet Code : {{ meeting.meeting_code }}
+{% endif %}
+{% if rsvp_links %}
+RSVP (signed link, expires in 72h, confirms via POST in AetherSpace):
+  Yes   : {{ rsvp_links.yes_url }}
+  Maybe : {{ rsvp_links.maybe_url }}
+  No    : {{ rsvp_links.no_url }}
+{% endif %}
+Open in AetherSpace: {{ site_url }}{{ action_url }}

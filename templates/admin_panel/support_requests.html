@@ -163,11 +163,11 @@
                     <span>Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
                     <div class="flex items-center space-x-2">
                         {% if page_obj.has_previous %}
-                            <a href="?page={{ page_obj.previous_page_number }}{% if query %}&q={{ query|urlencode }}{% endif %}{% if category_filter %}&category={{ category_filter|urlencode }}{% endif %}{% if status_filter %}&status={{ status_filter|urlencode }}{% endif %}{% if priority_filter %}&priority={{ priority_filter|urlencode }}{% endif %}"
+                            <a href="?page={{ page_obj.previous_page_number }}{% if query %}&q={{ query|urlencode }}{% endif %}{% if category_filter %}&category={{ category_filter|urlencode }}{% endif %}{% if status_filter %}&status={{ status_filter|urlencode }}{% endif %}{% if priority_filter %}&priority={{ priority_filter|urlencode }}{% endif %}{% if workspace_filter %}&workspace={{ workspace_filter|urlencode }}{% endif %}"
                                class="px-2.5 py-1 rounded border border-slate-200 dark:border-zinc-700">Previous</a>
                         {% endif %}
                         {% if page_obj.has_next %}
-                            <a href="?page={{ page_obj.next_page_number }}{% if query %}&q={{ query|urlencode }}{% endif %}{% if category_filter %}&category={{ category_filter|urlencode }}{% endif %}{% if status_filter %}&status={{ status_filter|urlencode }}{% endif %}{% if priority_filter %}&priority={{ priority_filter|urlencode }}{% endif %}"
+                            <a href="?page={{ page_obj.next_page_number }}{% if query %}&q={{ query|urlencode }}{% endif %}{% if category_filter %}&category={{ category_filter|urlencode }}{% endif %}{% if status_filter %}&status={{ status_filter|urlencode }}{% endif %}{% if priority_filter %}&priority={{ priority_filter|urlencode }}{% endif %}{% if workspace_filter %}&workspace={{ workspace_filter|urlencode }}{% endif %}"
                                class="px-2.5 py-1 rounded border border-slate-200 dark:border-zinc-700">Next</a>
                         {% endif %}
                     </div>
@@ -177,7 +177,7 @@
             <div class="p-10 text-center space-y-2">
                 <h2 class="text-sm font-bold text-slate-900 dark:text-zinc-100">No support requests found</h2>
                 <p class="text-xs text-slate-500 dark:text-zinc-400">
-                    {% if query or category_filter or status_filter or priority_filter %}
+                    {% if query or category_filter or status_filter or priority_filter or workspace_filter %}
                         Try adjusting or clearing your filters.
                     {% else %}
                         Submitted requests from /contact/ will appear here for triage.

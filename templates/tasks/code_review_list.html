@@ -477,17 +477,18 @@
     <!-- ==================================================================== -->
     <div x-show="showModal" 
          x-transition.opacity 
+         x-effect="document.body.classList.toggle('overflow-hidden', showModal)"
          x-cloak
          style="display: none;"
          @keydown.escape.window="showModal = false"
-         class="fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4"
+         class="fixed inset-0 z-50 overflow-hidden bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 sm:p-6"
          role="dialog" aria-modal="true">
         
         <div @click.away="showModal = false"
-             class="bg-white dark:bg-[#18181b] rounded-2xl border border-slate-200 dark:border-zinc-800 shadow-2xl max-w-3xl w-full p-8 sm:p-9 space-y-6 text-slate-900 dark:text-zinc-100 font-sans">
+             class="bg-white dark:bg-[#18181b] rounded-2xl border border-slate-200 dark:border-zinc-800 shadow-2xl max-w-3xl w-full max-h-[90vh] flex flex-col overflow-hidden text-slate-900 dark:text-zinc-100 font-sans">
             
             <!-- Modal Header -->
-            <div class="flex items-center justify-between border-b border-slate-200 dark:border-zinc-800 pb-4">
+            <div class="flex items-center justify-between border-b border-slate-200 dark:border-zinc-800 px-6 sm:px-8 py-4 sm:py-5 shrink-0">
                 <div class="flex items-center space-x-3">
                     <div class="w-10 h-10 rounded-xl bg-blue-100 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 flex items-center justify-center font-bold shrink-0">
                         <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -505,8 +506,9 @@
             </div>
 
             <!-- Form -->
-            <form method="post" action="{% url 'tasks:code_review_request_workspace' slug=workspace.slug %}" class="space-y-6">
+            <form method="post" action="{% url 'tasks:code_review_request_workspace' slug=workspace.slug %}" class="flex flex-col flex-1 min-h-0">
                 {% csrf_token %}
+                <div class="flex-1 min-h-0 overflow-y-auto px-6 sm:px-8 py-5 space-y-6">
                 <input type="hidden" name="task" :value="selectedTaskId" required>
 
                 <!-- 1. Task Association -->
@@ -594,8 +596,10 @@
                     {% include 'components/rich_text_editor.html' with field_name='description' field_id='cr_list_description' initial_content='' label='Notes / Instructions for Reviewers' required=True variant='underline' placeholder='Context, files to review, testing instructions...' rows=4 %}
                 </div>
 
+                </div>
+
                 <!-- 6. Action Buttons -->
-                <div class="flex items-center justify-end space-x-3 pt-4 border-t border-slate-200 dark:border-zinc-800">
+                <div class="flex items-center justify-end space-x-3 px-6 sm:px-8 py-4 border-t border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#18181b] shrink-0">
                     <button type="button" @click="showModal = false" class="px-5 py-2 text-sm font-semibold rounded-lg border border-slate-200 dark:border-zinc-700 text-slate-700 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-800 transition">
                         Cancel
                     </button>

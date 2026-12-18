@@ -45,8 +45,7 @@ This document records the chronological development phases, engineering delivera
 * **Key Deliverables**:
   - Formalized 1-on-1 calling state machine in `meetings.models.CallSession` (`RINGING` -> `ACCEPTED` -> `CONNECTED` -> `ENDED`).
   - Added `GlobalCallConsumer` at `ws/calls/global/` to deliver incoming call alerts across any authenticated page.
-  - Implemented synthesized Web Audio API ringtone and ringback in `templates/components/incoming_call_modal.html` (zero external audio file dependencies).
-  - Enforced operational gating via `core.models.ModuleStatus`: Meet Hub gated under `STATUS_COMING_SOON` to protect normal contributors prior to manual testing.
+  - **Historical Note (Phase 3 Baseline — Superseded Later)**: Phase 3 initially used a synthesized Web Audio API ringtone and gated Meet Hub under `ModuleStatus.STATUS_COMING_SOON`. Subsequent milestones (`CALL-CC` & live Supabase alignment) upgraded the ringtone to unmodified `static/audio/Ready_State.mp3` and set all 8 modules to `AVAILABLE` pending multi-user staging verification (`DEP-GATE`).
   - Strict host-only meeting termination controls (`api_end_meeting`).
 * **Migrations**: `meetings/migrations/0003_callsession.py`.
 * **Verification**: 57 backend tests passing across `meetings` and WebSockets; zero database errors.
@@ -105,4 +104,28 @@ This document records the chronological development phases, engineering delivera
 * **Key Deliverables**:
   - **Public Editorial Pages (`/privacy/`, `/terms/`, `/contact/`)**: Added Privacy Policy, Terms of Service (MIT License attribution, effective date updated to **December 31, 2026**), and Contact & Support pages; wired footer, registration legal consent, login assistance, and error-page support links.
   - **Native Support System (`SUP-####`)**: Implemented `SupportRequest`, `SupportResponse`, `SupportInternalNote`, and `SupportActivity` (`core.0004`, `0005` Supabase RLS lockdown, `0006` optional `workspace` FK), `/support/my-requests/` with in-app follow-up replies, `/admin-panel/support/`, shared transactional helper (`core/support_service.py`), `/workspaces/w/<slug>/support/` workspace-admin triage isolation, and dedicated Workspace-Admin-only email alerts via Brevo (`notifications/email_service.py`).
-  - **Phase 0 Sanitization & Tracker Reconciliation (10 Dec 2026)**: Anonymized landing demo identities/screenshot, cleaned personal `DEFAULT_FROM_EMAIL` fallbacks and hardcoded webhook token fallback, reconciled unified **52-item tracker** (`13` Implemented / `25.0%`, `3` In Progress, `36` Not Started, `0` Blocked; `5` unresolved P0 blockers + `M6.3` QA gate), and documented pending `tasks.0011` migration (`choices`-only).
+  - **Phase 0 Sanitization & Tracker Reconciliation (10 Dec 2026)**: Anonymized landing demo identities/screenshot, cleaned personal `DEFAULT_FROM_EMAIL` fallbacks and hardcoded webhook token fallback, reconciled unified tracker (`52` -> expanded to `60` tracked items), and documented `tasks.0011` migration (`choices`-only).
+
+---
+
+## 9. Phase 8–10: Private Storage, Quotas, Governance, Concurrent Calls, Performance & UI Unification (11–18 Dec 2026)
+
+* **Storage & Quota Governance (`M3.1`, `M1.5`)**:
+  - Migrated private files & chat/task/bug attachments into private bucket `aetherspace-private` (`M3.1` Owner Verified & Closed) with RLS-locked `PendingStorageDeletion` outbox (`files.0003`, `files.0004`).
+  - Restricted workspace quota edits strictly to Platform Admins (`M1.5`) with active-only seat locking and Trash/outbox storage accounting.
+* **Dashboards, Calendar Email & Security (`WSD`, `MD`/`M3.3`, `M3.4`, `EML-01`–`04`, `SEC-01`–`04`)**:
+  - Eliminated fabricated burndown/throughput metrics, fixed Workspace/Master Dashboard N+1 queries and Team Pulse/Channels formatting, unified Master Dashboard access, synchronized Meet Hub <-> Calendar CRUD and 72h signed email RSVPs, integrated Upstash Redis auth throttling (`5/900s`, `5/3600s`, `3/900s`, `5/900s`, `3/900s`), and hardened Markdown/URL XSS auto-linking.
+* **Meet Governance, Calling Concurrency & Performance (`GOV-01`–`03`, `CALL-CC-01`–`07`, `PERF-A/B`)**:
+  - Implemented 600s empty-room grace (`meetings.0004`), Platform Admin 31-day Meet restrictions/appeals/analytics (`meetings.0005`, `notifications.0003`; `GOV-04` JaaS webhooks deferred), atomic dual-user call locking (`meetings.0006`) + unmodified `Ready_State.mp3` single-tab ringtone, `M3.7` derived presence, and batched query/cache/static caching optimizations.
+* **UI Polish & Documentation (`ASP-PROP-AUTH-001`, `CHAT-UI-01` V2, `ASP-PROP-DOC-001`)**:
+  - Delivered Orbit 3D auth & About experiences, owner-approved unified `CHAT-UI-01` V2 shell & compact Chat navigation, Admin Panel Phase A/B hardening, and the public/internal Documentation Hub transformation + remediation.
+
+<details markdown="1">
+<summary>Technical Reference: Key Applied Migrations (Dec 11–18, 2026)</summary>
+
+* `chat.0003_messagereceipt_message_client_msg_id_and_more`, `chat.0004_*`
+* `files.0002_*`, `files.0003_pendingstoragedeletion_rls`, `files.0004_pendingstoragedeletion_size_bytes`
+* `meetings.0004_meeting_empty_since`, `meetings.0005_meet_governance_and_analytics`, `meetings.0006_callsession_active_constraints`
+* `notifications.0003_*`
+
+</details>

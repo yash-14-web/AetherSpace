@@ -451,34 +451,42 @@ class WorkspaceMembership(models.Model):
         Returns the assigned reporting member, or defaults to the workspace owner/lead admin/manager
         if this member is not the top lead themselves.
         """
+        if hasattr(self, '_effective_reporting_to_cache'):
+            return self._effective_reporting_to_cache
         if self.reporting_to_id and self.reporting_to and self.reporting_to.status == MembershipStatus.ACTIVE:
-            return self.reporting_to
+            return self._cache_effective_reporting(self.reporting_to)
         if self.workspace.owner_id and self.user_id == self.workspace.owner_id:
-            return None
+            return self._cache_effective_reporting(None)
         if self.workspace.owner_id:
             owner_membership = self.workspace.memberships.filter(
                 user_id=self.workspace.owner_id,
                 status=MembershipStatus.ACTIVE
             ).first()
             if owner_membership and owner_membership.pk != self.pk:
-                return owner_membership
+                return self._cache_effective_reporting(owner_membership)
         admin_membership = self.workspace.memberships.filter(
             role=WorkspaceRole.ADMIN,
             status=MembershipStatus.ACTIVE
         ).exclude(pk=self.pk).order_by('joined_at').first()
         if admin_membership:
-            return admin_membership
+            return self._cache_effective_reporting(admin_membership)
         if self.role == WorkspaceRole.CONTRIBUTOR:
             manager_membership = self.workspace.memberships.filter(
                 role=WorkspaceRole.MANAGER,
                 status=MembershipStatus.ACTIVE
             ).exclude(pk=self.pk).order_by('joined_at').first()
             if manager_membership:
-                return manager_membership
-        return None
+                return self._cache_effective_reporting(manager_membership)
+        return self._cache_effective_reporting(None)
+
+    def _cache_effective_reporting(self, value):
+        self._effective_reporting_to_cache = value
+        return value
 
     @property
     def direct_reports_count(self):
+        if hasattr(self, '_direct_reports_count_cache'):
+            return self._direct_reports_count_cache
         return self.direct_reports.filter(status=MembershipStatus.ACTIVE).count()
 
 
@@ -533,26 +541,73 @@ class WorkspaceInvitation(models.Model):
         )
 
     def accept(self, user):
-        """Accepts the invitation and creates/updates WorkspaceMembership."""
+        """
+        Accepts the invitation and creates/activates WorkspaceMembership
+        under an atomic workspace lock enforcing max_seats.
+        """
+        from django.core.exceptions import ValidationError
+        from django.db import transaction
+
         if not self.is_valid:
             return False, "Invitation has expired or is no longer valid."
-        
-        membership, created = WorkspaceMembership.objects.get_or_create(
-            workspace=self.workspace,
-            user=user,
-            defaults={
-                'role': self.role,
-                'status': MembershipStatus.ACTIVE,
-            }
-        )
-        if not created and membership.status != MembershipStatus.ACTIVE:
-            membership.status = MembershipStatus.ACTIVE
-            membership.role = self.role
-            membership.save(update_fields=['status', 'role'])
 
-        self.status = InvitationStatus.ACCEPTED
-        self.save(update_fields=['status'])
+        try:
+            with transaction.atomic():
+                activate_workspace_membership(
+                    workspace=self.workspace,
+                    user=user,
+                    role=self.role,
+                    update_existing_role=True,
+                )
+                self.status = InvitationStatus.ACCEPTED
+                self.save(update_fields=['status'])
+        except ValidationError as exc:
+            return False, "; ".join(exc.messages) if hasattr(exc, 'messages') else str(exc)
+
         return True, "Successfully joined workspace."
+
+
+def activate_workspace_membership(workspace, user, role=WorkspaceRole.CONTRIBUTOR, update_existing_role=True):
+    """
+    Atomically create or reactivate an ACTIVE WorkspaceMembership under a row lock
+    on Workspace, enforcing workspace.max_seats (only ACTIVE memberships consume seats).
+    Returns (membership, created, already_active).
+    """
+    from django.core.exceptions import ValidationError
+    from django.db import transaction
+
+    with transaction.atomic():
+        locked_ws = Workspace.objects.select_for_update().get(pk=workspace.pk)
+        existing_mem = WorkspaceMembership.objects.filter(
+            workspace=locked_ws,
+            user=user,
+        ).first()
+        if existing_mem and existing_mem.status == MembershipStatus.ACTIVE:
+            return existing_mem, False, True
+
+        active_seats = locked_ws.memberships.filter(status=MembershipStatus.ACTIVE).count()
+        if active_seats >= locked_ws.max_seats:
+            raise ValidationError(
+                f"Workspace seat capacity reached ({active_seats}/{locked_ws.max_seats} active seats used). "
+                "Pending invitations do not reserve seats. Ask a Platform Administrator to increase allocated seats."
+            )
+
+        if existing_mem:
+            existing_mem.status = MembershipStatus.ACTIVE
+            update_fields = ['status']
+            if update_existing_role:
+                existing_mem.role = role
+                update_fields.append('role')
+            existing_mem.save(update_fields=update_fields)
+            return existing_mem, False, False
+
+        membership = WorkspaceMembership.objects.create(
+            workspace=locked_ws,
+            user=user,
+            role=role,
+            status=MembershipStatus.ACTIVE,
+        )
+        return membership, True, False
 
 
 class WorkspaceAccessRequest(models.Model):

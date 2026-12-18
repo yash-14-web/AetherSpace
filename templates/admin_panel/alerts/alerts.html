@@ -13,20 +13,27 @@
             </p>
         </div>
 
-        <!-- Filter Status & Severity Tabs -->
-        <div class="flex items-center space-x-2">
-            <a href="?status=active"
+        <!-- Filter Status & Severity Tabs + Sync Button -->
+        <div class="flex flex-wrap items-center gap-2">
+            <a href="?status=active{% if severity_filter %}&severity={{ severity_filter|urlencode }}{% endif %}"
                class="px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors border
                {% if status_filter == 'active' %}bg-purple-600 text-white border-purple-600 shadow-sm
                {% else %}bg-white dark:bg-zinc-800 text-slate-700 dark:text-zinc-300 border-slate-200 dark:border-zinc-700 hover:bg-slate-50 dark:hover:bg-zinc-700{% endif %}">
                 Active Alerts
             </a>
-            <a href="?status=resolved"
+            <a href="?status=resolved{% if severity_filter %}&severity={{ severity_filter|urlencode }}{% endif %}"
                class="px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors border
                {% if status_filter == 'resolved' %}bg-purple-600 text-white border-purple-600 shadow-sm
                {% else %}bg-white dark:bg-zinc-800 text-slate-700 dark:text-zinc-300 border-slate-200 dark:border-zinc-700 hover:bg-slate-50 dark:hover:bg-zinc-700{% endif %}">
                 Resolved History
             </a>
+            <form method="POST" action="{% url 'admin_panel:sync_alerts' %}" class="inline">
+                {% csrf_token %}
+                <button type="submit"
+                        class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-900 hover:bg-black dark:bg-zinc-800 dark:hover:bg-zinc-700 text-white border border-slate-800 dark:border-zinc-700 shadow-sm transition-colors">
+                    Sync Alerts Now
+                </button>
+            </form>
         </div>
     </div>
 
@@ -140,10 +147,10 @@
         <span>Showing {{ alerts_page.start_index }} to {{ alerts_page.end_index }} of {{ alerts_page.paginator.count }} alerts</span>
         <div class="flex items-center space-x-1">
             {% if alerts_page.has_previous %}
-            <a href="?page={{ alerts_page.previous_page_number }}&status={{ status_filter }}&severity={{ severity_filter }}" class="px-2.5 py-1 rounded bg-white dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 hover:bg-slate-50 dark:hover:bg-zinc-700 font-semibold">Previous</a>
+            <a href="?page={{ alerts_page.previous_page_number }}&status={{ status_filter|urlencode }}&severity={{ severity_filter|urlencode }}" class="px-2.5 py-1 rounded bg-white dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 hover:bg-slate-50 dark:hover:bg-zinc-700 font-semibold">Previous</a>
             {% endif %}
             {% if alerts_page.has_next %}
-            <a href="?page={{ alerts_page.next_page_number }}&status={{ status_filter }}&severity={{ severity_filter }}" class="px-2.5 py-1 rounded bg-white dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 hover:bg-slate-50 dark:hover:bg-zinc-700 font-semibold">Next</a>
+            <a href="?page={{ alerts_page.next_page_number }}&status={{ status_filter|urlencode }}&severity={{ severity_filter|urlencode }}" class="px-2.5 py-1 rounded bg-white dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 hover:bg-slate-50 dark:hover:bg-zinc-700 font-semibold">Next</a>
             {% endif %}
         </div>
     </div>

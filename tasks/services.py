@@ -1,6 +1,6 @@
 import logging
 import secrets
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.utils import timezone
 from .models import Task, TaskActivity, TaskComment, TaskStatus, TaskPriority, CodeReviewRequest, CodeReviewStatus
 
@@ -20,12 +20,15 @@ def generate_unique_task_code() -> str:
         if not Task.objects.filter(task_code=candidate).exists():
             return candidate
 
-    # Fallback in theoretical saturation: sequential probe
+    # Fallback in theoretical saturation: sequential probe with existence check
     last_task = Task.objects.order_by('-created_at').first()
     if last_task and last_task.task_code.isdigit():
-        candidate_int = (int(last_task.task_code) + 1) % 900000 + 100000
-        return str(candidate_int)
-    return str(secrets.randbelow(900000) + 100000)
+        base = int(last_task.task_code)
+        for offset in range(1, 100):
+            candidate = str(((base - 100000 + offset) % 900000) + 100000)
+            if not Task.objects.filter(task_code=candidate).exists():
+                return candidate
+    raise RuntimeError("Failed to generate unique 6-digit task code.")
 
 
 @transaction.atomic
@@ -34,30 +37,53 @@ def create_task(workspace, reporter, title, description='', status=TaskStatus.TO
                 estimated_hours=None, sprint='Sprint 01', tags='', sprint_ref=None) -> Task:
     """
     Creates a new task in the given workspace, assigning a collision-free 6-digit ID,
-    and records an initial TaskActivity log.
+    enforcing active workspace membership for assignees, and recording an initial TaskActivity log.
     """
-    task_code = generate_unique_task_code()
-    
+    from django.core.exceptions import ValidationError
+    from workspaces.models import WorkspaceMembership, MembershipStatus
+
+    if assignee is not None:
+        is_member = WorkspaceMembership.objects.filter(
+            workspace=workspace,
+            user=assignee,
+            status=MembershipStatus.ACTIVE,
+        ).exists()
+        if not is_member:
+            raise ValidationError("Assignee must be an active member of this workspace.")
+
+    if sprint_ref and sprint_ref.workspace_id != workspace.id:
+        raise ValidationError("Selected sprint does not belong to this workspace.")
+
     if sprint_ref:
         sprint = sprint_ref.name
     elif not sprint:
         sprint = 'Backlog'
 
-    task = Task.objects.create(
-        task_code=task_code,
-        workspace=workspace,
-        reporter=reporter,
-        title=title.strip(),
-        description=description.strip() if description else '',
-        status=status,
-        priority=priority,
-        assignee=assignee,
-        due_date=due_date,
-        estimated_hours=estimated_hours,
-        sprint=sprint,
-        sprint_ref=sprint_ref,
-        tags=tags or ''
-    )
+    task = None
+    for attempt in range(5):
+        task_code = generate_unique_task_code()
+        try:
+            with transaction.atomic():
+                task = Task.objects.create(
+                    task_code=task_code,
+                    workspace=workspace,
+                    reporter=reporter,
+                    title=title.strip(),
+                    description=description.strip() if description else '',
+                    status=status,
+                    priority=priority,
+                    assignee=assignee,
+                    due_date=due_date,
+                    estimated_hours=estimated_hours,
+                    sprint=sprint,
+                    sprint_ref=sprint_ref,
+                    tags=tags or ''
+                )
+            break
+        except IntegrityError as exc:
+            if 'task_code' in str(exc).lower() and attempt < 4:
+                continue
+            raise
 
     # Log task creation activity
     TaskActivity.objects.create(
@@ -716,9 +742,14 @@ def update_code_review_status(code_review: CodeReviewRequest, actor, new_status:
     if new_status not in dict(CodeReviewStatus.choices):
         raise ValidationError(f"Invalid code review status '{new_status}'.")
 
+    # Lock review row to serialize concurrent status updates
+    code_review = CodeReviewRequest.objects.select_for_update().get(pk=code_review.pk)
+    task = Task.objects.select_related('workspace').get(pk=code_review.task_id)
+    code_review.task = task
+
     # Permission check: Actor must be active workspace member
     membership = WorkspaceMembership.objects.filter(
-        workspace=code_review.task.workspace,
+        workspace=task.workspace,
         user=actor,
         status=MembershipStatus.ACTIVE
     ).first()
@@ -726,21 +757,51 @@ def update_code_review_status(code_review: CodeReviewRequest, actor, new_status:
     if not membership:
         raise PermissionDenied("Actor is not an active member of this workspace.")
 
-    # Admins, managers, and the requester/reviewer/assignee have permission to transition status
-    is_privileged = (membership.role in [WorkspaceRole.ADMIN, WorkspaceRole.MANAGER])
-    is_involved = (
-        actor.id == code_review.requester_id or
-        (code_review.reviewer_id and actor.id == code_review.reviewer_id) or
-        (code_review.task.assignee_id and actor.id == code_review.task.assignee_id)
+    # Block requester and task assignee from self-approving/deciding regardless of Admin/Manager role
+    is_self_author = (
+        actor.id == code_review.requester_id
+        or (task.assignee_id and actor.id == task.assignee_id)
     )
+    decision_statuses = {
+        CodeReviewStatus.APPROVED,
+        CodeReviewStatus.CHANGES_REQUESTED,
+        CodeReviewStatus.REJECTED,
+    }
+    if new_status in decision_statuses and is_self_author:
+        raise PermissionDenied("You cannot approve or submit a review decision on your own task or code review request.")
 
-    if not (is_privileged or is_involved):
+    # Admins, managers, or assigned reviewer can transition review statuses
+    is_privileged = (membership.role in [WorkspaceRole.ADMIN, WorkspaceRole.MANAGER])
+    is_assigned_reviewer = (code_review.reviewer_id and actor.id == code_review.reviewer_id)
+
+    if new_status in decision_statuses:
+        if not (is_privileged or is_assigned_reviewer):
+            raise PermissionDenied("Only an assigned reviewer or non-author Admin/Manager can approve or reject a code review.")
+    elif not (is_privileged or is_assigned_reviewer or is_self_author):
         raise PermissionDenied("You do not have permission to modify this code review status.")
 
     old_status_display = code_review.get_status_display()
     code_review.status = new_status
     code_review.save(update_fields=['status', 'updated_at'])
     new_status_display = code_review.get_status_display()
+
+    # Transition linked Task -> TESTING on APPROVED only when the transition is valid
+    if new_status == CodeReviewStatus.APPROVED and task.status in (
+        TaskStatus.TODO,
+        TaskStatus.IN_PROGRESS,
+        TaskStatus.CODE_REVIEW,
+    ):
+        prev_task_status_display = task.get_status_display()
+        task.status = TaskStatus.TESTING
+        task.save(update_fields=['status', 'updated_at'])
+        TaskActivity.objects.create(
+            task=task,
+            actor=actor,
+            action=TaskActivity.Action.STATUS_CHANGED,
+            old_value=prev_task_status_display,
+            new_value=task.get_status_display(),
+            message=f"Task automatically moved to Testing after Code Review {code_review.review_code} was approved.",
+        )
 
     # 1. Structured System Comment in COMMENTS
     TaskComment.objects.create(
@@ -823,7 +884,10 @@ def submit_code_review_decision(code_review_id, actor, decision: str, message: s
     code_review.task = task
     workspace = task.workspace
 
-    # 4. RBAC check: Assigned reviewer or workspace Admin/Manager
+    # 4. RBAC check: Assigned reviewer or workspace Admin/Manager, never requester/assignee self-approval
+    if actor.id == code_review.requester_id or (task.assignee_id and actor.id == task.assignee_id):
+        raise PermissionDenied("Requesters and task assignees cannot approve or decide their own code review.")
+
     is_assigned_reviewer = (code_review.reviewer_id and actor.id == code_review.reviewer_id)
     is_admin_or_manager = WorkspaceMembership.objects.filter(
         workspace=workspace,
@@ -854,6 +918,23 @@ def submit_code_review_decision(code_review_id, actor, decision: str, message: s
     code_review.status = decision
     code_review.save(update_fields=['status', 'updated_at'])
     decision_display = code_review.get_status_display()
+
+    if decision == CodeReviewStatus.APPROVED and task.status in (
+        TaskStatus.TODO,
+        TaskStatus.IN_PROGRESS,
+        TaskStatus.CODE_REVIEW,
+    ):
+        prev_task_status_display = task.get_status_display()
+        task.status = TaskStatus.TESTING
+        task.save(update_fields=['status', 'updated_at'])
+        TaskActivity.objects.create(
+            task=task,
+            actor=actor,
+            action=TaskActivity.Action.STATUS_CHANGED,
+            old_value=prev_task_status_display,
+            new_value=task.get_status_display(),
+            message=f"Task automatically moved to Testing after Code Review {code_review.review_code} was approved.",
+        )
 
     reviewer_name = actor.full_name or actor.email
 

@@ -64,6 +64,9 @@ Props:
             {% elif member.user.availability_status == 'ooo' %}
                 <span data-presence-dot class="w-2 h-2 rounded-full bg-slate-400 shrink-0"></span>
                 <span data-presence-text class="truncate">Out of Office</span>
+            {% elif member.user.availability_status == 'in_meeting' %}
+                <span data-presence-dot class="w-2 h-2 rounded-full bg-blue-500 shrink-0"></span>
+                <span data-presence-text class="truncate">In a meeting</span>
             {% else %}
                 <span data-presence-dot class="w-2 h-2 rounded-full bg-zinc-500 dark:bg-zinc-600 shrink-0"></span>
                 <span data-presence-text class="truncate">Offline</span>

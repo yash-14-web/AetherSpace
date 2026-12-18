@@ -16,21 +16,39 @@ AetherSpace consolidates these mission-critical functions into a single, cohesiv
 
 ## 2. Core Capabilities Matrix
 
-| Module | Core Purpose | Implementation Status | Authoritative Repository Evidence |
+| Module | Core Purpose | Verification Status |
 |---|---|---|---|
-| **Workspaces & Membership** | Multi-tenant isolation for distinct initiatives and teams; seat limits (15 default) and storage quotas. | **Implemented and Tested** | `workspaces/models.py`, `workspaces/views.py`, `workspaces/tests.py` |
-| **Dashboards** | Multi-tiered operational views: Master Dashboard (cross-workspace), Workspace Dashboard, and Admin Dashboard. | **Implemented and Tested** | `workspaces/views.py`, `templates/workspaces/` |
-| **Task Management** | Agile sprint planning, 6-digit task tracking (`######`), subtasks, activity logs, and PR code reviews (`CR-######`). | **Implemented and Tested** | `tasks/models.py`, `tasks/views.py`, `tasks/tests.py` |
-| **Bug Tracking** | Defect triage with B-prefix IDs (`B-######`), severities (Sev 1–4), repro steps, and direct bi-directional task linkage. | **Implemented and Tested** | `bugs/models.py`, `bugs/views.py`, `bugs/tests.py` |
-| **Chat & Messaging** | Persistent channels (`#general`, `#dev`), 1-on-1 direct messages, attachments, emoji reactions, and live WebSockets. | **Implemented and Tested** | `chat/models.py`, `chat/consumers.py`, `chat/views.py` |
-| **Meet Hub** | Daily standup video rooms, in-chat calling, WebRTC media via Jitsi, and cross-page ringing modal. | **Implemented & Gated (Coming Soon)** | `meetings/models.py`, `meetings/consumers.py`, `meetings/views.py` |
-| **Calendar & Events** | Team milestones, task deadlines, sprint cadences, work sessions, formatted agendas, and attendee tracking. | **Implemented and Tested** | `calendars/models.py`, `calendars/views.py`, `calendars/tests.py` |
-| **Files & Storage** | Hierarchical folders, file versioning, direct user shares, external resource links, and Supabase cloud storage. | **Implemented and Tested** | `files/models.py`, `files/views.py`, `files/tests.py` |
-| **Time Tracking** | Real-time live stopwatches, manual time logs against 6-digit tasks, and sprint labor accumulation analytics. | **Implemented and Tested** | `timetracking/models.py`, `timetracking/views.py`, `timetracking/tests.py` |
-| **Notifications** | Real-time event notifications for assignments, mentions, and meetings, with email delivery audit logs. | **Implemented and Tested** | `notifications/models.py`, `notifications/services.py`, `notifications/tests.py` |
-| **Profile & People** | Team member directory, Contributor ID display, availability statuses (Available, In Meeting, Offline), and hover cards. | **Implemented and Tested** | `accounts/models.py`, `accounts/views.py`, `templates/components/` |
-| **Administration** | Platform user approvals, audit log compliance, security alerts, and full database JSON/CSV backup exports. | **Implemented and Tested** | `admin_panel/models.py`, `admin_panel/views.py`, `admin_panel/tests.py` |
-| **Settings & Themes** | User preferences, theme switching (Obsidian Dark vs Clean Light), security settings, and password updates. | **Implemented and Tested** | `user_settings/views.py`, `user_settings/forms.py` |
+| **Workspaces & Membership** | Multi-tenant isolation for distinct initiatives and teams; active seat limits (15 default) and storage quotas managed by Platform Admins. | **Implemented (`M1.5` Platform Admin Quotas; Runtime Quota QA Pending)** |
+| **Dashboards** | Multi-tiered operational views: Master Dashboard (cross-workspace), Workspace Dashboard, and Admin Dashboard. | **Owner Accepted (Cross-User Staging QA Pending)** |
+| **Task Management** | Agile sprint planning, 6-digit task tracking (`######`), optional subtasks, activity logs, and independent PR code reviews (`CR-######`). | **Implemented (`M1.9`/`M2.1`/`M2.2` Staging QA Pending)** |
+| **Bug Tracking** | Defect triage with B-prefix IDs (`B-######`), severities (Sev 1–4), repro steps, and direct bi-directional task linkage. | **Owner Verified (`M3.1` Private Evidence)** |
+| **Chat & Messaging** | Persistent channels (`#general`, `#dev`), 1-on-1 direct messages, private attachments, message edit/delete, read receipts, unified compact nav (`CHAT-UI-01`), and live WebSockets. | **Owner Approved (`CHAT-UI-01` V2; XSS & Multi-User QA Pending)** |
+| **Meet Hub** | Standup & instant video rooms (`600s` empty grace), 1-on-1/channel calling (`CALL-CC`), `Ready_State.mp3` ringtone, `M3.7` derived presence, and 31-day governance restrictions. | **Implemented (`GOV-01`–`03` Approved; Multi-User Staging QA Pending; `GOV-04` Deferred)** |
+| **Calendar & Events** | Team milestones, task deadlines, sprint cadences, work sessions, formatted agendas, Meet sync (`M3.4`), and signed 72h email RSVP (`EML-01`–`04`). | **Implemented (`M3.4` & `EML-01`–`04` Staging E2E Pending)** |
+| **Files & Storage** | Hierarchical folders, versioning, direct shares, Trash + outbox quota accounting, external URL links, and dual-bucket cloud storage. | **Owner Verified (`M3.1` Closed; `M1.5` Runtime Quota Checks Pending)** |
+| **Time Tracking** | Real-time live stopwatches, manual time logs against 6-digit tasks and `B-######` defects, and sprint labor accumulation analytics. | **Implemented & 100% E2E Verified** |
+| **Notifications** | Real-time in-app alerts, unread badges, and Brevo transactional + Calendar/Meet RSVP email delivery audit logs. | **Implemented (Brevo Staging Delivery Pending)** |
+| **Profile & People** | Team member directory, immutable Contributor IDs (`#####C`), `M3.7` derived availability statuses, and universal hover cards. | **Implemented (`M3.7` Single-User Verified; Cross-User Pending)** |
+| **Administration** | User registration approvals, audit logs, security alerts, Platform Admin quota & Meet Governance console, `7d` requests, and Excel workspace backups. | **Owner Accepted (Live Staging Checks Pending)** |
+| **Settings & Themes** | User preferences, notification preferences, timezone display, Obsidian Dark vs Clean Light themes, and password updates. | **Implemented and Tested** |
+
+<details markdown="1">
+<summary>Technical Reference: Authoritative Django App Locations & Evidence Modules</summary>
+
+* `workspaces/`: `models.py`, `views.py`, `permissions.py`, `tests.py`
+* `tasks/`: `models.py`, `views.py`, `services.py`, `tests.py`
+* `bugs/`: `models.py`, `views.py`, `forms.py`, `services.py`, `tests.py`
+* `chat/`: `models.py`, `consumers.py`, `views.py`, `services.py`, `tests.py`
+* `meetings/`: `models.py`, `consumers.py`, `views.py`, `services.py`, `governance.py`, `tests.py`
+* `calendars/`: `models.py`, `views.py`, `services.py`, `tests.py`
+* `files/`: `models.py`, `views.py`, `services.py`, `tests.py`
+* `timetracking/`: `models.py`, `views.py`, `tests.py`
+* `notifications/`: `models.py`, `services.py`, `email_service.py`, `tests.py`
+* `accounts/`: `models.py`, `views.py`, `tests.py`
+* `admin_panel/`: `models.py`, `views.py`, `services.py`, `backup_service.py`, `tests.py`
+* `user_settings/`: `views.py`, `forms.py`, `tests.py`
+
+</details>
 
 ---
 
@@ -55,7 +73,7 @@ AetherSpace employs a strict two-tier permission model: **Platform Roles** and *
 1. User navigates to `/auth/register/` and submits email, full name, and password.
 2. System auto-generates a unique 5-digit Contributor ID (`#####C`, e.g. `26457C`).
 3. User account is assigned `approval_status = PENDING`.
-4. Platform Administrator receives alert in Admin Panel (`/admin-panel/approvals/`) and approves the user.
+4. Platform Administrator reviews pending users in the Admin Panel User Directory (`/admin-panel/users/`) and approves the account.
 5. User logs in at `/auth/login/` with their Contributor ID and is admitted to their assigned workspaces.
 
 ### Journey 2: Agile Sprint & Task Execution
@@ -75,20 +93,21 @@ AetherSpace employs a strict two-tier permission model: **Platform Roles** and *
 
 ## 5. Technology Stack Summary
 
-```
-Frontend:           Django Templates (HTML5) + Tailwind CSS (v3) + Alpine.js (v3)
-Backend:            Python 3.12+ / 3.13 + Django 4.2 LTS
-Real-Time:          Django Channels 4.0 + Daphne 4.1 (ASGI)
-Database:           PostgreSQL 15+ hosted on Supabase Cloud
-Storage:            Supabase Cloud Object Storage (S3-compatible REST API)
-Media Engine:       Jitsi Meet External API (meet.jit.si / 8x8.vc JaaS)
-Production Host:    Render Cloud Web Service (Free Tier)
-```
+| Layer | Technology |
+|---|---|
+| **Frontend** | Django Templates (HTML5), Tailwind CSS (v3), Alpine.js (v3) |
+| **Backend** | Python 3.12+ / 3.13, Django 5.2 LTS (`staging/meet-hub-test`) |
+| **Real-Time** | Django Channels 4 + Daphne ASGI |
+| **Database** | PostgreSQL 15+ hosted on Supabase Cloud (Mumbai) |
+| **Storage** | Supabase Storage (`aetherspace-private` private bucket + `'Aether Space 1'` public branding) |
+| **Cache & Rate Limits** | Upstash Redis (`rediss://` TLS) |
+| **Media Engine** | Jitsi Meet External API (`meet.jit.si` / `8x8.vc` JaaS RS256 JWT) |
+| **Production Host** | Render Cloud Web Service (Singapore) |
 
 ---
 
-## 6. Known Limitations & Active Feature Gates
+## 6. Known Limitations & Release Status Distinction
 
-1. **Meet Hub Gate**: Meet Hub is guarded by `ModuleStatus` (`COMING_SOON`). It cannot be joined by normal contributors until the project owner concludes live two-user manual verification.
-2. **Public Jitsi Timeout**: On `meet.jit.si`, unauthenticated iframe embeds enforce an 8x8 5-minute demo limit. Production migration to JaaS (`8x8.vc` with RS256 JWTs) or self-hosted Docker Jitsi Meet eliminates this restriction.
-3. **Storage Quota**: Workspace storage quotas default to 50 MB per workspace to operate comfortably within Supabase free-tier limits (1 GB total). External links (Figma, GitHub, Notion) consume 0 quota bytes.
+1. **All 8 Platform Modules Available in Runtime (`core.ModuleStatus`)**: All 8 platform modules (`meetings`, `chat`, `calendars`, `files`, `tasks`, `bugs`, `notifications`, `timetracking`) currently hold `AVAILABLE` status. Multi-user live verification (`CALL-CC`, `M3.7`, `EML-01`–`04`, `Admin`, and `M1.5` quota runtime scenarios) remains queued for staging QA (`DEP-GATE`), while `GOV-04` (8x8 JaaS webhooks) is deferred.
+2. **Public Jitsi Timeout**: Without 8x8 JaaS RS256 credentials configured, fallback embeds on public `meet.jit.si` enforce a 5-minute demo cap and moderator login prompt. Production JaaS (`8x8.vc`) eliminates this restriction.
+3. **Storage Quota & Accounting**: Workspace storage quotas default to `50 MB` per workspace (`M1.5` Platform Admin-only modifications) within the Supabase Free `1 GB` bucket cap. Active files, historical versions, Trash items, Chat attachments, and unresolved physical deletions count toward quota; external links (Figma, GitHub, Notion) consume `0` bytes.

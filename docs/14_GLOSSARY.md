@@ -44,3 +44,13 @@ This glossary defines domain terms, acronyms, and identifiers used across the Ae
 * **AuditLog**: An immutable, append-only security log recording administrative actions, membership modifications, and login events across the platform with zero sensitive secrets.
 * **TimeEntry**: A work tracking record capturing elapsed sprint labor via live stopwatch timers or manual entries attributed to specific 6-digit tasks.
 * **StoredFile**: A metadata record in PostgreSQL pointing to raw binary assets stored securely in Supabase Cloud Object Storage or external cloud URLs.
+
+<details markdown="1">
+<summary>Technical Reference: Database Models & Identifier Generators</summary>
+
+* Contributor ID generator: `accounts/models.py:generate_unique_contributor_id()` (`#####C`)
+* Task & Code Review codes: `tasks/models.py` (`######`, `CR-######`), Bug codes: `bugs/models.py` (`B-######`)
+* Support tickets: `core/models.py` (`SUP-####`), Meet codes: `meetings/models.py` (`meet-xxxx-xxxx`)
+* Storage outbox: `files.models.PendingStorageDeletion` (`aetherspace-private` / `'Aether Space 1'`)
+
+</details>

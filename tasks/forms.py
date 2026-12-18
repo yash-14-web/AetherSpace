@@ -189,22 +189,16 @@ class TaskForm(forms.ModelForm):
         raw = (self.cleaned_data.get('subtasks_json') or '').strip()
         if not raw:
             raw = (self.data.get('subtasks_json') or '').strip()
-        
-        valid_items = []
+
         if raw:
             try:
                 import json
                 parsed = json.loads(raw)
-                if isinstance(parsed, list):
-                    valid_items = [
-                        item for item in parsed
-                        if isinstance(item, dict) and (item.get('title') or '').strip()
-                    ]
+                if not isinstance(parsed, list):
+                    raise forms.ValidationError(_("Invalid subtasks format."))
             except (ValueError, TypeError):
                 raise forms.ValidationError(_("Invalid subtasks format."))
 
-        if not valid_items:
-            raise forms.ValidationError(_("At least one valid subtask is required."))
         return raw
 
     def clean(self):
@@ -220,24 +214,6 @@ class TaskForm(forms.ModelForm):
             cleaned_data['sprint_ref'] = sprint_ref
         elif not cleaned_data.get('sprint'):
             cleaned_data['sprint'] = 'Backlog'
-
-        # Subtask mandatory validation fallback
-        raw_subtasks = (self.data.get('subtasks_json') or '').strip()
-        if not self.errors.get('subtasks_json'):
-            valid_subtasks = []
-            if raw_subtasks:
-                try:
-                    import json
-                    parsed = json.loads(raw_subtasks)
-                    if isinstance(parsed, list):
-                        valid_subtasks = [
-                            item for item in parsed
-                            if isinstance(item, dict) and (item.get('title') or '').strip()
-                        ]
-                except Exception:
-                    pass
-            if not valid_subtasks:
-                self.add_error('subtasks_json', _("At least one valid subtask is required."))
 
         return cleaned_data
 

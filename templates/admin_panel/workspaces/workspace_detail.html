@@ -53,13 +53,13 @@
             <div class="bg-slate-50 dark:bg-zinc-950/60 rounded-lg p-4 border border-slate-200/60 dark:border-zinc-800">
                 <div class="flex items-center justify-between">
                     <span class="text-xs font-medium text-slate-500 dark:text-zinc-400">Seat Capacity</span>
-                    <span class="text-xs font-bold text-slate-700 dark:text-zinc-300">{{ members.count }} / {{ workspace.max_seats }} seats</span>
+                    <span class="text-xs font-bold text-slate-700 dark:text-zinc-300">{{ active_members_count }} / {{ workspace.max_seats }} seats</span>
                 </div>
                 <div class="w-full bg-slate-200 dark:bg-zinc-800 h-2 rounded-full mt-2 overflow-hidden">
                     <div class="bg-blue-600 dark:bg-blue-500 h-full rounded-full transition-all"
-                         style="width: {% widthratio members.count workspace.max_seats 100 %}%;"></div>
+                         style="width: {{ seat_pct }}%;"></div>
                 </div>
-                <p class="text-[11px] text-slate-500 dark:text-zinc-500 mt-1.5">Free-tier max recommend: 15 seats</p>
+                <p class="text-[11px] text-slate-500 dark:text-zinc-500 mt-1.5">Active memberships consuming seats ({{ members.count }} total rows)</p>
             </div>
 
             <!-- Storage Quota -->
@@ -105,7 +105,7 @@
                     <div>
                         <label class="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1">Max Seats</label>
                         {{ quota_form.max_seats }}
-                        <span class="text-[11px] text-slate-400 dark:text-zinc-500">Current active: {{ members.count }}</span>
+                        <span class="text-[11px] text-slate-400 dark:text-zinc-500">Current active: {{ active_members_count }}</span>
                     </div>
                     <div>
                         <label class="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1">Storage Quota (MB)</label>
@@ -217,10 +217,18 @@
                                 {{ m.get_status_display }}
                             </span>
                         </td>
-                        <td class="px-6 py-3.5 text-right">
+                        <td class="px-6 py-3.5 text-right space-x-3 whitespace-nowrap">
                             <a href="{% url 'admin_panel:user_details' user_id=m.user.id %}" class="text-purple-600 dark:text-purple-400 hover:underline font-semibold">
                                 Inspect User
                             </a>
+                            <form method="POST" action="{% url 'admin_panel:revoke_workspace_membership' membership_id=m.id %}" class="inline"
+                                  onsubmit="return confirm('Revoke this user\'s access to {{ workspace.name|escapejs }}? Historical contributions will be preserved.');">
+                                {% csrf_token %}
+                                <input type="hidden" name="next" value="{% url 'admin_panel:workspace_details' slug=workspace.slug %}">
+                                <button type="submit" class="text-rose-600 dark:text-rose-400 hover:underline font-semibold">
+                                    Revoke Access
+                                </button>
+                            </form>
                         </td>
                     </tr>
                     {% empty %}

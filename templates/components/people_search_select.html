@@ -20,7 +20,7 @@ Adheres strictly to the AetherSpace Global People-Search Rule:
     isOpen: false,
     isLoading: false,
     activeIndex: -1,
-    searchUrl: '{% url 'workspaces:api_workspace_members_search' slug=workspace_slug|default:workspace.slug %}',
+    searchUrl: '{% if custom_search_url %}{{ custom_search_url }}{% else %}{% url 'workspaces:api_workspace_members_search' slug=workspace_slug|default:workspace.slug %}{% endif %}',
     debounceTimer: null,
 
     onInput() {
@@ -42,7 +42,8 @@ Adheres strictly to the AetherSpace Global People-Search Rule:
 
     async fetchUsers(q) {
         try {
-            const resp = await fetch(`${this.searchUrl}?q=${encodeURIComponent(q)}&allow_empty=true`, {
+            const sep = this.searchUrl.includes('?') ? '&' : '?';
+            const resp = await fetch(`${this.searchUrl}${sep}q=${encodeURIComponent(q)}&allow_empty=true`, {
                 headers: { 'X-Requested-With': 'XMLHttpRequest' }
             });
             const data = await resp.json();
@@ -189,7 +190,7 @@ Adheres strictly to the AetherSpace Global People-Search Rule:
              x-transition:leave-start="opacity-100 scale-100"
              x-transition:leave-end="opacity-0 scale-95"
              style="display: none;"
-             class="absolute z-50 left-0 right-0 mt-1.5 max-h-60 overflow-y-auto rounded-xl bg-white dark:bg-[#121826] border border-slate-200 dark:border-zinc-800 shadow-xl py-1">
+             class="absolute z-50 left-0 right-0 min-w-[280px] mt-1.5 max-h-60 overflow-y-auto rounded-xl bg-white dark:bg-[#121826] border border-slate-200 dark:border-zinc-800 shadow-xl py-1">
 
             <template x-if="results.length > 0">
                 <div>

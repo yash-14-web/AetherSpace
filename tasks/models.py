@@ -258,6 +258,24 @@ class Task(models.Model):
             return self.sprint
         return 'Backlog'
 
+    def save(self, *args, **kwargs):
+        update_fields = kwargs.get('update_fields')
+        if self.sprint_ref_id:
+            synced_name = self.sprint_ref.name
+            if self.sprint != synced_name:
+                self.sprint = synced_name
+                if update_fields is not None:
+                    uf = list(update_fields)
+                    if 'sprint' not in uf:
+                        uf.append('sprint')
+                    kwargs['update_fields'] = uf
+        elif update_fields is not None and 'sprint_ref' in update_fields and 'sprint' not in update_fields:
+            self.sprint = 'Backlog'
+            uf = list(update_fields)
+            uf.append('sprint')
+            kwargs['update_fields'] = uf
+        super().save(*args, **kwargs)
+
     @property
     def is_overdue(self):
         if self.due_date and self.status != TaskStatus.DONE:

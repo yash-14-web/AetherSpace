@@ -24,7 +24,7 @@ Expects `contributor_stats` in template context.
             </div>
         </div>
         <span class="px-2.5 py-1 rounded-md text-[11px] font-mono font-bold bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20 whitespace-nowrap shrink-0">
-            {{ contributor_stats|length }} Contributor{{ contributor_stats|length|pluralize }}
+            {{ contributor_stats|length }} Active Member{{ contributor_stats|length|pluralize }}{% if admins_count is not None %} ({{ admins_count }}A &middot; {{ managers_count }}M &middot; {{ contributors_count }}C){% endif %}
         </span>
     </div>
 
@@ -58,7 +58,7 @@ Expects `contributor_stats` in template context.
     </div>
 
     <!-- Bar Graph Canvas -->
-    <div class="relative w-full h-[245px] sm:h-[260px] bg-slate-50/70 dark:bg-obsidian-950/40 rounded-xl border border-slate-200/70 dark:border-obsidian-border/80 px-2 py-1 overflow-hidden"
+    <div class="relative w-full h-[245px] sm:h-[260px] bg-slate-50/70 dark:bg-obsidian-950/40 rounded-xl border border-slate-200/70 dark:border-obsidian-border/80 px-2 py-1 {% if contributor_svg_width and contributor_svg_width > 1030 %}overflow-x-auto overflow-y-hidden{% else %}overflow-hidden{% endif %}"
          @mouseleave="hoveredContrib = null">
 
         {% if not contributor_stats %}
@@ -67,13 +67,15 @@ Expects `contributor_stats` in template context.
                 <p class="text-xs text-slate-400 dark:text-zinc-500 max-w-md">Tasks, bugs, and code reviews raised, assigned, or completed by team members will appear here.</p>
             </div>
         {% else %}
-            <svg class="w-full h-full overflow-visible" viewBox="0 0 1030 195" preserveAspectRatio="none">
+            <svg class="h-full overflow-visible {% if contributor_svg_width and contributor_svg_width > 1030 %}min-w-full{% else %}w-full{% endif %}"
+                 {% if contributor_svg_width and contributor_svg_width > 1030 %}style="width: {{ contributor_svg_width }}px;"{% endif %}
+                 viewBox="0 0 {{ contributor_svg_width|default:1030 }} 195" preserveAspectRatio="none">
                 <!-- Grid Lines (start cleanly at x1=62 after right-aligned Y-ticks at x=50) -->
-                <line x1="62" y1="25" x2="1010" y2="25" stroke="currentColor" class="text-slate-200/80 dark:text-obsidian-border/80" stroke-width="1"/>
-                <line x1="62" y1="56" x2="1010" y2="56" stroke="currentColor" class="text-slate-200/80 dark:text-obsidian-border/80" stroke-width="1"/>
-                <line x1="62" y1="88" x2="1010" y2="88" stroke="currentColor" class="text-slate-200/80 dark:text-obsidian-border/80" stroke-width="1"/>
-                <line x1="62" y1="119" x2="1010" y2="119" stroke="currentColor" class="text-slate-200/80 dark:text-obsidian-border/80" stroke-width="1"/>
-                <line x1="62" y1="150" x2="1010" y2="150" stroke="currentColor" class="text-slate-300 dark:text-zinc-700" stroke-width="1.5"/>
+                <line x1="62" y1="25" x2="{{ contributor_svg_width|default:1030|add:'-20' }}" y2="25" stroke="currentColor" class="text-slate-200/80 dark:text-obsidian-border/80" stroke-width="1"/>
+                <line x1="62" y1="56" x2="{{ contributor_svg_width|default:1030|add:'-20' }}" y2="56" stroke="currentColor" class="text-slate-200/80 dark:text-obsidian-border/80" stroke-width="1"/>
+                <line x1="62" y1="88" x2="{{ contributor_svg_width|default:1030|add:'-20' }}" y2="88" stroke="currentColor" class="text-slate-200/80 dark:text-obsidian-border/80" stroke-width="1"/>
+                <line x1="62" y1="119" x2="{{ contributor_svg_width|default:1030|add:'-20' }}" y2="119" stroke="currentColor" class="text-slate-200/80 dark:text-obsidian-border/80" stroke-width="1"/>
+                <line x1="62" y1="150" x2="{{ contributor_svg_width|default:1030|add:'-20' }}" y2="150" stroke="currentColor" class="text-slate-300 dark:text-zinc-700" stroke-width="1.5"/>
 
                 <!-- Right-Aligned Dynamic Y-Ticks -->
                 <text x="50" y="29" text-anchor="end" class="text-[10px] font-mono fill-slate-500 dark:fill-zinc-400" x-text="contribMaxVal"></text>

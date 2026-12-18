@@ -197,24 +197,32 @@
 
                                 <!-- Status -->
                                 <td class="py-3.5 px-4 whitespace-nowrap">
+                                    {% with call_sess=m.call_sessions.all.0 %}
                                     {% if m.status == 'LIVE' %}
                                     <span class="inline-flex items-center space-x-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-400 animate-pulse">
                                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
-                                        <span>Live</span>
+                                        <span>{% if call_sess and call_sess.status == 'RINGING' %}Ringing{% else %}Live{% endif %}</span>
                                     </span>
                                     {% elif m.status == 'SCHEDULED' %}
                                     <span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-blue-50 text-blue-700 dark:bg-blue-950 dark:text-blue-400 border border-blue-200 dark:border-blue-900">
                                         Scheduled
                                     </span>
                                     {% elif m.status == 'ENDED' %}
-                                    <span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800">
-                                        Completed
-                                    </span>
+                                        {% if call_sess and call_sess.status in 'MISSED,DECLINED,CANCELLED,FAILED' %}
+                                        <span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-400 border border-amber-200 dark:border-amber-800">
+                                            {{ call_sess.get_status_display }}
+                                        </span>
+                                        {% else %}
+                                        <span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800">
+                                            Completed
+                                        </span>
+                                        {% endif %}
                                     {% elif m.status == 'CANCELLED' %}
                                     <span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-400 border border-rose-200 dark:border-rose-900">
                                         Cancelled
                                     </span>
                                     {% endif %}
+                                    {% endwith %}
                                 </td>
 
                                 <!-- Action -->

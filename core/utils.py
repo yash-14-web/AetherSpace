@@ -3,6 +3,8 @@ AetherSpace Core Security Utilities.
 Provides centralized URL safety validation and open-redirect hardening.
 """
 
+import re
+import xml.etree.ElementTree as ET
 from urllib.parse import urlparse, unquote
 from django.shortcuts import redirect, resolve_url
 from django.urls import reverse
@@ -329,3 +331,114 @@ def validate_image_url(url: str) -> tuple[bool, str, str | None]:
         return False, '', "Please enter a valid HTTP or HTTPS image URL."
 
     return True, clean_url, None
+
+
+SAFE_SVG_NAMESPACES = frozenset({
+    '',
+    'http://www.w3.org/2000/svg',
+    'http://www.w3.org/1999/xlink',
+})
+
+SAFE_SVG_TAGS = frozenset({
+    'svg', 'g', 'defs', 'title', 'desc', 'metadata', 'symbol',
+    'path', 'rect', 'circle', 'ellipse', 'line', 'polyline', 'polygon',
+    'text', 'tspan',
+    'lineargradient', 'radialgradient', 'stop', 'clippath', 'mask', 'pattern',
+    'filter', 'fegaussianblur', 'feoffset', 'feblend', 'fecolormatrix',
+    'femerge', 'femergenode', 'fedropshadow',
+})
+
+SVG_REFERENCE_ATTRS = frozenset({
+    'href', 'src', 'action', 'formaction', 'poster', 'cite', 'data',
+})
+
+
+def _split_xml_name(name: str) -> tuple[str, str]:
+    if name.startswith('{') and '}' in name:
+        namespace, local = name[1:].split('}', 1)
+        return namespace, local.lower()
+    return '', name.lower()
+
+
+def _is_safe_svg_ref(value: str) -> bool:
+    """Allow only internal SVG fragment references (#id) or safe fragment url(#id)."""
+    clean = re.sub(r'[\x00-\x20]+', '', value.strip()).lower()
+    if not clean:
+        return True
+    if clean.startswith('#'):
+        return len(clean) > 1 and '//' not in clean
+    return False
+
+
+def validate_svg_bytes(svg_bytes: bytes) -> tuple[bool, str | None]:
+    """
+    Validate uploaded SVG bytes using strict XML parsing and an element/attribute allowlist.
+    Rejects scripts, event handlers, foreign namespaces, DTD/entity declarations,
+    dangerous CSS directives, and external references rather than mutating untrusted markup.
+    """
+    if not svg_bytes:
+        return False, "SVG file is empty."
+
+    if b'\x00' in svg_bytes:
+        return False, "SVG file contains invalid binary null bytes."
+
+    try:
+        svg_text = svg_bytes.decode('utf-8').lstrip('\ufeff').strip()
+    except UnicodeDecodeError:
+        return False, "SVG file must be valid UTF-8 XML text."
+
+    if not svg_text:
+        return False, "SVG file is empty."
+
+    # Strip optional single leading XML declaration before checking DTD/PI constructs
+    body_text = re.sub(r'^<\?xml\s+[^?]*\?>\s*', '', svg_text, count=1, flags=re.IGNORECASE)
+    lower_body = body_text.lower()
+    if '<!doctype' in lower_body or '<!entity' in lower_body or '<?' in body_text:
+        return False, "SVG files containing DTD declarations or processing instructions are rejected for security."
+
+    try:
+        root = ET.fromstring(body_text)
+    except ET.ParseError:
+        return False, "SVG file is malformed or invalid XML."
+
+    root_ns, root_tag = _split_xml_name(root.tag)
+    if root_tag != 'svg' or root_ns not in SAFE_SVG_NAMESPACES:
+        return False, "Uploaded file must have a valid <svg> root element."
+
+    for elem in root.iter():
+        elem_ns, elem_tag = _split_xml_name(elem.tag)
+        if elem_ns not in SAFE_SVG_NAMESPACES or elem_tag not in SAFE_SVG_TAGS:
+            return False, f"SVG element '<{elem_tag}>' is not permitted for security reasons."
+
+        for raw_attr, raw_val in elem.attrib.items():
+            attr_ns, attr_local = _split_xml_name(raw_attr)
+            if attr_ns not in SAFE_SVG_NAMESPACES:
+                return False, f"SVG attribute namespace '{attr_ns}' is not permitted."
+
+            if attr_local.startswith('on'):
+                return False, f"SVG event handler attribute '{attr_local}' is not permitted."
+
+            val_str = str(raw_val)
+            compact_val = re.sub(r'[\x00-\x20]+', '', val_str).lower()
+
+            for dangerous in ('javascript:', 'vbscript:', 'expression(', 'data:text/html', 'data:image/svg+xml'):
+                if dangerous in compact_val:
+                    return False, "SVG attributes containing active script payloads are rejected."
+
+            if attr_local in SVG_REFERENCE_ATTRS and not _is_safe_svg_ref(val_str):
+                return False, f"External or non-fragment reference in SVG '{attr_local}' attribute is not permitted."
+
+            if attr_local == 'style':
+                compact_css = re.sub(r'/\*.*?\*/', '', compact_val)
+                for blocked_css in ('url(', '@import', 'expression(', 'javascript:', 'vbscript:', 'data:', 'http:', 'https:', '-moz-binding', 'behavior:'):
+                    if blocked_css in compact_css:
+                        return False, "SVG inline styles referencing external resources or scripts are rejected."
+            elif 'url(' in compact_val:
+                # Only allow local fragment references like fill="url(#gradientId)"
+                url_targets = re.findall(r'url\(([^)]*)\)', compact_val)
+                for target in url_targets:
+                    unquoted = target.strip('\'"')
+                    if not unquoted.startswith('#') or len(unquoted) <= 1:
+                        return False, "External URL references inside SVG attributes are not permitted."
+
+    return True, None
