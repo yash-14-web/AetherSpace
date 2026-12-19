@@ -325,6 +325,11 @@ STORAGES = {
 MEDIA_URL = '/media/'
 MEDIA_ROOT = BASE_DIR / 'media'
 
+# Official Product Launch Demo Media (central external CDN/Release/Supabase URL + safe local dev fallback)
+PRODUCT_DEMO_VIDEO_URL = os.environ.get('PRODUCT_DEMO_VIDEO_URL', '').strip()
+PRODUCT_DEMO_POSTER_URL = os.environ.get('PRODUCT_DEMO_POSTER_URL', '').strip()
+PRODUCT_DEMO_LOCAL_FILENAME = 'AetherSpace_Official_Product_Launch_V2_Web_1080p.mp4'
+
 # Default primary key field type
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 

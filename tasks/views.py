@@ -3397,15 +3397,48 @@ def sprint_planning_view(request, slug):
             .order_by('status', '-priority', 'created_at')
         )
 
-    # 4. Approved Option A: Truthful Effort Summaries
-    committed_hours = sum(t.estimated_hours for t in sprint_tasks if t.estimated_hours is not None)
-    completed_hours = sum(t.estimated_hours for t in sprint_tasks if t.status == TaskStatus.DONE and t.estimated_hours is not None)
-    remaining_hours = sum(t.estimated_hours for t in sprint_tasks if t.status != TaskStatus.DONE and t.estimated_hours is not None)
+    # 4. Combined Task + Bug Effort & Capacity Summaries
+    from decimal import Decimal
+
+    committed_task_hours = sum((t.estimated_hours for t in sprint_tasks if t.estimated_hours is not None), Decimal('0'))
+    committed_bug_hours = sum((b.estimated_hours for b in sprint_bugs if b.estimated_hours is not None), Decimal('0'))
+    committed_hours = committed_task_hours + committed_bug_hours
+
+    completed_task_hours = sum(
+        (t.estimated_hours for t in sprint_tasks if t.status == TaskStatus.DONE and t.estimated_hours is not None),
+        Decimal('0'),
+    )
+    completed_bug_hours = sum(
+        (
+            b.estimated_hours
+            for b in sprint_bugs
+            if b.status in (BugStatus.RESOLVED, BugStatus.CLOSED) and b.estimated_hours is not None
+        ),
+        Decimal('0'),
+    )
+    completed_hours = completed_task_hours + completed_bug_hours
+    remaining_hours = max(Decimal('0'), committed_hours - completed_hours)
+
     unestimated_task_count = sum(1 for t in sprint_tasks if t.estimated_hours is None)
+    unestimated_bug_count = sum(1 for b in sprint_bugs if b.estimated_hours is None)
+    unestimated_items_count = unestimated_task_count + unestimated_bug_count
+
     completed_task_count = sum(1 for t in sprint_tasks if t.status == TaskStatus.DONE)
+    completed_bug_count = sum(1 for b in sprint_bugs if b.status in (BugStatus.RESOLVED, BugStatus.CLOSED))
+    completed_items_count = completed_task_count + completed_bug_count
+
     total_task_count = len(sprint_tasks)
     total_bug_count = len(sprint_bugs)
     total_sprint_items = total_task_count + total_bug_count
+    remaining_items_count = max(0, total_sprint_items - completed_items_count)
+
+    backlog_task_hours = sum((t.estimated_hours for t in backlog_tasks if t.estimated_hours is not None), Decimal('0'))
+    backlog_bug_hours = sum((b.estimated_hours for b in backlog_bugs if b.estimated_hours is not None), Decimal('0'))
+    backlog_estimated_hours = backlog_task_hours + backlog_bug_hours
+    backlog_unestimated_count = (
+        sum(1 for t in backlog_tasks if t.estimated_hours is None)
+        + sum(1 for b in backlog_bugs if b.estimated_hours is None)
+    )
 
     def get_user_initials(user):
         if not user:
@@ -3513,18 +3546,25 @@ def sprint_planning_view(request, slug):
         'backlog_task_count': len(backlog_tasks),
         'backlog_bug_count': len(backlog_bugs),
         'backlog_count': len(backlog_tasks) + len(backlog_bugs),
+        'backlog_estimated_hours': backlog_estimated_hours,
+        'backlog_unestimated_count': backlog_unestimated_count,
         # Selected Sprint Items
         'sprint_tasks': sprint_tasks,
         'sprint_bugs': sprint_bugs,
         'sprint_task_count': total_task_count,
         'sprint_bug_count': total_bug_count,
         'sprint_items_count': total_sprint_items,
-        # Option A Effort Summaries
+        # Combined Task + Bug Effort Summaries
         'committed_hours': committed_hours,
         'completed_hours': completed_hours,
         'remaining_hours': remaining_hours,
         'unestimated_task_count': unestimated_task_count,
+        'unestimated_bug_count': unestimated_bug_count,
+        'unestimated_items_count': unestimated_items_count,
         'completed_task_count': completed_task_count,
+        'completed_bug_count': completed_bug_count,
+        'completed_items_count': completed_items_count,
+        'remaining_items_count': remaining_items_count,
         'total_task_count': total_task_count,
         # Members & People Card Profiles
         'active_members': active_members,

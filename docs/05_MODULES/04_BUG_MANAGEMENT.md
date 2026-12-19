@@ -4,8 +4,8 @@
 Provides defect tracking, severity triage, reproduction steps documentation, environment logging, and bi-directional linkage with agile tasks.
 
 ## 2. Implementation Status
-* **Status**: **Implemented and Tested (Phase 2 Refinements + `M3.1` Step C Private Attachment Cutover — Functional Verification Owner Approved)**
-* **Evidence**: `bugs/models.py`, `bugs/views.py`, `bugs/forms.py`, `bugs/services.py`, `files/services.py`, `bugs/tests.py`, `templates/bugs/bug_form.html`.
+* **Status**: **Implemented, Tested & Owner Approved (`BUG-EST-01` Optional Estimation + Phase 2 Refinements + `M3.1` Step C Private Attachment Cutover — `19 Dec 2026`)**
+* **Evidence**: `bugs/models.py` (`bugs.0005_bug_estimated_hours`), `bugs/views.py`, `bugs/forms.py`, `bugs/services.py`, `files/services.py`, `bugs/tests.py`, `templates/bugs/bug_form.html`, `templates/bugs/bug_detail.html`.
 * **Private Storage Cutover (`M3.1` Step C, 2026-12-13)**: `attach_file_to_bug()` routes binary evidence through `store_private_workspace_file()` (fail-closed to `aetherspace-private`, centralized `validate_uploaded_file` `20 MB` limit, `lock_workspace_for_quota()`), `templates/bugs/bug_detail.html` renders `Max {{ max_file_size_mb }}MB` (`20MB`) dynamically, and `bug_attachment_delete_view` cleans up unreferenced `StoredFile` objects via `cleanup_unreferenced_attachment_file()` and the transactional `PendingStorageDeletion` outbox.
 
 ## 3. Main User Workflows
@@ -20,7 +20,7 @@ Provides defect tracking, severity triage, reproduction steps documentation, env
    - Assignee: Optional member selection via Search-First People Picker component (`people_search_select.html`).
    - Reporter: Searchable member selection via the exact same Search-First People Picker component (`people_search_select.html with field_name='reporter'`), defaulting to `request.user` on initial creation and preserving current reporter on edit.
    - Repro Steps: Optional rich text, rejects whitespace-only submissions (minimum 5 characters if provided).
-   - Expected Result, Actual Result, Browser/Device, Sprint, Labels: Optional technical diagnostics.
+   - Expected Result, Actual Result, Browser/Device, Sprint, Estimated Hours (optional decimal hours in `0.25h` increments, `0.00–999.99`), Labels: Optional technical diagnostics & effort planning. Historical bugs remain unestimated (`NULL` / `--`) until explicitly updated, and `Actual Time Logged` from `[Bug: B-######]` `TimeEntry` logs stays strictly separate from `estimated_hours`.
 3. **Task Linkage**: Reporter optionally binds the bug to a parent story/task (`tasks.Task`). Bi-directional defect attachment/detachment is supported via Task Hub.
 4. **Triage & Resolution**: Engineers triage defect:
    - `OPEN` -> `IN_PROGRESS` -> `RESOLVED` -> `CLOSED`.

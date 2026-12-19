@@ -242,8 +242,10 @@ erDiagram
   - `linked_task` (`ForeignKey('tasks.Task', null=True, on_delete=SET_NULL)`)
   - `reporter`, `assignee` (`ForeignKey(User, null=True, on_delete=SET_NULL)`)
   - `browser_device` (`CharField(max_length=255, blank=True)`)
+  - `sprint` (`CharField(max_length=50, blank=True, default='Sprint 01')`)
   - `due_date` (`DateField(null=True)`)
-* **Constraints**: Model `clean()` enforces that `module` and `linked_task` belong to the same workspace.
+  - `estimated_hours` (`DecimalField(max_digits=5, decimal_places=2, null=True, blank=True)`) — Optional planned effort matching Task precision (`bugs.0005_bug_estimated_hours`); historical records remain `NULL` (unestimated).
+* **Constraints**: Model `clean()` enforces same-workspace `module`/`linked_task` and validates `0 <= estimated_hours <= 999.99` when provided.
 
 ---
 

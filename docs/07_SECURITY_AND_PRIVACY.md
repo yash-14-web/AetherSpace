@@ -141,3 +141,12 @@ After commit `25199cd` reduced open PR `#1` CodeQL alerts from `49` (`21` High /
 | `#58` | `calendars/views.py:778` | `except PermissionDenied as exc` -> `HttpResponseForbidden(str(exc))` | `event_edit_view`; `calendars/services.py:1007` raises static domain string `"You do not have permission to modify the linked meeting."`. Preserved unchanged to maintain existing HTTP 403 validation contract. |
 
 </details>
+
+### 4.2 PR #2 CodeQL Alert `#111` Remediation (`staging/meet-hub-test` — Option C Inert `<template>` + Validation)
+
+- **Finding:** CodeQL JS analysis on PR `#2` (commit `8120c5e`) raised high-severity alert **`#111`** (`js/xss-through-dom`, `static/js/landing.js:1263`) because `ensureVideoSourceLoaded()` read `demoVideo.getAttribute("data-demo-src")` (`DOM text`) and passed it directly into `demoVideo.setAttribute("src", src)`.
+- **Remediation (Option C — Owner Approved `19 Dec 2026`):**
+  1. Strengthened centralized `_is_safe_demo_media_url()` in `core/views.py` using `urllib.parse.urlsplit()` to reject backslashes, control characters, whitespace, quotes/angle brackets (`<`, `>`, `"`, `'`, `` ` ``), protocol-relative prefixes (`//`, `/\`), non-`http`/`https` schemes (`javascript:`, `data:`), and malformed URLs missing hosts while preserving safe `http://`, `https://`, and local `/...` relative paths.
+  2. Replaced `data-demo-src` on `<video id="product-demo-video">` in `templates/core/landing.html` with a server-rendered, inert `<template id="product-demo-source-template">` containing Django auto-escaped `<source src="{{ product_demo_video_url }}" type="video/mp4">`.
+  3. Updated `static/js/landing.js` (`ensureVideoSourceLoaded()`) to clone the existing `<source>` node via `demoSourceTemplate.content.cloneNode(true)` and attach it once with `demoVideo.appendChild(sourceEl)` (`demoSourceAttached || demoVideo.querySelector("source")` deduplication guard), completely eliminating the `getAttribute` -> `setAttribute("src", ...)` flow without adding inline JS globals, CSP exceptions, or external libraries.
+- **Verification:** `node --check static/js/landing.js`, `python -W default -B manage.py check` (`0` issues), `23/23` `CoreViewsTest` + `test_batch10_codeql_security` tests (`:memory:` SQLite), and headless Playwright verification confirming `0` pre-modal `/demo/video/` requests, `1` post-open `/demo/video/` request, and `1` `<source>` child after 3 open/close cycles (`0` console errors). Alert `#111` left open for automated GitHub CodeQL PR `#2` rescan (`0` alerts manually dismissed).

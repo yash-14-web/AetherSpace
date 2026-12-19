@@ -110,6 +110,11 @@
             <span class="text-slate-500 dark:text-zinc-400 group-hover:text-slate-700 dark:group-hover:text-zinc-300">Critical / Blocker:</span>
             <span class="font-mono font-bold text-red-600 dark:text-red-400 group-hover:underline">{{ priority_counts.critical }}</span>
         </a>
+        <span class="h-3 w-px bg-slate-200 dark:border-zinc-800"></span>
+        <div class="flex items-center space-x-2" title="Sum of optional Estimated Hours for Open and In Progress bugs">
+            <span class="text-slate-500 dark:text-zinc-400">Open Est. Effort:</span>
+            <span class="font-mono font-bold text-slate-900 dark:text-zinc-100">{{ open_estimated_hours|floatformat:1 }}h</span>
+        </div>
     </div>
 
     <!-- Analytics & Breakdown Section (Status Donut + Priority Progress + Top Modules) -->

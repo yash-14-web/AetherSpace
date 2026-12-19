@@ -100,6 +100,18 @@
               <path stroke-linecap="round" stroke-linejoin="round" d="M5 12h14m-6-6l6 6-6 6"/>
             </svg>
           </a>
+          <button type="button"
+                  class="btn btn-demo btn-lg"
+                  id="hero-watch-demo-btn"
+                  aria-haspopup="dialog"
+                  aria-controls="product-demo-modal"
+                  aria-expanded="false">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <path d="M8 5.14v14l11-7-11-7z"/>
+            </svg>
+            <span>Watch Product Demo</span>
+            <span class="demo-duration-pill mono" aria-hidden="true">{{ product_demo_duration|default:"02:40" }}</span>
+          </button>
           <a href="#features" class="btn btn-secondary btn-lg">
             <span>Discover Features</span>
           </a>
@@ -1172,6 +1184,134 @@
     </div>
   </div>
 </footer>
+
+<!-- Cinematic Accessible Product Demo Modal (Lazy Video Load — Zero Initial Page Impact) -->
+<div class="demo-modal-backdrop"
+     id="product-demo-modal"
+     role="dialog"
+     aria-modal="true"
+     aria-labelledby="demo-modal-title"
+     aria-hidden="true"
+     hidden>
+  <div class="demo-modal-dialog">
+    <div class="demo-modal-header">
+      <div class="demo-modal-title-group">
+        <span class="badge-tag tag-cyan mono">Product Film &middot; {{ product_demo_duration|default:"02:40" }}</span>
+        <h2 class="demo-modal-title" id="demo-modal-title">AetherSpace Official Product Launch V2</h2>
+      </div>
+      <button type="button"
+              class="demo-modal-close"
+              id="demo-modal-close"
+              aria-label="Close product demo modal">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/>
+        </svg>
+        <span class="demo-close-text">Close</span>
+      </button>
+    </div>
+
+    <div class="demo-player-stage" id="demo-player-stage">
+      {% if product_demo_video_url %}
+        <video id="product-demo-video"
+               class="demo-video-el"
+               preload="none"
+               playsinline
+               controls
+               controlsList="nodownload"
+               poster="{{ product_demo_poster_url }}"
+               aria-label="AetherSpace Official Product Launch V2 video player"></video>
+        <template id="product-demo-source-template">
+          <source src="{{ product_demo_video_url }}" type="video/mp4">
+        </template>
+        <button type="button"
+                class="demo-poster-overlay"
+                id="demo-overlay-play"
+                aria-label="Play AetherSpace Official Product Launch V2 video">
+          <img src="{{ product_demo_poster_url }}"
+               alt="AetherSpace Official Product Launch V2 video poster"
+               class="demo-poster-img"
+               loading="lazy">
+          <span class="demo-play-badge">
+            <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <path d="M8 5.14v14l11-7-11-7z"/>
+            </svg>
+            <span>Play Film ({{ product_demo_duration|default:"02:40" }})</span>
+          </span>
+        </button>
+      {% else %}
+        <div class="demo-unavailable-state">
+          <img src="{{ product_demo_poster_url }}"
+               alt="AetherSpace Official Product Launch V2 preview thumbnail"
+               class="demo-poster-img"
+               loading="lazy">
+          <div class="demo-unavailable-overlay">
+            <span class="badge-tag tag-amber">Media Configuration Pending</span>
+            <p class="demo-unavailable-text">
+              Configure <code>PRODUCT_DEMO_VIDEO_URL</code> or run with local demo media to enable streaming playback in this environment.
+            </p>
+          </div>
+        </div>
+      {% endif %}
+    </div>
+
+    <div class="demo-modal-controls">
+      <div class="demo-controls-left">
+        <button type="button"
+                class="demo-ctrl-btn"
+                id="demo-play-btn"
+                aria-label="Play video"
+                {% if not product_demo_video_url %}disabled{% endif %}>
+          <svg id="demo-play-icon" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path d="M8 5.14v14l11-7-11-7z"/>
+          </svg>
+          <span id="demo-play-label">Play</span>
+        </button>
+
+        <button type="button"
+                class="demo-ctrl-btn"
+                id="demo-mute-btn"
+                aria-label="Mute video"
+                aria-pressed="false"
+                {% if not product_demo_video_url %}disabled{% endif %}>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M11 5L6 9H2v6h4l5 4V5z"/>
+            <path id="demo-vol-wave" stroke-linecap="round" stroke-linejoin="round" d="M15.54 8.46a5 5 0 010 7.07m3.54-10.61a10 10 0 010 14.14"/>
+          </svg>
+          <span id="demo-mute-label">Sound On</span>
+        </button>
+
+        <label class="demo-volume-wrap" for="demo-volume-range">
+          <span class="sr-only">Volume level</span>
+          <input type="range"
+                 id="demo-volume-range"
+                 class="demo-volume-slider"
+                 min="0"
+                 max="1"
+                 step="0.05"
+                 value="0.85"
+                 aria-label="Volume level"
+                 {% if not product_demo_video_url %}disabled{% endif %}>
+        </label>
+
+        <span class="demo-time-label mono" id="demo-time-label">00:00 / {{ product_demo_duration|default:"02:40" }}</span>
+      </div>
+
+      <div class="demo-controls-right">
+        <span class="demo-shortcut-hint mono">Space: Play &middot; M: Mute &middot; F: Fullscreen &middot; Esc: Close</span>
+        <button type="button"
+                class="demo-ctrl-btn"
+                id="demo-fullscreen-btn"
+                aria-label="Toggle fullscreen"
+                {% if not product_demo_video_url %}disabled{% endif %}>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M8 3H5a2 2 0 00-2 2v3m18 0V5a2 2 0 00-2-2h-3m0 18h3a2 2 0 002-2v-3M3 16v3a2 2 0 002 2h3"/>
+          </svg>
+          <span>Fullscreen</span>
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
 
 <div class="proto-toast" id="proto-toast" role="status" aria-live="polite"></div>
 {% endblock %}

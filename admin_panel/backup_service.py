@@ -434,8 +434,8 @@ class WorkspaceBackupService:
             "status", "priority", "severity", "environment", "module",
             "linked_task_id", "linked_task_code", "browser_device",
             "sprint_id", "reporter_id", "reporter_email",
-            "assignee_id", "assignee_email", "due_date", "labels",
-            "created_at", "updated_at"
+            "assignee_id", "assignee_email", "due_date", "estimated_hours",
+            "labels", "created_at", "updated_at"
         ]
         _format_worksheet(ws, headers)
 
@@ -465,6 +465,7 @@ class WorkspaceBackupService:
                 _safe_str(b.assignee.id if b.assignee else ""),
                 _safe_str(b.assignee.email if b.assignee else ""),
                 _safe_str(b.due_date),
+                b.estimated_hours if b.estimated_hours is not None else "",
                 _safe_str(b.labels),
                 _safe_str(b.created_at),
                 _safe_str(b.updated_at),
@@ -1328,6 +1329,17 @@ class WorkspaceRestoreService:
                             except Exception:
                                 pass
 
+                        raw_bug_est = br.get('estimated_hours')
+                        bug_est = None
+                        if raw_bug_est not in (None, ''):
+                            try:
+                                from decimal import Decimal
+                                cand_est = Decimal(str(raw_bug_est))
+                                if Decimal('0') <= cand_est <= Decimal('999.99'):
+                                    bug_est = cand_est
+                            except Exception:
+                                bug_est = None
+
                         b_kwargs = {
                             'workspace': workspace,
                             'bug_code': final_b_code,
@@ -1346,6 +1358,7 @@ class WorkspaceRestoreService:
                             'sprint': br.get('sprint') or (sp_obj.name if sp_obj else 'Sprint 01'),
                             'reporter': reporter,
                             'assignee': assignee,
+                            'estimated_hours': bug_est,
                             'labels': br.get('labels') or '',
                         }
                         if b_id and not Bug.objects.filter(id=b_id).exists():

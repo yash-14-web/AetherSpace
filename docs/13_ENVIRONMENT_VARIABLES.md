@@ -45,6 +45,8 @@ This document provides the authoritative inventory of all configuration variable
 | **`DEFAULT_FROM_EMAIL`** | Sender email address for system notifications. | `AetherSpace <noreply@localhost>` (dev) / Required verified sender (prod) | All | **Yes** (Prod) | No | Production (`DEBUG=False`) rejects empty or `example.com`/`example.org` placeholders. |
 | **`SITE_URL`** | Base origin URL used in absolute email CTA and reset links. | `http://127.0.0.1:8000` | All | **Yes** (Prod) | No | Trailing slash stripped automatically in `settings.py`. |
 | **`PASSWORD_RESET_TIMEOUT`** | Cryptographic link expiration lifetime in seconds. | `86400` (24h) | All | No | No | Governs password reset and verification token expiry. |
+| **`PRODUCT_DEMO_VIDEO_URL`** | [Official showcase MP4](https://github.com/yash-14-web/AetherSpace/releases/download/product-demo-v2/AetherSpace_Official_Product_Launch_V2_Web_1080p.mp4) (1080p, fast start, 40.9 MiB). | `""` (local fallback when the web MP4 exists in `media/marketing/`) | All | No | No | Use the stable GitHub release URL. See [video setup and playback checks](09_DEPLOYMENT_RENDER_AND_SUPABASE.md#product-demo-video). |
+| **`PRODUCT_DEMO_POSTER_URL`** | Optional external poster image URL for the landing page video modal. | `""` (uses `static/images/product-launch-v2-poster.jpg`) | All | No | No | Defaults to single committed high-resolution `3840x2160` JPEG (`1.13 MiB`). |
 
 ---
 
@@ -86,6 +88,10 @@ SUPABASE_SIGNED_URL_TTL=60
 # JAAS_PRIVATE_KEY="-----BEGIN PRIVATE KEY-----\nMIIEvg...-----END PRIVATE KEY-----"
 # JAAS_PRIVATE_KEY_PATH=/path/to/jaas_private_key.pk
 # JAAS_JWT_EXP_SECONDS=7200
+
+# Redis Configuration & Demo Media (Optional hosted video override; empty uses local media/marketing fallback)
+# PRODUCT_DEMO_VIDEO_URL=https://github.com/yash-14-web/AetherSpace/releases/download/product-demo-v2/AetherSpace_Official_Product_Launch_V2_Web_1080p.mp4
+# PRODUCT_DEMO_POSTER_URL=https://...
 
 # Outbound Email Delivery (Brevo SMTP)
 EMAIL_HOST=smtp-relay.brevo.com

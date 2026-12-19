@@ -89,7 +89,7 @@ The repository contains an authoritative `render.yaml` specification and `Procfi
 
 ### 3.2 Storage Bucket Setup
 1. Maintain **`aetherspace-private`** (private, `public=False`, `20 MB` max file size) for all workspace files, historical versions, task attachments, bug evidence, and chat uploads.
-2. Maintain **`Aether Space 1`** solely for public workspace logos and user avatars.
+2. Maintain **`Aether Space 1`** solely for public workspace logos, user avatars, and optional web-optimized static marketing assets (`< 50 MB` Supabase Free single-file cap — e.g. the `40.9 MiB` `1080p` `+faststart` launch video copy, never the `1.15 GB` 4K master).
 3. Periodically run `python manage.py process_pending_deletions` (or trigger via scheduled external job on Render Free tier) to clear `PendingStorageDeletion` outbox records.
 
 ### 3.3 Security & API Keys
@@ -126,8 +126,22 @@ Configure all production secrets and origin flags exclusively through the Render
 | `REDIS_CACHE_ENABLED` | `True` (when `REDIS_URL` configured) | No |
 | `REDIS_CHANNEL_LAYER_ENABLED` | `False` (single ASGI worker initial default) | No |
 | `DEFAULT_FROM_EMAIL` | Explicit verified Brevo sender identity (placeholders rejected when `DEBUG=False`) | Yes |
+| `PRODUCT_DEMO_VIDEO_URL` | [Public 1080p MP4 for the landing page](#product-demo-video) | No |
+| `PRODUCT_DEMO_POSTER_URL` | Optional override for `static/images/product-launch-v2-poster.jpg` | No |
 
 </details>
+
+### Product demo video
+
+For **Watch Product Demo**, set this variable in the Render service environment. The [product-demo-v2 pre-release](https://github.com/yash-14-web/AetherSpace/releases/tag/product-demo-v2) hosts the 40.9 MiB web copy. Keep the 4K master outside Git and the deployment bundle.
+
+```dotenv
+PRODUCT_DEMO_VIDEO_URL=https://github.com/yash-14-web/AetherSpace/releases/download/product-demo-v2/AetherSpace_Official_Product_Launch_V2_Web_1080p.mp4
+```
+
+Use the stable GitHub URL above. The signed URL returned by the redirect expires. Leave `PRODUCT_DEMO_POSTER_URL` unset to use the bundled poster. With no video URL configured, the local fallback requires the web MP4 in `media/marketing/`.
+
+Opening the link directly downloads the file. To check streaming, open the landing page player and seek forward. In the browser network panel, confirm the media request follows the redirect and returns `206 Partial Content` with a matching `Content-Range`.
 
 ---
 

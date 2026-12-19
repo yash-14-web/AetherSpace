@@ -20,6 +20,17 @@ def generate_unique_bug_code():
     raise RuntimeError("Failed to generate a unique bug identifier after maximum retries.")
 
 
+def _format_bug_hours(val):
+    if val is None:
+        return "Unestimated"
+    num = float(val)
+    if num == 0:
+        return "0h"
+    if num.is_integer():
+        return f"{int(num)}h"
+    return f"{num:g}h"
+
+
 @transaction.atomic
 def create_bug(
     workspace,
@@ -39,6 +50,7 @@ def create_bug(
     sprint="",
     assignee=None,
     due_date=None,
+    estimated_hours=None,
     labels="",
 ):
     """
@@ -66,6 +78,7 @@ def create_bug(
         sprint=sprint,
         assignee=assignee,
         due_date=due_date,
+        estimated_hours=estimated_hours,
         labels=labels,
     )
 
@@ -283,11 +296,25 @@ def update_bug(bug, actor, **kwargs):
                 'msg': f"Changed linked task from {old_task} to {new_task}."
             })
 
+    # Check estimated_hours change
+    if 'estimated_hours' in kwargs:
+        new_est = kwargs['estimated_hours']
+        if new_est != bug.estimated_hours:
+            old_disp = _format_bug_hours(bug.estimated_hours)
+            new_disp = _format_bug_hours(new_est)
+            bug.estimated_hours = new_est
+            changes.append({
+                'action': BugActivity.Action.UPDATED,
+                'old': old_disp,
+                'new': new_disp,
+                'msg': f"Estimated effort updated from '{old_disp}' to '{new_disp}'."
+            })
+
     # Update other scalar fields
     for field in [
         'title', 'description', 'steps_to_reproduce', 'expected_result',
         'actual_result', 'environment', 'browser_device', 'sprint',
-        'due_date', 'labels'
+        'due_date', 'estimated_hours', 'labels'
     ]:
         if field in kwargs:
             setattr(bug, field, kwargs[field])

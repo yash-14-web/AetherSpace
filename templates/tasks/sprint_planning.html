@@ -578,7 +578,7 @@
                 <span class="text-[11px] text-emerald-500">done</span>
             </div>
             <span class="text-[10px] text-slate-500 dark:text-zinc-400 mt-1 block font-mono">
-                {{ completed_task_count }} finished tasks
+                {{ completed_task_count }} tasks · {{ completed_bug_count }} bugs done
             </span>
         </div>
 
@@ -590,19 +590,19 @@
                 <span class="text-[11px] text-blue-500">left</span>
             </div>
             <span class="text-[10px] text-slate-500 dark:text-zinc-400 mt-1 block font-mono">
-                {{ sprint_task_count|add:sprint_bug_count|add:"-"|add:completed_task_count }} items in progress
+                {{ remaining_items_count }} items in progress
             </span>
         </div>
 
-        <!-- 4. Unestimated Items (Visible honest coverage) -->
+        <!-- 4. Unestimated Items (Eligible Tasks + Bugs with estimated_hours is None) -->
         <div class="p-4 border border-amber-200 dark:border-amber-900 bg-amber-50 dark:bg-amber-950">
             <span class="text-[11px] font-semibold text-amber-700 dark:text-amber-400 block uppercase tracking-wider">Unestimated Items</span>
             <div class="flex items-baseline space-x-1.5 mt-1">
-                <span class="text-xl sm:text-2xl font-black font-mono text-amber-800 dark:text-amber-300">{{ unestimated_task_count|add:sprint_bug_count }}</span>
+                <span class="text-xl sm:text-2xl font-black font-mono text-amber-800 dark:text-amber-300">{{ unestimated_items_count }}</span>
                 <span class="text-[11px] text-amber-600 dark:text-amber-400">items</span>
             </div>
             <span class="text-[10px] text-amber-700 dark:text-amber-400 mt-1 block font-mono">
-                {{ unestimated_task_count }} tasks · {{ sprint_bug_count }} bugs (--)
+                {{ unestimated_task_count }} tasks · {{ unestimated_bug_count }} bugs (--)
             </span>
         </div>
 
@@ -633,7 +633,7 @@
                             Product Backlog
                         </h2>
                         <span class="px-2 py-0.5 text-xs font-bold bg-slate-100 dark:bg-zinc-800 text-slate-700 dark:text-zinc-300 border border-slate-200 dark:border-zinc-700">
-                            {{ backlog_count }} eligible
+                            {{ backlog_count }} eligible · {{ backlog_estimated_hours|floatformat:1 }}h est.
                         </span>
                     </div>
 
@@ -810,8 +810,8 @@
 
                             <!-- Estimate: Valid numeric hours -->
                             <span class="text-[11px] font-mono font-medium px-2 py-0.5 bg-slate-100 dark:bg-obsidian-800 text-slate-600 dark:text-zinc-400 border border-slate-200 dark:border-zinc-800"
-                                  title="{% if task.estimated_hours %}{{ task.estimated_hours }} estimated hours{% else %}Unestimated task{% endif %}">
-                                {% if task.estimated_hours %}{{ task.estimated_hours|floatformat:1 }}h{% else %}--{% endif %}
+                                  title="{% if task.estimated_hours is not None %}{{ task.estimated_hours }} estimated hours{% else %}Unestimated task{% endif %}">
+                                {% if task.estimated_hours is not None %}{{ task.estimated_hours|floatformat:1 }}h{% else %}--{% endif %}
                             </span>
 
                             <!-- Move to Selected Sprint Button -->
@@ -900,10 +900,10 @@
                                 </div>
                             {% endif %}
 
-                            <!-- Option B: Bugs do not have hour estimates in schema -->
-                            <span class="text-[11px] font-mono font-medium px-2 py-0.5 bg-slate-100 dark:bg-obsidian-800 text-slate-600 dark:text-zinc-400 border border-slate-200 dark:border-zinc-800 italic opacity-60"
-                                  title="Bugs do not have hour estimates in database schema">
-                                --
+                            <!-- Estimate: Optional numeric bug effort or unestimated (--) -->
+                            <span class="text-[11px] font-mono font-medium px-2 py-0.5 bg-slate-100 dark:bg-obsidian-800 text-slate-600 dark:text-zinc-400 border border-slate-200 dark:border-zinc-800 {% if bug.estimated_hours is None %}italic opacity-60{% endif %}"
+                                  title="{% if bug.estimated_hours is not None %}{{ bug.estimated_hours }} estimated hours{% else %}Unestimated bug{% endif %}">
+                                {% if bug.estimated_hours is not None %}{{ bug.estimated_hours|floatformat:1 }}h{% else %}--{% endif %}
                             </span>
 
                             <!-- Move Bug to Selected Sprint Button -->
@@ -985,12 +985,12 @@
                 <div class="text-[11px] text-slate-500 dark:text-zinc-400 flex items-center space-x-2 font-mono">
                     <span class="inline-flex items-center space-x-1">
                         <span class="w-2 h-2 bg-emerald-500"></span>
-                        <span>{{ completed_task_count }} Done</span>
+                        <span>{{ completed_items_count }} Done</span>
                     </span>
                     <span>·</span>
                     <span class="inline-flex items-center space-x-1">
                         <span class="w-2 h-2 bg-sky-500"></span>
-                        <span>{{ sprint_items_count|add:"-"|add:completed_task_count }} Open</span>
+                        <span>{{ remaining_items_count }} Open</span>
                     </span>
                 </div>
             </div>
@@ -1064,8 +1064,8 @@
 
                             <!-- Estimate -->
                             <span class="text-[11px] font-mono font-medium px-2 py-0.5 bg-slate-100 dark:bg-obsidian-800 text-slate-600 dark:text-zinc-400 border border-slate-200 dark:border-zinc-800"
-                                  title="{% if task.estimated_hours %}{{ task.estimated_hours }} estimated hours{% else %}Unestimated task{% endif %}">
-                                {% if task.estimated_hours %}{{ task.estimated_hours|floatformat:1 }}h{% else %}--{% endif %}
+                                  title="{% if task.estimated_hours is not None %}{{ task.estimated_hours }} estimated hours{% else %}Unestimated task{% endif %}">
+                                {% if task.estimated_hours is not None %}{{ task.estimated_hours|floatformat:1 }}h{% else %}--{% endif %}
                             </span>
 
                             <!-- Return to Backlog Button (Rule: strictly disabled if DONE) -->
@@ -1161,10 +1161,10 @@
                                 </div>
                             {% endif %}
 
-                            <!-- Estimate (Bugs do not have hour estimates in schema) -->
-                            <span class="text-[11px] font-mono font-medium px-2 py-0.5 bg-slate-100 dark:bg-obsidian-800 text-slate-600 dark:text-zinc-400 border border-slate-200 dark:border-zinc-800 italic opacity-60"
-                                  title="Bugs do not have hour estimates">
-                                --
+                            <!-- Estimate: Optional numeric bug effort or unestimated (--) -->
+                            <span class="text-[11px] font-mono font-medium px-2 py-0.5 bg-slate-100 dark:bg-obsidian-800 text-slate-600 dark:text-zinc-400 border border-slate-200 dark:border-zinc-800 {% if bug.estimated_hours is None %}italic opacity-60{% endif %}"
+                                  title="{% if bug.estimated_hours is not None %}{{ bug.estimated_hours }} estimated hours{% else %}Unestimated bug{% endif %}">
+                                {% if bug.estimated_hours is not None %}{{ bug.estimated_hours|floatformat:1 }}h{% else %}--{% endif %}
                             </span>
 
                             <!-- Return Bug to Backlog Button -->

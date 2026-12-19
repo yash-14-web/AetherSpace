@@ -33,6 +33,7 @@ flowchart LR
 1. Keep the web service pinned to **1 ASGI worker** while `InMemoryChannelLayer` is active (`REDIS_CHANNEL_LAYER_ENABLED=False`).
 2. Store all secrets exclusively in Render's Environment tab (never inside `render.yaml` or Git).
 3. Because free-tier instances have ephemeral local storage and spin down when idle, clean pending storage deletions via manual/scheduled external trigger calling `process_pending_deletions` rather than relying on in-process daemons.
+4. To enable the landing page showcase, set `PRODUCT_DEMO_VIDEO_URL` to the [public 1080p MP4](https://github.com/yash-14-web/AetherSpace/releases/download/product-demo-v2/AetherSpace_Official_Product_Launch_V2_Web_1080p.mp4). Follow the [video setup and playback checks](../09_DEPLOYMENT_RENDER_AND_SUPABASE.md#product-demo-video).
 
 <details markdown="1">
 <summary>Technical Reference: Procfile, Build, ASGI & Security Settings</summary>

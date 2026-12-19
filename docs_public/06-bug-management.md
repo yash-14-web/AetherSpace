@@ -26,6 +26,7 @@ When logging a bug, provide:
 | **Priority** | `LOW`, `MEDIUM`, `HIGH`, `CRITICAL` |
 | **Environment** | `PRODUCTION`, `STAGING`, `DEVELOPMENT`, `QA` plus optional browser/device notes |
 | **Reproduction** | Separate fields for **Steps to Reproduce**, **Expected Result**, and **Actual Result** |
+| **Estimated Hours (Optional)** | Planned effort in fractional hours (`0.25h` increments) used by Sprint Planning without affecting logged Time Tracking hours; historical bugs remain unestimated (`—`) |
 | **Evidence Attachments** | Screenshots, logs, or HAR captures stored privately (up to **20 MB per file**) |
 
 ## 3. Bi-Directional Task Linkage & Bug Board

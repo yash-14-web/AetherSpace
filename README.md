@@ -37,9 +37,22 @@ From creating a task to discussing a bug, reviewing code, sharing a file or chec
 
 ## Product demo
 
-> 🎬 The AetherSpace product walkthrough video is being prepared and will be added here once published.
+<div align="center">
 
-<!-- Replace this placeholder only after the owner approves the final recording and its published link. Use synthetic data and remove private content. -->
+<a href="https://github.com/yash-14-web/AetherSpace/releases/download/product-demo-v2/AetherSpace_Official_Product_Launch_V2_Web_1080p.mp4" title="Download AetherSpace — Official Product Showcase (1080p MP4, 02:40)">
+  <img src="static/images/product-launch-v2-poster.jpg" alt="Download the AetherSpace product showcase — 1080p MP4, 02:40" width="840" />
+</a>
+
+<p>
+  <a href="https://github.com/yash-14-web/AetherSpace/releases/download/product-demo-v2/AetherSpace_Official_Product_Launch_V2_Web_1080p.mp4"><strong>Download the showcase (1080p MP4, 40.9 MiB)</strong></a>
+  · <a href="https://github.com/yash-14-web/AetherSpace/releases/tag/product-demo-v2">GitHub pre-release</a>
+</p>
+
+<p><em><strong>AetherSpace Official Product Launch V2 (02:40)</strong> — Full walkthrough covering workspaces, Task Hub, Bug Hub, independent Code Reviews, Team Chat, Meet Hub (simulated preview), Calendar, Files, Time Tracking, and governance.</em></p>
+
+<sub>For in-page playback, use <strong>Watch Product Demo</strong> on a configured landing page. See the <a href="docs/09_DEPLOYMENT_RENDER_AND_SUPABASE.md#product-demo-video">video setup guide</a>.</sub>
+
+</div>
 
 ## What you can do
 
