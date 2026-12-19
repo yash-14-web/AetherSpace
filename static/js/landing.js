@@ -1205,4 +1205,215 @@
       }
     });
   });
+
+  /* ------------------------------------------------------------------------
+     Accessible 16:9 Product Demo Modal (Lazy Video Load, Zero Autoplay Audio)
+     ------------------------------------------------------------------------ */
+  const demoModal = document.getElementById("product-demo-modal");
+  const demoDialog = demoModal ? demoModal.querySelector(".demo-modal-dialog") : null;
+  const demoTrigger = document.getElementById("hero-watch-demo-btn");
+  const demoCloseBtn = document.getElementById("demo-modal-close");
+  const demoStage = document.getElementById("demo-player-stage");
+  const demoVideo = document.getElementById("product-demo-video");
+  const demoOverlayPlay = document.getElementById("demo-overlay-play");
+  const demoPlayBtn = document.getElementById("demo-play-btn");
+  const demoPlayLabel = document.getElementById("demo-play-label");
+  const demoMuteBtn = document.getElementById("demo-mute-btn");
+  const demoMuteLabel = document.getElementById("demo-mute-label");
+  const demoVolumeRange = document.getElementById("demo-volume-range");
+  const demoTimeLabel = document.getElementById("demo-time-label");
+  const demoFullscreenBtn = document.getElementById("demo-fullscreen-btn");
+
+  if (demoModal && demoTrigger) {
+    let lastFocusedBeforeModal = null;
+
+    function formatDuration(sec) {
+      if (!Number.isFinite(sec) || sec < 0) return "00:00";
+      const total = Math.floor(sec);
+      const mins = String(Math.floor(total / 60)).padStart(2, "0");
+      const secs = String(total % 60).padStart(2, "0");
+      return mins + ":" + secs;
+    }
+
+    function syncVideoControls() {
+      if (!demoVideo) return;
+      const isPaused = demoVideo.paused || demoVideo.ended;
+      if (demoPlayLabel) demoPlayLabel.textContent = isPaused ? "Play" : "Pause";
+      if (demoPlayBtn) demoPlayBtn.setAttribute("aria-label", isPaused ? "Play video" : "Pause video");
+      const isMuted = demoVideo.muted || demoVideo.volume === 0;
+      if (demoMuteLabel) demoMuteLabel.textContent = isMuted ? "Muted" : "Sound On";
+      if (demoMuteBtn) {
+        demoMuteBtn.setAttribute("aria-label", isMuted ? "Unmute video" : "Mute video");
+        demoMuteBtn.setAttribute("aria-pressed", String(isMuted));
+      }
+      if (demoVolumeRange) {
+        demoVolumeRange.value = String(isMuted ? 0 : demoVideo.volume);
+      }
+      if (demoTimeLabel) {
+        const dur = Number.isFinite(demoVideo.duration) && demoVideo.duration > 0 ? demoVideo.duration : 160;
+        demoTimeLabel.textContent = formatDuration(demoVideo.currentTime || 0) + " / " + formatDuration(dur);
+      }
+    }
+
+    function ensureVideoSourceLoaded() {
+      if (!demoVideo) return;
+      if (!demoVideo.getAttribute("src")) {
+        const src = demoVideo.getAttribute("data-demo-src") || "";
+        if (src) {
+          demoVideo.setAttribute("src", src);
+          demoVideo.volume = parseFloat(demoVolumeRange ? demoVolumeRange.value : "0.85") || 0.85;
+          demoVideo.load();
+        }
+      }
+    }
+
+    function openDemoModal() {
+      lastFocusedBeforeModal = document.activeElement;
+      ensureVideoSourceLoaded();
+      demoModal.hidden = false;
+      demoModal.setAttribute("aria-hidden", "false");
+      demoTrigger.setAttribute("aria-expanded", "true");
+      document.body.style.overflow = "hidden";
+      syncVideoControls();
+      const targetFocus = demoOverlayPlay || demoCloseBtn;
+      if (targetFocus) targetFocus.focus();
+    }
+
+    function closeDemoModal() {
+      if (demoModal.hidden) return;
+      if (document.fullscreenElement && typeof document.exitFullscreen === "function") {
+        document.exitFullscreen().catch(function () {});
+      }
+      if (demoVideo) {
+        demoVideo.pause();
+      }
+      demoModal.hidden = true;
+      demoModal.setAttribute("aria-hidden", "true");
+      demoTrigger.setAttribute("aria-expanded", "false");
+      document.body.style.overflow = "";
+      if (demoOverlayPlay && (!demoVideo || demoVideo.currentTime === 0)) {
+        demoOverlayPlay.classList.remove("is-hidden");
+      }
+      syncVideoControls();
+      if (lastFocusedBeforeModal && typeof lastFocusedBeforeModal.focus === "function") {
+        lastFocusedBeforeModal.focus();
+      }
+    }
+
+    function toggleDemoPlayback() {
+      if (!demoVideo) return;
+      ensureVideoSourceLoaded();
+      if (demoOverlayPlay) demoOverlayPlay.classList.add("is-hidden");
+      if (demoVideo.paused || demoVideo.ended) {
+        const playPromise = demoVideo.play();
+        if (playPromise && typeof playPromise.catch === "function") {
+          playPromise.catch(function () {});
+        }
+      } else {
+        demoVideo.pause();
+      }
+      syncVideoControls();
+    }
+
+    function toggleDemoMute() {
+      if (!demoVideo) return;
+      if (demoVideo.muted || demoVideo.volume === 0) {
+        demoVideo.muted = false;
+        if (demoVideo.volume === 0) demoVideo.volume = 0.85;
+      } else {
+        demoVideo.muted = true;
+      }
+      syncVideoControls();
+    }
+
+    function toggleDemoFullscreen() {
+      const fsTarget = demoDialog || demoStage || demoVideo;
+      if (!fsTarget) return;
+      if (document.fullscreenElement) {
+        document.exitFullscreen().catch(function () {});
+        return;
+      }
+      if (typeof fsTarget.requestFullscreen === "function") {
+        fsTarget.requestFullscreen().catch(function () {});
+      } else if (demoVideo && typeof demoVideo.webkitEnterFullscreen === "function") {
+        demoVideo.webkitEnterFullscreen();
+      }
+    }
+
+    demoTrigger.addEventListener("click", openDemoModal);
+    if (demoCloseBtn) demoCloseBtn.addEventListener("click", closeDemoModal);
+    if (demoOverlayPlay) demoOverlayPlay.addEventListener("click", toggleDemoPlayback);
+    if (demoPlayBtn) demoPlayBtn.addEventListener("click", toggleDemoPlayback);
+    if (demoMuteBtn) demoMuteBtn.addEventListener("click", toggleDemoMute);
+    if (demoFullscreenBtn) demoFullscreenBtn.addEventListener("click", toggleDemoFullscreen);
+
+    if (demoVolumeRange && demoVideo) {
+      demoVolumeRange.addEventListener("input", function () {
+        const v = parseFloat(demoVolumeRange.value);
+        demoVideo.volume = Number.isFinite(v) ? v : 0.85;
+        demoVideo.muted = demoVideo.volume === 0;
+        syncVideoControls();
+      });
+    }
+
+    if (demoVideo) {
+      demoVideo.addEventListener("play", function () {
+        if (demoOverlayPlay) demoOverlayPlay.classList.add("is-hidden");
+        syncVideoControls();
+      });
+      demoVideo.addEventListener("pause", syncVideoControls);
+      demoVideo.addEventListener("volumechange", syncVideoControls);
+      demoVideo.addEventListener("timeupdate", syncVideoControls);
+      demoVideo.addEventListener("loadedmetadata", syncVideoControls);
+      demoVideo.addEventListener("ended", function () {
+        if (demoOverlayPlay) demoOverlayPlay.classList.remove("is-hidden");
+        syncVideoControls();
+      });
+    }
+
+    demoModal.addEventListener("click", function (ev) {
+      if (ev.target === demoModal) {
+        closeDemoModal();
+      }
+    });
+
+    document.addEventListener("keydown", function (ev) {
+      if (demoModal.hidden) return;
+      if (ev.key === "Escape") {
+        ev.preventDefault();
+        closeDemoModal();
+        return;
+      }
+      if (ev.key === "Tab") {
+        const focusables = Array.from(
+          demoModal.querySelectorAll('button:not([disabled]), input:not([disabled]), video, [tabindex]:not([tabindex="-1"])')
+        ).filter(function (el) {
+          return el.offsetParent !== null;
+        });
+        if (!focusables.length) return;
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        if (ev.shiftKey && document.activeElement === first) {
+          ev.preventDefault();
+          last.focus();
+        } else if (!ev.shiftKey && document.activeElement === last) {
+          ev.preventDefault();
+          first.focus();
+        }
+        return;
+      }
+      const activeTag = (document.activeElement && document.activeElement.tagName) || "";
+      if (activeTag === "INPUT") return;
+      if (ev.key === " " || ev.key.toLowerCase() === "k") {
+        ev.preventDefault();
+        toggleDemoPlayback();
+      } else if (ev.key.toLowerCase() === "m") {
+        ev.preventDefault();
+        toggleDemoMute();
+      } else if (ev.key.toLowerCase() === "f") {
+        ev.preventDefault();
+        toggleDemoFullscreen();
+      }
+    });
+  }
 })();

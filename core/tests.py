@@ -37,10 +37,43 @@ class CoreViewsTest(TestCase):
         self.assertContains(response, "Infinite possibilities.")
         self.assertContains(response, "three-bg-canvas")
         self.assertContains(response, "Explore AetherSpace")
+        self.assertContains(response, "Watch Product Demo")
+        self.assertContains(response, "product-demo-modal")
+        self.assertContains(response, "product-launch-v2-poster.jpg")
+        self.assertContains(response, 'preload="none"')
+        self.assertNotContains(response, "<video id=\"product-demo-video\" autoplay")
         self.assertContains(response, reverse('accounts:login'))
         self.assertContains(response, reverse('accounts:register'))
         self.assertContains(response, reverse('core:about'))
         self.assertNotContains(response, "5–15 members")
+
+    def test_product_demo_stream_supports_byte_ranges_and_missing_fallback(self):
+        import tempfile
+        from pathlib import Path
+        from django.test import override_settings
+
+        stream_url = reverse('core:product_demo_stream')
+        with tempfile.TemporaryDirectory() as tmpdir:
+            with override_settings(MEDIA_ROOT=tmpdir):
+                self.assertEqual(self.client.get(stream_url).status_code, 404)
+
+                marketing_dir = Path(tmpdir) / 'marketing'
+                marketing_dir.mkdir(parents=True, exist_ok=True)
+                sample_bytes = b'0123456789ABCDEF'
+                (marketing_dir / 'AetherSpace_Official_Product_Launch_V2_Web_1080p.mp4').write_bytes(sample_bytes)
+
+                full_resp = self.client.get(stream_url)
+                self.assertEqual(full_resp.status_code, 200)
+                self.assertEqual(full_resp['Accept-Ranges'], 'bytes')
+                self.assertEqual(b''.join(full_resp.streaming_content), sample_bytes)
+
+                range_resp = self.client.get(stream_url, HTTP_RANGE='bytes=2-5')
+                self.assertEqual(range_resp.status_code, 206)
+                self.assertEqual(range_resp['Content-Range'], 'bytes 2-5/16')
+                self.assertEqual(b''.join(range_resp.streaming_content), b'2345')
+
+                bad_range_resp = self.client.get(stream_url, HTTP_RANGE='bytes=999-1000')
+                self.assertEqual(bad_range_resp.status_code, 416)
 
     def test_navigation_routes_require_authentication(self):
         destinations = [

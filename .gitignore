@@ -72,3 +72,9 @@ Thumbs.db
 # Antigravity / Gemini logs
 .gemini/
 .antigravity/
+
+# Local-only media deliverables, temporary scripts, and tool notes
+/deliverables/
+/scratch/
+/.codex/
+

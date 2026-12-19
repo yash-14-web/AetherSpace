@@ -89,7 +89,7 @@ The repository contains an authoritative `render.yaml` specification and `Procfi
 
 ### 3.2 Storage Bucket Setup
 1. Maintain **`aetherspace-private`** (private, `public=False`, `20 MB` max file size) for all workspace files, historical versions, task attachments, bug evidence, and chat uploads.
-2. Maintain **`Aether Space 1`** solely for public workspace logos and user avatars.
+2. Maintain **`Aether Space 1`** solely for public workspace logos, user avatars, and optional web-optimized static marketing assets (`< 50 MB` Supabase Free single-file cap — e.g. the `40.9 MiB` `1080p` `+faststart` launch video copy, never the `1.15 GB` 4K master).
 3. Periodically run `python manage.py process_pending_deletions` (or trigger via scheduled external job on Render Free tier) to clear `PendingStorageDeletion` outbox records.
 
 ### 3.3 Security & API Keys
@@ -126,6 +126,8 @@ Configure all production secrets and origin flags exclusively through the Render
 | `REDIS_CACHE_ENABLED` | `True` (when `REDIS_URL` configured) | No |
 | `REDIS_CHANNEL_LAYER_ENABLED` | `False` (single ASGI worker initial default) | No |
 | `DEFAULT_FROM_EMAIL` | Explicit verified Brevo sender identity (placeholders rejected when `DEBUG=False`) | Yes |
+| `PRODUCT_DEMO_VIDEO_URL` | Hosted URL for `AetherSpace_Official_Product_Launch_V2_Web_1080p.mp4` (`40.9 MiB`; keeps large MP4s off Render `5 GB/mo` bandwidth & Git) | No |
+| `PRODUCT_DEMO_POSTER_URL` | Optional override for `static/images/product-launch-v2-poster.jpg` | No |
 
 </details>
 

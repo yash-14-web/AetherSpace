@@ -37,9 +37,23 @@ From creating a task to discussing a bug, reviewing code, sharing a file or chec
 
 ## Product demo
 
-> 🎬 The AetherSpace product walkthrough video is being prepared and will be added here once published.
+<div align="center">
 
-<!-- Replace this placeholder only after the owner approves the final recording and its published link. Use synthetic data and remove private content. -->
+<a href="https://github.com/yash-14-web/AetherSpace/releases" title="AetherSpace Official Product Launch V2 (02:40)">
+  <img src="static/images/product-launch-v2-poster.jpg" alt="AetherSpace Official Product Launch V2 — 02:40 Product Walkthrough" width="840" />
+</a>
+
+<p>
+  <a href="https://github.com/yash-14-web/AetherSpace/releases">
+    <img alt="Official Product Launch V2 · 02:40" src="https://img.shields.io/badge/▶_Official_Product_Launch_V2-02:40_Full_Walkthrough-2563eb?style=for-the-badge" />
+  </a>
+</p>
+
+<p><em><strong>AetherSpace Official Product Launch V2 (02:40)</strong> — Full walkthrough covering workspaces, Task Hub, Bug Hub, independent Code Reviews, Team Chat, Meet Hub (simulated preview), Calendar, Files, Time Tracking, and governance.</em></p>
+
+<sub>Large-media hosting note: To respect GitHub's 100 MB file limit and Render's free-tier bandwidth, the approved <code>1.15 GB</code> 4K master is preserved outside Git. Publish the <code>40.9 MiB</code> 1080p web copy via <a href="https://github.com/yash-14-web/AetherSpace/releases">GitHub Releases</a> (or Cloudflare R2 / Supabase public storage) and configure <code>PRODUCT_DEMO_VIDEO_URL</code> for production, or stream locally from the landing page's <strong>Watch Product Demo</strong> showcase.</sub>
+
+</div>
 
 ## What you can do
 

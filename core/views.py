@@ -1,10 +1,14 @@
 from datetime import timedelta
+import os
+import re
+from pathlib import Path
+from django.conf import settings
 from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
 from django.db import IntegrityError, transaction
-from django.http import HttpResponseBadRequest, HttpResponseForbidden, HttpResponseNotFound, HttpResponseServerError, Http404, JsonResponse
+from django.http import HttpResponse, HttpResponseBadRequest, HttpResponseForbidden, HttpResponseNotFound, HttpResponseServerError, Http404, JsonResponse, StreamingHttpResponse
 from django.db.models import Q
 from django.urls import reverse
 from django.utils import timezone
@@ -43,6 +47,109 @@ from files.models import StoredFile
 from accounts.models import User, ApprovalStatus
 
 
+def _get_local_demo_video_path():
+    """Return the fixed local web-optimized demo MP4 path inside MEDIA_ROOT/marketing if present."""
+    filename = getattr(settings, 'PRODUCT_DEMO_LOCAL_FILENAME', 'AetherSpace_Official_Product_Launch_V2_Web_1080p.mp4')
+    candidate = Path(settings.MEDIA_ROOT) / 'marketing' / filename
+    return candidate if candidate.is_file() else None
+
+
+def _is_safe_demo_media_url(raw_url):
+    val = str(raw_url or '').strip()
+    if not val or val.startswith(('//', '/\\')):
+        return False
+    return val.startswith(('https://', 'http://', '/'))
+
+
+def get_product_demo_context():
+    """Resolve centralized launch video and poster URLs without blocking initial page load."""
+    from django.templatetags.static import static
+
+    configured_video = getattr(settings, 'PRODUCT_DEMO_VIDEO_URL', '').strip()
+    video_url = ''
+    if _is_safe_demo_media_url(configured_video):
+        video_url = configured_video
+    elif _get_local_demo_video_path() is not None:
+        video_url = reverse('core:product_demo_stream')
+
+    configured_poster = getattr(settings, 'PRODUCT_DEMO_POSTER_URL', '').strip()
+    poster_url = configured_poster if _is_safe_demo_media_url(configured_poster) else static('images/product-launch-v2-poster.jpg')
+
+    return {
+        'product_demo_video_url': video_url,
+        'product_demo_poster_url': poster_url,
+        'product_demo_duration': '02:40',
+    }
+
+
+def product_demo_stream_view(request):
+    """Stream the web-optimized launch video locally with HTTP Range (206) support."""
+    video_path = _get_local_demo_video_path()
+    if video_path is None:
+        raise Http404("Local product demo video is not configured.")
+
+    file_size = os.path.getsize(video_path)
+    range_header = request.META.get('HTTP_RANGE', '').strip()
+    content_type = 'video/mp4'
+
+    start = 0
+    end = file_size - 1
+    status_code = 200
+
+    if range_header:
+        match = re.match(r'^bytes=(\d*)-(\d*)$', range_header)
+        if not match or (not match.group(1) and not match.group(2)):
+            resp = HttpResponse(status=416)
+            resp['Content-Range'] = f'bytes */{file_size}'
+            return resp
+
+        if match.group(1) and match.group(2):
+            start = int(match.group(1))
+            end = min(int(match.group(2)), file_size - 1)
+        elif match.group(1):
+            start = int(match.group(1))
+            end = file_size - 1
+        else:
+            suffix = int(match.group(2))
+            if suffix <= 0:
+                resp = HttpResponse(status=416)
+                resp['Content-Range'] = f'bytes */{file_size}'
+                return resp
+            start = max(0, file_size - suffix)
+            end = file_size - 1
+
+        if start > end or start >= file_size:
+            resp = HttpResponse(status=416)
+            resp['Content-Range'] = f'bytes */{file_size}'
+            return resp
+        status_code = 206
+
+    length = (end - start) + 1
+    chunk_size = 65536
+
+    def _file_iterator(path, offset, remaining):
+        with open(path, 'rb') as fp:
+            fp.seek(offset)
+            while remaining > 0:
+                data = fp.read(min(chunk_size, remaining))
+                if not data:
+                    break
+                remaining -= len(data)
+                yield data
+
+    response = StreamingHttpResponse(
+        _file_iterator(video_path, start, length),
+        status=status_code,
+        content_type=content_type,
+    )
+    response['Content-Length'] = str(length)
+    response['Accept-Ranges'] = 'bytes'
+    response['Cache-Control'] = 'public, max-age=3600'
+    if status_code == 206:
+        response['Content-Range'] = f'bytes {start}-{end}/{file_size}'
+    return response
+
+
 def landing(request):
     """Public landing page introducing AetherSpace."""
     if request.user.is_authenticated:
@@ -51,6 +158,7 @@ def landing(request):
         return redirect('workspaces:dashboard')
     return render(request, 'core/landing.html', {
         'title': 'AetherSpace — Next-Gen Agile Collaboration Platform',
+        **get_product_demo_context(),
     })
 
 
