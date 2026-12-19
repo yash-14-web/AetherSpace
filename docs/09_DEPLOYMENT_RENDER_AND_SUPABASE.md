@@ -126,10 +126,22 @@ Configure all production secrets and origin flags exclusively through the Render
 | `REDIS_CACHE_ENABLED` | `True` (when `REDIS_URL` configured) | No |
 | `REDIS_CHANNEL_LAYER_ENABLED` | `False` (single ASGI worker initial default) | No |
 | `DEFAULT_FROM_EMAIL` | Explicit verified Brevo sender identity (placeholders rejected when `DEBUG=False`) | Yes |
-| `PRODUCT_DEMO_VIDEO_URL` | Hosted URL for `AetherSpace_Official_Product_Launch_V2_Web_1080p.mp4` (`40.9 MiB`; keeps large MP4s off Render `5 GB/mo` bandwidth & Git) | No |
+| `PRODUCT_DEMO_VIDEO_URL` | [Public 1080p MP4 for the landing page](#product-demo-video) | No |
 | `PRODUCT_DEMO_POSTER_URL` | Optional override for `static/images/product-launch-v2-poster.jpg` | No |
 
 </details>
+
+### Product demo video
+
+For **Watch Product Demo**, set this variable in the Render service environment. The [product-demo-v2 pre-release](https://github.com/yash-14-web/AetherSpace/releases/tag/product-demo-v2) hosts the 40.9 MiB web copy. Keep the 4K master outside Git and the deployment bundle.
+
+```dotenv
+PRODUCT_DEMO_VIDEO_URL=https://github.com/yash-14-web/AetherSpace/releases/download/product-demo-v2/AetherSpace_Official_Product_Launch_V2_Web_1080p.mp4
+```
+
+Use the stable GitHub URL above. The signed URL returned by the redirect expires. Leave `PRODUCT_DEMO_POSTER_URL` unset to use the bundled poster. With no video URL configured, the local fallback requires the web MP4 in `media/marketing/`.
+
+Opening the link directly downloads the file. To check streaming, open the landing page player and seek forward. In the browser network panel, confirm the media request follows the redirect and returns `206 Partial Content` with a matching `Content-Range`.
 
 ---
 
