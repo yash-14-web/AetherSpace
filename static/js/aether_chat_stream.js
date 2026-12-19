@@ -15,16 +15,16 @@
     const TERMINAL_WS_CODES = new Set([4000, 4001, 4003]);
     const ACK_TIMEOUT_MS = 10000;
     const POLL_INTERVAL_MS = 2500;
-    const CHAT_ALLOWED_TAGS = new Set([
-        'P', 'STRONG', 'B', 'EM', 'I', 'U', 'S', 'STRIKE', 'DEL', 'CODE', 'PRE',
-        'BLOCKQUOTE', 'UL', 'OL', 'LI', 'A', 'BR', 'SPAN', 'INPUT', 'DIV',
-        'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'HR',
-        'TABLE', 'THEAD', 'TBODY', 'TFOOT', 'TR', 'TH', 'TD'
-    ]);
-    const CHAT_DROP_SUBTREE_TAGS = new Set([
-        'SCRIPT', 'STYLE', 'IFRAME', 'OBJECT', 'EMBED', 'SVG', 'MATH',
-        'NOSCRIPT', 'TEMPLATE', 'TEXTAREA', 'XMP', 'META', 'LINK', 'BASE'
-    ]);
+    const CHAT_ALLOWED_TAGS = [
+        'p', 'strong', 'b', 'em', 'i', 'u', 's', 'strike', 'del', 'code', 'pre',
+        'blockquote', 'ul', 'ol', 'li', 'a', 'br', 'span', 'input', 'div',
+        'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'hr', 'table', 'thead', 'tbody', 'tfoot', 'tr', 'th', 'td'
+    ];
+    const CHAT_ALLOWED_ATTR_LIST = [
+        'href', 'title', 'target', 'rel', 'class',
+        'data-contributor-id', 'data-user-id', 'data-user-hover', 'data-user-name', 'data-workspace-slug',
+        'type', 'checked', 'disabled', 'align'
+    ];
     const CHAT_ALLOWED_ATTRS = {
         A: new Set(['href', 'title', 'target', 'rel', 'class']),
         SPAN: new Set(['class', 'data-contributor-id', 'data-user-id', 'data-user-hover', 'data-user-name', 'data-workspace-slug']),
@@ -40,7 +40,10 @@
     function isSafeChatHref(rawHref) {
         const val = String(rawHref || '').trim();
         if (!val) return false;
-        if (val.startsWith('/') && !val.startsWith('//') && !val.startsWith('/\\')) {
+        if (val.startsWith('//') || val.startsWith('/\\')) {
+            return false;
+        }
+        if (val.startsWith('/')) {
             return true;
         }
         try {
@@ -51,83 +54,64 @@
         }
     }
 
-    function sanitizeChatHtmlFragment(rawHtml) {
+    function hardenSanitizedChatFragment(fragment) {
+        if (!fragment || typeof fragment.querySelectorAll !== 'function') return;
+        for (const el of Array.from(fragment.querySelectorAll('*'))) {
+            const tag = (el.tagName || '').toUpperCase();
+            const allowedSet = CHAT_ALLOWED_ATTRS[tag] || (CHAT_COMMON_CLASS_TAGS.has(tag) ? new Set(['class']) : null);
+            for (const attr of Array.from(el.attributes || [])) {
+                const attrName = attr.name.toLowerCase();
+                if (!allowedSet || !allowedSet.has(attrName)) {
+                    el.removeAttribute(attr.name);
+                }
+            }
+            if (tag === 'A') {
+                const href = el.getAttribute('href');
+                if (!href || !isSafeChatHref(href)) {
+                    el.removeAttribute('href');
+                    el.removeAttribute('target');
+                    el.removeAttribute('rel');
+                } else if (el.getAttribute('target') === '_blank') {
+                    el.setAttribute('rel', 'noopener noreferrer');
+                } else {
+                    el.removeAttribute('target');
+                }
+            } else if (tag === 'INPUT') {
+                if ((el.getAttribute('type') || '').toLowerCase() !== 'checkbox') {
+                    el.remove();
+                    continue;
+                }
+                el.setAttribute('disabled', 'disabled');
+            } else if ((tag === 'TH' || tag === 'TD') && el.hasAttribute('align')) {
+                const alignVal = (el.getAttribute('align') || '').toLowerCase();
+                if (alignVal !== 'left' && alignVal !== 'center' && alignVal !== 'right' && alignVal !== 'justify') {
+                    el.removeAttribute('align');
+                } else {
+                    el.setAttribute('align', alignVal);
+                }
+            }
+        }
+    }
+
+    function sanitizeChatHtmlFragment(rawHtml, plainFallback) {
         const fragment = document.createDocumentFragment();
         const htmlStr = String(rawHtml || '');
         if (!htmlStr) return fragment;
 
-        const parsed = new DOMParser().parseFromString(htmlStr, 'text/html');
-        if (!parsed || !parsed.body) return fragment;
-
-        function appendSanitizedChildren(sourceParent, targetParent) {
-            for (const child of Array.from(sourceParent.childNodes)) {
-                if (child.nodeType === Node.TEXT_NODE) {
-                    targetParent.appendChild(document.createTextNode(child.textContent || ''));
-                    continue;
-                }
-                if (child.nodeType !== Node.ELEMENT_NODE) {
-                    continue;
-                }
-                const tag = (child.tagName || '').toUpperCase();
-                if (CHAT_DROP_SUBTREE_TAGS.has(tag)) {
-                    continue;
-                }
-                if (!CHAT_ALLOWED_TAGS.has(tag)) {
-                    appendSanitizedChildren(child, targetParent);
-                    continue;
-                }
-
-                const cleanEl = document.createElement(tag.toLowerCase());
-                const allowedSet = CHAT_ALLOWED_ATTRS[tag] || (CHAT_COMMON_CLASS_TAGS.has(tag) ? new Set(['class']) : null);
-                if (allowedSet) {
-                    for (const attr of Array.from(child.attributes)) {
-                        const attrName = attr.name.toLowerCase();
-                        if (attrName.startsWith('on') || !allowedSet.has(attrName)) {
-                            continue;
-                        }
-                        if (tag === 'A' && attrName === 'href') {
-                            if (isSafeChatHref(attr.value)) {
-                                cleanEl.setAttribute('href', attr.value);
-                            }
-                            continue;
-                        }
-                        if (tag === 'INPUT') {
-                            if (attrName === 'type' && attr.value.toLowerCase() !== 'checkbox') {
-                                continue;
-                            }
-                            if (attrName === 'disabled') {
-                                cleanEl.setAttribute('disabled', 'disabled');
-                                continue;
-                            }
-                            if (attrName === 'checked') {
-                                cleanEl.setAttribute('checked', 'checked');
-                                continue;
-                            }
-                        }
-                        if ((tag === 'TH' || tag === 'TD') && attrName === 'align') {
-                            const alignVal = attr.value.toLowerCase();
-                            if (alignVal === 'left' || alignVal === 'center' || alignVal === 'right' || alignVal === 'justify') {
-                                cleanEl.setAttribute('align', alignVal);
-                            }
-                            continue;
-                        }
-                        cleanEl.setAttribute(attrName, attr.value);
-                    }
-                    if (tag === 'A' && cleanEl.getAttribute('target') === '_blank') {
-                        cleanEl.setAttribute('rel', 'noopener noreferrer');
-                    }
-                    if (tag === 'INPUT') {
-                        cleanEl.setAttribute('type', 'checkbox');
-                        cleanEl.setAttribute('disabled', 'disabled');
-                    }
-                }
-                appendSanitizedChildren(child, cleanEl);
-                targetParent.appendChild(cleanEl);
+        if (!window.DOMPurify || typeof window.DOMPurify.sanitize !== 'function') {
+            if (plainFallback) {
+                fragment.appendChild(document.createTextNode(String(plainFallback)));
             }
+            return fragment;
         }
 
-        appendSanitizedChildren(parsed.body, fragment);
-        return fragment;
+        const cleanFragment = window.DOMPurify.sanitize(htmlStr, {
+            ALLOWED_TAGS: CHAT_ALLOWED_TAGS,
+            ALLOWED_ATTR: CHAT_ALLOWED_ATTR_LIST,
+            RETURN_DOM_FRAGMENT: true
+        });
+        hardenSanitizedChatFragment(cleanFragment);
+        return cleanFragment;
     }
 
     function resolveAvatarUrl(raw) {
@@ -1092,7 +1076,7 @@
                 const ssrBody = document.querySelector(`[data-msg-body="${id}"]`);
                 if (ssrBody) {
                     const nextHtml = m.rendered_content || (typeof this.formatMessageContent === 'function' ? this.formatMessageContent(m.content || '') : '');
-                    ssrBody.replaceChildren(sanitizeChatHtmlFragment(nextHtml));
+                    ssrBody.replaceChildren(sanitizeChatHtmlFragment(nextHtml, m.content || ''));
                 }
                 const rawEl = document.querySelector(`[data-msg-raw="${id}"]`);
                 if (rawEl) rawEl.setAttribute('data-msg-raw', m.content || '');

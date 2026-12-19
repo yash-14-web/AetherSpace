@@ -1,3 +1,4 @@
+{% load static static_assets %}
 <div id="mermaid-lightbox"
      class="hidden fixed inset-0 z-50 bg-slate-950/90 backdrop-blur-md p-4 sm:p-8 flex flex-col"
      role="dialog"
@@ -19,6 +20,7 @@
     <div id="mermaid-lightbox-body" class="flex-1 overflow-auto p-6 bg-slate-50 dark:bg-[#0b1120] rounded-2xl mt-4 border border-slate-200 dark:border-zinc-800"></div>
 </div>
 
+<script src="{% static 'js/vendor/purify.min.js' %}?v={% asset_version 'js/vendor/purify.min.js' %}"></script>
 <script src="https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.min.js"></script>
 <script>
 (function () {
@@ -136,60 +138,44 @@
     let renderCounter = 0;
     let isRendering = false;
 
-    const SVG_UNSAFE_TAGS = new Set([
-        'SCRIPT', 'FOREIGNOBJECT', 'IFRAME', 'OBJECT', 'EMBED', 'META', 'BASE', 'LINK', 'APPLET'
-    ]);
-    const SVG_URL_ATTRS = new Set(['href', 'xlink:href', 'src', 'action', 'formaction', 'poster', 'cite', 'data']);
-
     function sanitizeAndImportMermaidSvg(svgMarkup) {
-        const doc = new DOMParser().parseFromString(String(svgMarkup || ''), 'image/svg+xml');
-        if (!doc || !doc.documentElement || doc.documentElement.tagName.toLowerCase() !== 'svg') {
+        if (!window.DOMPurify || typeof window.DOMPurify.sanitize !== 'function') {
             return null;
         }
-        if (doc.querySelector('parsererror')) {
+        const cleanContainer = window.DOMPurify.sanitize(String(svgMarkup || ''), {
+            USE_PROFILES: { svg: true, svgFilters: true },
+            ADD_TAGS: ['style'],
+            FORBID_TAGS: ['foreignobject', 'script', 'iframe', 'object', 'embed', 'meta', 'base', 'link', 'applet', 'animate', 'set'],
+            RETURN_DOM: true
+        });
+        const svgRoot = cleanContainer && cleanContainer.firstElementChild;
+        if (!svgRoot || !svgRoot.tagName || svgRoot.tagName.toLowerCase() !== 'svg') {
             return null;
         }
-        function cleanTree(node) {
-            for (const child of Array.from(node.children || [])) {
-                const tagUpper = (child.tagName || '').toUpperCase();
-                if (SVG_UNSAFE_TAGS.has(tagUpper)) {
-                    child.remove();
-                    continue;
-                }
-                for (const attr of Array.from(child.attributes || [])) {
-                    const attrName = attr.name.toLowerCase();
-                    const compactVal = String(attr.value || '').replace(/[\x00-\x20]+/g, '').toLowerCase();
-                    if (attrName.startsWith('on')) {
-                        child.removeAttribute(attr.name);
-                        continue;
-                    }
-                    if (SVG_URL_ATTRS.has(attrName) || attrName.endsWith(':href')) {
-                        if (!compactVal.startsWith('#') || compactVal.includes('//')) {
-                            child.removeAttribute(attr.name);
-                            continue;
-                        }
-                    }
-                    if (
-                        compactVal.includes('javascript:') ||
-                        compactVal.includes('vbscript:') ||
-                        compactVal.includes('data:text/html') ||
-                        compactVal.includes('expression(')
-                    ) {
-                        child.removeAttribute(attr.name);
-                    }
-                }
-                if (tagUpper === 'STYLE') {
-                    const cssLower = String(child.textContent || '').toLowerCase();
-                    if (cssLower.includes('javascript:') || cssLower.includes('expression(') || cssLower.includes('@import')) {
-                        child.remove();
-                        continue;
-                    }
-                }
-                cleanTree(child);
+        svgRoot.querySelectorAll('style').forEach((styleEl) => {
+            const cssLower = String(styleEl.textContent || '').toLowerCase();
+            if (
+                cssLower.includes('javascript:') ||
+                cssLower.includes('expression(') ||
+                cssLower.includes('@import') ||
+                cssLower.includes('-moz-binding') ||
+                cssLower.includes('behavior:')
+            ) {
+                styleEl.remove();
             }
-        }
-        cleanTree(doc.documentElement);
-        return document.importNode(doc.documentElement, true);
+        });
+        svgRoot.querySelectorAll('[href], [src], *').forEach((el) => {
+            for (const attr of Array.from(el.attributes || [])) {
+                const attrName = attr.name.toLowerCase();
+                if (attrName === 'href' || attrName === 'xlink:href' || attrName === 'src' || attrName.endsWith(':href')) {
+                    const compactVal = String(attr.value || '').replace(/[\x00-\x20]+/g, '').toLowerCase();
+                    if (!compactVal.startsWith('#') || compactVal.includes('//') || compactVal.includes('/\\')) {
+                        el.removeAttribute(attr.name);
+                    }
+                }
+            }
+        });
+        return document.importNode(svgRoot, true);
     }
 
     async function renderAllMermaid() {

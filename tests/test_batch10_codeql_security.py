@@ -289,8 +289,13 @@ class Batch10FrontendHardeningAssertionsTest(TestCase):
         chat_js = (BASE_DIR / "static" / "js" / "aether_chat_stream.js").read_text(encoding="utf-8")
         self.assertNotIn("ssrBody.innerHTML", chat_js)
         self.assertNotIn("ssrWrapper.innerHTML", chat_js)
+        self.assertNotIn("DOMParser", chat_js)
+        self.assertIn("DOMPurify.sanitize", chat_js)
         self.assertIn("sanitizeChatHtmlFragment", chat_js)
         self.assertIn("deletedNotice.textContent", chat_js)
+
+        base_chat_tpl = (BASE_DIR / "templates" / "chat" / "base_chat.html").read_text(encoding="utf-8")
+        self.assertIn("js/vendor/purify.min.js", base_chat_tpl)
 
         call_modal = (BASE_DIR / "templates" / "components" / "incoming_call_modal.html").read_text(encoding="utf-8")
         self.assertNotIn("window.location.href = data.room_url", call_modal)
@@ -299,6 +304,9 @@ class Batch10FrontendHardeningAssertionsTest(TestCase):
         mermaid_tpl = (BASE_DIR / "templates" / "core" / "docs" / "_mermaid_scripts.html").read_text(encoding="utf-8")
         self.assertIn("securityLevel: 'strict'", mermaid_tpl)
         self.assertIn("sanitizeAndImportMermaidSvg", mermaid_tpl)
+        self.assertIn("DOMPurify.sanitize", mermaid_tpl)
+        self.assertIn("js/vendor/purify.min.js", mermaid_tpl)
+        self.assertNotIn("DOMParser", mermaid_tpl)
         self.assertNotIn("stageEl.innerHTML = svg", mermaid_tpl)
 
         sprint_tpl = (BASE_DIR / "templates" / "tasks" / "sprint_planning.html").read_text(encoding="utf-8")
