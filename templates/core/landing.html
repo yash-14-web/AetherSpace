@@ -1219,9 +1219,10 @@
                controls
                controlsList="nodownload"
                poster="{{ product_demo_poster_url }}"
-               data-demo-src="{{ product_demo_video_url }}"
-               aria-label="AetherSpace Official Product Launch V2 video player">
-        </video>
+               aria-label="AetherSpace Official Product Launch V2 video player"></video>
+        <template id="product-demo-source-template">
+          <source src="{{ product_demo_video_url }}" type="video/mp4">
+        </template>
         <button type="button"
                 class="demo-poster-overlay"
                 id="demo-overlay-play"

@@ -42,10 +42,71 @@ class CoreViewsTest(TestCase):
         self.assertContains(response, "product-launch-v2-poster.jpg")
         self.assertContains(response, 'preload="none"')
         self.assertNotContains(response, "<video id=\"product-demo-video\" autoplay")
+        self.assertNotContains(response, "data-demo-src=")
         self.assertContains(response, reverse('accounts:login'))
         self.assertContains(response, reverse('accounts:register'))
         self.assertContains(response, reverse('core:about'))
         self.assertNotContains(response, "5–15 members")
+
+    def test_product_demo_url_validation_and_inert_template_deferral(self):
+        import tempfile
+        from pathlib import Path
+        from django.test import override_settings
+        from core.views import _is_safe_demo_media_url, get_product_demo_context
+
+        # Allowed clean HTTPS/HTTP/same-origin relative URLs
+        self.assertTrue(_is_safe_demo_media_url("https://github.com/yash-14-web/AetherSpace/releases/download/v2/demo.mp4"))
+        self.assertTrue(_is_safe_demo_media_url("http://127.0.0.1:8000/demo/video/"))
+        self.assertTrue(_is_safe_demo_media_url("/demo/video/"))
+
+        # Rejected unsafe or malformed URLs
+        for unsafe_url in [
+            "",
+            "   ",
+            "javascript:alert(1)",
+            "JAVASCRIPT:alert(1)",
+            "data:video/mp4;base64,AAAA",
+            "//evil.example/demo.mp4",
+            "/\\evil.example/demo.mp4",
+            "https://",
+            "relative/no-leading-slash.mp4",
+            "https://cdn.example.com/demo.mp4?q=1\n<script>",
+            'https://cdn.example.com/demo.mp4"onload="alert(1)',
+        ]:
+            self.assertFalse(_is_safe_demo_media_url(unsafe_url), f"Expected rejection for {unsafe_url!r}")
+
+        # Unsafe configured URLs are rejected and never emitted into landing HTML
+        with tempfile.TemporaryDirectory() as tmpdir:
+            with override_settings(
+                MEDIA_ROOT=tmpdir,
+                PRODUCT_DEMO_VIDEO_URL='javascript:alert(1)',
+                PRODUCT_DEMO_POSTER_URL='//evil.example/poster.jpg',
+            ):
+                ctx = get_product_demo_context()
+                self.assertEqual(ctx['product_demo_video_url'], '')
+                self.assertIn('product-launch-v2-poster.jpg', ctx['product_demo_poster_url'])
+                resp = self.client.get(reverse('core:landing'))
+                self.assertEqual(resp.status_code, 200)
+                self.assertNotContains(resp, 'javascript:alert(1)')
+                self.assertNotContains(resp, 'product-demo-source-template')
+
+        # Valid local fallback renders inside inert <template>, keeping <video> src unset until modal opens
+        with tempfile.TemporaryDirectory() as tmpdir:
+            marketing_dir = Path(tmpdir) / 'marketing'
+            marketing_dir.mkdir(parents=True, exist_ok=True)
+            (marketing_dir / 'AetherSpace_Official_Product_Launch_V2_Web_1080p.mp4').write_bytes(b'0123')
+            with override_settings(MEDIA_ROOT=tmpdir, PRODUCT_DEMO_VIDEO_URL=''):
+                resp = self.client.get(reverse('core:landing'))
+                self.assertEqual(resp.status_code, 200)
+                self.assertContains(resp, '<template id="product-demo-source-template">')
+                self.assertContains(resp, f'<source src="{reverse("core:product_demo_stream")}" type="video/mp4">')
+                self.assertNotContains(resp, 'data-demo-src=')
+                html = resp.content.decode('utf-8')
+                video_start = html.index('<video id="product-demo-video"')
+                video_end = html.index('</video>', video_start)
+                video_tag_html = html[video_start:video_end]
+                self.assertNotIn(' src=', video_tag_html)
+                self.assertNotIn('<source', video_tag_html)
 
     def test_product_demo_stream_supports_byte_ranges_and_missing_fallback(self):
         import tempfile

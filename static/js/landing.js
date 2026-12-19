@@ -1215,6 +1215,7 @@
   const demoCloseBtn = document.getElementById("demo-modal-close");
   const demoStage = document.getElementById("demo-player-stage");
   const demoVideo = document.getElementById("product-demo-video");
+  const demoSourceTemplate = document.getElementById("product-demo-source-template");
   const demoOverlayPlay = document.getElementById("demo-overlay-play");
   const demoPlayBtn = document.getElementById("demo-play-btn");
   const demoPlayLabel = document.getElementById("demo-play-label");
@@ -1226,6 +1227,7 @@
 
   if (demoModal && demoTrigger) {
     let lastFocusedBeforeModal = null;
+    let demoSourceAttached = false;
 
     function formatDuration(sec) {
       if (!Number.isFinite(sec) || sec < 0) return "00:00";
@@ -1256,15 +1258,15 @@
     }
 
     function ensureVideoSourceLoaded() {
-      if (!demoVideo) return;
-      if (!demoVideo.getAttribute("src")) {
-        const src = demoVideo.getAttribute("data-demo-src") || "";
-        if (src) {
-          demoVideo.setAttribute("src", src);
-          demoVideo.volume = parseFloat(demoVolumeRange ? demoVolumeRange.value : "0.85") || 0.85;
-          demoVideo.load();
-        }
-      }
+      if (!demoVideo || !demoSourceTemplate || !demoSourceTemplate.content) return;
+      if (demoSourceAttached || demoVideo.querySelector("source")) return;
+      const cloned = demoSourceTemplate.content.cloneNode(true);
+      const sourceEl = cloned.querySelector("source");
+      if (!sourceEl) return;
+      demoSourceAttached = true;
+      demoVideo.appendChild(sourceEl);
+      demoVideo.volume = parseFloat(demoVolumeRange ? demoVolumeRange.value : "0.85") || 0.85;
+      demoVideo.load();
     }
 
     function openDemoModal() {

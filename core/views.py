@@ -2,6 +2,7 @@ from datetime import timedelta
 import os
 import re
 from pathlib import Path
+from urllib.parse import urlsplit
 from django.conf import settings
 from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib import messages
@@ -55,10 +56,18 @@ def _get_local_demo_video_path():
 
 
 def _is_safe_demo_media_url(raw_url):
+    """Validate that a configured demo media URL is a clean http(s) URL or local relative path."""
     val = str(raw_url or '').strip()
-    if not val or val.startswith(('//', '/\\')):
+    if not val or val.startswith(('//', '/\\')) or '\\' in val:
         return False
-    return val.startswith(('https://', 'http://', '/'))
+    if any(ch.isspace() or ord(ch) < 32 or ord(ch) == 127 for ch in val):
+        return False
+    if any(ch in val for ch in ('<', '>', '"', "'", '`')):
+        return False
+    parsed = urlsplit(val)
+    if parsed.scheme:
+        return parsed.scheme in ('https', 'http') and bool(parsed.netloc)
+    return val.startswith('/') and not parsed.netloc
 
 
 def get_product_demo_context():
