@@ -106,6 +106,7 @@ Provides real-time work stopwatches, glowing circular SVG timer cockpit, start/e
 * Accurate Pause Invariant: Pausing preserves `accumulated_seconds` without active drift.
 * Strict Workspace Isolation: Time entries and associated defects are strictly scoped by workspace foreign key.
 * Non-invasive Encoded Metadata: Tags like `[Category]`, `[Bug: B-######]`, and `[Billable]` encode inside the description field, preserving zero remote database schema disruptions.
+* Separation from Planned Bug Estimates (`BUG-EST-01`): Optional planned `Bug.estimated_hours` never adds to or overwrites actual `TimeEntry` logged durations (`[Bug: B-######]`); Bug Detail renders `Estimated Effort`, `Actual Time Logged`, and `Remaining Est.` side-by-side without mixing the underlying fields.
 * Safe Rich Text Sanitization: Bleach-based whitelist sanitizes user descriptions to prevent XSS attacks while allowing headings, bold, italics, code, and lists.
 * Zero Table Clipping: Contributor hover cards use `<template x-teleport="body">` with floating fixed coordinates to guarantee cards are never clipped by table boundaries.
 * Zero N+1 Queries: `WorkspaceMembership` is batch pre-fetched for all log page authors in `workspace_timesheet`.

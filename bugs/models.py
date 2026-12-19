@@ -1,3 +1,4 @@
+from decimal import Decimal
 import uuid
 import secrets
 from django.db import models
@@ -117,6 +118,13 @@ class Bug(models.Model):
         related_name='assigned_bugs'
     )
     due_date = models.DateField(null=True, blank=True)
+    estimated_hours = models.DecimalField(
+        max_digits=5,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        help_text=_("Optional estimated effort in hours (0.25h increments, max 999.99).")
+    )
     labels = models.CharField(
         max_length=255,
         blank=True,
@@ -152,6 +160,12 @@ class Bug(models.Model):
             if self.linked_task.workspace_id != self.workspace_id:
                 raise ValidationError({'linked_task': _("Selected task does not belong to this workspace.")})
 
+        if self.estimated_hours is not None:
+            if self.estimated_hours < Decimal('0'):
+                raise ValidationError({'estimated_hours': _("Estimated hours cannot be negative.")})
+            if self.estimated_hours > Decimal('999.99'):
+                raise ValidationError({'estimated_hours': _("Estimated hours cannot exceed 999.99.")})
+
     def __str__(self):
         return f"{self.bug_code} {self.title}"
 
@@ -170,6 +184,19 @@ class Bug(models.Model):
         if not self.labels:
             return []
         return [lbl.strip() for lbl in self.labels.split(',') if lbl.strip()]
+
+    @property
+    def total_logged_seconds(self):
+        """Return total actual seconds logged against this defect via TimeEntry [Bug: B-######] tags."""
+        from django.db.models import Sum
+        from timetracking.models import TimeEntry
+        if not self.workspace_id or not self.bug_code:
+            return 0
+        val = TimeEntry.objects.filter(
+            workspace_id=self.workspace_id,
+            description__icontains=f"[Bug: {self.bug_code}]",
+        ).aggregate(total=Sum('duration_seconds'))['total']
+        return int(val or 0)
 
 
 class BugActivity(models.Model):

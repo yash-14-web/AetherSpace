@@ -1437,3 +1437,229 @@ class BugFormAndUIRefinementTests(TestCase):
         resp = self.client.post(upload_url, {'file': fake_exe}, follow=True)
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(bug.attachments.count(), 0)
+
+
+class BUGEST01BugEstimationTests(TestCase):
+    """Focused regression tests for BUG-EST-01 bug estimation and sprint capacity sync."""
+
+    def setUp(self):
+        self.admin = User.objects.create_user(
+            email='bugest.admin@example.com',
+            username='bugest_admin',
+            password='Password123!',
+            full_name='BugEst Admin',
+            role='ADMIN',
+            is_verified=True,
+            approval_status='APPROVED',
+        )
+        self.workspace = Workspace.objects.create(
+            name='Estimation Workspace',
+            slug='estimation-ws',
+            owner=self.admin,
+        )
+        WorkspaceMembership.objects.create(
+            workspace=self.workspace,
+            user=self.admin,
+            role=WorkspaceRole.ADMIN,
+            status=MembershipStatus.ACTIVE,
+        )
+
+    def test_bug_form_optional_and_fractional_validation(self):
+        from decimal import Decimal
+        from bugs.forms import BugForm
+
+        # Blank estimate stays None (optional)
+        blank_form = BugForm(
+            data={
+                'title': 'Optional Effort Defect',
+                'priority': BugPriority.MEDIUM,
+                'severity': BugSeverity.SEV3,
+                'environment': BugEnvironment.STAGING,
+                'status': BugStatus.OPEN,
+                'estimated_hours': '',
+            },
+            workspace=self.workspace,
+        )
+        self.assertTrue(blank_form.is_valid(), blank_form.errors)
+        self.assertIsNone(blank_form.cleaned_data['estimated_hours'])
+
+        # Fractional hours (0.25h increments) and explicit 0.00 allowed
+        frac_form = BugForm(
+            data={
+                'title': 'Fractional Effort Defect',
+                'priority': BugPriority.HIGH,
+                'severity': BugSeverity.SEV2,
+                'environment': BugEnvironment.PRODUCTION,
+                'status': BugStatus.OPEN,
+                'estimated_hours': '2.75',
+            },
+            workspace=self.workspace,
+        )
+        self.assertTrue(frac_form.is_valid(), frac_form.errors)
+        self.assertEqual(frac_form.cleaned_data['estimated_hours'], Decimal('2.75'))
+
+        zero_form = BugForm(
+            data={
+                'title': 'Zero Effort Defect',
+                'priority': BugPriority.LOW,
+                'severity': BugSeverity.SEV4,
+                'environment': BugEnvironment.STAGING,
+                'status': BugStatus.OPEN,
+                'estimated_hours': '0',
+            },
+            workspace=self.workspace,
+        )
+        self.assertTrue(zero_form.is_valid(), zero_form.errors)
+        self.assertEqual(zero_form.cleaned_data['estimated_hours'], Decimal('0'))
+
+        # Negative and overflow values rejected
+        for bad_val in ('-0.5', '-2', '1000.00'):
+            bad_form = BugForm(
+                data={
+                    'title': 'Invalid Effort Defect',
+                    'priority': BugPriority.MEDIUM,
+                    'severity': BugSeverity.SEV3,
+                    'environment': BugEnvironment.STAGING,
+                    'status': BugStatus.OPEN,
+                    'estimated_hours': bad_val,
+                },
+                workspace=self.workspace,
+            )
+            self.assertFalse(bad_form.is_valid())
+            self.assertIn('estimated_hours', bad_form.errors)
+
+    def test_bug_edit_audit_and_time_logged_separation(self):
+        from decimal import Decimal
+        from django.utils import timezone
+        from bugs.services import update_bug
+        from timetracking.models import TimeEntry, TimeEntryType
+
+        bug = create_bug(
+            workspace=self.workspace,
+            reporter=self.admin,
+            title='Audited Effort Bug',
+            severity=BugSeverity.SEV2,
+            environment=BugEnvironment.STAGING,
+            sprint='Backlog',
+            estimated_hours=Decimal('3.50'),
+        )
+        # Actual logged time via TimeEntry [Bug: B-######] tag does NOT alter estimated_hours
+        TimeEntry.objects.create(
+            workspace=self.workspace,
+            user=self.admin,
+            description=f"[Bug: {bug.bug_code}] Investigated token cache",
+            duration_seconds=5400,  # 1.5h
+            entry_type=TimeEntryType.MANUAL,
+            started_at=timezone.now(),
+        )
+        bug.refresh_from_db()
+        self.assertEqual(bug.estimated_hours, Decimal('3.50'))
+        self.assertEqual(bug.total_logged_seconds, 5400)
+
+        self.client.force_login(self.admin)
+        detail_resp = self.client.get(reverse('bugs:bug_detail', kwargs={'slug': self.workspace.slug, 'bug_code': bug.bug_code}))
+        self.assertEqual(detail_resp.status_code, 200)
+        self.assertEqual(detail_resp.context['time_stats']['estimated_display'], '3.5h')
+        self.assertEqual(detail_resp.context['time_stats']['logged_display'], '1.5h')
+        self.assertEqual(detail_resp.context['time_stats']['remaining_display'], '2h')
+
+        # Updating and clearing back to None creates BugActivity entries without losing logged time
+        update_bug(bug, self.admin, estimated_hours=Decimal('5.00'))
+        self.assertTrue(bug.activities.filter(message__icontains="Estimated effort updated").exists())
+        update_bug(bug, self.admin, estimated_hours=None)
+        bug.refresh_from_db()
+        self.assertIsNone(bug.estimated_hours)
+        self.assertEqual(bug.total_logged_seconds, 5400)
+
+    def test_sprint_planning_and_backlog_sync_combined_effort_and_unestimated(self):
+        from decimal import Decimal
+        from tasks.models import Sprint, SprintStatus, Task, TaskPriority, TaskStatus
+
+        sprint = Sprint.objects.create(
+            workspace=self.workspace,
+            name='Sprint 04',
+            status=SprintStatus.ACTIVE,
+            created_by=self.admin,
+        )
+        Task.objects.create(
+            workspace=self.workspace,
+            task_code='619101',
+            title='Done Task 4h',
+            status=TaskStatus.DONE,
+            priority=TaskPriority.HIGH,
+            sprint_ref=sprint,
+            sprint=sprint.name,
+            estimated_hours=Decimal('4.00'),
+        )
+        Task.objects.create(
+            workspace=self.workspace,
+            task_code='619102',
+            title='Unestimated Task',
+            status=TaskStatus.TODO,
+            priority=TaskPriority.MEDIUM,
+            sprint_ref=sprint,
+            sprint=sprint.name,
+            estimated_hours=None,
+        )
+        Task.objects.create(
+            workspace=self.workspace,
+            task_code='619103',
+            title='Backlog Task 3h',
+            status=TaskStatus.TODO,
+            priority=TaskPriority.MEDIUM,
+            sprint='Backlog',
+            estimated_hours=Decimal('3.00'),
+        )
+
+        # Sprint bugs: 1 resolved (2.5h), 1 open estimated 0.0h (still estimated!), 1 unestimated (None)
+        create_bug(
+            workspace=self.workspace,
+            reporter=self.admin,
+            title='Resolved Sprint Bug',
+            status=BugStatus.RESOLVED,
+            sprint=sprint.name,
+            estimated_hours=Decimal('2.50'),
+        )
+        create_bug(
+            workspace=self.workspace,
+            reporter=self.admin,
+            title='Zero Est Sprint Bug',
+            status=BugStatus.OPEN,
+            sprint=sprint.name,
+            estimated_hours=Decimal('0.00'),
+        )
+        create_bug(
+            workspace=self.workspace,
+            reporter=self.admin,
+            title='Unestimated Sprint Bug',
+            status=BugStatus.IN_PROGRESS,
+            sprint=sprint.name,
+            estimated_hours=None,
+        )
+        # Backlog bug with estimate 1.5h + historical bug unestimated
+        create_bug(
+            workspace=self.workspace,
+            reporter=self.admin,
+            title='Backlog Est Bug',
+            status=BugStatus.OPEN,
+            sprint='Backlog',
+            estimated_hours=Decimal('1.50'),
+        )
+
+        self.assertEqual(sprint.total_estimated_hours, Decimal('6.50'))
+        self.assertEqual(sprint.completed_estimated_hours, Decimal('6.50'))
+
+        self.client.force_login(self.admin)
+        resp = self.client.get(reverse('tasks:sprint_planning', kwargs={'slug': self.workspace.slug}) + f'?sprint={sprint.id}')
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.context['committed_hours'], Decimal('6.50'))
+        self.assertEqual(resp.context['completed_hours'], Decimal('6.50'))
+        self.assertEqual(resp.context['remaining_hours'], Decimal('0.00'))
+        self.assertEqual(resp.context['unestimated_task_count'], 1)
+        self.assertEqual(resp.context['unestimated_bug_count'], 1)
+        self.assertEqual(resp.context['unestimated_items_count'], 2)
+        self.assertEqual(resp.context['completed_items_count'], 2)
+        self.assertEqual(resp.context['remaining_items_count'], 3)
+        self.assertEqual(resp.context['backlog_estimated_hours'], Decimal('4.50'))
+        self.assertContains(resp, '2.5h')
+        self.assertContains(resp, '1 tasks · 1 bugs (--)')

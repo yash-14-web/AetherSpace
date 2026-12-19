@@ -1,0 +1,703 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BUG-EST-01 — Bug Effort Estimation &amp; Sprint Capacity Design Preview</title>
+  <script>
+    if (localStorage.getItem('color-theme') === 'light') {
+      document.documentElement.classList.remove('dark');
+    }
+  </script>
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --surface: #ffffff;
+      --surface-alt: #f1f5f9;
+      --border: #e2e8f0;
+      --border-strong: #cbd5e1;
+      --text: #0f172a;
+      --text-sub: #475569;
+      --muted: #64748b;
+      --accent: #2563eb;
+      --rose: #e11d48;
+      --emerald: #059669;
+      --amber: #d97706;
+      --amber-bg: #fffbeb;
+      --amber-border: #fde68a;
+    }
+    html.dark {
+      --bg: #09090b;
+      --surface: #18181b;
+      --surface-alt: #0f172a;
+      --border: #27272a;
+      --border-strong: #3f3f46;
+      --text: #f4f4f5;
+      --text-sub: #cbd5e1;
+      --muted: #a1a1aa;
+      --accent: #3b82f6;
+      --rose: #f43f5e;
+      --emerald: #34d399;
+      --amber: #fbbf24;
+      --amber-bg: rgba(69, 26, 3, 0.45);
+      --amber-border: #78350f;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
+    .container { max-width: 1180px; margin: 0 auto; padding: 20px 20px 48px; }
+    header {
+      border-bottom: 1px solid var(--border);
+      background: var(--surface);
+      position: sticky;
+      top: 0;
+      z-index: 20;
+    }
+    .header-inner {
+      max-width: 1180px;
+      margin: 0 auto;
+      padding: 12px 20px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      padding: 2px 8px;
+      font-size: 11px;
+      font-weight: 700;
+      border: 1px solid var(--border-strong);
+      background: var(--surface-alt);
+      color: var(--text-sub);
+    }
+    .pill-rose {
+      border-color: rgba(244, 63, 94, 0.35);
+      background: rgba(244, 63, 94, 0.12);
+      color: var(--rose);
+    }
+    .pill-blue {
+      border-color: rgba(37, 99, 235, 0.35);
+      background: rgba(37, 99, 235, 0.12);
+      color: var(--accent);
+    }
+    .pill-green {
+      border-color: rgba(16, 185, 129, 0.35);
+      background: rgba(16, 185, 129, 0.12);
+      color: var(--emerald);
+    }
+    .tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin: 18px 0 22px;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 10px;
+    }
+    .tab-btn {
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text-sub);
+      padding: 8px 14px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .tab-btn.is-active {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #ffffff;
+    }
+    .btn {
+      border: 1px solid var(--border-strong);
+      background: var(--surface);
+      color: var(--text);
+      padding: 7px 14px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .btn-primary {
+      background: var(--rose);
+      border-color: var(--rose);
+      color: #ffffff;
+    }
+    .btn-blue {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #ffffff;
+    }
+    .panel {
+      display: none;
+    }
+    .panel.is-active {
+      display: block;
+    }
+
+    /* Plain Horizontal Underline Form (Matches BugForm & TaskForm verbatim) */
+    .form-section-head {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+      margin-bottom: 14px;
+    }
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 24px 48px;
+    }
+    .field-group { display: flex; flex-direction: column; gap: 4px; }
+    .field-label {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text-sub);
+    }
+    .underline-input {
+      width: 100%;
+      background: transparent;
+      border: 0;
+      border-bottom: 1px solid var(--border);
+      color: var(--text);
+      font-size: 14px;
+      padding: 8px 0;
+      outline: none;
+      border-radius: 0;
+    }
+    .underline-input:focus { border-bottom-color: var(--accent); }
+    .field-help { font-size: 11px; color: var(--muted); }
+    .field-error { font-size: 12px; color: var(--rose); font-weight: 500; min-height: 18px; }
+    hr.divider {
+      border: 0;
+      border-top: 1px solid var(--border);
+      margin: 24px 0;
+    }
+
+    /* Bug Detail Layout */
+    .detail-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 340px;
+      gap: 24px;
+      align-items: start;
+    }
+    .surface-box {
+      border: 1px solid var(--border);
+      background: var(--surface);
+    }
+    .prop-row {
+      padding: 12px 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      border-top: 1px solid var(--border);
+      font-size: 12px;
+    }
+    .prop-row:first-child { border-top: 0; }
+    .progress-track {
+      width: 100%;
+      height: 6px;
+      background: var(--border);
+      overflow: hidden;
+      margin-top: 6px;
+    }
+    .progress-fill {
+      height: 100%;
+      background: var(--emerald);
+      transition: width 0.2s ease;
+    }
+
+    /* Sprint Planning Metrics & Split View */
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 12px;
+      margin-bottom: 20px;
+    }
+    .kpi-card {
+      padding: 14px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+    }
+    .kpi-card-amber {
+      border-color: var(--amber-border);
+      background: var(--amber-bg);
+    }
+    .kpi-label {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+    }
+    .kpi-value {
+      font-size: 24px;
+      font-weight: 900;
+      margin-top: 4px;
+    }
+    .kpi-sub { font-size: 11px; color: var(--muted); margin-top: 4px; }
+    .split-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 20px;
+    }
+    .work-row {
+      padding: 10px 12px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 8px;
+      font-size: 12px;
+    }
+    .est-badge {
+      padding: 2px 7px;
+      border: 1px solid var(--border);
+      background: var(--surface-alt);
+      font-size: 11px;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+    .est-inline-input {
+      width: 66px;
+      background: transparent;
+      border: 0;
+      border-bottom: 1px solid var(--border-strong);
+      color: var(--text);
+      font-size: 11px;
+      text-align: right;
+      padding: 2px 4px;
+    }
+
+    @media (max-width: 900px) {
+      .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .detail-grid, .split-grid, .grid-2 { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="header-inner">
+      <div class="brand">
+        <span class="pill pill-blue mono">BUG-EST-01 PREVIEW</span>
+        <strong style="font-size: 15px;">Bug Effort Estimation &amp; Sprint Capacity Synchronization</strong>
+      </div>
+      <div style="display:flex;align-items:center;gap:8px;">
+        <span class="pill">Read-Only Design Proposal</span>
+        <button type="button" class="btn" id="theme-toggle">Toggle Light / Dark</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <nav class="tabs" role="tablist" aria-label="BUG-EST-01 Preview Views">
+      <button type="button" class="tab-btn is-active" data-tab="create">1. Bug Creation (Plain Underline)</button>
+      <button type="button" class="tab-btn" data-tab="edit">2. Bug Edit &amp; Validation</button>
+      <button type="button" class="tab-btn" data-tab="detail">3. Bug Details (Est. vs Logged)</button>
+      <button type="button" class="tab-btn" data-tab="sprint">4. Sprint Planning Capacity Sync</button>
+    </nav>
+
+    <!-- 1. BUG CREATION -->
+    <section class="panel is-active" id="tab-create">
+      <div style="margin-bottom: 18px;">
+        <h2 style="margin:0 0 4px;font-size:20px;">Raise New Bug <span style="color:var(--muted);font-weight:400;font-size:13px;">· Plain Horizontal Layout</span></h2>
+        <p style="margin:0;font-size:13px;color:var(--muted);">Mirrors Task Hub decimal precision (<code>0.25h</code> steps, max <code>999.99h</code>) while remaining <strong>optional</strong> for defect triage.</p>
+      </div>
+
+      <div class="form-section-head">3. Assignment, Scheduling &amp; Optional Effort</div>
+      <div class="grid-2">
+        <div class="field-group">
+          <label class="field-label" for="create-sprint">
+            <span>Sprint Allocation</span>
+            <span class="mono" style="font-size:10px;color:var(--emerald);">Backlog default</span>
+          </label>
+          <select id="create-sprint" class="underline-input">
+            <option value="">Unassigned (Backlog)</option>
+            <option value="Sprint 04" selected>Sprint 04 (Active)</option>
+            <option value="Sprint 05">Sprint 05 (Planned)</option>
+          </select>
+        </div>
+
+        <div class="field-group">
+          <label class="field-label" for="create-due"><span>Due Date</span></label>
+          <input id="create-due" type="date" class="underline-input" value="2026-12-23" />
+        </div>
+
+        <div class="field-group">
+          <label class="field-label" for="create-est">
+            <span>Estimated Hours</span>
+            <span class="mono" style="font-size:10px;color:var(--muted);">Optional</span>
+          </label>
+          <input id="create-est" type="number" step="0.25" min="0" max="999.99" placeholder="Hours (e.g. 3.5 — leave blank if unknown)" class="underline-input mono" />
+          <div class="field-help">Used in Sprint Planning committed effort. Leave empty to mark bug unestimated (<code>--</code>). Separate from Time Tracking actuals.</div>
+          <div class="field-error" id="create-est-err"></div>
+        </div>
+
+        <div class="field-group">
+          <label class="field-label" for="create-labels"><span>Labels (comma-separated)</span></label>
+          <input id="create-labels" type="text" class="underline-input" value="auth, regression" />
+        </div>
+      </div>
+
+      <hr class="divider" />
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button type="button" class="btn" onclick="testCreateEst('-2')">Test Negative (-2)</button>
+          <button type="button" class="btn" onclick="testCreateEst('1200')">Test Overflow (1200)</button>
+          <button type="button" class="btn" onclick="testCreateEst('2.5')">Valid (2.5h)</button>
+          <button type="button" class="btn" onclick="testCreateEst('')">Leave Blank (Optional)</button>
+        </div>
+        <button type="button" class="btn btn-primary" id="create-submit-btn">Submit Bug Preview</button>
+      </div>
+      <p id="create-result" class="mono" style="margin-top:12px;font-size:12px;color:var(--emerald);"></p>
+    </section>
+
+    <!-- 2. BUG EDIT -->
+    <section class="panel" id="tab-edit">
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:16px;">
+        <div>
+          <span class="pill pill-rose mono">B-882316</span>
+          <strong style="margin-left:8px;font-size:18px;">Session token fails after password rotation</strong>
+        </div>
+        <span class="pill mono">Optional Update · Audited in BugActivity</span>
+      </div>
+
+      <div class="grid-2">
+        <div class="field-group">
+          <label class="field-label" for="edit-sprint"><span>Sprint Allocation</span></label>
+          <select id="edit-sprint" class="underline-input">
+            <option value="">Unassigned (Backlog)</option>
+            <option value="Sprint 04" selected>Sprint 04 (Active)</option>
+            <option value="Sprint 05">Sprint 05 (Planned)</option>
+          </select>
+        </div>
+
+        <div class="field-group">
+          <label class="field-label" for="edit-est">
+            <span>Estimated Hours</span>
+            <button type="button" class="btn" style="padding:2px 8px;font-size:11px;" onclick="clearEditEst()">Clear to Unestimated</button>
+          </label>
+          <input id="edit-est" type="number" step="0.25" min="0" max="999.99" value="3.50" class="underline-input mono" />
+          <div class="field-help">Supports <code>0.00</code> (trivial / verified fix) up to <code>999.99</code>, or blank for unestimated.</div>
+          <div class="field-error" id="edit-est-err"></div>
+        </div>
+      </div>
+
+      <hr class="divider" />
+      <div style="display:flex;justify-content:flex-end;gap:10px;">
+        <button type="button" class="btn btn-primary" id="save-edit-btn">Apply Edit &amp; Sync Sprint</button>
+      </div>
+      <div id="edit-audit-box" style="margin-top:16px;padding:12px;border:1px solid var(--border);background:var(--surface);font-size:12px;" class="mono">
+        Ready: Edit estimated hours and click "Apply Edit &amp; Sync Sprint" to inspect the BugActivity log entry and Sprint Planning recalculation.
+      </div>
+    </section>
+
+    <!-- 3. BUG DETAILS -->
+    <section class="panel" id="tab-detail">
+      <div class="detail-grid">
+        <div class="surface-box" style="padding:18px;">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+            <span class="pill pill-rose mono">B-882316</span>
+            <span class="pill pill-green mono">IN_PROGRESS</span>
+            <span class="pill mono">SEV2 - Major</span>
+          </div>
+          <h2 style="margin:0 0 8px;font-size:20px;">Session token fails after password rotation</h2>
+          <p style="margin:0 0 18px;font-size:13px;color:var(--text-sub);">
+            Estimated Hours remain a planning benchmark entered on the bug record. Actual developer work logged via Time Tracking (<code>[Bug: B-882316]</code>) accumulates independently without overwriting the estimate.
+          </p>
+
+          <div class="form-section-head">Recent BugActivity Stream (Preview)</div>
+          <div id="detail-activity-feed" style="border-top:1px solid var(--border);font-size:12px;">
+            <div style="padding:10px 0;border-bottom:1px solid var(--border);">
+              <strong class="mono">System</strong> · <span id="detail-act-latest">Raised bug B-882316 with estimated effort 3.5h.</span>
+            </div>
+            <div style="padding:10px 0;color:var(--muted);">
+              <strong class="mono">Time Tracking</strong> · Logged 2.0h work session tagged <code>[Bug: B-882316]</code> (Estimate unchanged).
+            </div>
+          </div>
+        </div>
+
+        <!-- Sidebar matching bug_detail.html -->
+        <aside class="surface-box">
+          <div style="padding:12px 14px;background:var(--surface-alt);border-bottom:1px solid var(--border);font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;">
+            Effort &amp; Sprint Metadata
+          </div>
+          <div class="prop-row">
+            <span style="color:var(--muted);">Sprint Target</span>
+            <span class="mono" style="font-weight:700;" id="detail-sprint-val">Sprint 04</span>
+          </div>
+          <div class="prop-row">
+            <span style="color:var(--muted);">Estimated Effort</span>
+            <span class="mono est-badge" id="detail-est-val">3.5h</span>
+          </div>
+          <div class="prop-row">
+            <span style="color:var(--muted);">Actual Time Logged</span>
+            <span class="mono" style="font-weight:700;color:var(--accent);" id="detail-logged-val">2.0h</span>
+          </div>
+          <div class="prop-row" style="flex-direction:column;align-items:stretch;">
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+              <span style="color:var(--muted);">Remaining Estimate</span>
+              <span class="mono" style="font-weight:700;color:var(--emerald);" id="detail-rem-val">1.5h (57%)</span>
+            </div>
+            <div class="progress-track">
+              <div class="progress-fill" id="detail-progress-bar" style="width:57%;"></div>
+            </div>
+          </div>
+          <div class="prop-row" style="background:var(--surface-alt);font-size:11px;color:var(--muted);">
+            <span>Historical Unestimated Example:</span>
+            <span class="mono" title="No estimate set">— (Null)</span>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- 4. SPRINT PLANNING -->
+    <section class="panel" id="tab-sprint">
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:14px;">
+        <div>
+          <h2 style="margin:0;font-size:20px;">Sprint 04 — Combined Effort &amp; Unestimated Work</h2>
+          <p style="margin:2px 0 0;font-size:12px;color:var(--muted);">Live simulation: edit any sprint bug estimate or mark a bug Resolved/Closed to verify committed, completed, remaining, and unestimated counts.</p>
+        </div>
+        <span class="pill pill-blue mono">Tasks + Estimated Bugs</span>
+      </div>
+
+      <div class="kpi-grid">
+        <div class="kpi-card">
+          <div class="kpi-label">Committed Effort</div>
+          <div class="kpi-value mono" id="sp-committed">15.5h</div>
+          <div class="kpi-sub mono" id="sp-committed-sub">Tasks + Bugs est.</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Completed Effort</div>
+          <div class="kpi-value mono" style="color:var(--emerald);" id="sp-completed">6.0h</div>
+          <div class="kpi-sub mono" id="sp-completed-sub">Done tasks + Fixed/Closed bugs</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Remaining Effort</div>
+          <div class="kpi-value mono" style="color:var(--accent);" id="sp-remaining">9.5h</div>
+          <div class="kpi-sub mono" id="sp-remaining-sub">Active items remaining</div>
+        </div>
+        <div class="kpi-card kpi-card-amber">
+          <div class="kpi-label" style="color:var(--amber);">Unestimated Items</div>
+          <div class="kpi-value mono" style="color:var(--amber);" id="sp-unest">2</div>
+          <div class="kpi-sub mono" id="sp-unest-sub" style="color:var(--amber);">1 tasks · 1 bugs</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Committed Work</div>
+          <div class="kpi-value mono" id="sp-items-total">5</div>
+          <div class="kpi-sub mono" id="sp-items-sub">3 Tasks · 2 Bugs</div>
+        </div>
+      </div>
+
+      <div class="split-grid">
+        <div>
+          <div class="form-section-head">Sprint 04 — Tasks (3)</div>
+          <div id="sp-task-list"></div>
+        </div>
+        <div>
+          <div class="form-section-head">Sprint 04 — Bugs (Interactive Estimate Editor)</div>
+          <div id="sp-bug-list"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    document.getElementById('theme-toggle').addEventListener('click', function () {
+      const root = document.documentElement;
+      root.classList.toggle('dark');
+      localStorage.setItem('color-theme', root.classList.contains('dark') ? 'dark' : 'light');
+    });
+
+    const tabBtns = Array.from(document.querySelectorAll('.tab-btn'));
+    const panels = Array.from(document.querySelectorAll('.panel'));
+    tabBtns.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const key = btn.getAttribute('data-tab');
+        tabBtns.forEach((b) => b.classList.toggle('is-active', b === btn));
+        panels.forEach((p) => p.classList.toggle('is-active', p.id === 'tab-' + key));
+      });
+    });
+
+    function validateEst(raw) {
+      const trimmed = String(raw == null ? '' : raw).trim();
+      if (trimmed === '') return { valid: true, value: null };
+      const num = Number(trimmed);
+      if (!Number.isFinite(num)) return { valid: false, error: 'Enter a valid numeric hour estimate.' };
+      if (num < 0) return { valid: false, error: 'Estimated hours cannot be negative.' };
+      if (num > 999.99) return { valid: false, error: 'Estimated hours must be 999.99 or less.' };
+      return { valid: true, value: Math.round(num * 100) / 100 };
+    }
+
+    function fmtHours(val) {
+      if (val === null || val === undefined) return '--';
+      return Number(val).toFixed(1) + 'h';
+    }
+
+    // State shared between Edit, Detail, and Sprint Planning
+    const sprintTasks = [
+      { code: '619347', title: 'Enforce workspace RBAC guard', status: 'DONE', est: 4.0 },
+      { code: '619352', title: 'Add Redis auth cooldown key', status: 'IN_PROGRESS', est: 6.0 },
+      { code: '619360', title: 'Document staging smoke steps', status: 'TODO', est: null },
+    ];
+    const sprintBugs = [
+      { code: 'B-882316', title: 'Session token fails after password rotation', status: 'IN_PROGRESS', est: 3.5, logged: 2.0 },
+      { code: 'B-882401', title: 'Legacy mobile filter alignment (historical null)', status: 'RESOLVED', est: 2.0, logged: 1.5 },
+      { code: 'B-882455', title: 'Calendar tooltip clip on Safari', status: 'OPEN', est: null, logged: 0.0 },
+    ];
+
+    window.testCreateEst = function (val) {
+      document.getElementById('create-est').value = val;
+      const res = validateEst(val);
+      document.getElementById('create-est-err').textContent = res.valid ? '' : res.error;
+      document.getElementById('create-result').textContent = '';
+    };
+
+    document.getElementById('create-submit-btn').addEventListener('click', function () {
+      const val = document.getElementById('create-est').value;
+      const res = validateEst(val);
+      document.getElementById('create-est-err').textContent = res.valid ? '' : res.error;
+      if (!res.valid) {
+        document.getElementById('create-result').textContent = '';
+        return;
+      }
+      document.getElementById('create-result').textContent =
+        res.value === null
+          ? 'Preview validated: Bug created with estimated_hours = NULL (-- Unestimated).'
+          : 'Preview validated: Bug created with estimated_hours = ' + res.value.toFixed(2) + 'h.';
+    });
+
+    window.clearEditEst = function () {
+      document.getElementById('edit-est').value = '';
+      document.getElementById('edit-est-err').textContent = '';
+    };
+
+    function syncDetailFromBug() {
+      const primary = sprintBugs[0];
+      const estEl = document.getElementById('detail-est-val');
+      const remEl = document.getElementById('detail-rem-val');
+      const bar = document.getElementById('detail-progress-bar');
+      estEl.textContent = primary.est === null ? '— (Unestimated)' : fmtHours(primary.est);
+      if (primary.est !== null && primary.est > 0) {
+        const rem = Math.max(0, primary.est - primary.logged);
+        const pct = Math.min(100, Math.round((primary.logged / primary.est) * 100));
+        remEl.textContent = rem.toFixed(1) + 'h (' + pct + '%)';
+        bar.style.width = pct + '%';
+      } else {
+        remEl.textContent = '—';
+        bar.style.width = primary.logged > 0 ? '100%' : '0%';
+      }
+    }
+
+    document.getElementById('save-edit-btn').addEventListener('click', function () {
+      const raw = document.getElementById('edit-est').value;
+      const res = validateEst(raw);
+      document.getElementById('edit-est-err').textContent = res.valid ? '' : res.error;
+      if (!res.valid) return;
+      const oldVal = sprintBugs[0].est;
+      sprintBugs[0].est = res.value;
+      const msg = 'Estimated effort updated from ' + (oldVal === null ? 'Unestimated' : fmtHours(oldVal)) +
+        ' to ' + (res.value === null ? 'Unestimated' : fmtHours(res.value)) + '.';
+      document.getElementById('edit-audit-box').textContent = 'BugActivity logged: "' + msg + '"';
+      document.getElementById('detail-act-latest').textContent = msg;
+      renderSprint();
+      syncDetailFromBug();
+    });
+
+    function renderSprint() {
+      const committedTasks = sprintTasks.reduce((a, t) => a + (t.est !== null ? t.est : 0), 0);
+      const committedBugs = sprintBugs.reduce((a, b) => a + (b.est !== null ? b.est : 0), 0);
+      const completedTasks = sprintTasks.reduce((a, t) => a + (t.status === 'DONE' && t.est !== null ? t.est : 0), 0);
+      const completedBugs = sprintBugs.reduce((a, b) => a + ((b.status === 'RESOLVED' || b.status === 'CLOSED') && b.est !== null ? b.est : 0), 0);
+      const totalCommitted = committedTasks + committedBugs;
+      const totalCompleted = completedTasks + completedBugs;
+      const totalRemaining = Math.max(0, totalCommitted - totalCompleted);
+
+      const doneTasksCount = sprintTasks.filter((t) => t.status === 'DONE').length;
+      const doneBugsCount = sprintBugs.filter((b) => b.status === 'RESOLVED' || b.status === 'CLOSED').length;
+      const unestTasks = sprintTasks.filter((t) => t.est === null).length;
+      const unestBugs = sprintBugs.filter((b) => b.est === null).length;
+      const totalItems = sprintTasks.length + sprintBugs.length;
+      const inProgItems = totalItems - (doneTasksCount + doneBugsCount);
+
+      document.getElementById('sp-committed').textContent = totalCommitted.toFixed(1) + 'h';
+      document.getElementById('sp-committed-sub').textContent = 'Sum of ' + totalItems + ' items';
+      document.getElementById('sp-completed').textContent = totalCompleted.toFixed(1) + 'h';
+      document.getElementById('sp-completed-sub').textContent = doneTasksCount + ' tasks · ' + doneBugsCount + ' bugs done';
+      document.getElementById('sp-remaining').textContent = totalRemaining.toFixed(1) + 'h';
+      document.getElementById('sp-remaining-sub').textContent = inProgItems + ' items in progress';
+      document.getElementById('sp-unest').textContent = String(unestTasks + unestBugs);
+      document.getElementById('sp-unest-sub').textContent = unestTasks + ' tasks · ' + unestBugs + ' bugs (--)';
+      document.getElementById('sp-items-total').textContent = String(totalItems);
+      document.getElementById('sp-items-sub').textContent = sprintTasks.length + ' Tasks · ' + sprintBugs.length + ' Bugs';
+
+      document.getElementById('sp-task-list').innerHTML = sprintTasks.map((t) => `
+        <div class="work-row">
+          <div style="min-width:0;">
+            <span class="pill pill-blue mono">#${t.code}</span>
+            <span class="pill mono" style="margin-left:4px;">${t.status}</span>
+            <div style="margin-top:4px;font-weight:600;">${t.title}</div>
+          </div>
+          <span class="mono est-badge">${fmtHours(t.est)}</span>
+        </div>
+      `).join('');
+
+      document.getElementById('sp-bug-list').innerHTML = sprintBugs.map((b, idx) => `
+        <div class="work-row">
+          <div style="min-width:0;">
+            <span class="pill pill-rose mono">${b.code}</span>
+            <select onchange="updateSprintBugStatus(${idx}, this.value)" class="mono" style="margin-left:4px;font-size:10px;background:var(--surface-alt);color:var(--text);border:1px solid var(--border);padding:2px 4px;">
+              <option value="OPEN" ${b.status === 'OPEN' ? 'selected' : ''}>OPEN</option>
+              <option value="IN_PROGRESS" ${b.status === 'IN_PROGRESS' ? 'selected' : ''}>IN_PROGRESS</option>
+              <option value="RESOLVED" ${b.status === 'RESOLVED' ? 'selected' : ''}>RESOLVED</option>
+              <option value="CLOSED" ${b.status === 'CLOSED' ? 'selected' : ''}>CLOSED</option>
+            </select>
+            <div style="margin-top:4px;font-weight:600;">${b.title}</div>
+          </div>
+          <div style="display:flex;align-items:center;gap:6px;">
+            <input type="number" step="0.25" min="0" max="999.99" placeholder="--"
+                   value="${b.est !== null ? b.est : ''}"
+                   onchange="updateSprintBugEst(${idx}, this.value)"
+                   class="est-inline-input mono" title="Edit bug estimated hours" />
+            <span class="mono est-badge">${fmtHours(b.est)}</span>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    window.updateSprintBugEst = function (idx, val) {
+      const res = validateEst(val);
+      if (!res.valid) return;
+      sprintBugs[idx].est = res.value;
+      if (idx === 0) {
+        document.getElementById('edit-est').value = res.value === null ? '' : res.value.toFixed(2);
+      }
+      renderSprint();
+      syncDetailFromBug();
+    };
+
+    window.updateSprintBugStatus = function (idx, status) {
+      sprintBugs[idx].status = status;
+      renderSprint();
+    };
+
+    renderSprint();
+    syncDetailFromBug();
+  </script>
+</body>
+</html>

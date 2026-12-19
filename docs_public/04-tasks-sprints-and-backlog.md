@@ -30,7 +30,7 @@ flowchart LR
 ## 2. Kanban Board, Sprints & Backlog
 
 1. **Kanban Board:** Visualize tasks grouped by column (`TODO`, `IN_PROGRESS`, `CODE_REVIEW`, `TESTING`, `DONE`) and update status smoothly as work advances.
-2. **Sprints:** Create timeboxed delivery cycles with a Sprint Name, Goal, Start Date, End Date, and Sprint Status (`PLANNING`, `ACTIVE`, `COMPLETED`).
+2. **Sprints:** Create timeboxed delivery cycles with a Sprint Name, Goal, Start Date, End Date, and Sprint Status (`PLANNING`, `ACTIVE`, `COMPLETED`). Sprint effort totals combine estimated tasks and optionally estimated bugs (`DONE` tasks plus `RESOLVED`/`CLOSED` bugs for completed effort), while the Unestimated Items counter tracks both tasks and bugs that have no estimate set (`--`).
 3. **Backlog Triage:** Quick-create backlog items or promote unscheduled tasks into an active sprint when capacity opens up.
 
 ## 3. Chronological Activity History

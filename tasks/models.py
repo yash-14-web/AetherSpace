@@ -162,15 +162,30 @@ class Sprint(models.Model):
 
     @property
     def total_estimated_hours(self):
+        from decimal import Decimal
         from django.db.models import Sum
-        val = self.tasks.aggregate(total=Sum('estimated_hours'))['total']
-        return val or 0
+        from bugs.models import Bug
+
+        task_total = self.tasks.aggregate(total=Sum('estimated_hours'))['total'] or Decimal('0')
+        bug_total = Bug.objects.filter(
+            workspace=self.workspace,
+            sprint=self.name,
+        ).aggregate(total=Sum('estimated_hours'))['total'] or Decimal('0')
+        return task_total + bug_total
 
     @property
     def completed_estimated_hours(self):
+        from decimal import Decimal
         from django.db.models import Sum
-        val = self.tasks.filter(status=TaskStatus.DONE).aggregate(total=Sum('estimated_hours'))['total']
-        return val or 0
+        from bugs.models import Bug, BugStatus
+
+        task_done = self.tasks.filter(status=TaskStatus.DONE).aggregate(total=Sum('estimated_hours'))['total'] or Decimal('0')
+        bug_done = Bug.objects.filter(
+            workspace=self.workspace,
+            sprint=self.name,
+            status__in=[BugStatus.RESOLVED, BugStatus.CLOSED],
+        ).aggregate(total=Sum('estimated_hours'))['total'] or Decimal('0')
+        return task_done + bug_done
 
 
 class Task(models.Model):

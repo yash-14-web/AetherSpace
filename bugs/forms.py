@@ -1,3 +1,4 @@
+from decimal import Decimal
 from django import forms
 from django.contrib.auth import get_user_model
 from workspaces.models import WorkspaceMembership, MembershipStatus, WorkspaceModule
@@ -69,6 +70,7 @@ class BugForm(forms.ModelForm):
             'reporter',
             'sprint',
             'due_date',
+            'estimated_hours',
             'description',
             'steps_to_reproduce',
             'expected_result',
@@ -112,6 +114,13 @@ class BugForm(forms.ModelForm):
             'due_date': forms.DateInput(attrs={
                 'type': 'date',
                 'class': UNDERLINE_INPUT_CLASSES,
+            }),
+            'estimated_hours': forms.NumberInput(attrs={
+                'class': UNDERLINE_INPUT_CLASSES,
+                'placeholder': 'Hours (e.g. 3.5 — leave blank if unknown)',
+                'step': '0.25',
+                'min': '0',
+                'max': '999.99',
             }),
             'description': forms.Textarea(attrs={
                 'rows': 4,
@@ -159,6 +168,7 @@ class BugForm(forms.ModelForm):
         self.fields['assignee'].required = False
         self.fields['reporter'].required = False
         self.fields['due_date'].required = False
+        self.fields['estimated_hours'].required = False
         self.fields['description'].required = False
         self.fields['steps_to_reproduce'].required = False
         self.fields['expected_result'].required = False
@@ -277,6 +287,16 @@ class BugForm(forms.ModelForm):
             if not is_active_member:
                 raise forms.ValidationError("Selected reporter is not an active member of this workspace.")
         return reporter
+
+    def clean_estimated_hours(self):
+        hours = self.cleaned_data.get('estimated_hours')
+        if hours is None:
+            return None
+        if hours < Decimal('0'):
+            raise forms.ValidationError("Estimated hours cannot be negative.")
+        if hours > Decimal('999.99'):
+            raise forms.ValidationError("Estimated hours cannot exceed 999.99.")
+        return hours
 
 
 

@@ -96,13 +96,18 @@ def bug_dashboard_view(request, slug):
             })
             accumulated_offset += length_val
 
-    # Priority counts
+    # Priority counts & open estimated defect effort
+    from decimal import Decimal
+    from django.db.models import Sum
     priority_counts = {
         'critical': bugs_qs.filter(priority=BugPriority.CRITICAL).count(),
         'high': bugs_qs.filter(priority=BugPriority.HIGH).count(),
         'medium': bugs_qs.filter(priority=BugPriority.MEDIUM).count(),
         'low': bugs_qs.filter(priority=BugPriority.LOW).count(),
     }
+    open_estimated_hours = bugs_qs.filter(
+        status__in=[BugStatus.OPEN, BugStatus.IN_PROGRESS]
+    ).aggregate(total=Sum('estimated_hours'))['total'] or Decimal('0')
 
     # Top modules with bugs
     module_counts = bugs_qs.exclude(module__isnull=True).values('module__id', 'module__name').annotate(count=Count('id')).order_by('-count')[:5]
@@ -131,6 +136,7 @@ def bug_dashboard_view(request, slug):
         'status_breakdown': status_breakdown,
         'chart_segments': chart_segments,
         'priority_counts': priority_counts,
+        'open_estimated_hours': open_estimated_hours,
         'top_modules': top_modules,
         'recent_bugs': recent_bugs,
     }
@@ -368,10 +374,44 @@ def bug_detail_view(request, slug, bug_code):
         reverse=False
     )
 
+    # Separated Planned Effort vs Actual Time Logged (Task Detail parity)
+    estimated_hours = float(bug.estimated_hours) if bug.estimated_hours is not None else None
+    logged_seconds = bug.total_logged_seconds
+    logged_hours = round(logged_seconds / 3600.0, 1)
+
+    def _fmt_hours(val):
+        if val == 0:
+            return "0h"
+        if float(val).is_integer():
+            return f"{int(val)}h"
+        return f"{val:g}h"
+
+    if estimated_hours is not None and estimated_hours > 0:
+        remaining_hours = max(0.0, round(estimated_hours - (logged_seconds / 3600.0), 1))
+        time_progress_pct = min(100, int(round(((logged_seconds / 3600.0) / estimated_hours) * 100)))
+    elif estimated_hours == 0:
+        remaining_hours = 0.0
+        time_progress_pct = 100 if logged_seconds > 0 else 0
+    else:
+        remaining_hours = None
+        time_progress_pct = 0
+
+    time_stats = {
+        'estimated_hours': estimated_hours,
+        'logged_seconds': logged_seconds,
+        'logged_hours': logged_hours,
+        'remaining_hours': remaining_hours,
+        'estimated_display': _fmt_hours(estimated_hours) if estimated_hours is not None else "—",
+        'logged_display': _fmt_hours(logged_hours),
+        'remaining_display': _fmt_hours(remaining_hours) if remaining_hours is not None else "—",
+        'progress_pct': time_progress_pct,
+    }
+
     context = {
         'workspace': workspace,
         'membership': membership,
         'bug': bug,
+        'time_stats': time_stats,
         'activities': activities,
         'activity_counts': activity_counts,
         'activity_hidden_count': activity_hidden_count,
@@ -444,6 +484,7 @@ def bug_create_view(request, slug):
                 sprint=form.cleaned_data.get('sprint', ''),
                 assignee=form.cleaned_data.get('assignee'),
                 due_date=form.cleaned_data.get('due_date'),
+                estimated_hours=form.cleaned_data.get('estimated_hours'),
                 labels=form.cleaned_data.get('labels', ''),
             )
 
@@ -576,6 +617,7 @@ def bug_edit_view(request, slug, bug_code):
                 sprint=form.cleaned_data.get('sprint', ''),
                 assignee=form.cleaned_data.get('assignee'),
                 due_date=form.cleaned_data.get('due_date'),
+                estimated_hours=form.cleaned_data.get('estimated_hours'),
                 labels=form.cleaned_data.get('labels', ''),
             )
 

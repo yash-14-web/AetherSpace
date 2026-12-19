@@ -200,6 +200,19 @@
                 {% endif %}
             </div>
 
+            <!-- Estimated Hours (Optional) -->
+            <div class="space-y-1">
+                <label for="{{ form.estimated_hours.id_for_label }}" class="block text-xs sm:text-sm font-semibold text-slate-700 dark:text-zinc-300 flex items-center justify-between">
+                    <span>Estimated Hours</span>
+                    <span class="text-[10px] text-slate-400 dark:text-zinc-500 font-mono">Optional</span>
+                </label>
+                {{ form.estimated_hours }}
+                <p class="text-[11px] text-slate-400 dark:text-zinc-500">Planned effort for sprint capacity (separate from logged time). Leave blank if unestimated.</p>
+                {% if form.estimated_hours.errors %}
+                    <p class="mt-1 text-xs text-rose-500 font-medium">{{ form.estimated_hours.errors.0 }}</p>
+                {% endif %}
+            </div>
+
             <!-- Labels -->
             <div class="space-y-1">
                 <label for="{{ form.labels.id_for_label }}" class="block text-xs sm:text-sm font-semibold text-slate-700 dark:text-zinc-300">
