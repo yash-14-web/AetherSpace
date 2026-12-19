@@ -136,6 +136,62 @@
     let renderCounter = 0;
     let isRendering = false;
 
+    const SVG_UNSAFE_TAGS = new Set([
+        'SCRIPT', 'FOREIGNOBJECT', 'IFRAME', 'OBJECT', 'EMBED', 'META', 'BASE', 'LINK', 'APPLET'
+    ]);
+    const SVG_URL_ATTRS = new Set(['href', 'xlink:href', 'src', 'action', 'formaction', 'poster', 'cite', 'data']);
+
+    function sanitizeAndImportMermaidSvg(svgMarkup) {
+        const doc = new DOMParser().parseFromString(String(svgMarkup || ''), 'image/svg+xml');
+        if (!doc || !doc.documentElement || doc.documentElement.tagName.toLowerCase() !== 'svg') {
+            return null;
+        }
+        if (doc.querySelector('parsererror')) {
+            return null;
+        }
+        function cleanTree(node) {
+            for (const child of Array.from(node.children || [])) {
+                const tagUpper = (child.tagName || '').toUpperCase();
+                if (SVG_UNSAFE_TAGS.has(tagUpper)) {
+                    child.remove();
+                    continue;
+                }
+                for (const attr of Array.from(child.attributes || [])) {
+                    const attrName = attr.name.toLowerCase();
+                    const compactVal = String(attr.value || '').replace(/[\x00-\x20]+/g, '').toLowerCase();
+                    if (attrName.startsWith('on')) {
+                        child.removeAttribute(attr.name);
+                        continue;
+                    }
+                    if (SVG_URL_ATTRS.has(attrName) || attrName.endsWith(':href')) {
+                        if (!compactVal.startsWith('#') || compactVal.includes('//')) {
+                            child.removeAttribute(attr.name);
+                            continue;
+                        }
+                    }
+                    if (
+                        compactVal.includes('javascript:') ||
+                        compactVal.includes('vbscript:') ||
+                        compactVal.includes('data:text/html') ||
+                        compactVal.includes('expression(')
+                    ) {
+                        child.removeAttribute(attr.name);
+                    }
+                }
+                if (tagUpper === 'STYLE') {
+                    const cssLower = String(child.textContent || '').toLowerCase();
+                    if (cssLower.includes('javascript:') || cssLower.includes('expression(') || cssLower.includes('@import')) {
+                        child.remove();
+                        continue;
+                    }
+                }
+                cleanTree(child);
+            }
+        }
+        cleanTree(doc.documentElement);
+        return document.importNode(doc.documentElement, true);
+    }
+
     async function renderAllMermaid() {
         if (!window.mermaid || isRendering) return;
         isRendering = true;
@@ -153,16 +209,22 @@
                 const renderId = `aether-mermaid-${i}-${++renderCounter}`;
                 try {
                     const { svg } = await window.mermaid.render(renderId, definition);
-                    stageEl.innerHTML = svg;
+                    const safeSvgNode = sanitizeAndImportMermaidSvg(svg);
+                    if (!safeSvgNode) {
+                        throw new Error('Rendered SVG failed security validation');
+                    }
+                    stageEl.replaceChildren(safeSvgNode);
                 } catch (err) {
                     const orphan = document.getElementById('d' + renderId) || document.getElementById(renderId);
                     if (orphan) orphan.remove();
                     const errMsg = (err && err.message) ? err.message : String(err || 'Diagram render failed');
-                    stageEl.innerHTML =
-                        '<div class="mb-2 px-3 py-1.5 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-800 dark:text-amber-300 text-xs font-mono"></div>' +
-                        '<pre class="text-xs font-mono text-slate-700 dark:text-zinc-300 whitespace-pre-wrap"></pre>';
-                    stageEl.querySelector('div').textContent = 'Diagram fallback: ' + errMsg;
-                    stageEl.querySelector('pre').textContent = definition;
+                    const banner = document.createElement('div');
+                    banner.className = 'mb-2 px-3 py-1.5 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-800 dark:text-amber-300 text-xs font-mono';
+                    banner.textContent = 'Diagram fallback: ' + errMsg;
+                    const pre = document.createElement('pre');
+                    pre.className = 'text-xs font-mono text-slate-700 dark:text-zinc-300 whitespace-pre-wrap';
+                    pre.textContent = definition;
+                    stageEl.replaceChildren(banner, pre);
                 }
             }
         } finally {

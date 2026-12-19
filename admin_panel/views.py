@@ -15,6 +15,7 @@ from django.db.models import Q, Sum, Count
 from django.views.decorators.http import require_POST
 from django.views.decorators.clickjacking import xframe_options_sameorigin
 from django.conf import settings
+from core.utils import safe_redirect
 
 logger = logging.getLogger(__name__)
 
@@ -1316,8 +1317,6 @@ def revoke_workspace_membership(request, membership_id):
     from files.services import lock_workspace_for_quota
 
     next_url = (request.POST.get('next') or '').strip()
-    if next_url and not url_has_allowed_host_and_scheme(next_url, allowed_hosts={request.get_host()}, require_https=request.is_secure()):
-        next_url = ''
     fallback_url = reverse('admin_panel:member_management')
 
     with transaction.atomic():
@@ -1341,7 +1340,7 @@ def revoke_workspace_membership(request, membership_id):
                     request,
                     f"Cannot revoke the sole active administrator ('{target_user.email}') from '{workspace.name}'."
                 )
-                return redirect(next_url or ws_fallback)
+                return safe_redirect(request, next_url, fallback=ws_fallback)
 
         member_label = target_user.full_name or target_user.email
         prev_role = membership.role
@@ -1371,7 +1370,7 @@ def revoke_workspace_membership(request, membership_id):
         request,
         f"Revoked '{member_label}' membership from '{workspace.name}'. Historical tasks, bugs, files, and messages remain preserved."
     )
-    return redirect(next_url or fallback_url)
+    return safe_redirect(request, next_url, fallback=fallback_url)
 
 
 # -------------------------------------------------------------------------

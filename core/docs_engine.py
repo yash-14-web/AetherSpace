@@ -68,7 +68,6 @@ DOCS_ALLOWED_ATTRIBUTES = {
 DOCS_ALLOWED_PROTOCOLS = ['http', 'https', 'mailto']
 
 _FRONTMATTER_RE = re.compile(r'^\s*---\s*\r?\n(.*?)\r?\n---\s*\r?\n', re.DOTALL)
-_HEADING_RE = re.compile(r'^\s*#\s+(.+?)\s*$', re.MULTILINE)
 _ORDER_PREFIX_RE = re.compile(r'^(\d+)[-_](.+)$')
 _PUBLIC_CATEGORY_RANK = {
     'Foundations': 0,
@@ -155,12 +154,59 @@ def _parse_frontmatter(raw_text: str):
     return meta, body
 
 
+def _extract_first_h1_heading(body: str) -> str:
+    """Extract the first top-level Markdown H1 heading in linear O(N) time."""
+    for line in (body or '').splitlines():
+        stripped = line.lstrip()
+        if stripped.startswith('#'):
+            rest = stripped[1:]
+            if rest and rest[0].isspace():
+                heading = rest.strip()
+                if heading:
+                    return heading
+    return ''
+
+
+def _strip_markdown_links_and_images(text: str) -> str:
+    """Strip Markdown images and unwrap [label](url) links in linear O(N) time."""
+    if not text or '[' not in text:
+        return text
+
+    out = []
+    n = len(text)
+    i = 0
+    while i < n:
+        if text[i] == '!' and i + 1 < n and text[i + 1] == '[':
+            close_br = text.find(']', i + 2)
+            if close_br != -1 and close_br + 1 < n and text[close_br + 1] == '(':
+                close_par = text.find(')', close_br + 2)
+                if close_par != -1 and close_par > close_br + 2:
+                    out.append(' ')
+                    i = close_par + 1
+                    continue
+        if text[i] == '[':
+            close_br = text.find(']', i + 1)
+            next_open = text.find('[', i + 1)
+            if next_open != -1 and (close_br == -1 or next_open < close_br):
+                out.append(text[i:next_open])
+                i = next_open
+                continue
+            if close_br != -1 and close_br + 1 < n and text[close_br + 1] == '(':
+                close_par = text.find(')', close_br + 2)
+                if close_par != -1 and close_par > close_br + 2:
+                    out.append(text[i + 1:close_br])
+                    i = close_par + 1
+                    continue
+        out.append(text[i])
+        i += 1
+    return ''.join(out)
+
+
 def _strip_markdown_noise(text: str) -> str:
     """Create clean plain text for search snippets and reading-time estimates."""
     cleaned = re.sub(r'```[\s\S]*?```', ' ', text)
     cleaned = re.sub(r'`([^`]*)`', r'\1', cleaned)
-    cleaned = re.sub(r'!\[[^\]]*\]\([^)]+\)', ' ', cleaned)
-    cleaned = re.sub(r'\[([^\]]+)\]\([^)]+\)', r'\1', cleaned)
+    cleaned = _strip_markdown_links_and_images(cleaned)
     cleaned = re.sub(r'(?m)^\s*(?:[-*_]{3,}|#{1,6}|[-*+>]+)\s*', ' ', cleaned)
     cleaned = re.sub(r'[#*~|`]+', ' ', cleaned)
     cleaned = re.sub(r'\s+', ' ', cleaned)
@@ -220,6 +266,8 @@ def _rewrite_markdown_links(raw_html: str, is_internal: bool = False, current_re
                 default_slug = m.group(2) if m else stem.lower().replace('_', '-')
                 public_slug_by_rel[pub_path.name] = meta.get('slug') or default_slug
 
+    internal_paths_by_rel = _get_internal_doc_path_map() if is_internal else {}
+
     for anchor in soup.find_all('a'):
         href = (anchor.get('href') or '').strip()
         if not href or href.startswith(('#', 'http://', 'https://', 'mailto:', '/')):
@@ -234,8 +282,7 @@ def _rewrite_markdown_links(raw_html: str, is_internal: bool = False, current_re
             docs_match = re.search(r'/docs/(.+\.md)$', decoded_path, re.IGNORECASE)
             if docs_match and is_internal:
                 rel_md = posixpath.normpath(docs_match.group(1)).lstrip('./')
-                candidate = INTERNAL_DOCS_DIR / rel_md
-                if candidate.is_file() and _is_safe_subpath(INTERNAL_DOCS_DIR, candidate):
+                if rel_md in internal_paths_by_rel:
                     anchor['href'] = reverse('core:internal_docs_detail', kwargs={'doc_path': rel_md}) + frag_suffix
                     continue
 
@@ -265,14 +312,7 @@ def _rewrite_markdown_links(raw_html: str, is_internal: bool = False, current_re
                     if cand_rel.startswith('..'):
                         continue
                     cand_rel = INTERNAL_DOC_PATH_ALIASES.get(cand_rel, cand_rel)
-                    cand_parts = Path(cand_rel).parts
-                    if (
-                        any(part in _EXCLUDED_INTERNAL_DIRS for part in cand_parts)
-                        or posixpath.basename(cand_rel) in _EXCLUDED_INTERNAL_FILES
-                    ):
-                        continue
-                    candidate_file = INTERNAL_DOCS_DIR / cand_rel
-                    if candidate_file.is_file() and _is_safe_subpath(INTERNAL_DOCS_DIR, candidate_file):
+                    if cand_rel in internal_paths_by_rel:
                         resolved_href = reverse('core:internal_docs_detail', kwargs={'doc_path': cand_rel}) + frag_suffix
                         break
             else:
@@ -326,6 +366,39 @@ def _normalize_markdown_lists(markdown_body: str) -> str:
     return '\n'.join(out)
 
 
+def _inject_details_markdown_attr(md_text: str) -> str:
+    """Ensure <details> tags include markdown=\"1\" using linear O(N) scanning."""
+    if not md_text or '<details' not in md_text.lower():
+        return md_text
+
+    lower_text = md_text.lower()
+    out = []
+    n = len(md_text)
+    i = 0
+    while i < n:
+        idx = lower_text.find('<details', i)
+        if idx == -1:
+            out.append(md_text[i:])
+            break
+        out.append(md_text[i:idx])
+        after = idx + 8
+        if after < n and not (lower_text[after].isspace() or lower_text[after] == '>'):
+            out.append(md_text[idx:after])
+            i = after
+            continue
+        close_gt = md_text.find('>', after)
+        if close_gt == -1:
+            out.append(md_text[idx:])
+            break
+        attrs = md_text[after:close_gt]
+        if not re.search(r'\bmarkdown\s*=', attrs, flags=re.IGNORECASE):
+            out.append(f'<details{attrs} markdown="1">')
+        else:
+            out.append(md_text[idx:close_gt + 1])
+        i = close_gt + 1
+    return ''.join(out)
+
+
 def render_markdown_document(
     markdown_body: str,
     preserve_mermaid: bool = True,
@@ -357,12 +430,7 @@ def render_markdown_document(
     )
     normalized_md = _normalize_markdown_lists(markdown_body or '')
     # Enable md_in_html inside collapsible <details> panels so lists/bold/code render cleanly.
-    normalized_md = re.sub(
-        r'<details(?![^>]*\bmarkdown\s*=)([^>]*)>',
-        r'<details\1 markdown="1">',
-        normalized_md,
-        flags=re.IGNORECASE,
-    )
+    normalized_md = _inject_details_markdown_attr(normalized_md)
     raw_html = md.convert(normalized_md)
     rewritten_html = _rewrite_markdown_links(
         raw_html,
@@ -445,8 +513,8 @@ def _build_doc_page(
     default_order = int(order_match.group(1)) if order_match else 999
     default_slug = order_match.group(2) if order_match else stem.lower().replace('_', '-')
 
-    heading_match = _HEADING_RE.search(body)
-    inferred_title = heading_match.group(1).strip() if heading_match else stem.replace('-', ' ').replace('_', ' ').title()
+    heading_text = _extract_first_h1_heading(body)
+    inferred_title = heading_text if heading_text else stem.replace('-', ' ').replace('_', ' ').title()
     inferred_title = _strip_markdown_noise(inferred_title)
 
     parent_rel = file_path.parent.relative_to(root_dir).as_posix()
@@ -562,26 +630,38 @@ def get_public_doc_by_slug(slug: str):
     return None, None, None, all_docs
 
 
-def get_internal_docs(query: str = '') -> list:
-    """Return all internal engineering docs (`docs/**/*.md` and `docs/diagrams/*.mmd`)."""
+def _get_internal_doc_path_map() -> dict:
+    """
+    Enumerate strictly allowed internal engineering files (`docs/**/*.md` and `docs/diagrams/*.mmd`)
+    directly from the trusted documentation directory without joining user-supplied paths.
+    """
     if not INTERNAL_DOCS_DIR.exists():
-        return []
+        return {}
 
-    docs = []
+    path_map = {}
     candidate_files = sorted(
         list(INTERNAL_DOCS_DIR.rglob('*.md')) + list((INTERNAL_DOCS_DIR / 'diagrams').glob('*.mmd'))
     )
     for file_path in candidate_files:
         if not file_path.is_file() or not _is_safe_subpath(INTERNAL_DOCS_DIR, file_path):
             continue
-        rel_parts = file_path.relative_to(INTERNAL_DOCS_DIR).parts
+        rel_path = file_path.relative_to(INTERNAL_DOCS_DIR).as_posix()
+        rel_parts = Path(rel_path).parts
         if (
             any(part.startswith('.') or part in _EXCLUDED_INTERNAL_DIRS for part in rel_parts)
             or file_path.name in _EXCLUDED_INTERNAL_FILES
         ):
             continue
-        doc = _build_doc_page(file_path, INTERNAL_DOCS_DIR, is_internal=True, render_html=False)
-        docs.append(doc)
+        path_map[rel_path] = file_path
+    return path_map
+
+
+def get_internal_docs(query: str = '') -> list:
+    """Return all internal engineering docs (`docs/**/*.md` and `docs/diagrams/*.mmd`)."""
+    docs = [
+        _build_doc_page(file_path, INTERNAL_DOCS_DIR, is_internal=True, render_html=False)
+        for file_path in _get_internal_doc_path_map().values()
+    ]
 
     def _sort_key(doc: DocPage):
         group_rank = {
@@ -605,24 +685,13 @@ def get_internal_docs(query: str = '') -> list:
 def get_internal_doc_by_path(rel_path: str):
     """
     Resolve and render a single internal document (`docs/**/*.md` or `docs/diagrams/*.mmd`) safely.
-    Prevents directory traversal outside `docs/` and blocks non-documentation files.
+    Resolves strictly against pre-enumerated repository paths from `docs/`.
     """
     if not rel_path or '\\' in rel_path or '..' in rel_path:
         return None
     normalized = rel_path.lstrip('/')
-    parts = Path(normalized).parts
-    is_markdown = normalized.endswith('.md')
-    is_diagram = len(parts) == 2 and parts[0] == 'diagrams' and normalized.endswith('.mmd')
-    if not (is_markdown or is_diagram):
-        return None
-    if (
-        any(part in _EXCLUDED_INTERNAL_DIRS for part in parts)
-        or Path(normalized).name in _EXCLUDED_INTERNAL_FILES
-    ):
+    trusted_file = _get_internal_doc_path_map().get(normalized)
+    if trusted_file is None:
         return None
 
-    candidate = INTERNAL_DOCS_DIR / normalized
-    if not candidate.is_file() or not _is_safe_subpath(INTERNAL_DOCS_DIR, candidate):
-        return None
-
-    return _build_doc_page(candidate, INTERNAL_DOCS_DIR, is_internal=True, render_html=True)
+    return _build_doc_page(trusted_file, INTERNAL_DOCS_DIR, is_internal=True, render_html=True)

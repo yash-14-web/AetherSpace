@@ -357,8 +357,10 @@ EMAIL_USE_SSL = os.environ.get('EMAIL_USE_SSL', 'False').lower() in ('true', '1'
 EMAIL_TIMEOUT = int(os.environ.get('EMAIL_TIMEOUT', 10))
 _env_default_from_email = os.environ.get('DEFAULT_FROM_EMAIL', '').strip()
 if not DEBUG and not _is_test_run:
-    _lower_from = _env_default_from_email.lower()
-    if not _env_default_from_email or 'example.com' in _lower_from or 'example.org' in _lower_from:
+    from email.utils import parseaddr
+    _, _from_addr = parseaddr(_env_default_from_email)
+    _from_domain = _from_addr.rsplit('@', 1)[-1].strip().lower() if '@' in _from_addr else ''
+    if not _env_default_from_email or not _from_domain or _from_domain in {'example.com', 'example.org'}:
         raise ImproperlyConfigured(
             "DEFAULT_FROM_EMAIL must be explicitly configured with a verified sender address when DJANGO_DEBUG=False."
         )

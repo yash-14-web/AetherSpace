@@ -102,8 +102,9 @@
             },
 
             changeSprint(sprintId) {
-                if (sprintId) {
-                    window.location.href = `?sprint=${sprintId}`;
+                const cleanId = String(sprintId || '').trim();
+                if (/^[a-zA-Z0-9-]+$/.test(cleanId)) {
+                    window.location.assign(`?sprint=${encodeURIComponent(cleanId)}`);
                 }
             },
 
@@ -430,7 +431,6 @@
                     <!-- Sprint Selector Dropdown -->
                     <div class="relative inline-block">
                         <select @change="changeSprint($event.target.value)"
-                                onchange="if(this.value) window.location.href='?sprint=' + this.value"
                                 class="text-base sm:text-lg font-black bg-slate-50 dark:bg-obsidian-900 text-slate-900 dark:text-zinc-50 border border-slate-300 dark:border-zinc-700 hover:border-blue-500 focus:outline-none focus:border-blue-600 py-1 px-2.5 cursor-pointer">
                             {% for sprint in all_sprints %}
                                 <option value="{{ sprint.id }}" {% if selected_sprint and selected_sprint.id == sprint.id %}selected{% endif %}>

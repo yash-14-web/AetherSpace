@@ -1,6 +1,8 @@
 import re
 import json
+import logging
 from datetime import timedelta
+from urllib.parse import urlencode
 from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib.auth.decorators import login_required
 from django.contrib import messages
@@ -12,11 +14,12 @@ from django.core.paginator import Paginator, EmptyPage, PageNotAnInteger
 from django.db.models import Q
 
 from django.views.decorators.http import require_POST
-from django.core.exceptions import ValidationError
+from django.core.exceptions import ValidationError, PermissionDenied
 from asgiref.sync import async_to_sync
 from channels.layers import get_channel_layer
 
 from workspaces.permissions import workspace_member_required, resolve_user_active_workspace_or_raise
+from core.utils import safe_redirect
 from workspaces.models import Workspace, WorkspaceMembership, MembershipStatus
 from chat.models import Channel, DirectMessageConversation
 
@@ -39,6 +42,9 @@ from .services import (
     generate_jaas_jwt, get_jaas_status, validate_jaas_credentials,
     extract_meeting_code, get_meethub_meetings_base_queryset, user_can_access_meeting,
 )
+
+
+logger = logging.getLogger(__name__)
 
 
 def _clean_code(meeting_code):
@@ -443,10 +449,9 @@ def meeting_join_global_view(request):
         messages.error(request, error_message)
 
     code_param = (request.GET.get('code') or request.GET.get('link') or '').strip()
-    target_url = reverse('meetings:meeting_join', kwargs={'slug': workspace.slug})
-    if code_param:
-        target_url = f"{target_url}?code={code_param}"
-    return redirect(target_url)
+    join_base_url = reverse('meetings:meeting_join', kwargs={'slug': workspace.slug})
+    target_url = f"{join_base_url}?{urlencode({'code': code_param})}" if code_param else join_base_url
+    return safe_redirect(request, target_url, fallback=join_base_url)
 
 
 @login_required
@@ -1063,7 +1068,7 @@ def meeting_rsvp_view(request, slug, meeting_code):
 
     allowed, denial_reason = user_can_access_meeting(meeting, request.user)
     if not allowed:
-        return HttpResponseForbidden(denial_reason)
+        raise PermissionDenied(denial_reason)
 
     decision = (request.POST.get('status') or '').upper()
     if decision not in ('ACCEPTED', 'DECLINED'):
@@ -1571,7 +1576,8 @@ def call_initiate_api(request, slug):
     except PermissionError as e:
         return JsonResponse({'success': False, 'error': str(e)}, status=403)
     except Exception as e:
-        return JsonResponse({'success': False, 'error': str(e)}, status=500)
+        logger.exception("Unexpected error initiating call session: %s", e)
+        return JsonResponse({'success': False, 'error': 'Unable to initiate call right now.'}, status=500)
 
 
 @workspace_member_required
@@ -1589,7 +1595,8 @@ def call_accept_api(request, slug, call_id):
     except PermissionError as e:
         return JsonResponse({'success': False, 'error': str(e)}, status=403)
     except Exception as e:
-        return JsonResponse({'success': False, 'error': str(e)}, status=500)
+        logger.exception("Unexpected error accepting call %s: %s", call_id, e)
+        return JsonResponse({'success': False, 'error': 'Unable to accept call right now.'}, status=500)
 
 
 @workspace_member_required
@@ -1609,7 +1616,8 @@ def call_decline_api(request, slug, call_id):
     except PermissionError as e:
         return JsonResponse({'success': False, 'error': str(e)}, status=403)
     except Exception as e:
-        return JsonResponse({'success': False, 'error': str(e)}, status=500)
+        logger.exception("Unexpected error declining call %s: %s", call_id, e)
+        return JsonResponse({'success': False, 'error': 'Unable to decline call right now.'}, status=500)
 
 
 @workspace_member_required
@@ -1627,7 +1635,8 @@ def call_cancel_api(request, slug, call_id):
     except PermissionError as e:
         return JsonResponse({'success': False, 'error': str(e)}, status=403)
     except Exception as e:
-        return JsonResponse({'success': False, 'error': str(e)}, status=500)
+        logger.exception("Unexpected error cancelling call %s: %s", call_id, e)
+        return JsonResponse({'success': False, 'error': 'Unable to cancel call right now.'}, status=500)
 
 
 @workspace_member_required

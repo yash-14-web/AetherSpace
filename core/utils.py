@@ -4,7 +4,8 @@ Provides centralized URL safety validation and open-redirect hardening.
 """
 
 import re
-import xml.etree.ElementTree as ET
+import defusedxml.ElementTree as ET
+from defusedxml import DefusedXmlException
 from urllib.parse import urlparse, unquote
 from django.shortcuts import redirect, resolve_url
 from django.urls import reverse
@@ -390,15 +391,19 @@ def validate_svg_bytes(svg_bytes: bytes) -> tuple[bool, str | None]:
     if not svg_text:
         return False, "SVG file is empty."
 
-    # Strip optional single leading XML declaration before checking DTD/PI constructs
-    body_text = re.sub(r'^<\?xml\s+[^?]*\?>\s*', '', svg_text, count=1, flags=re.IGNORECASE)
+    # Strip optional single leading XML declaration cleanly in O(N) without regex backtracking
+    body_text = svg_text
+    if len(svg_text) > 5 and svg_text[:5].lower() == '<?xml' and svg_text[5].isspace():
+        decl_end = svg_text.find('?>', 6)
+        if decl_end != -1:
+            body_text = svg_text[decl_end + 2:].lstrip()
     lower_body = body_text.lower()
     if '<!doctype' in lower_body or '<!entity' in lower_body or '<?' in body_text:
         return False, "SVG files containing DTD declarations or processing instructions are rejected for security."
 
     try:
         root = ET.fromstring(body_text)
-    except ET.ParseError:
+    except (ET.ParseError, DefusedXmlException, ValueError):
         return False, "SVG file is malformed or invalid XML."
 
     root_ns, root_tag = _split_xml_name(root.tag)

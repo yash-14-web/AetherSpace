@@ -778,10 +778,29 @@ function globalCallManager() {
                 return;
             }
 
+            const rawRoomUrl = String(data.room_url || '').trim();
+            let safeRoomUrl = null;
+            if (rawRoomUrl.startsWith('/') && !rawRoomUrl.startsWith('//') && !rawRoomUrl.startsWith('/\\')) {
+                try {
+                    const parsedRoomUrl = new URL(rawRoomUrl, window.location.origin);
+                    if (
+                        parsedRoomUrl.origin === window.location.origin &&
+                        (parsedRoomUrl.protocol === 'http:' || parsedRoomUrl.protocol === 'https:')
+                    ) {
+                        safeRoomUrl = parsedRoomUrl.pathname + parsedRoomUrl.search + parsedRoomUrl.hash;
+                    }
+                } catch (e) {}
+            }
+
+            if (!safeRoomUrl) {
+                this.clearCallOwnership();
+                return;
+            }
+
             this.clearCallOwnership();
             if (!this.isNavigatingToRoom) {
                 this.isNavigatingToRoom = true;
-                window.location.href = data.room_url;
+                window.location.href = safeRoomUrl;
             }
         },
 

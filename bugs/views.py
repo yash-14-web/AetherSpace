@@ -8,6 +8,7 @@ from django.core.paginator import Paginator, EmptyPage, PageNotAnInteger
 from django.core.exceptions import PermissionDenied
 
 from workspaces.permissions import workspace_member_required
+from core.utils import safe_redirect
 from workspaces.models import Workspace, WorkspaceMembership, MembershipStatus, WorkspaceRole, WorkspaceModule
 from accounts.models import User
 from .models import (
@@ -668,9 +669,11 @@ def bug_status_update_view(request, slug, bug_code):
         messages.error(request, "Invalid status choice.")
 
     next_url = request.POST.get('next') or request.GET.get('next')
-    if next_url and next_url.startswith('/'):
-        return redirect(next_url)
-    return redirect('bugs:bug_detail', slug=workspace.slug, bug_code=bug.bug_code)
+    return safe_redirect(
+        request,
+        next_url,
+        fallback=reverse('bugs:bug_detail', kwargs={'slug': workspace.slug, 'bug_code': bug.bug_code}),
+    )
 
 
 @workspace_member_required

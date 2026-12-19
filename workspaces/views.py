@@ -25,7 +25,7 @@ from notifications.models import Notification, NotificationCategory, Notificatio
 from admin_panel.services import AuditLogService, SystemHealthService
 from admin_panel.permissions import get_client_ip
 from django.core.files.storage import default_storage
-from core.utils import redirect_to_login_with_next
+from core.utils import redirect_to_login_with_next, is_domain_match
 from .permissions import (
     workspace_member_required,
     workspace_admin_required,
@@ -2542,7 +2542,7 @@ def _get_github_links(workspace):
         repo_url = repo_url.strip()
         try:
             parsed = urllib.parse.urlparse(repo_url)
-            if parsed.scheme in ('http', 'https') and 'github.com' in parsed.netloc.lower():
+            if parsed.scheme in ('http', 'https') and is_domain_match(parsed.hostname, ('github.com',)):
                 path_parts = [p for p in parsed.path.strip('/').split('/') if p]
                 if len(path_parts) >= 2:
                     owner = path_parts[0]

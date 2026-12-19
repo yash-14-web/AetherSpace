@@ -467,7 +467,7 @@ def event_rsvp_view(request, slug, event_id):
             return HttpResponseForbidden("Your Meet access is currently restricted.")
         allowed, denial_reason = user_can_access_meeting(event.linked_meeting, request.user)
         if not allowed:
-            return HttpResponseForbidden(denial_reason)
+            raise PermissionDenied(denial_reason)
 
     decision = (request.POST.get('status') or '').strip().upper()
     if decision not in (AttendeeStatus.ACCEPTED, AttendeeStatus.DECLINED, AttendeeStatus.TENTATIVE):

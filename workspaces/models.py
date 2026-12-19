@@ -234,7 +234,8 @@ class Workspace(models.Model):
         Safely validates URLs using core.utils.is_safe_external_url and derives
         missing sub-destinations from the primary repo URL when applicable.
         """
-        from core.utils import is_safe_external_url
+        from core.utils import is_domain_match, is_safe_external_url
+        import urllib.parse
 
         repo_url = (self.github_repo_url or '').strip()
         code_url = (self.github_code_url or '').strip()
@@ -259,7 +260,8 @@ class Workspace(models.Model):
 
         # Auto-derive from valid_repo if individual endpoints were not explicitly set
         clean_repo_base = valid_repo.rstrip('/')
-        if valid_repo and 'github.com' in valid_repo.lower():
+        parsed_repo_host = urllib.parse.urlparse(valid_repo).hostname if valid_repo else None
+        if valid_repo and is_domain_match(parsed_repo_host, ('github.com',)):
             if not valid_code:
                 valid_code = clean_repo_base
             if not valid_issues:
