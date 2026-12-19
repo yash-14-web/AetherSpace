@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Admin Support Request Detail — Master Admin Panel Preview</title>
+  <meta name="description" content="Administrator support request review view with public responses, isolated private notes, priority/status controls, manual GitHub Issue escalation field, and activity history.">
+  <link rel="icon" type="image/png" href="./assets/logo.png">
+  <link rel="stylesheet" href="./assets/styles.css">
+</head>
+<body>
+  <a href="#main-content" class="skip-link">Skip to main content</a>
+  <div class="ambient-backdrop" aria-hidden="true"></div>
+  <div class="ambient-grid" aria-hidden="true"></div>
+
+  <!-- Preview Bar -->
+  <div class="preview-bar" role="region" aria-label="Design preview navigation">
+    <div class="container preview-bar-inner">
+      <div class="preview-bar-label">
+        <span class="preview-dot" aria-hidden="true"></span>
+        <span>Proposed Route: <span class="mono">/admin-panel/support/&lt;ticket_id&gt;/</span> · Triage &amp; Manual Escalation</span>
+      </div>
+      <nav class="preview-bar-links" aria-label="Preview pages">
+        <a href="./index.html">Hub</a>
+        <a href="./privacy.html">Privacy</a>
+        <a href="./terms.html">Terms</a>
+        <a href="./contact.html">Contact &amp; Support</a>
+        <a href="./my-support-requests.html">My Requests</a>
+        <a href="./admin-support-requests.html">Admin Queue</a>
+        <a href="./support-request-detail.html" class="is-current">Admin Detail</a>
+        <a href="./email-previews.html">Emails</a>
+        <a href="./navigation-preview.html">Nav Map</a>
+      </nav>
+    </div>
+  </div>
+
+  <main id="main-content" class="app-preview-shell">
+    <!-- 1. Global Icon Rail -->
+    <aside class="app-icon-rail" aria-label="Global icon rail">
+      <div class="rail-stack">
+        <a href="../landing-page/index.html" class="rail-icon" title="AetherSpace Home">
+          <img src="./assets/logo.png" alt="AetherSpace logo" width="24" height="24">
+        </a>
+        <a href="./my-support-requests.html" class="rail-icon" title="My Support Requests">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M18.364 5.636l-3.536 3.536m0 5.656l3.536 3.536M9.172 9.172L5.636 5.636m3.536 9.192l-3.536 3.536M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+        </a>
+        <a href="./admin-support-requests.html" class="rail-icon is-admin-active" title="Admin Panel">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/></svg>
+        </a>
+      </div>
+    </aside>
+
+    <!-- 2. Admin Tree -->
+    <aside class="admin-tree-sidebar" aria-label="Master Admin Panel navigation">
+      <div class="admin-tree-badge">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;">
+          <span class="mono" style="font-size:0.65rem;font-weight:700;text-transform:uppercase;color:#c084fc;">Platform Admin</span>
+          <span class="status-pill pill-purple" style="font-size:0.62rem;">Root Access</span>
+        </div>
+        <div style="font-size:0.86rem;font-weight:700;">Admin Console</div>
+        <div style="font-size:0.72rem;color:var(--text-muted);">Global Operations</div>
+      </div>
+      <div>
+        <span class="admin-tree-group-label">Support Operations</span>
+        <a href="./admin-support-requests.html" class="admin-tree-link is-active">&larr; Back to Support Queue</a>
+        <a href="./email-previews.html" class="admin-tree-link">Email Templates (5)</a>
+      </div>
+    </aside>
+
+    <!-- 3. Support Request Detail Main -->
+    <div class="shell-main">
+      <div class="shell-topbar">
+        <div>
+          <div class="breadcrumb" style="margin-bottom:6px;">
+            <a href="./admin-support-requests.html" style="color:#c084fc;font-weight:700;">Support Requests</a>
+            <span>/</span>
+            <span class="mono" id="admin-detail-id">SUP-0038</span>
+          </div>
+          <h1 id="admin-detail-subject" style="margin:0;font-size:1.52rem;font-weight:800;letter-spacing:-0.025em;max-width:44ch;">Loading...</h1>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px;">
+            <span class="status-pill pill-progress" id="admin-detail-status-badge">In Progress</span>
+            <span class="status-pill pill-medium" id="admin-detail-priority-badge">Medium</span>
+            <span class="mono" id="admin-detail-category" style="font-size:0.76rem;color:var(--accent-cyan-soft);">Platform Issue</span>
+          </div>
+        </div>
+
+        <!-- Sample Ticket Switcher (Preview Only) -->
+        <div class="error-tabs" style="margin-bottom:0;" role="group" aria-label="Sample support tickets">
+          <button type="button" class="error-tab-btn" data-ticket-switch="SUP-0041">SUP-0041 (Guest)</button>
+          <button type="button" class="error-tab-btn is-active" data-ticket-switch="SUP-0038">SUP-0038 (Bug)</button>
+          <button type="button" class="error-tab-btn" data-ticket-switch="SUP-0036">SUP-0036 (Security)</button>
+          <button type="button" class="error-tab-btn" data-ticket-switch="SUP-0031">SUP-0031 (Resolved)</button>
+        </div>
+      </div>
+
+      <div class="detail-split">
+        <!-- Left Column: Request Content, Responses, Private Notes & Activity -->
+        <div>
+          <div class="detail-block">
+            <div class="spec-rows" style="margin-top:0;">
+              <div class="spec-row">
+                <div class="spec-key">Requester</div>
+                <div class="spec-val" id="admin-detail-requester"></div>
+              </div>
+              <div class="spec-row">
+                <div class="spec-key">Created At</div>
+                <div class="spec-val mono" id="admin-detail-created"></div>
+              </div>
+              <div class="spec-row">
+                <div class="spec-key">Manual GitHub Issue URL</div>
+                <div class="spec-val" id="admin-github-link-display"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="detail-block">
+            <div class="mono" style="font-size:0.7rem;text-transform:uppercase;letter-spacing:0.08em;color:var(--text-muted);margin-bottom:8px;">Submitted Description</div>
+            <p id="admin-detail-desc" style="margin:0;font-size:0.94rem;color:var(--text-secondary);line-height:1.7;"></p>
+          </div>
+
+          <div class="detail-block">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;">
+              <span class="mono" style="font-size:0.7rem;text-transform:uppercase;letter-spacing:0.08em;color:var(--text-muted);">Requester-Visible Administrator Responses</span>
+              <span class="mono" style="font-size:0.7rem;color:#93c5fd;">Included in requester email &amp; My Requests</span>
+            </div>
+            <div id="admin-public-responses"></div>
+          </div>
+
+          <div class="detail-block">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;">
+              <span class="mono" style="font-size:0.7rem;text-transform:uppercase;letter-spacing:0.08em;color:#fde68a;">Private Administrator Notes</span>
+              <span class="mono" style="font-size:0.7rem;color:#fde68a;">Strictly Internal — Never Sent to Requester</span>
+            </div>
+            <div id="admin-private-notes"></div>
+          </div>
+
+          <div class="detail-block">
+            <div class="mono" style="font-size:0.7rem;text-transform:uppercase;letter-spacing:0.08em;color:var(--text-muted);">Basic Activity History</div>
+            <ul class="activity-list" id="admin-activity-list"></ul>
+          </div>
+        </div>
+
+        <!-- Right Column: Lightweight Admin Actions Form -->
+        <aside style="border-left:1px solid var(--border-subtle);padding-left:28px;">
+          <h2 style="margin:0 0 18px;font-size:1.1rem;font-weight:700;">Triage &amp; Response Controls</h2>
+
+          <form class="underline-form" id="admin-update-form" style="gap:18px;">
+            <div class="underline-field">
+              <label for="admin-input-status" class="underline-label"><span>Status</span></label>
+              <select id="admin-input-status" class="underline-select">
+                <option value="Open">Open</option>
+                <option value="In Progress">In Progress</option>
+                <option value="Resolved">Resolved</option>
+                <option value="Closed">Closed</option>
+              </select>
+            </div>
+
+            <div class="underline-field">
+              <label for="admin-input-priority" class="underline-label"><span>Administrator Priority</span></label>
+              <select id="admin-input-priority" class="underline-select">
+                <option value="Low">Low</option>
+                <option value="Medium">Medium</option>
+                <option value="High">High</option>
+                <option value="Critical">Critical</option>
+              </select>
+            </div>
+
+            <div class="underline-field">
+              <label for="admin-input-github" class="underline-label"><span>Optional GitHub Issue URL</span><span>Manual Only</span></label>
+              <input type="url" id="admin-input-github" class="underline-input mono" style="font-size:0.82rem;" placeholder="https://github.com/yash-14-web/AetherSpace/issues/...">
+              <span style="font-size:0.73rem;color:var(--text-muted);margin-top:5px;">
+                Escalate verified non-security product defects manually. Keep security vulnerabilities private. Never copy requester PII.
+              </span>
+            </div>
+
+            <div class="underline-field">
+              <label for="admin-input-reply" class="underline-label"><span>Public Administrator Response</span><span>Visible to Requester</span></label>
+              <textarea id="admin-input-reply" class="underline-textarea" style="min-height:84px;" placeholder="Write a response to the requester (triggers Administrator Response email in production)..."></textarea>
+            </div>
+
+            <div class="underline-field">
+              <label for="admin-input-private-note" class="underline-label"><span style="color:#fde68a;">Add Private Admin Note</span><span>Internal Only</span></label>
+              <textarea id="admin-input-private-note" class="underline-textarea" style="min-height:74px;" placeholder="Internal investigation note (never visible to requester or emailed)..."></textarea>
+            </div>
+
+            <div class="underline-field">
+              <label for="admin-input-resolution" class="underline-label"><span>Resolution Summary</span><span>Shown on Resolve</span></label>
+              <input type="text" id="admin-input-resolution" class="underline-input" placeholder="Short summary when resolved or closed...">
+            </div>
+
+            <button type="submit" class="btn btn-purple" style="width:100%;">Apply Simulated Update</button>
+
+            <div id="admin-update-feedback" style="font-size:0.78rem;font-family:var(--font-mono);color:#34d399;"></div>
+          </form>
+        </aside>
+      </div>
+    </div>
+  </main>
+
+  <script src="./assets/script.js"></script>
+</body>
+</html>

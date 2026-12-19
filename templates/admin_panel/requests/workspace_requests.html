@@ -5,17 +5,37 @@
 <div class="space-y-6" x-data="{
     activeModal: null,
     selectedRequest: null,
-    openDetail(req) {
-        this.selectedRequest = req;
-        this.activeModal = 'detail';
+    approveDuration: '1_HOUR',
+    requestsMap: {},
+    init() {
+        const el = document.getElementById('access-requests-data');
+        if (el && el.textContent) {
+            try {
+                this.requestsMap = JSON.parse(el.textContent) || {};
+            } catch (e) {
+                this.requestsMap = {};
+            }
+        }
     },
-    openApprove(req) {
-        this.selectedRequest = req;
-        this.activeModal = 'approve';
+    isSafeHttpUrl(url) {
+        if (!url || typeof url !== 'string') return false;
+        const trimmed = url.trim().toLowerCase();
+        return trimmed.startsWith('https://') || trimmed.startsWith('http://');
     },
-    openReject(req) {
-        this.selectedRequest = req;
-        this.activeModal = 'reject';
+    openDetail(reqId) {
+        this.selectedRequest = this.requestsMap[reqId] || null;
+        if (this.selectedRequest) this.activeModal = 'detail';
+    },
+    openApprove(reqId) {
+        this.selectedRequest = this.requestsMap[reqId] || null;
+        if (this.selectedRequest) {
+            this.approveDuration = this.selectedRequest.duration_code || '1_HOUR';
+            this.activeModal = 'approve';
+        }
+    },
+    openReject(reqId) {
+        this.selectedRequest = this.requestsMap[reqId] || null;
+        if (this.selectedRequest) this.activeModal = 'reject';
     },
     closeModal() {
         this.activeModal = null;
@@ -39,7 +59,7 @@
 
         <!-- Status Filter Tabs with Counts -->
         <div class="flex items-center space-x-1.5 flex-wrap">
-            <a href="?status=PENDING{% if workspace_filter %}&workspace={{ workspace_filter }}{% endif %}{% if action_filter %}&action={{ action_filter }}{% endif %}{% if urgency_filter %}&urgency={{ urgency_filter }}{% endif %}"
+            <a href="?status=PENDING{% if workspace_filter %}&workspace={{ workspace_filter|urlencode }}{% endif %}{% if action_filter %}&action={{ action_filter|urlencode }}{% endif %}{% if urgency_filter %}&urgency={{ urgency_filter|urlencode }}{% endif %}{% if query %}&q={{ query|urlencode }}{% endif %}"
                class="px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors border flex items-center space-x-1.5
                {% if status_filter == 'PENDING' %}bg-purple-600 text-white border-purple-600 shadow-sm
                {% else %}bg-white dark:bg-zinc-800 text-slate-700 dark:text-zinc-300 border-slate-200 dark:border-zinc-700 hover:bg-slate-50 dark:hover:bg-zinc-700{% endif %}">
@@ -48,7 +68,7 @@
                     {{ count_pending }}
                 </span>
             </a>
-            <a href="?status=APPROVED{% if workspace_filter %}&workspace={{ workspace_filter }}{% endif %}{% if action_filter %}&action={{ action_filter }}{% endif %}{% if urgency_filter %}&urgency={{ urgency_filter }}{% endif %}"
+            <a href="?status=APPROVED{% if workspace_filter %}&workspace={{ workspace_filter|urlencode }}{% endif %}{% if action_filter %}&action={{ action_filter|urlencode }}{% endif %}{% if urgency_filter %}&urgency={{ urgency_filter|urlencode }}{% endif %}{% if query %}&q={{ query|urlencode }}{% endif %}"
                class="px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors border flex items-center space-x-1.5
                {% if status_filter == 'APPROVED' %}bg-purple-600 text-white border-purple-600 shadow-sm
                {% else %}bg-white dark:bg-zinc-800 text-slate-700 dark:text-zinc-300 border-slate-200 dark:border-zinc-700 hover:bg-slate-50 dark:hover:bg-zinc-700{% endif %}">
@@ -57,7 +77,7 @@
                     {{ count_approved }}
                 </span>
             </a>
-            <a href="?status=REJECTED{% if workspace_filter %}&workspace={{ workspace_filter }}{% endif %}{% if action_filter %}&action={{ action_filter }}{% endif %}{% if urgency_filter %}&urgency={{ urgency_filter }}{% endif %}"
+            <a href="?status=REJECTED{% if workspace_filter %}&workspace={{ workspace_filter|urlencode }}{% endif %}{% if action_filter %}&action={{ action_filter|urlencode }}{% endif %}{% if urgency_filter %}&urgency={{ urgency_filter|urlencode }}{% endif %}{% if query %}&q={{ query|urlencode }}{% endif %}"
                class="px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors border flex items-center space-x-1.5
                {% if status_filter == 'REJECTED' %}bg-purple-600 text-white border-purple-600 shadow-sm
                {% else %}bg-white dark:bg-zinc-800 text-slate-700 dark:text-zinc-300 border-slate-200 dark:border-zinc-700 hover:bg-slate-50 dark:hover:bg-zinc-700{% endif %}">
@@ -66,7 +86,7 @@
                     {{ count_rejected }}
                 </span>
             </a>
-            <a href="?status=EXPIRED{% if workspace_filter %}&workspace={{ workspace_filter }}{% endif %}{% if action_filter %}&action={{ action_filter }}{% endif %}{% if urgency_filter %}&urgency={{ urgency_filter }}{% endif %}"
+            <a href="?status=EXPIRED{% if workspace_filter %}&workspace={{ workspace_filter|urlencode }}{% endif %}{% if action_filter %}&action={{ action_filter|urlencode }}{% endif %}{% if urgency_filter %}&urgency={{ urgency_filter|urlencode }}{% endif %}{% if query %}&q={{ query|urlencode }}{% endif %}"
                class="px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors border flex items-center space-x-1.5
                {% if status_filter == 'EXPIRED' %}bg-purple-600 text-white border-purple-600 shadow-sm
                {% else %}bg-white dark:bg-zinc-800 text-slate-700 dark:text-zinc-300 border-slate-200 dark:border-zinc-700 hover:bg-slate-50 dark:hover:bg-zinc-700{% endif %}">
@@ -240,22 +260,7 @@
                             <div class="flex items-center justify-end space-x-1.5">
                                 <!-- Inspect Detail Button -->
                                 <button type="button"
-                                        @click="openDetail({
-                                            id: '{{ req.id }}',
-                                            requester: '{{ req.user.email }}',
-                                            requester_name: '{{ req.user.full_name|default:req.user.email }}',
-                                            contributor_id: '{{ req.user.contributor_id|default:'CONTRIB' }}',
-                                            workspace: '{{ req.workspace.name|default:'Global' }}',
-                                            action: '{{ req.get_action_display }}',
-                                            target: '{{ req.target_resource_id|default:'—' }}',
-                                            urgency: '{{ req.get_urgency_display }}',
-                                            duration: '{{ req.get_requested_duration_display }}',
-                                            reason: '{{ req.reason|escapejs }}',
-                                            goal: '{{ req.goal_description|escapejs }}',
-                                            evidence_url: '{{ req.evidence_url }}',
-                                            evidence_file: '{{ req.evidence_file }}',
-                                            created_at: '{{ req.created_at|date:'M d, Y H:i' }}'
-                                        })"
+                                        @click="openDetail('{{ req.id }}')"
                                         class="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-slate-700 dark:text-zinc-300 rounded text-xs font-semibold transition-colors cursor-pointer">
                                     Details
                                 </button>
@@ -263,24 +268,14 @@
                                 {% if req.status == 'PENDING' %}
                                 <!-- Approve Button -->
                                 <button type="button"
-                                        @click="openApprove({
-                                            id: '{{ req.id }}',
-                                            requester: '{{ req.user.email }}',
-                                            action: '{{ req.get_action_display }}',
-                                            workspace: '{{ req.workspace.name|default:'Global' }}',
-                                            duration: '{{ req.requested_duration }}'
-                                        })"
+                                        @click="openApprove('{{ req.id }}')"
                                         class="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded text-xs font-semibold shadow-sm transition-colors cursor-pointer">
                                     Approve
                                 </button>
 
                                 <!-- Reject Button -->
                                 <button type="button"
-                                        @click="openReject({
-                                            id: '{{ req.id }}',
-                                            requester: '{{ req.user.email }}',
-                                            action: '{{ req.get_action_display }}'
-                                        })"
+                                        @click="openReject('{{ req.id }}')"
                                         class="px-2.5 py-1 bg-slate-100 hover:bg-rose-50 text-slate-600 hover:text-rose-600 dark:bg-zinc-800 dark:hover:bg-rose-950/50 dark:text-zinc-400 dark:hover:text-rose-400 rounded text-xs font-semibold border border-slate-200 dark:border-zinc-700 transition-colors cursor-pointer">
                                     Reject
                                 </button>
@@ -309,12 +304,12 @@
             <span>Showing {{ requests_page.start_index }} to {{ requests_page.end_index }} of {{ requests_page.paginator.count }} requests</span>
             <div class="flex items-center space-x-1">
                 {% if requests_page.has_previous %}
-                <a href="?page={{ requests_page.previous_page_number }}&status={{ status_filter }}{% if workspace_filter %}&workspace={{ workspace_filter }}{% endif %}{% if action_filter %}&action={{ action_filter }}{% endif %}{% if urgency_filter %}&urgency={{ urgency_filter }}{% endif %}{% if q %}&q={{ q }}{% endif %}"
+                <a href="?page={{ requests_page.previous_page_number }}&status={{ status_filter|urlencode }}{% if workspace_filter %}&workspace={{ workspace_filter|urlencode }}{% endif %}{% if action_filter %}&action={{ action_filter|urlencode }}{% endif %}{% if urgency_filter %}&urgency={{ urgency_filter|urlencode }}{% endif %}{% if q %}&q={{ q|urlencode }}{% endif %}"
                    class="px-2.5 py-1 rounded border border-slate-300 dark:border-zinc-700 hover:bg-slate-100 dark:hover:bg-zinc-800 font-semibold">Previous</a>
                 {% endif %}
                 <span class="px-2">Page {{ requests_page.number }} of {{ requests_page.paginator.num_pages }}</span>
                 {% if requests_page.has_next %}
-                <a href="?page={{ requests_page.next_page_number }}&status={{ status_filter }}{% if workspace_filter %}&workspace={{ workspace_filter }}{% endif %}{% if action_filter %}&action={{ action_filter }}{% endif %}{% if urgency_filter %}&urgency={{ urgency_filter }}{% endif %}{% if q %}&q={{ q }}{% endif %}"
+                <a href="?page={{ requests_page.next_page_number }}&status={{ status_filter|urlencode }}{% if workspace_filter %}&workspace={{ workspace_filter|urlencode }}{% endif %}{% if action_filter %}&action={{ action_filter|urlencode }}{% endif %}{% if urgency_filter %}&urgency={{ urgency_filter|urlencode }}{% endif %}{% if q %}&q={{ q|urlencode }}{% endif %}"
                    class="px-2.5 py-1 rounded border border-slate-300 dark:border-zinc-700 hover:bg-slate-100 dark:hover:bg-zinc-800 font-semibold">Next</a>
                 {% endif %}
             </div>
@@ -333,7 +328,7 @@
                     <span class="w-2.5 h-2.5 rounded-full bg-purple-500"></span>
                     Access Request Dossier
                 </h3>
-                <button type="button" @click="closeModal()" class="text-slate-400 hover:text-slate-600 dark:hover:text-zinc-200">✕</button>
+                <button type="button" aria-label="Close modal" @click="closeModal()" class="text-slate-400 hover:text-slate-600 dark:hover:text-zinc-200">✕</button>
             </div>
 
             <template x-if="selectedRequest">
@@ -370,9 +365,12 @@
                              x-text="selectedRequest.goal"></div>
                     </div>
 
-                    <div x-show="selectedRequest.evidence_url">
+                    <div x-show="selectedRequest.evidence_url && isSafeHttpUrl(selectedRequest.evidence_url)">
                         <span class="font-bold text-slate-700 dark:text-zinc-300 block mb-1">Evidence URL:</span>
-                        <a :href="selectedRequest.evidence_url" target="_blank" class="text-purple-600 dark:text-purple-400 hover:underline font-mono break-all" x-text="selectedRequest.evidence_url"></a>
+                        <a :href="selectedRequest.evidence_url" target="_blank" rel="noopener noreferrer" class="text-purple-600 dark:text-purple-400 hover:underline font-mono break-all" x-text="selectedRequest.evidence_url"></a>
+                    </div>
+                    <div x-show="selectedRequest.evidence_url_blocked" class="p-2 rounded bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800/60 text-rose-700 dark:text-rose-300 text-[11px]">
+                        Blocked unsafe legacy Evidence URL scheme (only http:// and https:// links are permitted).
                     </div>
 
                     <div x-show="selectedRequest.evidence_file">
@@ -401,7 +399,7 @@
                     <span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>
                     Approve Temporary Access Grant
                 </h3>
-                <button type="button" @click="closeModal()" class="text-slate-400 hover:text-slate-600 dark:hover:text-zinc-200">✕</button>
+                <button type="button" aria-label="Close modal" @click="closeModal()" class="text-slate-400 hover:text-slate-600 dark:hover:text-zinc-200">✕</button>
             </div>
 
             <template x-if="selectedRequest">
@@ -414,14 +412,31 @@
                         to perform <strong class="text-purple-600 dark:text-purple-400" x-text="selectedRequest.action"></strong> in <span x-text="selectedRequest.workspace"></span>.
                     </p>
 
-                    <div>
-                        <label class="block font-semibold text-slate-700 dark:text-zinc-300 mb-1">Grant Expiration Window</label>
-                        <select name="duration" class="w-full text-xs rounded-lg bg-slate-50 dark:bg-zinc-800 border border-slate-300 dark:border-zinc-700 p-2 text-slate-900 dark:text-zinc-100 focus:ring-2 focus:ring-purple-500 focus:outline-none">
-                            <option value="1_HOUR" selected>1 Hour</option>
-                            <option value="4_HOURS">4 Hours</option>
-                            <option value="TODAY">Until Midnight Today</option>
-                            <option value="ONE_TIME">One-Time Action (30 mins)</option>
+                    <div x-show="selectedRequest.is_workspace_join">
+                        <label class="block font-semibold text-slate-700 dark:text-zinc-300 mb-1">Workspace Role to Assign</label>
+                        <select name="role" class="w-full text-xs rounded-lg bg-slate-50 dark:bg-zinc-800 border border-slate-300 dark:border-zinc-700 p-2 text-slate-900 dark:text-zinc-100 focus:ring-2 focus:ring-purple-500 focus:outline-none">
+                            {% for r_val, r_lbl in workspace_roles %}
+                            <option value="{{ r_val }}" {% if r_val == 'CONTRIBUTOR' %}selected{% endif %}>{{ r_lbl }}</option>
+                            {% endfor %}
                         </select>
+                    </div>
+                    <div x-show="selectedRequest.action_code !== 'docs.internal' && !selectedRequest.is_workspace_join" class="space-y-2">
+                        <div>
+                            <label class="block font-semibold text-slate-700 dark:text-zinc-300 mb-1">Grant Expiration Window</label>
+                            <select name="duration" x-model="approveDuration" class="w-full text-xs rounded-lg bg-slate-50 dark:bg-zinc-800 border border-slate-300 dark:border-zinc-700 p-2 text-slate-900 dark:text-zinc-100 focus:ring-2 focus:ring-purple-500 focus:outline-none">
+                                {% for d_val, d_lbl in durations %}
+                                <option value="{{ d_val }}">{{ d_lbl }}</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <div x-show="approveDuration === 'CUSTOM'">
+                            <label class="block font-semibold text-slate-700 dark:text-zinc-300 mb-1">Custom Hours (1–720)</label>
+                            <input type="number" name="custom_hours" min="1" max="720" value="2"
+                                   class="w-full text-xs rounded-lg bg-slate-50 dark:bg-zinc-800 border border-slate-300 dark:border-zinc-700 p-2 text-slate-900 dark:text-zinc-100 focus:ring-2 focus:ring-purple-500 focus:outline-none">
+                        </div>
+                    </div>
+                    <div x-show="selectedRequest.action_code === 'docs.internal'" class="p-3 rounded-lg bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800/60 text-indigo-800 dark:text-indigo-200 text-xs">
+                        Approving enables <strong>Internal Engineering Docs</strong> access on this user's account until revoked from User Details.
                     </div>
 
                     <div>
@@ -454,7 +469,7 @@
                     <span class="w-2.5 h-2.5 rounded-full bg-rose-500"></span>
                     Reject Access Request
                 </h3>
-                <button type="button" @click="closeModal()" class="text-slate-400 hover:text-slate-600 dark:hover:text-zinc-200">✕</button>
+                <button type="button" aria-label="Close modal" @click="closeModal()" class="text-slate-400 hover:text-slate-600 dark:hover:text-zinc-200">✕</button>
             </div>
 
             <template x-if="selectedRequest">
@@ -488,4 +503,5 @@
     </div>
 
 </div>
+{{ requests_payload|json_script:"access-requests-data" }}
 {% endblock %}

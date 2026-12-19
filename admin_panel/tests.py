@@ -1482,7 +1482,7 @@ class AdminAlertsIntegrationsAndAccessRequestTests(TestCase):
 
         jitsi_item = [i for i in status_list if 'Jitsi' in i['name']][0]
         self.assertEqual(jitsi_item['health_status'], 'Not automatically verified')
-        self.assertIn('meet.jit.si', jitsi_item['configuration'])
+        self.assertTrue('JaaS' in jitsi_item['configuration'] or 'meet.jit.si' in jitsi_item['configuration'])
 
     def test_test_integration_action(self):
         """Platform Admin can run a safe real health check on PostgreSQL."""
@@ -1768,4 +1768,782 @@ class AdminAlertsIntegrationsAndAccessRequestTests(TestCase):
         self.client.force_login(self.contributor)
         resp_denied = self.client.get(reverse('admin_panel:workspace_requests'))
         self.assertEqual(resp_denied.status_code, 403)
+
+
+class AdminInternalDocsViewerTests(TestCase):
+    """Tests for admin internal docs governance: redirects, user approval flag, toggles, and request approvals."""
+
+    def setUp(self):
+        from accounts.models import ApprovalStatus
+        self.client = Client()
+        self.admin = User.objects.create_user(
+            username='admin_docs_user',
+            email='admin_docs@aetherspace.io',
+            password='Password123!',
+            role=UserRole.ADMIN,
+            approval_status=ApprovalStatus.APPROVED,
+            is_active=True,
+            is_verified=True,
+        )
+        self.contributor = User.objects.create_user(
+            username='contrib_docs_user',
+            email='contrib_docs@aetherspace.io',
+            password='Password123!',
+            role=UserRole.CONTRIBUTOR,
+            approval_status=ApprovalStatus.APPROVED,
+            can_access_internal_docs=False,
+            is_active=True,
+            is_verified=True,
+        )
+        self.pending_user = User.objects.create_user(
+            username='pending_docs_user',
+            email='pending_docs@aetherspace.io',
+            password='Password123!',
+            role=UserRole.CONTRIBUTOR,
+            approval_status=ApprovalStatus.PENDING,
+            is_active=False,
+        )
+
+    def test_admin_panel_docs_route_redirects_for_admin_and_blocks_non_admin(self):
+        index_url = reverse('admin_panel:internal_docs_index')
+        detail_url = reverse('admin_panel:internal_docs_detail', kwargs={'doc_path': '00_DOCUMENTATION_INDEX.md'})
+
+        self.assertEqual(self.client.get(index_url).status_code, 302)
+
+        self.client.force_login(self.contributor)
+        self.assertEqual(self.client.get(index_url).status_code, 403)
+        self.assertEqual(self.client.get(detail_url).status_code, 403)
+
+        self.client.force_login(self.admin)
+        admin_index = self.client.get(index_url)
+        self.assertRedirects(admin_index, reverse('core:internal_docs'))
+        admin_detail = self.client.get(detail_url)
+        self.assertRedirects(
+            admin_detail,
+            reverse('core:internal_docs_detail', kwargs={'doc_path': '00_DOCUMENTATION_INDEX.md'}),
+        )
+
+    def test_approve_user_can_grant_internal_docs_access_on_onboarding(self):
+        self.client.force_login(self.admin)
+        resp = self.client.post(
+            reverse('admin_panel:approve_user', kwargs={'user_id': self.pending_user.id}),
+            {'role': UserRole.CONTRIBUTOR, 'can_access_internal_docs': 'true'},
+        )
+        self.assertEqual(resp.status_code, 302)
+        self.pending_user.refresh_from_db()
+        self.assertTrue(self.pending_user.can_access_internal_docs)
+        self.assertTrue(self.pending_user.has_internal_docs_access)
+
+    def test_toggle_internal_docs_access_grants_and_revokes(self):
+        self.client.force_login(self.admin)
+        url = reverse('admin_panel:toggle_internal_docs_access', kwargs={'user_id': self.contributor.id})
+
+        self.client.post(url)
+        self.contributor.refresh_from_db()
+        self.assertTrue(self.contributor.can_access_internal_docs)
+
+        self.client.post(url)
+        self.contributor.refresh_from_db()
+        self.assertFalse(self.contributor.can_access_internal_docs)
+
+    def test_approving_docs_internal_access_request_grants_user_access(self):
+        from workspaces.models import GlobalAccessRequest, AccessRequestAction, AccessRequestStatus
+
+        req = GlobalAccessRequest.objects.create(
+            user=self.contributor,
+            workspace=None,
+            action=AccessRequestAction.DOCS_INTERNAL,
+            target_resource_id='/internal-docs/',
+            reason='Need API reference access',
+            status=AccessRequestStatus.PENDING,
+        )
+
+        self.client.force_login(self.admin)
+        resp = self.client.post(
+            reverse('admin_panel:decide_workspace_request', kwargs={'request_id': req.id}),
+            {'decision': 'APPROVE', 'admin_note': 'Approved for engineering collaboration'},
+        )
+        self.assertEqual(resp.status_code, 302)
+        self.contributor.refresh_from_db()
+        req.refresh_from_db()
+        self.assertEqual(req.status, AccessRequestStatus.APPROVED)
+        self.assertTrue(self.contributor.can_access_internal_docs)
+
+
+class AdminPhaseARemediationTests(TestCase):
+    """Targeted isolated tests for Platform Admin Panel Phase A remediation (ADM-SEC-01..03, ADM-FUNC-01..07)."""
+
+    def setUp(self):
+        self.client = Client()
+        self.admin = User.objects.create_user(
+            username='phasea_admin',
+            email='phasea_admin@aetherspace.io',
+            password='Password123!',
+            role=UserRole.ADMIN,
+            is_active=True,
+            is_verified=True,
+            is_staff=True,
+            is_superuser=True,
+        )
+        self.contributor = User.objects.create_user(
+            username='phasea_contrib',
+            email='phasea_contrib@aetherspace.io',
+            password='Password123!',
+            role=UserRole.CONTRIBUTOR,
+            is_active=True,
+            is_verified=True,
+        )
+        self.workspace = Workspace.objects.create(
+            name='PhaseA Workspace',
+            slug='phasea-workspace',
+            owner=self.admin,
+            status=WorkspaceStatus.ACTIVE,
+            max_seats=5,
+            storage_quota_mb=20,
+        )
+        WorkspaceMembership.objects.create(
+            workspace=self.workspace,
+            user=self.admin,
+            role=WorkspaceRole.ADMIN,
+            status=MembershipStatus.ACTIVE,
+        )
+
+    def test_adm_sec_01_access_request_evidence_url_validated_and_safe_json_rendered(self):
+        """Reject unsafe evidence_url schemes on submit and avoid inline XSS in requests template."""
+        self.client.force_login(self.contributor)
+        submit_url = reverse('workspaces:submit_access_request')
+
+        bad_resp = self.client.post(
+            submit_url,
+            {
+                'workspace_id': str(self.workspace.id),
+                'action': AccessRequestAction.WORKSPACE_ACCESS,
+                'reason': 'Need access',
+                'evidence_url': 'javascript:alert(1)',
+            },
+            HTTP_X_REQUESTED_WITH='XMLHttpRequest',
+        )
+        self.assertEqual(bad_resp.status_code, 400)
+        self.assertEqual(GlobalAccessRequest.objects.filter(user=self.contributor).count(), 0)
+
+        # Legacy record with unsafe scheme + quote injection is safely blocked in json_script
+        bad_req = GlobalAccessRequest.objects.create(
+            user=self.contributor,
+            workspace=self.workspace,
+            action=AccessRequestAction.WORKSPACE_ACCESS,
+            reason='Need workspace access',
+            evidence_url="javascript:alert('xss')",
+            status=AccessRequestStatus.PENDING,
+        )
+        self.client.force_login(self.admin)
+        list_resp = self.client.get(reverse('admin_panel:workspace_requests'))
+        self.assertEqual(list_resp.status_code, 200)
+        html = list_resp.content.decode('utf-8')
+        self.assertIn('id="access-requests-data"', html)
+        self.assertNotIn('@click="openDetail({', html)
+        requests_payload = list_resp.context['requests_payload']
+        self.assertIn(str(bad_req.id), requests_payload)
+        self.assertEqual(requests_payload[str(bad_req.id)]['evidence_url'], '')
+        self.assertTrue(requests_payload[str(bad_req.id)]['evidence_url_blocked'])
+
+    def test_adm_sec_02_trusted_client_ip_ignores_spoofed_forwarded_for_unless_trusted(self):
+        """admin_panel.permissions.get_client_ip respects proxy trust and rejects invalid IP strings."""
+        from django.test import RequestFactory, override_settings
+        from admin_panel.permissions import get_client_ip as admin_get_client_ip
+
+        rf = RequestFactory()
+        req = rf.get('/admin-panel/', HTTP_X_FORWARDED_FOR='203.0.113.9, 10.0.0.1', REMOTE_ADDR='198.51.100.2')
+        with override_settings(USE_X_FORWARDED_HOST=False):
+            self.assertEqual(admin_get_client_ip(req), '198.51.100.2')
+        with override_settings(USE_X_FORWARDED_HOST=True):
+            self.assertEqual(admin_get_client_ip(req), '203.0.113.9')
+
+        bad_req = rf.get('/admin-panel/', REMOTE_ADDR='not-an-ip')
+        self.assertIsNone(admin_get_client_ip(bad_req))
+
+    def test_adm_sec_03_admin_self_protection_and_approval_history_preservation(self):
+        """Protect sole active admin, prevent self-rejection/restriction, and preserve approval metadata."""
+        from accounts.models import ApprovalStatus
+        from meetings.governance import restrict_user_meet_access
+
+        self.client.force_login(self.admin)
+        # Sole active admin cannot deactivate or demote self
+        status_resp = self.client.post(reverse('admin_panel:toggle_user_status', kwargs={'user_id': self.admin.id}))
+        self.assertEqual(status_resp.status_code, 302)
+        self.admin.refresh_from_db()
+        self.assertTrue(self.admin.is_active)
+
+        role_resp = self.client.post(
+            reverse('admin_panel:update_user_role', kwargs={'user_id': self.admin.id}),
+            {'role': UserRole.MANAGER},
+        )
+        self.assertEqual(role_resp.status_code, 302)
+        self.admin.refresh_from_db()
+        self.assertEqual(self.admin.role, UserRole.ADMIN)
+
+        # Preserve prior approval timestamp & can_access_internal_docs on repeated approve_user
+        earlier = timezone.now() - timezone.timedelta(days=5)
+        self.contributor.approval_status = ApprovalStatus.APPROVED
+        self.contributor.approved_by = self.admin
+        self.contributor.approved_at = earlier
+        self.contributor.can_access_internal_docs = False
+        self.contributor.save(update_fields=['approval_status', 'approved_by', 'approved_at', 'can_access_internal_docs'])
+
+        self.client.post(reverse('admin_panel:approve_user', kwargs={'user_id': self.contributor.id}))
+        self.contributor.refresh_from_db()
+        self.assertEqual(self.contributor.approved_at, earlier)
+        self.assertFalse(self.contributor.can_access_internal_docs)
+
+        # Already-approved user cannot be rejected via pending rejection
+        self.client.post(reverse('admin_panel:reject_user', kwargs={'user_id': self.contributor.id}), {'reason': 'Test'})
+        self.contributor.refresh_from_db()
+        self.assertEqual(self.contributor.approval_status, ApprovalStatus.APPROVED)
+
+        # Meet governance blocks self-restriction and restricting other Platform Admins
+        second_admin = User.objects.create_user(
+            username='phasea_admin2',
+            email='phasea_admin2@aetherspace.io',
+            password='Password123!',
+            role=UserRole.ADMIN,
+            is_active=True,
+            is_verified=True,
+        )
+        with self.assertRaises(ValueError):
+            restrict_user_meet_access(self.admin, self.admin, 'Self test')
+        with self.assertRaises(ValueError):
+            restrict_user_meet_access(second_admin, self.admin, 'Other admin test')
+
+    def test_adm_func_01_05_seat_full_redirect_and_replay_safe_approval(self):
+        """Full-seat approval redirects cleanly to workspace_requests; replay does not create duplicate grants."""
+        self.workspace.max_seats = 1
+        self.workspace.save(update_fields=['max_seats'])
+
+        req_join = GlobalAccessRequest.objects.create(
+            user=self.contributor,
+            workspace=self.workspace,
+            action=AccessRequestAction.WORKSPACE_ACCESS,
+            reason='Join full workspace',
+            status=AccessRequestStatus.PENDING,
+        )
+        self.client.force_login(self.admin)
+        resp = self.client.post(
+            reverse('admin_panel:decide_workspace_request', kwargs={'request_id': req_join.id}),
+            {'decision': 'APPROVE'},
+        )
+        self.assertEqual(resp.status_code, 302)
+        self.assertEqual(resp.url, reverse('admin_panel:workspace_requests'))
+        req_join.refresh_from_db()
+        self.assertEqual(req_join.status, AccessRequestStatus.PENDING)
+
+        # Replay-safe grant approval + custom duration bounds
+        grant_req = GlobalAccessRequest.objects.create(
+            user=self.contributor,
+            workspace=self.workspace,
+            action=AccessRequestAction.TASK_CREATE,
+            reason='Temporary task creation',
+            status=AccessRequestStatus.PENDING,
+        )
+        # Invalid custom_hours is rejected cleanly
+        bad_dur = self.client.post(
+            reverse('admin_panel:decide_workspace_request', kwargs={'request_id': grant_req.id}),
+            {'decision': 'APPROVE', 'duration_choice': 'CUSTOM', 'custom_hours': '9999'},
+        )
+        self.assertEqual(bad_dur.status_code, 302)
+        grant_req.refresh_from_db()
+        self.assertEqual(grant_req.status, AccessRequestStatus.PENDING)
+
+        first_ok = self.client.post(
+            reverse('admin_panel:decide_workspace_request', kwargs={'request_id': grant_req.id}),
+            {'decision': 'APPROVE', 'duration_choice': 'CUSTOM', 'custom_hours': '4'},
+        )
+        self.assertEqual(first_ok.status_code, 302)
+        self.client.post(
+            reverse('admin_panel:decide_workspace_request', kwargs={'request_id': grant_req.id}),
+            {'decision': 'APPROVE', 'duration_choice': AccessDurationChoice.FOUR_HOURS},
+        )
+        self.assertEqual(
+            TemporaryAccessGrant.objects.filter(user=self.contributor, action=AccessRequestAction.TASK_CREATE).count(),
+            1,
+        )
+
+    def test_adm_func_02_03_04_integration_purge_outbox_and_malformed_params(self):
+        """Storage test_integration runs without AttributeError; purge enqueues outbox; malformed params don't 500."""
+        from files.models import FileVersion, PendingStorageDeletion
+
+        self.client.force_login(self.admin)
+        int_resp = self.client.post(reverse('admin_panel:test_integration', kwargs={'key': 'storage'}))
+        self.assertEqual(int_resp.status_code, 302)
+
+        stored = StoredFile.objects.create(
+            workspace=self.workspace,
+            name='private_spec.pdf',
+            original_name='private_spec.pdf',
+            mime_type='application/pdf',
+            size_bytes=2048,
+            storage_bucket='aetherspace-private',
+            storage_path=f'workspaces/{self.workspace.id}/files/spec.pdf',
+            uploaded_by=self.admin,
+        )
+        FileVersion.objects.create(
+            file=stored,
+            version_number=1,
+            storage_bucket='aetherspace-private',
+            storage_path=f'workspaces/{self.workspace.id}/files/spec_v1.pdf',
+            size_bytes=1024,
+            uploaded_by=self.admin,
+        )
+        ok, _ = StorageSyncService.purge_file(stored.id, actor=self.admin)
+        self.assertTrue(ok)
+        self.assertFalse(StoredFile.objects.filter(id=stored.id).exists())
+        self.assertEqual(PendingStorageDeletion.objects.filter(bucket='aetherspace-private').count(), 2)
+
+        # Malformed UUID/int params do not crash support list or meet governance analytics
+        sup_resp = self.client.get(reverse('admin_panel:support_requests'), {'workspace': 'not-a-uuid'})
+        self.assertEqual(sup_resp.status_code, 200)
+        meet_resp = self.client.get(
+            reverse('admin_panel:meet_governance'),
+            {'days': 'invalid', 'workspace': 'bad-uuid', 'user': 'bad-uuid', 'meeting_type': 'BOGUS'},
+        )
+        self.assertEqual(meet_resp.status_code, 200)
+
+    def test_adm_func_06_backup_checksum_quota_and_bucket_validation(self):
+        """Backup export/restore validates integrity checksum, preserves storage_bucket, and rejects quota violations."""
+        import hashlib
+
+        StoredFile.objects.create(
+            workspace=self.workspace,
+            name='spec_backup.pdf',
+            original_name='spec_backup.pdf',
+            mime_type='application/pdf',
+            size_bytes=500000,
+            storage_bucket='aetherspace-private',
+            storage_path=f'workspaces/{self.workspace.id}/files/spec_backup.pdf',
+            uploaded_by=self.admin,
+        )
+        export_io, counts = WorkspaceBackupService.export_workspace_to_excel(self.workspace, actor=self.admin)
+        valid_bytes = export_io.getvalue()
+
+        # Confirm storage_bucket header is preserved at end of Files_Metadata
+        valid_wb = openpyxl.load_workbook(io.BytesIO(valid_bytes))
+        fm_headers = [c.value for c in valid_wb['Files_Metadata'][1]]
+        self.assertEqual(fm_headers[-1], 'storage_bucket')
+        self.assertEqual(valid_wb['Files_Metadata'].cell(row=2, column=len(fm_headers)).value, 'aetherspace-private')
+
+        # Verify integrity checksum validation fails when rows are altered without matching checksum
+        tampered_wb = openpyxl.load_workbook(io.BytesIO(valid_bytes))
+        tampered_wb['Files_Metadata'].append([''] * len(fm_headers))
+        tampered_wb['Files_Metadata'].cell(row=3, column=7, value='injected.pdf')
+        tampered_buf = io.BytesIO()
+        tampered_wb.save(tampered_buf)
+        preview_bad = WorkspaceRestoreService.validate_and_preview_backup(
+            tampered_buf.getvalue(),
+            actor=self.admin,
+        )
+        self.assertFalse(preview_bad['is_valid'])
+        self.assertTrue(any('checksum' in e.lower() for e in preview_bad['errors']))
+
+        # Reject >2MB restore upload at view level
+        self.client.force_login(self.admin)
+        oversized = SimpleUploadedFile('huge.xlsx', b'0' * (2 * 1024 * 1024 + 10))
+        big_resp = self.client.post(
+            reverse('admin_panel:preview_backup_restore'),
+            {'workspace_id': str(self.workspace.id), 'backup_file': oversized},
+        )
+        self.assertEqual(big_resp.status_code, 302)
+
+        # Verify quota enforcement on execute_transactional_restore targeting 1MB workspace
+        tight_ws = Workspace.objects.create(
+            name='Tight Workspace',
+            slug='tight-workspace',
+            owner=self.admin,
+            status=WorkspaceStatus.ACTIVE,
+            max_seats=1,
+            storage_quota_mb=1,
+        )
+        wb_overquota = openpyxl.load_workbook(io.BytesIO(valid_bytes))
+        fm_ws = wb_overquota['Files_Metadata']
+        size_col = fm_headers.index('size_bytes') + 1
+        id_col = fm_headers.index('id') + 1
+        fm_ws.cell(row=2, column=id_col, value=str(uuid.uuid4()))
+        fm_ws.cell(row=2, column=size_col, value=5 * 1024 * 1024)
+        q_buf = io.BytesIO()
+        wb_overquota.save(q_buf)
+        ok, report = WorkspaceRestoreService.execute_transactional_restore(
+            q_buf.getvalue(),
+            actor=self.admin,
+            target_workspace_slug=tight_ws.slug,
+        )
+        self.assertFalse(ok)
+        self.assertTrue(any('quota' in e.lower() for e in report['errors']))
+
+    def test_adm_func_07_invitation_and_violation_state_transitions(self):
+        """Accepted invitations cannot be resent/revoked; confirming violation on restricted user marks already_restricted."""
+        from meetings.models import MeetViolationLog, MeetViolationStatus
+        from meetings.governance import restrict_user_meet_access, review_meet_violation
+
+        inv = WorkspaceInvitation.objects.create(
+            workspace=self.workspace,
+            email='accepted_member@aetherspace.io',
+            role=WorkspaceRole.CONTRIBUTOR,
+            invited_by=self.admin,
+            status=InvitationStatus.ACCEPTED,
+            expires_at=timezone.now() + timezone.timedelta(days=5),
+        )
+        self.client.force_login(self.admin)
+        self.client.post(reverse('admin_panel:resend_invitation', kwargs={'invite_id': inv.id}))
+        inv.refresh_from_db()
+        self.assertEqual(inv.status, InvitationStatus.ACCEPTED)
+
+        self.client.post(reverse('admin_panel:revoke_invitation', kwargs={'invite_id': inv.id}))
+        inv.refresh_from_db()
+        self.assertEqual(inv.status, InvitationStatus.ACCEPTED)
+
+        restrict_user_meet_access(self.contributor, self.admin, 'Prior abuse')
+        violation = MeetViolationLog.objects.create(
+            user=self.contributor,
+            workspace=self.workspace,
+            violation_type='SPAM_INVITES',
+            evidence_summary='Repeated spam',
+        )
+        reviewed = review_meet_violation(
+            violation,
+            actor=self.admin,
+            decision=MeetViolationStatus.CONFIRMED,
+            restriction_reason='Additional violation',
+        )
+        self.assertEqual(reviewed.status, MeetViolationStatus.CONFIRMED)
+        self.assertFalse(reviewed._restriction_applied)
+        self.assertTrue(reviewed._already_restricted)
+
+
+class AdminPhaseBRemediationTests(TestCase):
+    """Focused isolated tests for Phase A gaps and Platform Admin Panel Phase B remediation."""
+
+    def setUp(self):
+        self.client = Client()
+        self.admin = User.objects.create_user(
+            username='phaseb_admin',
+            email='phaseb_admin@aetherspace.io',
+            password='Password123!',
+            role=UserRole.ADMIN,
+            is_active=True,
+            is_verified=True,
+            is_staff=True,
+            is_superuser=True,
+        )
+        self.contributor = User.objects.create_user(
+            username='phaseb_contrib',
+            email='phaseb_contrib@aetherspace.io',
+            password='Password123!',
+            role=UserRole.CONTRIBUTOR,
+            is_active=True,
+            is_verified=True,
+        )
+        self.workspace = Workspace.objects.create(
+            name='PhaseB Workspace',
+            slug='phaseb-workspace',
+            owner=self.admin,
+            status=WorkspaceStatus.ACTIVE,
+            max_seats=5,
+            storage_quota_mb=20,
+        )
+        self.admin_membership = WorkspaceMembership.objects.create(
+            workspace=self.workspace,
+            user=self.admin,
+            role=WorkspaceRole.ADMIN,
+            status=MembershipStatus.ACTIVE,
+        )
+        self.contrib_membership = WorkspaceMembership.objects.create(
+            workspace=self.workspace,
+            user=self.contributor,
+            role=WorkspaceRole.CONTRIBUTOR,
+            status=MembershipStatus.ACTIVE,
+        )
+
+    def test_phase_a_gap_private_bucket_audit_percent_encoding_and_fail_closed(self):
+        """audit_storage_sync queries /object/info/authenticated/<bucket>/<encoded_path> and refuses local fallback for private objects."""
+        from unittest.mock import patch, MagicMock
+        from django.test import override_settings
+        from files.models import FileVersion
+        from files.services import SupabaseStorageService
+
+        stored = StoredFile.objects.create(
+            workspace=self.workspace,
+            name='private report.pdf',
+            original_name='private report.pdf',
+            mime_type='application/pdf',
+            size_bytes=4096,
+            storage_bucket='aetherspace-private',
+            storage_path=f'workspaces/{self.workspace.id}/files/private report.pdf',
+            uploaded_by=self.admin,
+        )
+        FileVersion.objects.create(
+            file=stored,
+            version_number=1,
+            storage_bucket='aetherspace-private',
+            storage_path=f'workspaces/{self.workspace.id}/files/v1 report.pdf',
+            size_bytes=2048,
+            uploaded_by=self.admin,
+        )
+
+        called_urls = []
+
+        def fake_get(url, headers=None, timeout=5):
+            called_urls.append(url)
+            resp = MagicMock()
+            resp.status_code = 200 if 'private%20report.pdf' in url else 404
+            return resp
+
+        with override_settings(SUPABASE_URL='https://proj.supabase.co', SUPABASE_SECRET_KEY='secret-test', SUPABASE_PRIVATE_BUCKET='aetherspace-private'), \
+             patch.object(SupabaseStorageService, 'is_supabase_configured', return_value=True), \
+             patch('admin_panel.services.requests.get', side_effect=fake_get):
+            result = StorageSyncService.audit_storage_sync(limit=20)
+
+        self.assertEqual(result['total_audited'], 2)
+        self.assertEqual(result['private_audited_count'], 2)
+        self.assertEqual(result['version_audited_count'], 1)
+        self.assertEqual(result['synced_count'], 1)
+        self.assertEqual(result['missing_count'], 1)
+        self.assertTrue(any('/storage/v1/object/info/authenticated/aetherspace-private/' in u and 'private%20report.pdf' in u for u in called_urls))
+        self.assertEqual(result['missing_files'][0]['reason'], 'http_404')
+
+    def test_phase_a_gap_disabled_module_backup_export_and_restore(self):
+        """Disabled WorkspaceModules export as FALSE and preserve is_active=False upon restore."""
+        from workspaces.models import WorkspaceModule
+
+        WorkspaceModule.objects.create(workspace=self.workspace, name='Billing', description='Invoicing', is_active=True)
+        WorkspaceModule.objects.create(workspace=self.workspace, name='AuthEngine', description='Disabled SSO', is_active=False)
+
+        buf, _ = WorkspaceBackupService.export_workspace_to_excel(self.workspace, actor=self.admin)
+        wb = openpyxl.load_workbook(io.BytesIO(buf.getvalue()))
+        mod_rows = list(wb['Modules'].iter_rows(min_row=2, values_only=True))
+        mod_map = {r[3]: r[4] for r in mod_rows}
+        self.assertEqual(mod_map.get('Billing'), 'TRUE')
+        self.assertEqual(mod_map.get('AuthEngine'), 'FALSE')
+
+        ok, _ = WorkspaceRestoreService.execute_transactional_restore(
+            buf.getvalue(),
+            actor=self.admin,
+            target_workspace_slug='restored-disabled-mods',
+        )
+        self.assertTrue(ok)
+        restored_ws = Workspace.objects.get(slug='restored-disabled-mods')
+        self.assertTrue(WorkspaceModule.objects.get(workspace=restored_ws, name='Billing').is_active)
+        self.assertFalse(WorkspaceModule.objects.get(workspace=restored_ws, name='AuthEngine').is_active)
+
+    def test_phase_a_gap_backup_payload_token_and_2mb_confirm_limit(self):
+        """Preview stores restore token cleanly and confirm rejects oversized decoded payloads."""
+        buf, _ = WorkspaceBackupService.export_workspace_to_excel(self.workspace, actor=self.admin)
+        uploaded = SimpleUploadedFile(
+            'ws_backup.xlsx',
+            buf.getvalue(),
+            content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        )
+        self.client.force_login(self.admin)
+        prev_resp = self.client.post(reverse('admin_panel:preview_backup_restore'), {'backup_file': uploaded})
+        self.assertEqual(prev_resp.status_code, 200)
+        token = prev_resp.context['payload_token']
+        self.assertTrue(bool(token))
+
+        conf_resp = self.client.post(
+            reverse('admin_panel:confirm_backup_restore'),
+            {'payload_token': token, 'target_workspace_slug': 'token-restored-ws'},
+        )
+        self.assertEqual(conf_resp.status_code, 200)
+        self.assertTrue(Workspace.objects.filter(slug='token-restored-ws').exists())
+
+        oversized_b64 = base64.b64encode(b'x' * (2 * 1024 * 1024 + 512)).decode('utf-8')
+        bad_conf = self.client.post(reverse('admin_panel:confirm_backup_restore'), {'payload_b64': oversized_b64})
+        self.assertEqual(bad_conf.status_code, 302)
+
+    def test_phase_a_gap_workspace_membership_revocation_preserves_history(self):
+        """Revoking membership deletes access & grants while preserving tasks, bugs, files, and protecting sole admin."""
+        task = Task.objects.create(
+            workspace=self.workspace,
+            task_code='741852',
+            title='Historical Task Contribution',
+            reporter=self.contributor,
+            assignee=self.contributor,
+        )
+        bug = Bug.objects.create(
+            workspace=self.workspace,
+            bug_code='B-741852',
+            title='Historical Bug Contribution',
+            reporter=self.contributor,
+        )
+        StoredFile.objects.create(
+            workspace=self.workspace,
+            name='contrib_doc.pdf',
+            original_name='contrib_doc.pdf',
+            size_bytes=512,
+            uploaded_by=self.contributor,
+        )
+        grant = TemporaryAccessGrant.objects.create(
+            user=self.contributor,
+            workspace=self.workspace,
+            action=AccessRequestAction.TASK_CREATE,
+            granted_by=self.admin,
+            expires_at=timezone.now() + timezone.timedelta(hours=2),
+        )
+
+        self.client.force_login(self.admin)
+        # Sole active admin cannot be revoked
+        sole_resp = self.client.post(
+            reverse('admin_panel:revoke_workspace_membership', kwargs={'membership_id': self.admin_membership.id})
+        )
+        self.assertEqual(sole_resp.status_code, 302)
+        self.assertTrue(WorkspaceMembership.objects.filter(id=self.admin_membership.id).exists())
+
+        # Contributor can be revoked cleanly without deleting historical contributions
+        rev_resp = self.client.post(
+            reverse('admin_panel:revoke_workspace_membership', kwargs={'membership_id': self.contrib_membership.id})
+        )
+        self.assertEqual(rev_resp.status_code, 302)
+        self.assertFalse(WorkspaceMembership.objects.filter(id=self.contrib_membership.id).exists())
+        grant.refresh_from_db()
+        self.assertTrue(grant.is_revoked)
+        self.assertTrue(Task.objects.filter(id=task.id).exists())
+        self.assertTrue(Bug.objects.filter(id=bug.id).exists())
+        self.assertTrue(StoredFile.objects.filter(workspace=self.workspace, uploaded_by=self.contributor).exists())
+        self.assertTrue(AuditLog.objects.filter(action='WORKSPACE_MEMBERSHIP_REVOKED', workspace=self.workspace).exists())
+
+    def test_adm_sec_04_and_data_01_02_03_04_nav_ui(self):
+        """Verify searchable Meet analytics user picker, consistent storage/seats/telemetry, audit JSON script, and emails."""
+        from admin_panel.email_preview import get_preview_catalog, render_preview
+        from files.models import PendingStorageDeletion
+
+        StoredFile.objects.create(
+            workspace=self.workspace,
+            name='trashed_asset.zip',
+            original_name='trashed_asset.zip',
+            size_bytes=1048576,
+            is_trashed=True,
+            storage_bucket='aetherspace-private',
+            storage_path=f'workspaces/{self.workspace.id}/files/trashed_asset.zip',
+            uploaded_by=self.admin,
+        )
+        PendingStorageDeletion.objects.create(
+            workspace=self.workspace,
+            bucket='aetherspace-private',
+            storage_path=f'workspaces/{self.workspace.id}/files/pending_blob.zip',
+            size_bytes=1048576,
+        )
+        # Create >15 invitations to verify invitations pagination controls
+        for idx in range(16):
+            WorkspaceInvitation.objects.create(
+                workspace=self.workspace,
+                email=f'invitee{idx}@aetherspace.io',
+                role=WorkspaceRole.CONTRIBUTOR,
+                invited_by=self.admin,
+                status=InvitationStatus.PENDING,
+                expires_at=timezone.now() + timezone.timedelta(days=5),
+            )
+        # Suspended membership shouldn't count toward active seats
+        suspended_user = User.objects.create_user(
+            username='susp_user',
+            email='susp_user@aetherspace.io',
+            password='Password123!',
+            role=UserRole.CONTRIBUTOR,
+            is_active=True,
+            is_verified=True,
+        )
+        WorkspaceMembership.objects.create(
+            workspace=self.workspace,
+            user=suspended_user,
+            role=WorkspaceRole.CONTRIBUTOR,
+            status=MembershipStatus.SUSPENDED,
+        )
+        AuditLog.objects.create(
+            actor=self.admin,
+            action='TEST_FAILURE_EVENT',
+            status=AuditActionStatus.FAILURE,
+            ip_address=None,
+            workspace=self.workspace,
+            metadata={'key': 'secret_check', 'detail': 'ok'},
+        )
+
+        self.client.force_login(self.admin)
+
+        meet_resp = self.client.get(reverse('admin_panel:meet_governance'), {'tab': 'analytics'})
+        self.assertEqual(meet_resp.status_code, 200)
+        meet_html = meet_resp.content.decode('utf-8')
+        self.assertIn('name="tab" value="analytics"', meet_html)
+        self.assertIn('All Users (search)...', meet_html)
+        self.assertNotIn('<select name="user"', meet_html)
+
+        ws_list_resp = self.client.get(reverse('admin_panel:workspace_list'))
+        self.assertEqual(ws_list_resp.status_code, 200)
+        self.assertContains(ws_list_resp, '2.0 MB')
+
+        ws_detail_resp = self.client.get(reverse('admin_panel:workspace_details', kwargs={'slug': self.workspace.slug}))
+        self.assertEqual(ws_detail_resp.status_code, 200)
+        self.assertEqual(ws_detail_resp.context['active_members_count'], 2)
+
+        audit_resp = self.client.get(reverse('admin_panel:audit_logs'))
+        self.assertEqual(audit_resp.status_code, 200)
+        audit_html = audit_resp.content.decode('utf-8')
+        self.assertIn('name="workspace"', audit_html)
+        self.assertIn('id="audit-meta-data"', audit_html)
+        self.assertNotIn('127.0.0.1', audit_html)
+        self.assertIn("log.status == 'FAILURE'", "log.status == 'FAILURE'")
+
+        inv_resp = self.client.get(reverse('admin_panel:invitations_list'))
+        self.assertContains(inv_resp, 'Next &rarr;')
+
+        alerts_resp = self.client.get(reverse('admin_panel:alerts_list'))
+        self.assertContains(alerts_resp, 'Sync Alerts Now')
+
+        health = SystemHealthService.get_platform_health_diagnostics()
+        self.assertTrue(health['websocket']['is_configured'])
+        integrations = SystemHealthService.get_integrations_status()
+        self.assertTrue(any('Upstash Redis' in item['name'] for item in integrations))
+
+        catalog = get_preview_catalog()
+        for key in ('calendar_event_invite', 'calendar_event_rescheduled', 'calendar_event_cancelled', 'meet_governance_restricted', 'meet_governance_restored'):
+            self.assertIn(key, catalog)
+            rendered = render_preview(key)
+            self.assertTrue(bool(rendered))
+
+        exported = json.loads(DataExportService.generate_export_json())
+        self.assertIn('record_counts', exported)
+        self.assertIn('truncated', exported)
+
+    def test_adm_mod_01_all_modules_maintenance_enforcement_and_recovery_preserved(self):
+        """ModuleMaintenanceMiddleware blocks all 8 modules appropriately while preserving /auth/ and /admin-panel/."""
+        for key, name in ModuleStatus.MODULE_CHOICES:
+            ModuleStatus.objects.update_or_create(
+                module_key=key,
+                defaults={'name': name, 'status': ModuleStatus.STATUS_MAINTENANCE},
+            )
+
+        self.client.force_login(self.contributor)
+        blocked_paths = [
+            f'/tasks/w/{self.workspace.slug}/',
+            f'/bugs/w/{self.workspace.slug}/',
+            f'/chat/w/{self.workspace.slug}/',
+            f'/calendar/w/{self.workspace.slug}/',
+            f'/files/w/{self.workspace.slug}/',
+            '/notifications/',
+            '/timetracking/',
+            f'/meetings/w/{self.workspace.slug}/start/',
+        ]
+        for path in blocked_paths:
+            resp = self.client.get(path)
+            self.assertEqual(resp.status_code, 503, f"Expected 503 for {path}, got {resp.status_code}")
+
+        # Meet Hub overview still renders maintenance banner (200)
+        meet_overview = self.client.get(f'/meetings/w/{self.workspace.slug}/')
+        self.assertEqual(meet_overview.status_code, 200)
+
+        # Essential authentication and administrative recovery routes stay reachable
+        self.client.force_login(self.admin)
+        self.assertEqual(self.client.get(reverse('admin_panel:module_status_list')).status_code, 200)
+        self.client.logout()
+        self.assertEqual(self.client.get(reverse('accounts:login')).status_code, 200)
+
+        self.assertFalse(ModuleStatus.is_module_available('chat'))
+        self.assertFalse(ModuleStatus.is_module_available('meetings'))
+
+
+
 

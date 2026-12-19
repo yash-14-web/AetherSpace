@@ -1,5 +1,7 @@
 import os
+import logging
 import mimetypes
+from django.core.exceptions import ValidationError
 from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib.auth.decorators import login_required
 from django.contrib import messages
@@ -24,6 +26,7 @@ from workspaces.permissions import (
     workspace_manager_required,
     workspace_admin_required,
     get_workspace_and_membership,
+    resolve_user_active_workspace_or_raise,
 )
 from workspaces.models import Workspace, WorkspaceMembership, WorkspaceRole, MembershipStatus
 from .models import (
@@ -45,42 +48,34 @@ from .forms import (
 )
 from .services import (
     SupabaseStorageService,
+    PrivateStorageUploadError,
+    can_user_edit_stored_file,
     compute_sha256,
     detect_file_category,
     detect_external_provider,
     log_file_activity,
     get_workspace_storage_metrics,
+    store_private_workspace_file,
+    delete_stored_file_permanently,
     MAX_FILE_SIZE_BYTES,
 )
 
 User = get_user_model()
+logger = logging.getLogger(__name__)
 
 
 @login_required
 def files_router(request):
     """
-    Redirects user to their active workspace's files dashboard.
+    Redirects user to their active workspace's files dashboard,
+    to workspace creation for unassigned Admins/Managers, or 403 for unassigned Contributors.
     """
-    active_slug = request.session.get('active_workspace_slug')
-    if active_slug:
-        ws = Workspace.objects.filter(
-            slug=active_slug,
-            memberships__user=request.user,
-            memberships__status=MembershipStatus.ACTIVE
-        ).first()
-        if ws:
-            return redirect('files:files_home', slug=ws.slug)
+    ws = resolve_user_active_workspace_or_raise(request, module_label="Files & Storage")
+    if ws:
+        return redirect('files:files_home', slug=ws.slug)
 
-    first_membership = WorkspaceMembership.objects.filter(
-        user=request.user,
-        status=MembershipStatus.ACTIVE
-    ).select_related('workspace').first()
-
-    if first_membership:
-        return redirect('files:files_home', slug=first_membership.workspace.slug)
-
-    messages.info(request, "Please select or join a workspace to access Files & Storage.")
-    return redirect('workspaces:workspace_list')
+    messages.info(request, "Please create a workspace to access Files & Storage.")
+    return redirect('workspaces:create')
 
 
 @workspace_member_required
@@ -241,7 +236,15 @@ def file_detail(request, slug, file_id):
     text_preview_content = None
     if stored_file.is_text_or_code and not stored_file.is_external_link:
         try:
-            content, _ = SupabaseStorageService.get_file_content(stored_file.storage_path)
+            bkt, allow_local, allow_public = SupabaseStorageService.resolve_bucket_and_fallbacks(
+                stored_file.storage_bucket
+            )
+            content, _ = SupabaseStorageService.get_file_content(
+                stored_file.storage_path,
+                bucket=bkt,
+                allow_local_fallback=allow_local,
+                allow_public_fallback=allow_public,
+            )
             if content:
                 text_preview_content = content.decode('utf-8', errors='replace')[:15000]
         except Exception:
@@ -297,53 +300,44 @@ def file_upload(request, slug):
             description = form.cleaned_data.get('description', '').strip()
             tags = form.cleaned_data.get('tags', '').strip()
 
+            upload_failed = False
             if upload_type == 'file':
                 file_obj = request.FILES['file']
-                original_name = file_obj.name
-                display_name = custom_name if custom_name else original_name
-                size_bytes = file_obj.size
-                checksum = compute_sha256(file_obj)
+                try:
+                    stored_file = store_private_workspace_file(
+                        workspace=workspace,
+                        uploaded_by=user,
+                        file_obj=file_obj,
+                        folder=folder,
+                        name=custom_name,
+                        description=description,
+                        tags=tags,
+                    )
+                    log_file_activity(stored_file, user, 'UPLOADED', f"Uploaded {stored_file.original_name} ({stored_file.formatted_size})")
+                except ValidationError as exc:
+                    upload_failed = True
+                    form.add_error('file', "; ".join(exc.messages) if hasattr(exc, 'messages') else str(exc))
+                except PrivateStorageUploadError:
+                    upload_failed = True
+                    logger.exception("Private storage upload failed for workspace %s", workspace.id)
+                    form.add_error('file', "Cloud storage is temporarily unavailable. Please try again.")
+                except Exception:
+                    upload_failed = True
+                    logger.exception("Unexpected error uploading file for workspace %s", workspace.id)
+                    form.add_error('file', "File upload failed. Please try again or contact an administrator.")
 
-                mime_type, _ = mimetypes.guess_type(original_name)
-                mime_type = mime_type or file_obj.content_type or 'application/octet-stream'
-                category = detect_file_category(original_name, mime_type)
-
-                # Store file using service (Supabase with local fallback)
-                storage_path = SupabaseStorageService.upload_file(
-                    file_obj=file_obj,
-                    workspace_id=workspace.id,
-                    filename=original_name,
-                    content_type=mime_type
-                )
-
-                stored_file = StoredFile.objects.create(
-                    workspace=workspace,
-                    folder=folder,
-                    uploaded_by=user,
-                    name=display_name,
-                    original_name=original_name,
-                    storage_path=storage_path,
-                    is_external_link=False,
-                    mime_type=mime_type,
-                    category=category,
-                    size_bytes=size_bytes,
-                    checksum=checksum,
-                    description=description,
-                    tags=tags,
-                )
-
-                # Create initial version
-                FileVersion.objects.create(
-                    file=stored_file,
-                    version_number=1,
-                    storage_path=storage_path,
-                    size_bytes=size_bytes,
-                    uploaded_by=user,
-                    checksum=checksum,
-                    note='Initial upload'
-                )
-
-                log_file_activity(stored_file, user, 'UPLOADED', f"Uploaded {original_name} ({stored_file.formatted_size})")
+                if upload_failed:
+                    if request.headers.get('x-requested-with') == 'XMLHttpRequest':
+                        return JsonResponse({'status': 'error', 'errors': form.errors}, status=400)
+                    messages.error(request, "Please fix the errors below to upload your file.")
+                    metrics = get_workspace_storage_metrics(workspace, user=user)
+                    return render(request, 'files/file_upload.html', {
+                        'workspace': workspace,
+                        'form': form,
+                        'current_folder': folder,
+                        'metrics': metrics,
+                        'max_size_mb': int(MAX_FILE_SIZE_BYTES / (1024 * 1024)),
+                    })
 
             else:  # 'link'
                 external_url = form.cleaned_data['external_url'].strip()
@@ -486,6 +480,28 @@ def shared_files(request, slug):
     return render(request, 'files/shared_files.html', context)
 
 
+def _resolve_file_or_version_target(request, stored_file):
+    """
+    Resolve storage_path, storage_bucket, and external_url for either the active StoredFile
+    or a specific historical FileVersion (?version=<uuid>) scoped to the same StoredFile.
+    """
+    version_id = (request.GET.get('version') or '').strip()
+    if not version_id:
+        return (
+            stored_file.storage_path,
+            stored_file.storage_bucket,
+            stored_file.external_url,
+            stored_file.original_name,
+        )
+    ver = get_object_or_404(FileVersion, id=version_id, file=stored_file)
+    return (
+        ver.storage_path,
+        ver.storage_bucket,
+        ver.external_url,
+        f"v{ver.version_number}_{stored_file.original_name}",
+    )
+
+
 @workspace_member_required
 @xframe_options_sameorigin
 def file_preview(request, slug, file_id):
@@ -496,16 +512,32 @@ def file_preview(request, slug, file_id):
     """
     workspace = request.workspace
     stored_file = get_object_or_404(StoredFile, id=file_id, workspace=workspace)
+    target_path, target_bucket_raw, target_ext_url, target_name = _resolve_file_or_version_target(request, stored_file)
 
     if stored_file.is_external_link:
         from core.utils import is_safe_external_url
-        ext_url = (stored_file.external_url or '').strip()
+        ext_url = (target_ext_url or stored_file.external_url or '').strip()
         if is_safe_external_url(ext_url):
             return redirect(ext_url)
         messages.error(request, "Invalid or unsafe external link destination.")
         return redirect('files:file_detail', slug=workspace.slug, file_id=stored_file.id)
 
-    content, content_type = SupabaseStorageService.get_file_content(stored_file.storage_path)
+    bkt, allow_local, allow_public = SupabaseStorageService.resolve_bucket_and_fallbacks(target_bucket_raw)
+    ext = stored_file.extension.lower()
+    is_svg = (stored_file.mime_type == 'image/svg+xml' or ext == 'svg')
+
+    if bkt == SupabaseStorageService.get_private_bucket() and not is_svg:
+        signed_url = SupabaseStorageService.create_signed_url(target_path, bucket=bkt)
+        if not signed_url:
+            return HttpResponseNotFound("File content not found or unavailable.")
+        return redirect(signed_url)
+
+    content, content_type = SupabaseStorageService.get_file_content(
+        target_path,
+        bucket=bkt,
+        allow_local_fallback=allow_local,
+        allow_public_fallback=allow_public,
+    )
     if not content:
         return HttpResponseNotFound("File content not found or unavailable.")
 
@@ -580,22 +612,41 @@ def file_download(request, slug, file_id):
     """
     workspace = request.workspace
     stored_file = get_object_or_404(StoredFile, id=file_id, workspace=workspace)
+    target_path, target_bucket_raw, target_ext_url, target_name = _resolve_file_or_version_target(request, stored_file)
 
     if stored_file.is_external_link:
         from core.utils import is_safe_external_url
-        ext_url = (stored_file.external_url or '').strip()
+        ext_url = (target_ext_url or stored_file.external_url or '').strip()
         if is_safe_external_url(ext_url):
             log_file_activity(stored_file, request.user, 'DOWNLOADED', 'Navigated to external link')
             return redirect(ext_url)
         messages.error(request, "Invalid or unsafe external link destination.")
         return redirect('files:file_detail', slug=workspace.slug, file_id=stored_file.id)
 
-    content, content_type = SupabaseStorageService.get_file_content(stored_file.storage_path)
+    bkt, allow_local, allow_public = SupabaseStorageService.resolve_bucket_and_fallbacks(target_bucket_raw)
+    if bkt == SupabaseStorageService.get_private_bucket():
+        signed_url = SupabaseStorageService.create_signed_url(
+            target_path,
+            bucket=bkt,
+            download_name=target_name,
+        )
+        if not signed_url:
+            messages.error(request, "File data is currently unavailable.")
+            return redirect('files:file_detail', slug=workspace.slug, file_id=stored_file.id)
+        log_file_activity(stored_file, request.user, 'DOWNLOADED', f"Downloaded {target_name}")
+        return redirect(signed_url)
+
+    content, content_type = SupabaseStorageService.get_file_content(
+        target_path,
+        bucket=bkt,
+        allow_local_fallback=allow_local,
+        allow_public_fallback=allow_public,
+    )
     if not content:
         messages.error(request, "File data is currently unavailable.")
         return redirect('files:file_detail', slug=workspace.slug, file_id=stored_file.id)
 
-    log_file_activity(stored_file, request.user, 'DOWNLOADED', f"Downloaded {stored_file.original_name}")
+    log_file_activity(stored_file, request.user, 'DOWNLOADED', f"Downloaded {target_name}")
 
     response = HttpResponse(content, content_type=content_type or 'application/octet-stream')
 
@@ -751,10 +802,7 @@ def file_delete(request, slug, file_id):
 
     if permanent:
         file_name = stored_file.name
-        # Delete from storage
-        if stored_file.storage_path:
-            SupabaseStorageService.delete_file(stored_file.storage_path)
-        stored_file.delete()
+        delete_stored_file_permanently(stored_file)
         messages.success(request, f"Permanently deleted '{file_name}'.")
         return redirect('files:files_home', slug=workspace.slug)
     else:
@@ -768,14 +816,28 @@ def file_delete(request, slug, file_id):
 
 @workspace_member_required
 def file_restore(request, slug, file_id):
-    """Restore a trashed file."""
+    """Restore a trashed file (POST-only; restricted to uploader or content manager)."""
+    from django.http import HttpResponseNotAllowed
+    from django.core.exceptions import PermissionDenied
+    from django.db import transaction
+    from .services import lock_workspace_for_quota
+
+    if request.method != 'POST':
+        return HttpResponseNotAllowed(['POST'])
+
     workspace = request.workspace
     stored_file = get_object_or_404(StoredFile, id=file_id, workspace=workspace)
 
-    stored_file.is_trashed = False
-    stored_file.trashed_at = None
-    stored_file.save(update_fields=['is_trashed', 'trashed_at'])
-    log_file_activity(stored_file, request.user, 'RESTORED', 'Restored from Trash')
+    if not (request.membership.can_manage_content or stored_file.uploaded_by == request.user):
+        raise PermissionDenied("Only the file uploader or a Workspace Manager/Admin can restore this file.")
+
+    with transaction.atomic():
+        lock_workspace_for_quota(workspace.id)
+        stored_file.is_trashed = False
+        stored_file.trashed_at = None
+        stored_file.save(update_fields=['is_trashed', 'trashed_at'])
+        log_file_activity(stored_file, request.user, 'RESTORED', 'Restored from Trash')
+
     messages.success(request, f"Restored '{stored_file.name}' from Trash.")
     return redirect('files:files_home', slug=workspace.slug)
 
@@ -871,65 +933,66 @@ def file_comment_create(request, slug, file_id):
 
 @workspace_member_required
 def file_version_upload(request, slug, file_id):
-    """Upload a new version of an existing file."""
+    """Upload a new version of an existing file with centralized permission and content validation."""
     workspace = request.workspace
     stored_file = get_object_or_404(StoredFile, id=file_id, workspace=workspace)
 
+    if not can_user_edit_stored_file(request.user, request.membership, stored_file):
+        return HttpResponseForbidden("You do not have permission to upload versions for this file.")
+
     if request.method == 'POST':
-        note = request.POST.get('note', '').strip()
+        form = FileVersionUploadForm(
+            request.POST,
+            request.FILES,
+            workspace=workspace,
+            stored_file=stored_file,
+        )
+        if not form.is_valid():
+            for field_errors in form.errors.values():
+                for err in field_errors:
+                    messages.error(request, err)
+                    break
+                break
+            return redirect('files:file_detail', slug=workspace.slug, file_id=stored_file.id)
+
+        note = (form.cleaned_data.get('note') or '').strip()
         new_version_num = stored_file.versions.count() + 1
 
         if stored_file.is_external_link:
-            new_url = request.POST.get('external_url', '').strip()
-            from core.utils import validate_external_url
-            is_valid, cleaned_new_url, err_msg = validate_external_url(new_url)
-            if is_valid:
-                stored_file.external_url = cleaned_new_url
-                stored_file.save(update_fields=['external_url', 'updated_at'])
-                FileVersion.objects.create(
-                    file=stored_file,
-                    version_number=new_version_num,
-                    external_url=cleaned_new_url,
-                    size_bytes=0,
-                    uploaded_by=request.user,
-                    note=note or f"Updated link v{new_version_num}"
-                )
-                log_file_activity(stored_file, request.user, 'VERSION_ADDED', f"Updated link to v{new_version_num}")
-                messages.success(request, f"Updated to version {new_version_num}.")
-            else:
-                messages.error(request, err_msg or "Invalid external link URL.")
-                return redirect('files:file_detail', slug=workspace.slug, file_id=stored_file.id)
+            cleaned_new_url = form.cleaned_data['external_url']
+            stored_file.external_url = cleaned_new_url
+            stored_file.save(update_fields=['external_url', 'updated_at'])
+            FileVersion.objects.create(
+                file=stored_file,
+                version_number=new_version_num,
+                external_url=cleaned_new_url,
+                size_bytes=0,
+                uploaded_by=request.user,
+                note=note or f"Updated link v{new_version_num}"
+            )
+            log_file_activity(stored_file, request.user, 'VERSION_ADDED', f"Updated link to v{new_version_num}")
+            messages.success(request, f"Updated to version {new_version_num}.")
         else:
-            if 'file' in request.FILES:
-                file_obj = request.FILES['file']
-                if file_obj.size > MAX_FILE_SIZE_BYTES:
-                    messages.error(request, "File exceeds 20 MB size limit.")
-                    return redirect('files:file_detail', slug=workspace.slug, file_id=stored_file.id)
-
-                storage_path = SupabaseStorageService.upload_file(
-                    file_obj=file_obj,
-                    workspace_id=workspace.id,
-                    filename=file_obj.name,
-                    content_type=file_obj.content_type
-                )
-                checksum = compute_sha256(file_obj)
-
-                stored_file.storage_path = storage_path
-                stored_file.size_bytes = file_obj.size
-                stored_file.checksum = checksum
-                stored_file.save(update_fields=['storage_path', 'size_bytes', 'checksum', 'updated_at'])
-
-                FileVersion.objects.create(
-                    file=stored_file,
-                    version_number=new_version_num,
-                    storage_path=storage_path,
-                    size_bytes=file_obj.size,
+            file_obj = form.cleaned_data['file']
+            try:
+                store_private_workspace_file(
+                    workspace=workspace,
                     uploaded_by=request.user,
-                    checksum=checksum,
-                    note=note or f"Uploaded version {new_version_num}"
+                    file_obj=file_obj,
+                    stored_file=stored_file,
+                    version_number=new_version_num,
+                    version_note=note or f"Uploaded version {new_version_num}",
                 )
                 log_file_activity(stored_file, request.user, 'VERSION_ADDED', f"Uploaded version {new_version_num}")
                 messages.success(request, f"New version {new_version_num} uploaded successfully.")
+            except ValidationError as exc:
+                messages.error(request, "; ".join(exc.messages) if hasattr(exc, 'messages') else str(exc))
+            except PrivateStorageUploadError:
+                logger.exception("Private storage version upload failed for file %s", stored_file.id)
+                messages.error(request, "Cloud storage is temporarily unavailable. Please try again.")
+            except Exception:
+                logger.exception("Unexpected error uploading version for file %s", stored_file.id)
+                messages.error(request, "Version upload failed. Please try again or contact an administrator.")
 
     return redirect('files:file_detail', slug=workspace.slug, file_id=stored_file.id)
 
@@ -961,12 +1024,22 @@ def member_search_api(request, slug):
     results = []
     for m in memberships:
         u = m.user
+        av = getattr(u, 'avatar', '') or ''
+        if isinstance(av, str):
+            av_url = '' if av.startswith('preset:') else (av if (av.startswith('http') or av.startswith('/')) else f"/media/{av}") if av else ''
+        elif hasattr(av, 'url'):
+            try:
+                av_url = av.url
+            except Exception:
+                av_url = ''
+        else:
+            av_url = ''
         results.append({
             'id': str(u.id),
             'full_name': u.get_full_name() or u.username,
             'email': u.email,
             'role': m.get_role_display(),
-            'avatar_url': getattr(u, 'avatar_url', None) or (u.avatar.url if getattr(u, 'avatar', None) else ''),
+            'avatar_url': getattr(u, 'avatar_url', None) or av_url,
             'initials': (u.get_full_name() or u.email)[:2].upper(),
         })
 

@@ -346,7 +346,7 @@ def integrations_settings(request):
     """Platform & Workspace external integrations and webhooks."""
     profile, _ = UserProfile.objects.get_or_create(user=request.user)
     prefs = profile.preferences or {}
-    webhook_secret = prefs.get('webhook_secret', 'whsec_e4b10884261895a97f')
+    webhook_secret = prefs.get('webhook_secret', '')
 
     if request.method == 'POST' and request.POST.get('action') == 'regenerate_webhook':
         import secrets
@@ -359,7 +359,10 @@ def integrations_settings(request):
 
     context = {
         'active_tab': 'integrations',
-        'webhook_secret_masked': f"{webhook_secret[:8]}••••••••••••••••",
+        'webhook_secret_masked': (
+            f"{webhook_secret[:8]}••••••••••••••••"
+            if webhook_secret else "Not configured"
+        ),
         'webrtc_active': True,
         'supabase_storage_active': True,
     }

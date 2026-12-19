@@ -90,28 +90,39 @@ class StorageSyncService:
 
     @classmethod
     def get_storage_metrics(cls):
-        """Aggregate real storage statistics across all workspaces and Supabase storage."""
+        """Aggregate real deduplicated storage statistics across all workspaces and Supabase buckets."""
+        from files.models import FileVersion, PendingStorageDeletion
+        from files.services import get_workspaces_storage_bytes_map
+
         total_files = StoredFile.objects.filter(is_trashed=False).count()
+        physical_files_count = StoredFile.objects.filter(is_trashed=False, is_external_link=False).count()
+        trashed_files_count = StoredFile.objects.filter(is_trashed=True, is_external_link=False).count()
         total_external_links = StoredFile.objects.filter(is_trashed=False, is_external_link=True).count()
-        physical_files = StoredFile.objects.filter(is_trashed=False, is_external_link=False)
-        total_bytes = physical_files.aggregate(total=Sum('size_bytes'))['total'] or 0
         total_folders = Folder.objects.count()
+        pending_deletions_count = PendingStorageDeletion.objects.filter(resolved_at__isnull=True).count()
+        versions_count = FileVersion.objects.count()
 
-        # Workspace breakdown
-        workspaces = Workspace.objects.annotate(
-            file_count=Count('files', filter=Q(files__is_trashed=False)),
-            bytes_sum=Sum('files__size_bytes', filter=Q(files__is_trashed=False, files__is_external_link=False))
-        ).order_by('-bytes_sum')
+        workspaces = list(Workspace.objects.all())
+        ws_ids = [ws.id for ws in workspaces]
+        storage_bytes_map = get_workspaces_storage_bytes_map(ws_ids)
+        active_file_counts = dict(
+            StoredFile.objects.filter(is_trashed=False)
+            .values('workspace_id')
+            .annotate(c=Count('id'))
+            .values_list('workspace_id', 'c')
+        )
 
+        total_bytes = 0
         workspace_data = []
         for ws in workspaces:
-            b_used = ws.bytes_sum or 0
+            b_used = storage_bytes_map.get(ws.id, 0)
+            total_bytes += b_used
             quota_mb = ws.storage_quota_mb or 50
             quota_bytes = quota_mb * 1024 * 1024
             pct = round((b_used / quota_bytes) * 100, 1) if quota_bytes > 0 else 0
             workspace_data.append({
                 'workspace': ws,
-                'file_count': ws.file_count,
+                'file_count': active_file_counts.get(ws.id, 0),
                 'bytes_used': b_used,
                 'formatted_used': cls.format_bytes(b_used),
                 'quota_mb': quota_mb,
@@ -122,10 +133,10 @@ class StorageSyncService:
                 'is_near_quota': pct >= 80,
                 'is_over_quota': pct >= 100,
             })
+        workspace_data.sort(key=lambda item: item['bytes_used'], reverse=True)
 
-        # Largest 15 files
+        # Largest 15 files (including trashed physical files that still occupy quota)
         largest_files = StoredFile.objects.filter(
-            is_trashed=False,
             is_external_link=False
         ).select_related('workspace', 'uploaded_by').order_by('-size_bytes')[:15]
 
@@ -152,9 +163,15 @@ class StorageSyncService:
                 'formatted_size': cls.format_bytes(c_size),
             })
 
+        public_bucket = SupabaseStorageService.get_public_bucket()
+        private_bucket = SupabaseStorageService.get_private_bucket()
+
         return {
             'total_files': total_files,
-            'physical_files_count': physical_files.count(),
+            'physical_files_count': physical_files_count,
+            'trashed_files_count': trashed_files_count,
+            'pending_deletions_count': pending_deletions_count,
+            'versions_count': versions_count,
             'total_external_links': total_external_links,
             'total_bytes': total_bytes,
             'formatted_total_bytes': cls.format_bytes(total_bytes),
@@ -163,52 +180,79 @@ class StorageSyncService:
             'largest_files': largest_files,
             'recent_uploads': recent_uploads,
             'categories': formatted_categories,
-            'is_supabase_ready': SupabaseStorageService.is_supabase_configured(),
-            'bucket_name': getattr(settings, 'SUPABASE_STORAGE_BUCKET', 'aetherspace-files') or 'aetherspace-files',
+            'is_supabase_ready': SupabaseStorageService.is_supabase_configured(private_bucket),
+            'bucket_name': private_bucket,
+            'public_bucket_name': public_bucket,
+            'private_bucket_name': private_bucket,
         }
 
     @classmethod
     def audit_storage_sync(cls, limit=50):
         """
-        Audit database StoredFile records against actual Supabase Storage / default_storage objects.
-        Detects missing objects and confirms synchronization.
+        Audit database StoredFile (and private FileVersion) records against actual Supabase Storage buckets
+        (respecting per-file storage_bucket and fail-closed private-bucket rules).
         """
-        files_to_check = StoredFile.objects.filter(
-            is_trashed=False,
-            is_external_link=False
-        ).exclude(storage_path='').select_related('workspace', 'uploaded_by')[:limit]
+        import urllib.parse
+        from files.models import FileVersion
 
-        is_supabase = SupabaseStorageService.is_supabase_configured()
+        files_to_check = list(
+            StoredFile.objects.filter(
+                is_trashed=False,
+                is_external_link=False
+            ).exclude(storage_path='').select_related('workspace', 'uploaded_by')[:limit]
+        )
+
         base_url = getattr(settings, 'SUPABASE_URL', '').rstrip('/')
-        bucket = getattr(settings, 'SUPABASE_STORAGE_BUCKET', '')
-        auth_key = getattr(settings, 'SUPABASE_SECRET_KEY', '') or getattr(settings, 'SUPABASE_PUBLISHABLE_KEY', '')
+        headers = SupabaseStorageService._auth_headers(prefer_secret=True)
+        has_auth = bool(headers.get('apikey'))
 
         synced_count = 0
         missing_count = 0
+        private_audited_count = 0
+        public_audited_count = 0
+        version_audited_count = 0
         missing_files = []
 
-        for f in files_to_check:
-            exists = False
-            if is_supabase and bucket and auth_key:
-                try:
-                    import urllib.parse
-                    encoded_bucket = urllib.parse.quote(bucket)
-                    # Check Supabase Storage object status via HEAD or authenticated GET
-                    api_url = f"{base_url}/storage/v1/object/info/{encoded_bucket}/{f.storage_path}"
-                    headers = {'apikey': auth_key, 'Authorization': f"Bearer {auth_key}"}
-                    resp = requests.get(api_url, headers=headers, timeout=5)
-                    if resp.status_code == 200:
-                        exists = True
-                    elif resp.status_code == 404:
-                        exists = False
-                    else:
-                        # Fallback check local storage if Supabase API gave other code
-                        exists = default_storage.exists(f.storage_path)
-                except Exception:
-                    exists = default_storage.exists(f.storage_path)
-            else:
-                exists = default_storage.exists(f.storage_path)
+        private_bucket_name = SupabaseStorageService.get_private_bucket()
 
+        def _probe_remote(bucket_name, rel_path, allow_local_fallback):
+            is_supabase = SupabaseStorageService.is_supabase_configured(bucket_name)
+            clean_path = (rel_path or '').lstrip('/')
+            if not clean_path:
+                return False, 'empty_path'
+            if is_supabase and bucket_name and has_auth:
+                try:
+                    encoded_bucket = urllib.parse.quote(bucket_name)
+                    encoded_path = urllib.parse.quote(clean_path, safe='/')
+                    # Authenticated metadata endpoint supports both private and public Supabase buckets
+                    auth_info_url = f"{base_url}/storage/v1/object/info/authenticated/{encoded_bucket}/{encoded_path}"
+                    resp = requests.get(auth_info_url, headers=headers, timeout=5)
+                    if resp.status_code == 200:
+                        return True, 'ok'
+                    if resp.status_code in (400, 404) and allow_local_fallback:
+                        fallback_url = f"{base_url}/storage/v1/object/info/{encoded_bucket}/{encoded_path}"
+                        resp2 = requests.get(fallback_url, headers=headers, timeout=5)
+                        if resp2.status_code == 200:
+                            return True, 'ok'
+                    if allow_local_fallback and default_storage.exists(clean_path):
+                        return True, 'local_fallback'
+                    return False, f"http_{resp.status_code}"
+                except Exception as exc:
+                    if allow_local_fallback and default_storage.exists(clean_path):
+                        return True, 'local_fallback'
+                    return False, type(exc).__name__
+            if allow_local_fallback:
+                return (default_storage.exists(clean_path), 'local_fallback' if default_storage.exists(clean_path) else 'missing_local')
+            return False, 'private_storage_unconfigured'
+
+        for f in files_to_check:
+            bucket, allow_local_fallback, _ = SupabaseStorageService.resolve_bucket_and_fallbacks(f.storage_bucket)
+            if bucket == private_bucket_name:
+                private_audited_count += 1
+            else:
+                public_audited_count += 1
+
+            exists, reason = _probe_remote(bucket, f.storage_path, allow_local_fallback)
             if exists:
                 synced_count += 1
             else:
@@ -216,11 +260,47 @@ class StorageSyncService:
                 missing_files.append({
                     'id': str(f.id),
                     'name': f.name,
+                    'bucket': bucket,
                     'storage_path': f.storage_path,
+                    'reason': reason,
                     'workspace': f.workspace.name,
                     'size_formatted': f.formatted_size,
                     'uploaded_by': f.uploaded_by.email if f.uploaded_by else 'Unknown'
                 })
+
+        remaining_budget = max(0, limit - len(files_to_check))
+        if remaining_budget > 0:
+            versions_to_check = (
+                FileVersion.objects.filter(file__is_trashed=False)
+                .exclude(storage_path='')
+                .select_related('file', 'file__workspace', 'uploaded_by')[:remaining_budget]
+            )
+            seen_paths = {(f.storage_bucket, f.storage_path) for f in files_to_check}
+            for fv in versions_to_check:
+                if (fv.storage_bucket, fv.storage_path) in seen_paths:
+                    continue
+                seen_paths.add((fv.storage_bucket, fv.storage_path))
+                bucket, allow_local_fallback, _ = SupabaseStorageService.resolve_bucket_and_fallbacks(fv.storage_bucket)
+                if bucket == private_bucket_name:
+                    private_audited_count += 1
+                else:
+                    public_audited_count += 1
+                version_audited_count += 1
+                exists, reason = _probe_remote(bucket, fv.storage_path, allow_local_fallback)
+                if exists:
+                    synced_count += 1
+                else:
+                    missing_count += 1
+                    missing_files.append({
+                        'id': str(fv.file_id),
+                        'name': f"{fv.file.name} (v{fv.version_number})",
+                        'bucket': bucket,
+                        'storage_path': fv.storage_path,
+                        'reason': reason,
+                        'workspace': fv.file.workspace.name if fv.file and fv.file.workspace else 'Unknown',
+                        'size_formatted': cls.format_bytes(fv.size_bytes),
+                        'uploaded_by': fv.uploaded_by.email if fv.uploaded_by else 'Unknown',
+                    })
 
         total_audited = synced_count + missing_count
         sync_percent = round((synced_count / total_audited) * 100, 1) if total_audited > 0 else 100.0
@@ -229,6 +309,9 @@ class StorageSyncService:
             'total_audited': total_audited,
             'synced_count': synced_count,
             'missing_count': missing_count,
+            'private_audited_count': private_audited_count,
+            'public_audited_count': public_audited_count,
+            'version_audited_count': version_audited_count,
             'sync_percent': sync_percent,
             'missing_files': missing_files,
             'is_healthy': missing_count == 0,
@@ -238,62 +321,44 @@ class StorageSyncService:
     @classmethod
     def purge_file(cls, file_id, actor=None, ip_address=None):
         """
-        Atomically delete a StoredFile from Supabase Storage / default_storage and PostgreSQL.
+        Atomically purge a StoredFile and its versions via the centralized
+        PendingStorageDeletion outbox, quota lock, and shared-reference protection.
         """
-        try:
-            stored_file = StoredFile.objects.get(id=file_id)
-        except StoredFile.DoesNotExist:
-            return False, "File does not exist."
+        from django.db import transaction
+        from files.services import delete_stored_file_permanently, lock_workspace_for_quota
 
-        file_name = stored_file.name
-        workspace = stored_file.workspace
-        storage_path = stored_file.storage_path
-        is_ext = stored_file.is_external_link
+        with transaction.atomic():
+            stored_file = StoredFile.objects.select_for_update().select_related('workspace').filter(id=file_id).first()
+            if not stored_file:
+                return False, "File does not exist."
 
-        # 1. Delete physical object if not external
-        if not is_ext and storage_path:
-            # Audit note on Supabase Storage API:
-            # Supabase Storage v1 supports two deletion modalities:
-            #   a) Single-object delete: DELETE /storage/v1/object/{bucket}/{path} (used by canonical SupabaseStorageService)
-            #   b) Bulk prefix delete: DELETE /storage/v1/object/{bucket} with body {"prefixes": [path]}
-            # We invoke the canonical SupabaseStorageService.delete_file helper first, with prefix-based fallback if needed.
-            try:
-                SupabaseStorageService.delete_file(storage_path)
-            except Exception as e:
-                logger.warning(f"Canonical Supabase delete failed for {storage_path}: {str(e)}")
-                if SupabaseStorageService.is_supabase_configured():
-                    try:
-                        import urllib.parse
-                        base_url = settings.SUPABASE_URL.rstrip('/')
-                        bucket = settings.SUPABASE_STORAGE_BUCKET
-                        encoded_bucket = urllib.parse.quote(bucket)
-                        api_url = f"{base_url}/storage/v1/object/{encoded_bucket}"
-                        auth_key = settings.SUPABASE_SECRET_KEY or settings.SUPABASE_PUBLISHABLE_KEY
-                        headers = {
-                            'apikey': auth_key,
-                            'Authorization': f"Bearer {auth_key}",
-                            'Content-Type': 'application/json'
-                        }
-                        requests.delete(api_url, headers=headers, json={"prefixes": [storage_path]}, timeout=10)
-                    except Exception as sub_err:
-                        logger.warning(f"Supabase prefix delete fallback failed for {storage_path}: {str(sub_err)}")
+            lock_workspace_for_quota(stored_file.workspace_id)
+            file_name = stored_file.name
+            workspace = stored_file.workspace
+            storage_path = stored_file.storage_path
+            storage_bucket = stored_file.storage_bucket
+            is_ext = stored_file.is_external_link
+            versions_count = stored_file.versions.count()
 
-        # 2. Delete database record
-        stored_file.delete()
+            delete_stored_file_permanently(stored_file)
 
-        # 3. Log audit event
-        AuditLogService.log(
-            action='FILE_PURGED',
-            actor=actor,
-            target_type='StoredFile',
-            target_id=str(file_id),
-            target_repr=file_name,
-            workspace=workspace,
-            ip_address=ip_address,
-            status=AuditActionStatus.SUCCESS,
-            metadata={'storage_path': storage_path, 'is_external': is_ext}
-        )
-        return True, f"File '{file_name}' successfully purged from storage and database."
+            AuditLogService.log(
+                action='FILE_PURGED',
+                actor=actor,
+                target_type='StoredFile',
+                target_id=str(file_id),
+                target_repr=file_name,
+                workspace=workspace,
+                ip_address=ip_address,
+                status=AuditActionStatus.SUCCESS,
+                metadata={
+                    'storage_bucket': storage_bucket,
+                    'storage_path': storage_path,
+                    'is_external': is_ext,
+                    'versions_purged': versions_count,
+                }
+            )
+        return True, f"File '{file_name}' purged from database and scheduled for safe physical storage cleanup."
 
 
 class SystemHealthService:
@@ -408,9 +473,22 @@ class SystemHealthService:
         from notifications.models import EmailDeliveryLog
         email_sent_count = EmailDeliveryLog.objects.count()
 
-        bucket_name = getattr(settings, 'SUPABASE_STORAGE_BUCKET', 'aetherspace-files') or 'aetherspace-files'
+        bucket_name = SupabaseStorageService.get_public_bucket()
+        private_bucket_name = SupabaseStorageService.get_private_bucket()
+        is_private_supabase = SupabaseStorageService.is_supabase_configured(private_bucket_name)
         has_email_host = bool(getattr(settings, 'EMAIL_HOST', None))
         email_backend_name = getattr(settings, 'EMAIL_BACKEND', 'django.core.mail.backends.console.EmailBackend').split('.')[-1]
+
+        # JaaS / Meet Hub inspection
+        jaas_app_id = bool(getattr(settings, 'JAAS_APP_ID', '') or os.environ.get('JAAS_APP_ID', ''))
+        jaas_key_id = bool(getattr(settings, 'JAAS_API_KEY_ID', '') or os.environ.get('JAAS_API_KEY_ID', ''))
+        jaas_private_key = bool(getattr(settings, 'JAAS_PRIVATE_KEY', '') or os.environ.get('JAAS_PRIVATE_KEY', ''))
+        jaas_ready = bool(jaas_app_id and jaas_key_id and jaas_private_key)
+
+        # Redis Cache & Channels inspection (zero secret disclosure)
+        redis_cache_enabled = bool(getattr(settings, 'REDIS_CACHE_ENABLED', False))
+        redis_url_set = bool(getattr(settings, 'REDIS_URL', '') or os.environ.get('REDIS_URL', ''))
+        redis_channels_enabled = bool(getattr(settings, 'REDIS_CHANNEL_LAYER_ENABLED', False))
 
         # WhiteNoise inspection
         has_whitenoise = 'whitenoise.middleware.WhiteNoiseMiddleware' in getattr(settings, 'MIDDLEWARE', [])
@@ -430,14 +508,20 @@ class SystemHealthService:
                 'check_action': 'performance',
             },
             {
-                'name': 'Supabase Object Storage',
+                'name': 'Supabase Object Storage (Dual-Bucket)',
                 'category': 'File & Media Storage',
-                'configuration': f"Configured (Bucket: '{bucket_name}')" if is_supabase_storage else 'Local Media Fallback',
-                'health_status': 'Passed' if is_supabase_storage else 'Fallback Mode',
-                'health_detail': 'Storage API credentials configured' if is_supabase_storage else 'Local filesystem storage configured',
+                'configuration': (
+                    f"Public: '{bucket_name}' • Private: '{private_bucket_name}'"
+                    if (is_supabase_storage or is_private_supabase) else 'Local Media Fallback'
+                ),
+                'health_status': 'Passed' if (is_supabase_storage or is_private_supabase) else 'Fallback Mode',
+                'health_detail': (
+                    f"Signed URLs (TTL {getattr(settings, 'SUPABASE_SIGNED_URL_TTL', 60)}s) & fail-closed private uploads active"
+                    if is_private_supabase else 'Local filesystem storage fallback active'
+                ),
                 'is_healthy': True,
                 'last_checked': timezone.now(),
-                'evidence': 'Supabase Storage v1 REST API endpoint verification',
+                'evidence': 'Supabase Storage v1 REST API endpoint & PendingStorageDeletion outbox',
                 'icon': 'cloud',
                 'can_run_check': True,
                 'check_action': 'storage',
@@ -458,13 +542,32 @@ class SystemHealthService:
             {
                 'name': 'WebRTC / Jitsi Meeting Hub',
                 'category': 'Realtime Video & Audio',
-                'configuration': 'Present (Provider: meet.jit.si)',
+                'configuration': '8x8 JaaS RS256 JWT (Configured)' if jaas_ready else 'Public Fallback (meet.jit.si)',
                 'health_status': 'Not automatically verified',
-                'health_detail': 'External browser WebRTC integration (meet.jit.si free tier)',
+                'health_detail': (
+                    'Signed JaaS RS256 participant tokens & 31-day Meet Governance enforcement active (external browser WebRTC not auto-probed)'
+                    if jaas_ready else 'Using public meet.jit.si (subject to upstream 5-min demo limits; external browser WebRTC)'
+                ),
                 'is_healthy': True,
                 'last_checked': timezone.now(),
-                'evidence': 'Jitsi IFrame API script declaration & domain configuration',
+                'evidence': 'JAAS_APP_ID / JAAS_API_KEY_ID environment & meetings/governance.py',
                 'icon': 'video',
+                'can_run_check': False,
+                'check_action': None,
+            },
+            {
+                'name': 'Upstash Redis & Channels Realtime',
+                'category': 'Cache, Rate Limiting & WebSockets',
+                'configuration': (
+                    f"Cache: {'Upstash Redis (TLS)' if (redis_cache_enabled and redis_url_set) else 'LocMemCache'} • "
+                    f"Channels: {'Redis' if (redis_channels_enabled and redis_url_set) else 'InMemoryChannelLayer'}"
+                ),
+                'health_status': 'Configured & Active' if (redis_cache_enabled and redis_url_set) else 'Local Memory Cache',
+                'health_detail': 'Auth throttling, presence debounce, and ASGI WebSocket routing active',
+                'is_healthy': True,
+                'last_checked': timezone.now(),
+                'evidence': 'REDIS_CACHE_ENABLED, REDIS_CHANNEL_LAYER_ENABLED, aetherspace/asgi.py',
+                'icon': 'server',
                 'can_run_check': False,
                 'check_action': None,
             },
@@ -517,17 +620,22 @@ class SystemHealthService:
                 'active_workspaces': Workspace.objects.filter(status=WorkspaceStatus.ACTIVE).count(),
             },
             'storage': {
-                'is_configured': SupabaseStorageService.is_supabase_configured(),
-                'bucket': getattr(settings, 'SUPABASE_STORAGE_BUCKET', 'aetherspace-files'),
+                'is_configured': SupabaseStorageService.is_supabase_configured(SupabaseStorageService.get_private_bucket()),
+                'bucket': SupabaseStorageService.get_private_bucket(),
+                'public_bucket': SupabaseStorageService.get_public_bucket(),
                 'total_files': storage_meta['total_files'],
                 'consumed_bytes': storage_meta['total_bytes'],
                 'formatted_storage': storage_meta['formatted_total_bytes'],
                 'last_sync_checked': timezone.now(),
             },
             'websocket': {
-                'is_configured': False,
-                'status': 'Not Configured',
-                'detail': 'Platform uses standard Django HTTP polling and message streaming. No WebSocket daemon provisioned on free tier.',
+                'is_configured': bool(getattr(settings, 'CHANNEL_LAYERS', None)),
+                'status': (
+                    'Active (Redis Channel Layer)'
+                    if getattr(settings, 'REDIS_CHANNEL_LAYER_ENABLED', False)
+                    else 'Active (ASGI InMemoryChannelLayer)'
+                ),
+                'detail': 'Django Channels WebSockets active across chat/consumers.py and meetings/consumers.py with ASGI routing.',
             },
             'email': {
                 'backend': getattr(settings, 'EMAIL_BACKEND', 'django.core.mail.backends.console.EmailBackend').split('.')[-1],
@@ -574,14 +682,13 @@ class SystemHealthService:
         now = timezone.now()
 
         # -----------------------------------------------------------------
-        # 1. Storage Quotas (Workspace-Scoped)
+        # 1. Storage Quotas (Workspace-Scoped, Batched Query)
         # -----------------------------------------------------------------
-        for ws in Workspace.objects.all():
-            used_bytes = StoredFile.objects.filter(
-                workspace=ws,
-                is_trashed=False,
-                is_external_link=False
-            ).aggregate(total=Sum('size_bytes'))['total'] or 0
+        from files.services import get_workspaces_storage_bytes_map
+        all_workspaces = list(Workspace.objects.all())
+        ws_storage_map = get_workspaces_storage_bytes_map([ws.id for ws in all_workspaces])
+        for ws in all_workspaces:
+            used_bytes = ws_storage_map.get(ws.id, 0)
             quota_bytes = (ws.storage_quota_mb or 50) * 1024 * 1024
 
             if quota_bytes > 0:
@@ -667,13 +774,13 @@ class SystemHealthService:
                 )
 
         # Auto-resolve bug alerts for workspaces that NO LONGER have active SEV-1 bugs
+        active_bug_ws_ids = [ws_id for ws_id in workspaces_with_bugs.keys() if ws_id is not None]
         resolved_ws_alerts = AdminAlert.objects.filter(
             category=AlertCategory.BUGS,
-            is_resolved=False
-        ).exclude(workspace_id__in=[ws_id for ws_id in workspaces_with_bugs.keys() if ws_id is not None])
-        if None not in workspaces_with_bugs:
-            # Also resolve system-wide bug alerts if no system-wide bugs exist
-            resolved_ws_alerts = resolved_ws_alerts.filter(workspace__isnull=True) | resolved_ws_alerts
+            is_resolved=False,
+        ).exclude(workspace_id__in=active_bug_ws_ids)
+        if None in workspaces_with_bugs:
+            resolved_ws_alerts = resolved_ws_alerts.filter(workspace__isnull=False)
         resolved_ws_alerts.update(is_resolved=True, resolved_at=now)
 
         # -----------------------------------------------------------------
@@ -849,8 +956,10 @@ class DataExportService:
                 'created_at': ws.created_at.isoformat(),
             })
 
+        EXPORT_LIMIT = 500
         # Tasks
-        for t in Task.objects.all()[:500]:
+        tasks_total = Task.objects.count()
+        for t in Task.objects.select_related('workspace').all()[:EXPORT_LIMIT]:
             export_data['tasks'].append({
                 'id': str(t.id),
                 'task_code': getattr(t, 'task_code', getattr(t, 'task_number', '')),
@@ -862,7 +971,8 @@ class DataExportService:
             })
 
         # Bugs
-        for b in Bug.objects.all()[:500]:
+        bugs_total = Bug.objects.count()
+        for b in Bug.objects.select_related('workspace').all()[:EXPORT_LIMIT]:
             export_data['bugs'].append({
                 'id': str(b.id),
                 'bug_code': b.bug_code,
@@ -874,20 +984,23 @@ class DataExportService:
             })
 
         # Files Metadata
-        for f in StoredFile.objects.filter(is_trashed=False)[:500]:
+        files_total = StoredFile.objects.filter(is_trashed=False).count()
+        for f in StoredFile.objects.filter(is_trashed=False).select_related('workspace')[:EXPORT_LIMIT]:
             export_data['files_metadata'].append({
                 'id': str(f.id),
                 'name': f.name,
                 'size_bytes': f.size_bytes,
                 'mime_type': f.mime_type,
                 'category': f.category,
+                'storage_bucket': f.storage_bucket,
                 'workspace_slug': f.workspace.slug,
                 'is_external_link': f.is_external_link,
                 'created_at': f.created_at.isoformat(),
             })
 
         # Audit Logs
-        for a in AuditLog.objects.all()[:500]:
+        audits_total = AuditLog.objects.count()
+        for a in AuditLog.objects.all()[:EXPORT_LIMIT]:
             export_data['audit_logs'].append({
                 'id': str(a.id),
                 'action': a.action,
@@ -897,5 +1010,15 @@ class DataExportService:
                 'status': a.status,
                 'created_at': a.created_at.isoformat(),
             })
+
+        export_data['record_counts'] = {
+            'users': {'exported': len(export_data['users']), 'total': len(export_data['users']), 'truncated': False},
+            'workspaces': {'exported': len(export_data['workspaces']), 'total': len(export_data['workspaces']), 'truncated': False},
+            'tasks': {'exported': len(export_data['tasks']), 'total': tasks_total, 'truncated': tasks_total > EXPORT_LIMIT},
+            'bugs': {'exported': len(export_data['bugs']), 'total': bugs_total, 'truncated': bugs_total > EXPORT_LIMIT},
+            'files_metadata': {'exported': len(export_data['files_metadata']), 'total': files_total, 'truncated': files_total > EXPORT_LIMIT},
+            'audit_logs': {'exported': len(export_data['audit_logs']), 'total': audits_total, 'truncated': audits_total > EXPORT_LIMIT},
+        }
+        export_data['truncated'] = any(info['truncated'] for info in export_data['record_counts'].values())
 
         return json.dumps(export_data, indent=2)

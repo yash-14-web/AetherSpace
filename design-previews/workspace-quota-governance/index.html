@@ -1,0 +1,408 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AetherSpace — M1.5 Quota Governance Design Mockup</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                        display: ['Plus Jakarta Sans', 'sans-serif'],
+                        mono: ['JetBrains Mono', 'monospace'],
+                    },
+                    colors: {
+                        obsidian: {
+                            950: '#09090b',
+                            900: '#0f172a',
+                            800: '#18181b',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+</head>
+<body class="bg-slate-50 text-slate-900 dark:bg-[#09090b] dark:text-zinc-100 font-sans antialiased min-h-screen transition-colors"
+      x-data="quotaGovernanceMockup()">
+
+    <!-- Top Preview Bar -->
+    <header class="sticky top-0 z-30 border-b border-slate-200 dark:border-zinc-800 bg-white/90 dark:bg-[#0c1322]/90 backdrop-blur px-4 sm:px-8 py-3">
+        <div class="max-w-5xl mx-auto flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center space-x-3">
+                <div class="w-8 h-8 rounded-lg bg-blue-600 text-white font-display font-extrabold text-sm flex items-center justify-center">A</div>
+                <div>
+                    <div class="flex items-center space-x-2">
+                        <h1 class="font-display text-sm font-bold tracking-tight">AetherSpace — M1.5 Quota Governance</h1>
+                        <span class="text-[10px] font-mono font-semibold px-2 py-0.5 border border-blue-500/30 bg-blue-500/10 text-blue-600 dark:text-blue-400">DESIGN PREVIEW</span>
+                    </div>
+                    <p class="text-[11px] text-slate-500 dark:text-zinc-400">Platform Admin Governance &bull; Workspace Seats &amp; Physical Storage Enforcement</p>
+                </div>
+            </div>
+            <div class="flex items-center space-x-2">
+                <button type="button" @click="toggleTheme()"
+                        class="px-3 py-1.5 text-xs font-semibold border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 hover:bg-slate-100 dark:hover:bg-zinc-800 transition-colors">
+                    <span x-text="darkMode ? '☀ Light Mode' : '🌙 Dark Mode'"></span>
+                </button>
+            </div>
+        </div>
+
+        <!-- Section Navigation Tabs -->
+        <nav class="max-w-5xl mx-auto mt-3 flex items-center space-x-1 overflow-x-auto border-t border-slate-200 dark:border-zinc-800/80 pt-2.5">
+            <template x-for="tab in tabs" :key="tab.id">
+                <button type="button" @click="activeTab = tab.id"
+                        :class="activeTab === tab.id
+                            ? 'bg-blue-600 text-white font-semibold'
+                            : 'text-slate-600 dark:text-zinc-400 hover:bg-slate-100 dark:hover:bg-zinc-800/70'"
+                        class="px-3 py-1.5 text-xs whitespace-nowrap transition-colors"
+                        x-text="tab.label"></button>
+            </template>
+        </nav>
+    </header>
+
+    <main class="max-w-5xl mx-auto px-4 sm:px-8 py-8 space-y-8">
+
+        <!-- A. WORKSPACE SETTINGS (READ-ONLY) -->
+        <section x-show="activeTab === 'settings'" class="space-y-6">
+            <div class="border-b border-slate-200 dark:border-zinc-800 pb-4 flex flex-wrap items-center justify-between gap-3">
+                <div>
+                    <h2 class="font-display text-lg font-bold">Workspace Settings — Resource Quotas</h2>
+                    <p class="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">Workspace Admins can view current seat and storage allocations; modifications are restricted to Platform Admin.</p>
+                </div>
+                <span class="inline-flex items-center space-x-1.5 px-2.5 py-1 text-[11px] font-semibold border border-slate-300 dark:border-zinc-700 bg-slate-100 dark:bg-zinc-900 text-slate-700 dark:text-zinc-300">
+                    <span>🔒</span>
+                    <span>Managed by Platform Admin</span>
+                </span>
+            </div>
+
+            <!-- Section 3: Team Seats & Capacity (Read-Only) -->
+            <div class="space-y-3">
+                <div class="flex items-center space-x-2">
+                    <span class="w-1.5 h-1.5 rounded-full bg-blue-600"></span>
+                    <h3 class="text-xs font-bold uppercase tracking-wider text-slate-800 dark:text-zinc-200">3. Team Seats &amp; Capacity</h3>
+                </div>
+                <div class="p-4 border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#0c1322] space-y-3">
+                    <div class="flex items-center justify-between">
+                        <span class="text-xs font-semibold text-slate-700 dark:text-zinc-300">Allocated Member Seats</span>
+                        <span class="text-[11px] font-mono font-bold px-2 py-0.5"
+                              :class="activeSeats >= maxSeats
+                                  ? 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/30'
+                                  : 'bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/30'"
+                              x-text="`${activeSeats} / ${maxSeats} Active (${Math.max(0, maxSeats - activeSeats)} Open)`"></span>
+                    </div>
+                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-1 border-t border-slate-100 dark:border-zinc-800/80">
+                        <div>
+                            <div class="text-[10px] uppercase tracking-wider text-slate-400">Allocated Limit</div>
+                            <div class="text-sm font-mono font-bold mt-0.5" x-text="`${maxSeats} seats`"></div>
+                        </div>
+                        <div>
+                            <div class="text-[10px] uppercase tracking-wider text-slate-400">Active Members</div>
+                            <div class="text-sm font-mono font-bold mt-0.5" x-text="`${activeSeats} seats`"></div>
+                        </div>
+                        <div>
+                            <div class="text-[10px] uppercase tracking-wider text-slate-400">Pending Invitations</div>
+                            <div class="text-sm font-mono font-semibold text-slate-500 dark:text-zinc-400 mt-0.5">2 pending (do not reserve seats)</div>
+                        </div>
+                    </div>
+                    <div class="w-full h-2 bg-slate-200 dark:bg-zinc-800 overflow-hidden">
+                        <div class="h-full bg-blue-600 transition-all duration-300"
+                             :style="`width: ${Math.min(100, Math.round((activeSeats / maxSeats) * 100))}%`"></div>
+                    </div>
+                    <p class="text-[11px] text-slate-500 dark:text-zinc-400">
+                        Only active memberships consume seats. To request a seat increase, contact a Platform Administrator.
+                    </p>
+                </div>
+            </div>
+
+            <!-- Section 4: Storage Utilization (Read-Only) -->
+            <div class="space-y-3">
+                <div class="flex items-center space-x-2">
+                    <span class="w-1.5 h-1.5 rounded-full bg-blue-600"></span>
+                    <h3 class="text-xs font-bold uppercase tracking-wider text-slate-800 dark:text-zinc-200">4. Physical Storage Quota</h3>
+                </div>
+                <div class="p-4 border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#0c1322] space-y-3">
+                    <div class="flex items-center justify-between">
+                        <span class="text-xs font-semibold text-slate-700 dark:text-zinc-300">Workspace Storage Allocation</span>
+                        <span class="text-[11px] font-mono font-bold px-2 py-0.5 bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/30"
+                              x-text="`${totalUsedMb.toFixed(1)} MB / ${storageQuotaMb} MB (${storagePct}%)`"></span>
+                    </div>
+                    <div class="w-full h-2 bg-slate-200 dark:bg-zinc-800 overflow-hidden flex">
+                        <div class="h-full bg-blue-600" :style="`width: ${pctOf(activeStorageMb)}%`" title="Active Files, Versions & Chat"></div>
+                        <div class="h-full bg-amber-500" :style="`width: ${pctOf(trashedStorageMb)}%`" title="Trashed Files"></div>
+                        <div class="h-full bg-rose-500" :style="`width: ${pctOf(pendingCleanupMb)}%`" title="Pending Physical Deletions"></div>
+                    </div>
+                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 text-[11px] pt-1">
+                        <div class="flex items-center space-x-2">
+                            <span class="w-2.5 h-2.5 bg-blue-600 shrink-0"></span>
+                            <span class="text-slate-600 dark:text-zinc-300">Active + Versions + Chat: <strong class="font-mono" x-text="`${activeStorageMb.toFixed(1)} MB`"></strong></span>
+                        </div>
+                        <div class="flex items-center space-x-2">
+                            <span class="w-2.5 h-2.5 bg-amber-500 shrink-0"></span>
+                            <span class="text-slate-600 dark:text-zinc-300">Trashed (until purged): <strong class="font-mono" x-text="`${trashedStorageMb.toFixed(1)} MB`"></strong></span>
+                        </div>
+                        <div class="flex items-center space-x-2">
+                            <span class="w-2.5 h-2.5 bg-rose-500 shrink-0"></span>
+                            <span class="text-slate-600 dark:text-zinc-300">Pending Cleanup Outbox: <strong class="font-mono" x-text="`${pendingCleanupMb.toFixed(1)} MB`"></strong></span>
+                        </div>
+                    </div>
+                    <p class="text-[11px] text-slate-500 dark:text-zinc-400 border-t border-slate-100 dark:border-zinc-800/80 pt-2">
+                        Quota limits are managed by Platform Admin. Trashed files and pending physical deletions continue counting toward quota until cloud cleanup completes.
+                    </p>
+                </div>
+            </div>
+        </section>
+
+        <!-- B. PLATFORM ADMIN QUOTA MANAGEMENT -->
+        <section x-show="activeTab === 'admin'" class="space-y-6">
+            <div class="border-b border-slate-200 dark:border-zinc-800 pb-4 flex flex-wrap items-center justify-between gap-3">
+                <div>
+                    <h2 class="font-display text-lg font-bold">Platform Admin — Workspace Quota Governance</h2>
+                    <p class="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">Authoritative control over workspace seat limits and physical storage allocations. Reductions below active usage are blocked.</p>
+                </div>
+                <span class="text-[11px] font-mono px-2.5 py-1 border border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
+                    Workspace: aetherspace-core
+                </span>
+            </div>
+
+            <div class="border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#0c1322] p-5 space-y-5">
+                <!-- Current Usage Summary -->
+                <div class="grid grid-cols-1 sm:grid-cols-4 gap-4 pb-4 border-b border-slate-200 dark:border-zinc-800 text-xs">
+                    <div>
+                        <div class="text-[10px] uppercase tracking-wider text-slate-400">Active Seats</div>
+                        <div class="font-mono font-bold text-sm mt-0.5" x-text="`${activeSeats} / ${maxSeats}`"></div>
+                    </div>
+                    <div>
+                        <div class="text-[10px] uppercase tracking-wider text-slate-400">Available Seats</div>
+                        <div class="font-mono font-bold text-sm mt-0.5 text-emerald-600 dark:text-emerald-400" x-text="Math.max(0, maxSeats - activeSeats)"></div>
+                    </div>
+                    <div>
+                        <div class="text-[10px] uppercase tracking-wider text-slate-400">Physical Storage Used</div>
+                        <div class="font-mono font-bold text-sm mt-0.5" x-text="`${totalUsedMb.toFixed(1)} MB`"></div>
+                    </div>
+                    <div>
+                        <div class="text-[10px] uppercase tracking-wider text-slate-400">Available Capacity</div>
+                        <div class="font-mono font-bold text-sm mt-0.5 text-blue-600 dark:text-blue-400" x-text="`${Math.max(0, storageQuotaMb - totalUsedMb).toFixed(1)} MB`"></div>
+                    </div>
+                </div>
+
+                <!-- Editable Inputs (Horizontal Underline Style) -->
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-6">
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 dark:text-zinc-300">
+                            Maximum Seats <span class="text-rose-500">*</span>
+                        </label>
+                        <input type="number" x-model.number="draftMaxSeats" min="1" max="500"
+                               class="mt-1 w-full border-0 border-b border-slate-300 dark:border-zinc-700 bg-transparent px-0 py-2 text-sm font-mono font-bold focus:outline-none focus:border-blue-600">
+                        <p class="text-[11px] text-slate-400 mt-1" x-text="`Minimum allowed: ${activeSeats} (current active members)`"></p>
+                        <p x-show="seatValidationError" x-text="seatValidationError" class="text-xs font-medium text-rose-500 mt-1"></p>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 dark:text-zinc-300">
+                            Storage Quota (MB) <span class="text-rose-500">*</span>
+                        </label>
+                        <input type="number" x-model.number="draftStorageMb" min="5" max="102400"
+                               class="mt-1 w-full border-0 border-b border-slate-300 dark:border-zinc-700 bg-transparent px-0 py-2 text-sm font-mono font-bold focus:outline-none focus:border-blue-600">
+                        <p class="text-[11px] text-slate-400 mt-1" x-text="`Minimum allowed: ${minAllowedStorageMb} MB (active + trashed + pending cleanup)`"></p>
+                        <p x-show="storageValidationError" x-text="storageValidationError" class="text-xs font-medium text-rose-500 mt-1"></p>
+                    </div>
+                </div>
+
+                <div class="flex items-center justify-between pt-3 border-t border-slate-200 dark:border-zinc-800">
+                    <span class="text-xs text-emerald-600 dark:text-emerald-400 font-medium" x-show="adminSavedBanner" x-text="adminSavedBanner"></span>
+                    <div class="flex items-center space-x-2 ml-auto">
+                        <button type="button" @click="draftMaxSeats = 10; draftStorageMb = 20"
+                                class="px-3 py-1.5 text-xs font-semibold border border-slate-200 dark:border-zinc-700 hover:bg-slate-100 dark:hover:bg-zinc-800">
+                            Test Invalid Reduction
+                        </button>
+                        <button type="button" @click="requestQuotaSave()"
+                                :disabled="Boolean(seatValidationError || storageValidationError)"
+                                :class="(seatValidationError || storageValidationError) ? 'opacity-50 cursor-not-allowed' : 'hover:bg-blue-700'"
+                                class="px-4 py-1.5 text-xs font-bold bg-blue-600 text-white transition-colors">
+                            Review &amp; Save Quotas
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- C. QUOTA ENFORCEMENT STATES -->
+        <section x-show="activeTab === 'enforcement'" class="space-y-5">
+            <div class="border-b border-slate-200 dark:border-zinc-800 pb-4">
+                <h2 class="font-display text-lg font-bold">Quota Enforcement &amp; Rejection States</h2>
+                <p class="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">Server-side rejection responses across seat acquisition, uploads, trash accounting, and file restoration.</p>
+            </div>
+
+            <div class="flex flex-wrap gap-2">
+                <button type="button" @click="enforcementCase = 'invite'" :class="enforcementCase === 'invite' ? 'bg-blue-600 text-white' : 'border border-slate-200 dark:border-zinc-800'" class="px-3 py-1.5 text-xs font-semibold">1. Invitation Acceptance</button>
+                <button type="button" @click="enforcementCase = 'direct'" :class="enforcementCase === 'direct' ? 'bg-blue-600 text-white' : 'border border-slate-200 dark:border-zinc-800'" class="px-3 py-1.5 text-xs font-semibold">2. Direct Member Add</button>
+                <button type="button" @click="enforcementCase = 'access'" :class="enforcementCase === 'access' ? 'bg-blue-600 text-white' : 'border border-slate-200 dark:border-zinc-800'" class="px-3 py-1.5 text-xs font-semibold">3. Access Approval</button>
+                <button type="button" @click="enforcementCase = 'upload'" :class="enforcementCase === 'upload' ? 'bg-blue-600 text-white' : 'border border-slate-200 dark:border-zinc-800'" class="px-3 py-1.5 text-xs font-semibold">4. Upload Exceeds Quota</button>
+                <button type="button" @click="enforcementCase = 'restore'" :class="enforcementCase === 'restore' ? 'bg-blue-600 text-white' : 'border border-slate-200 dark:border-zinc-800'" class="px-3 py-1.5 text-xs font-semibold">5. Unauthorized Restore</button>
+            </div>
+
+            <div class="border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#0c1322] p-5 space-y-4">
+                <template x-if="enforcementCase === 'invite'">
+                    <div class="space-y-3">
+                        <div class="p-3 border border-rose-500/40 bg-rose-500/10 text-xs text-rose-600 dark:text-rose-400 font-medium">
+                            <strong>Seat Limit Reached (15 / 15 Active):</strong> This invitation cannot be accepted because all allocated seats in <em>AetherSpace Core</em> are currently occupied. Pending invitations do not reserve seats. Ask a Platform Administrator to increase seat capacity.
+                        </div>
+                        <p class="text-[11px] text-slate-500 dark:text-zinc-400 font-mono">Backend guard: WorkspaceInvitation.accept() &rarr; transaction.atomic() + select_for_update() on Workspace</p>
+                    </div>
+                </template>
+                <template x-if="enforcementCase === 'direct'">
+                    <div class="space-y-3">
+                        <div class="p-3 border border-rose-500/40 bg-rose-500/10 text-xs text-rose-600 dark:text-rose-400 font-medium">
+                            <strong>Cannot Add Member (15 / 15 Active):</strong> Workspace seat capacity reached. Contact a Platform Administrator to allocate additional seats before adding new members.
+                        </div>
+                        <p class="text-[11px] text-slate-500 dark:text-zinc-400 font-mono">Backend guard: direct_add_member() &rarr; lock_workspace_for_quota() + seats_assigned &lt; max_seats</p>
+                    </div>
+                </template>
+                <template x-if="enforcementCase === 'access'">
+                    <div class="space-y-3">
+                        <div class="p-3 border border-rose-500/40 bg-rose-500/10 text-xs text-rose-600 dark:text-rose-400 font-medium">
+                            <strong>Approval Blocked (15 / 15 Active):</strong> Cannot activate workspace membership for this access request because the workspace is at full seat capacity. Increase workspace seats in Platform Admin Quotas first.
+                        </div>
+                        <p class="text-[11px] text-slate-500 dark:text-zinc-400 font-mono">Backend guard: decide_access_request() &rarr; atomic seat check before WorkspaceMembership activation</p>
+                    </div>
+                </template>
+                <template x-if="enforcementCase === 'upload'">
+                    <div class="space-y-3">
+                        <div class="p-3 border border-rose-500/40 bg-rose-500/10 text-xs text-rose-600 dark:text-rose-400 font-medium">
+                            <strong>Upload Rejected — Storage Quota Exceeded:</strong> Uploading <em>release_bundle.zip (4.2 MB)</em> requires 33.1 MB total, exceeding the 30 MB workspace limit (24.6 MB active + 3.2 MB in Trash + 1.1 MB pending physical cleanup). Permanently delete trashed files to free space.
+                        </div>
+                        <div class="p-3 border border-amber-500/30 bg-amber-500/10 text-[11px] text-amber-700 dark:text-amber-300">
+                            <strong>Trash &amp; Outbox Notice:</strong> 3.2 MB of trashed files and 1.1 MB of pending physical deletions still occupy cloud storage until cleanup completes.
+                        </div>
+                    </div>
+                </template>
+                <template x-if="enforcementCase === 'restore'">
+                    <div class="space-y-3">
+                        <div class="p-3 border border-rose-500/40 bg-rose-500/10 text-xs text-rose-600 dark:text-rose-400 font-medium">
+                            <strong>403 Forbidden — Restore Denied:</strong> Only the original uploader, a Workspace Manager, or a Workspace Admin can restore trashed files (POST required).
+                        </div>
+                        <p class="text-[11px] text-slate-500 dark:text-zinc-400 font-mono">Backend guard: @require_POST + can_manage_content or stored_file.uploaded_by == request.user</p>
+                    </div>
+                </template>
+            </div>
+        </section>
+
+        <!-- D. CONSISTENT STORAGE METRICS -->
+        <section x-show="activeTab === 'metrics'" class="space-y-5">
+            <div class="border-b border-slate-200 dark:border-zinc-800 pb-4">
+                <h2 class="font-display text-lg font-bold">Consistent Physical Storage Metrics Across Surfaces</h2>
+                <p class="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">All five surfaces read from centralized <code class="font-mono">get_workspace_storage_metrics()</code> (active + versions + chat + trashed + unresolved outbox, deduplicated by bucket &amp; path).</p>
+            </div>
+
+            <div class="divide-y divide-slate-200 dark:divide-zinc-800 border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#0c1322]">
+                <template x-for="surface in surfaces" :key="surface">
+                    <div class="px-4 py-3 flex items-center justify-between text-xs">
+                        <span class="font-semibold text-slate-800 dark:text-zinc-200" x-text="surface"></span>
+                        <div class="flex items-center space-x-4 font-mono">
+                            <span class="text-slate-600 dark:text-zinc-300" x-text="`${totalUsedMb.toFixed(1)} MB / ${storageQuotaMb} MB`"></span>
+                            <span class="px-2 py-0.5 bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/30 font-bold" x-text="`${storagePct}%`"></span>
+                        </div>
+                    </div>
+                </template>
+            </div>
+        </section>
+
+    </main>
+
+    <!-- Confirmation Modal for Platform Admin Quota Changes -->
+    <div x-show="confirmModalOpen" x-cloak class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+        <div class="w-full max-w-md border border-slate-200 dark:border-zinc-700 bg-white dark:bg-[#0c1322] p-5 space-y-4 shadow-xl">
+            <h3 class="font-display text-base font-bold">Confirm Workspace Quota Update</h3>
+            <p class="text-xs text-slate-600 dark:text-zinc-300 leading-relaxed">
+                Update <strong>aetherspace-core</strong> allocations to
+                <span class="font-mono font-bold" x-text="`${draftMaxSeats} seats`"></span> and
+                <span class="font-mono font-bold" x-text="`${draftStorageMb} MB`"></span>?
+                This change will be recorded in the Platform Audit Log.
+            </p>
+            <div class="flex items-center justify-end space-x-2 pt-2 border-t border-slate-200 dark:border-zinc-800">
+                <button type="button" @click="confirmModalOpen = false" class="px-3 py-1.5 text-xs font-semibold border border-slate-200 dark:border-zinc-700">Cancel</button>
+                <button type="button" @click="confirmQuotaSave()" class="px-4 py-1.5 text-xs font-bold bg-blue-600 text-white hover:bg-blue-700">Confirm Save</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        function quotaGovernanceMockup() {
+            return {
+                darkMode: true,
+                activeTab: 'settings',
+                enforcementCase: 'invite',
+                confirmModalOpen: false,
+                adminSavedBanner: '',
+                tabs: [
+                    { id: 'settings', label: 'A. Workspace Settings (Read-Only)' },
+                    { id: 'admin', label: 'B. Platform Admin Quotas' },
+                    { id: 'enforcement', label: 'C. Enforcement States' },
+                    { id: 'metrics', label: 'D. Consistent Storage Metrics' },
+                ],
+                activeSeats: 12,
+                maxSeats: 15,
+                activeStorageMb: 24.6,
+                trashedStorageMb: 3.2,
+                pendingCleanupMb: 1.1,
+                storageQuotaMb: 50,
+                draftMaxSeats: 15,
+                draftStorageMb: 50,
+                surfaces: [
+                    'Global Sidebar Footer',
+                    'Files Hub Header',
+                    'Workspace Dashboard',
+                    'Master Dashboard',
+                    'Platform Admin Panel',
+                ],
+                get totalUsedMb() {
+                    return this.activeStorageMb + this.trashedStorageMb + this.pendingCleanupMb;
+                },
+                get storagePct() {
+                    return this.storageQuotaMb > 0 ? Math.min(100, ((this.totalUsedMb / this.storageQuotaMb) * 100)).toFixed(1) : '0.0';
+                },
+                get minAllowedStorageMb() {
+                    return Math.ceil(this.totalUsedMb);
+                },
+                get seatValidationError() {
+                    if (!this.draftMaxSeats || this.draftMaxSeats < 1) return 'Workspace must have at least 1 seat.';
+                    if (this.draftMaxSeats < this.activeSeats) {
+                        return `Cannot reduce seats to ${this.draftMaxSeats}. Workspace currently has ${this.activeSeats} active members.`;
+                    }
+                    return '';
+                },
+                get storageValidationError() {
+                    if (!this.draftStorageMb || this.draftStorageMb < 5) return 'Storage quota must be at least 5 MB.';
+                    if (this.draftStorageMb < this.minAllowedStorageMb) {
+                        return `Cannot reduce storage quota to ${this.draftStorageMb} MB. Current physical usage is ${this.totalUsedMb.toFixed(1)} MB (minimum ${this.minAllowedStorageMb} MB).`;
+                    }
+                    return '';
+                },
+                pctOf(val) {
+                    return this.storageQuotaMb > 0 ? Math.min(100, (val / this.storageQuotaMb) * 100).toFixed(1) : 0;
+                },
+                toggleTheme() {
+                    this.darkMode = !this.darkMode;
+                    document.documentElement.classList.toggle('dark', this.darkMode);
+                },
+                requestQuotaSave() {
+                    if (this.seatValidationError || this.storageValidationError) return;
+                    this.confirmModalOpen = true;
+                },
+                confirmQuotaSave() {
+                    this.maxSeats = this.draftMaxSeats;
+                    this.storageQuotaMb = this.draftStorageMb;
+                    this.confirmModalOpen = false;
+                    this.adminSavedBanner = `Saved: ${this.maxSeats} seats, ${this.storageQuotaMb} MB (audited).`;
+                }
+            };
+        }
+    </script>
+</body>
+</html>

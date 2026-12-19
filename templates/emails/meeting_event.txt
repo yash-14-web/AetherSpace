@@ -1,24 +1,20 @@
-AETHERSPACE
-High-Performance Agile Team Platform
-==================================================
+MEET HUB — {{ status_str|default:"SCHEDULED"|upper }}
+============================================================
+{{ meeting.title }}
 
-Meeting {{ status_str|default:"Scheduled" }}: {{ meeting.title }}
+Hello {{ user.full_name|default:user.email|default:"there" }},
 
-{% if user %}Hello {{ user.full_name|default:user.email }},{% else %}Hello,{% endif %}
+{% if actor %}{{ actor.full_name|default:actor.email }}{% else %}A host{% endif %} {% if status_str == 'Cancelled' %}cancelled this conference session{% elif status_str == 'Rescheduled' %}rescheduled this conference session{% elif status_str == 'Participant Added' %}added you to this conference session{% elif status_str == 'Removed' %}removed you from this conference session{% elif status_str == 'Updated' %}updated this conference session{% else %}scheduled a conference session{% endif %}.
 
-{% if actor %}{{ actor.full_name|default:actor.email }} has {% if status_str == 'Cancelled' %}cancelled{% elif status_str == 'Updated' %}updated{% else %}scheduled{% endif %} a conference session:{% else %}A conference session has been {% if status_str == 'Cancelled' %}cancelled{% elif status_str == 'Updated' %}updated{% else %}scheduled{% endif %}:{% endif %}
-
-Meeting: {{ meeting.title }}
-Room Code: {{ meeting.meeting_code }}
-{% if meeting.scheduled_start %}Start Time: {{ meeting.scheduled_start|date:"M d, Y H:i" }} UTC
-{% endif %}{% if meeting.workspace %}Workspace: {{ meeting.workspace.name }}
-{% endif %}{% if actor %}Host: {{ actor.full_name|default:actor.email }}
+Room Code : {{ meeting.meeting_code }}
+{% if meeting.workspace %}Workspace : {{ meeting.workspace.name }}
+{% endif %}{% if old_local_start %}Previous  : {{ old_local_start|date:"D, M d, Y g:i A" }}{% if old_local_end %} - {{ old_local_end|date:"g:i A T" }}{% endif %}
+{% endif %}{% if local_start %}When      : {{ local_start|date:"D, M d, Y g:i A" }}{% if local_end %} - {{ local_end|date:"g:i A T" }}{% endif %} ({{ meeting.scheduled_start|utc|date:"M d, Y H:i" }} UTC)
 {% endif %}
-{% if status_str != 'Cancelled' %}
-Join Meeting Room:
-{{ site_url|default:'http://127.0.0.1:8000' }}{{ action_url }}
+{% if rsvp_links %}
+RSVP (signed link, expires in 72h, confirms via POST in AetherSpace):
+  Yes   : {{ rsvp_links.yes_url }}
+  Maybe : {{ rsvp_links.maybe_url }}
+  No    : {{ rsvp_links.no_url }}
 {% endif %}
-
-==================================================
-© {{ year|default:"2026" }} AetherSpace. High-Performance Agile Team Platform.
-Notification Preferences: {{ site_url|default:'http://127.0.0.1:8000' }}/settings/notifications/
+Open in AetherSpace: {{ site_url }}{{ action_url }}

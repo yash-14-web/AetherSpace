@@ -8,7 +8,9 @@ from django.core.paginator import Paginator, EmptyPage, PageNotAnInteger
 from django.core.exceptions import PermissionDenied
 
 from workspaces.permissions import workspace_member_required
+from core.utils import safe_redirect
 from workspaces.models import Workspace, WorkspaceMembership, MembershipStatus, WorkspaceRole, WorkspaceModule
+from accounts.models import User
 from .models import (
     Bug, BugActivity, BugComment, BugStatus, BugPriority,
     BugSeverity, BugEnvironment, BugAttachment
@@ -51,7 +53,7 @@ def bug_dashboard_view(request, slug):
     workspace = request.workspace
     membership = request.membership
 
-    bugs_qs = Bug.objects.filter(workspace=workspace).select_related('assignee', 'reporter', 'module')
+    bugs_qs = Bug.objects.filter(workspace=workspace).select_related('assignee', 'reporter', 'module', 'linked_task')
 
     total_bugs = bugs_qs.count()
     open_count = bugs_qs.filter(status=BugStatus.OPEN).count()
@@ -59,16 +61,40 @@ def bug_dashboard_view(request, slug):
     resolved_count = bugs_qs.filter(status=BugStatus.RESOLVED).count()
     closed_count = bugs_qs.filter(status=BugStatus.CLOSED).count()
 
-    # Calculate status percentages for donut chart
-    def pct(count):
-        return round((count / total_bugs * 100), 1) if total_bugs > 0 else 0
+    # Calculate status percentages and accurate SVG donut segments (circumference = 100)
+    raw_segments = [
+        ('open', 'Open', open_count, '#ef4444'),
+        ('in_progress', 'In Progress', in_progress_count, '#3b82f6'),
+        ('resolved', 'Resolved', resolved_count, '#10b981'),
+        ('closed', 'Closed', closed_count, '#a855f7'),
+    ]
 
-    status_breakdown = {
-        'open': {'count': open_count, 'pct': pct(open_count)},
-        'in_progress': {'count': in_progress_count, 'pct': pct(in_progress_count)},
-        'resolved': {'count': resolved_count, 'pct': pct(resolved_count)},
-        'closed': {'count': closed_count, 'pct': pct(closed_count)},
-    }
+    status_breakdown = {}
+    chart_segments = []
+    accumulated_offset = 0.0
+
+    for key, label, count, color in raw_segments:
+        pct_val = round((count / total_bugs * 100), 1) if total_bugs > 0 else 0.0
+        length_val = (count / total_bugs * 100.0) if total_bugs > 0 else 0.0
+
+        status_breakdown[key] = {
+            'count': count,
+            'pct': pct_val,
+            'label': label,
+            'color': color,
+        }
+
+        if count > 0:
+            chart_segments.append({
+                'key': key,
+                'label': label,
+                'count': count,
+                'color': color,
+                'pct': pct_val,
+                'dasharray': f"{length_val:.2f} 100",
+                'dashoffset': f"-{accumulated_offset:.2f}",
+            })
+            accumulated_offset += length_val
 
     # Priority counts
     priority_counts = {
@@ -83,11 +109,12 @@ def bug_dashboard_view(request, slug):
     top_modules = []
     for item in module_counts:
         c = item['count']
+        mod_pct = round((c / total_bugs * 100), 1) if total_bugs > 0 else 0
         top_modules.append({
             'module': item['module__name'],
             'module_id': item['module__id'],
             'count': c,
-            'pct': pct(c)
+            'pct': mod_pct
         })
 
     # Recent 6 bugs
@@ -102,6 +129,7 @@ def bug_dashboard_view(request, slug):
         'resolved_count': resolved_count,
         'closed_count': closed_count,
         'status_breakdown': status_breakdown,
+        'chart_segments': chart_segments,
         'priority_counts': priority_counts,
         'top_modules': top_modules,
         'recent_bugs': recent_bugs,
@@ -118,7 +146,7 @@ def bug_list_view(request, slug):
     workspace = request.workspace
     membership = request.membership
 
-    bugs_qs = Bug.objects.filter(workspace=workspace).select_related('assignee', 'reporter', 'module')
+    bugs_qs = Bug.objects.filter(workspace=workspace).select_related('assignee', 'reporter', 'module', 'linked_task')
 
     # Status counts for tabs
     status_counts = {
@@ -242,16 +270,117 @@ def bug_detail_view(request, slug, bug_code):
         bug_code=clean_code
     )
 
-    activities = bug.activities.select_related('actor').order_by('-created_at')
-    comments = bug.comments.select_related('author').order_by('created_at')
-    attachments = bug.attachments.select_related('file', 'file__uploaded_by').all()
+    activities = list(bug.activities.select_related('actor').order_by('-created_at'))
+    comments = list(bug.comments.select_related('author').order_by('created_at'))
+    attachments = list(bug.attachments.select_related('file', 'file__uploaded_by').all())
+
+    # Pre-fetch membership map for activity actors for universal hover card
+    activity_actor_ids = {a.actor_id for a in activities if a.actor_id}
+    if activity_actor_ids:
+        activity_memberships = {
+            m.user_id: m for m in WorkspaceMembership.objects.filter(
+                workspace=workspace,
+                user_id__in=activity_actor_ids
+            ).select_related('user')
+        }
+        for a in activities:
+            if a.actor_id and a.actor_id in activity_memberships:
+                a.actor_member = activity_memberships[a.actor_id]
+                a.actor_role = a.actor_member.functional_role or a.actor_member.get_role_display()
+            else:
+                a.actor_member = None
+                a.actor_role = "Member"
+    else:
+        for a in activities:
+            a.actor_member = None
+            a.actor_role = "Member"
+
+    # Pre-fetch membership map for attachment uploaders for people_hover_card
+    uploader_user_ids = {att.file.uploaded_by_id for att in attachments if att.file and att.file.uploaded_by_id}
+    if uploader_user_ids:
+        uploader_memberships = {
+            m.user_id: m for m in WorkspaceMembership.objects.filter(
+                workspace=workspace,
+                user_id__in=uploader_user_ids
+            ).select_related('user')
+        }
+        for att in attachments:
+            if att.file and att.file.uploaded_by_id in uploader_memberships:
+                mem = uploader_memberships[att.file.uploaded_by_id]
+                att.uploader_member = mem
+                att.uploader_role = mem.functional_role or mem.get_role_display()
+            else:
+                att.uploader_member = None
+                att.uploader_role = "Member"
+    else:
+        for att in attachments:
+            att.uploader_member = None
+            att.uploader_role = "Member"
+
+    # Pre-calculate date groupings and time display for chronological activity stream
+    import datetime
+    from django.utils import timezone
+    now_local = timezone.localtime(timezone.now())
+    today_date = now_local.date()
+    yesterday_date = today_date - datetime.timedelta(days=1)
+
+    prev_date_label = None
+    for a in activities:
+        local_dt = timezone.localtime(a.created_at)
+        act_date = local_dt.date()
+        if act_date == today_date:
+            date_label = "Today"
+        elif act_date == yesterday_date:
+            date_label = "Yesterday"
+        else:
+            date_label = local_dt.strftime("%b %d, %Y")
+
+        a.date_group_label = date_label
+        a.show_date_header = (date_label != prev_date_label)
+        prev_date_label = date_label
+        a.time_display = local_dt.strftime("%I:%M %p")
+
+    # Activity category counts for filter bar
+    activity_counts = {
+        'all': len(activities),
+        'status': sum(1 for a in activities if a.event_category == 'status'),
+        'assignment': sum(1 for a in activities if a.event_category == 'assignment'),
+        'comment': sum(1 for a in activities if a.event_category == 'comment'),
+        'attachment': sum(1 for a in activities if a.event_category == 'attachment'),
+        'priority_severity': sum(1 for a in activities if a.event_category == 'priority_severity'),
+        'update': sum(1 for a in activities if a.event_category == 'update'),
+    }
+    activity_hidden_count = max(0, len(activities) - 8)
+
+    # System events (filter out pure COMMENTED action from system list since comments has its own rich card)
+    system_events = [a for a in activities if a.action != BugActivity.Action.COMMENTED]
+
+    # Assign item types for template timeline filtering
+    for c in comments:
+        c.timeline_type = 'comment'
+    for a in system_events:
+        a.timeline_type = 'system'
+
+    # Interleaved unified timeline sorted chronologically
+    timeline_items = sorted(
+        comments + system_events,
+        key=lambda x: x.created_at,
+        reverse=False
+    )
 
     context = {
         'workspace': workspace,
         'membership': membership,
         'bug': bug,
         'activities': activities,
+        'activity_counts': activity_counts,
+        'activity_hidden_count': activity_hidden_count,
+        'system_events': system_events,
         'comments': comments,
+        'timeline_items': timeline_items,
+        'comments_count': len(comments),
+        'system_events_count': len(system_events),
+        'all_activity_count': len(timeline_items),
         'attachments': attachments,
         'initial_tab': request.GET.get('tab', 'overview'),
         'BugStatus': BugStatus,
@@ -270,13 +399,36 @@ def bug_create_view(request, slug):
     workspace = request.workspace
     membership = request.membership
 
+    assignee_user = None
+    reporter_user = request.user
     if request.method == 'POST':
-        form = BugForm(request.POST, workspace=workspace)
+        form = BugForm(request.POST, request.FILES, workspace=workspace)
+        assignee_id = request.POST.get('assignee')
+        if assignee_id:
+            assignee_user = User.objects.filter(
+                id=assignee_id,
+                workspace_memberships__workspace=workspace,
+                workspace_memberships__status=MembershipStatus.ACTIVE
+            ).first()
+
+        reporter_id = request.POST.get('reporter')
+        if reporter_id:
+            reporter_user = User.objects.filter(
+                id=reporter_id,
+                workspace_memberships__workspace=workspace,
+                workspace_memberships__status=MembershipStatus.ACTIVE
+            ).first()
+        elif 'reporter' in request.POST:
+            # Explicitly cleared or empty
+            reporter_user = None
+        else:
+            reporter_user = request.user
+
         if form.is_valid():
-            reporter_user = form.cleaned_data.get('reporter') or request.user
+            final_reporter = form.cleaned_data.get('reporter') or request.user
             bug = create_bug(
                 workspace=workspace,
-                reporter=reporter_user,
+                reporter=final_reporter,
                 title=form.cleaned_data['title'],
                 description=form.cleaned_data.get('description', ''),
                 steps_to_reproduce=form.cleaned_data.get('steps_to_reproduce', ''),
@@ -289,11 +441,31 @@ def bug_create_view(request, slug):
                 module=form.cleaned_data.get('module'),
                 linked_task=form.cleaned_data.get('linked_task'),
                 browser_device=form.cleaned_data.get('browser_device', ''),
-                sprint=form.cleaned_data.get('sprint', 'Sprint 01'),
+                sprint=form.cleaned_data.get('sprint', ''),
                 assignee=form.cleaned_data.get('assignee'),
                 due_date=form.cleaned_data.get('due_date'),
                 labels=form.cleaned_data.get('labels', ''),
             )
+
+            # Handle file upload attachment
+            attached_file = request.FILES.get('attachment_file') or form.cleaned_data.get('attachment_file')
+            if attached_file:
+                try:
+                    from .services import attach_file_to_bug
+                    attach_file_to_bug(bug=bug, actor=request.user, file_obj=attached_file)
+                except Exception as e:
+                    messages.warning(request, f"Bug was reported, but file attachment failed: {e}")
+
+            # Handle external URL attachment
+            attached_url = form.cleaned_data.get('attachment_url')
+            if attached_url:
+                try:
+                    from .services import attach_url_to_bug
+                    url_name = form.cleaned_data.get('attachment_url_name')
+                    attach_url_to_bug(bug=bug, actor=request.user, url=attached_url, name=url_name)
+                except Exception as e:
+                    messages.warning(request, f"Bug was reported, but link attachment failed: {e}")
+
             messages.success(request, f"Bug {bug.bug_code} was successfully reported.")
             return redirect('bugs:bug_detail', slug=workspace.slug, bug_code=bug.bug_code)
     else:
@@ -318,6 +490,10 @@ def bug_create_view(request, slug):
         'workspace': workspace,
         'membership': membership,
         'form': form,
+        'assignee_user': assignee_user,
+        'selected_assignee_id': str(assignee_user.id) if assignee_user else '',
+        'reporter_user': reporter_user,
+        'selected_reporter_id': str(reporter_user.id) if reporter_user else '',
         'is_create': True,
     }
     return render(request, 'bugs/bug_form.html', context)
@@ -342,15 +518,50 @@ def bug_edit_view(request, slug, bug_code):
         bug_code=clean_code
     )
 
+    # BUG-01 RBAC: Contributors may only edit bugs they reported or are assigned to
+    can_edit = (
+        membership.can_manage_content or
+        (bug.reporter_id == request.user.id) or
+        (bug.assignee_id == request.user.id)
+    )
+    if not can_edit:
+        raise PermissionDenied("You do not have permission to edit this defect.")
+
+    assignee_user = bug.assignee
+    reporter_user = bug.reporter
     if request.method == 'POST':
-        form = BugForm(request.POST, instance=bug, workspace=workspace)
+        form = BugForm(request.POST, request.FILES, instance=bug, workspace=workspace)
+        assignee_id = request.POST.get('assignee')
+        if assignee_id:
+            assignee_user = User.objects.filter(
+                id=assignee_id,
+                workspace_memberships__workspace=workspace,
+                workspace_memberships__status=MembershipStatus.ACTIVE
+            ).first()
+        elif 'assignee' in request.POST:
+            # Explicitly cleared by user
+            assignee_user = None
+
+        reporter_id = request.POST.get('reporter')
+        if reporter_id:
+            reporter_user = User.objects.filter(
+                id=reporter_id,
+                workspace_memberships__workspace=workspace,
+                workspace_memberships__status=MembershipStatus.ACTIVE
+            ).first()
+        elif 'reporter' in request.POST:
+            # Explicitly cleared by user
+            reporter_user = None
+        else:
+            reporter_user = bug.reporter
+
         if form.is_valid():
-            reporter_user = form.cleaned_data.get('reporter') or bug.reporter
+            final_reporter = form.cleaned_data.get('reporter') or bug.reporter
             update_bug(
                 bug=bug,
                 actor=request.user,
                 title=form.cleaned_data['title'],
-                reporter=reporter_user,
+                reporter=final_reporter,
                 description=form.cleaned_data.get('description', ''),
                 steps_to_reproduce=form.cleaned_data.get('steps_to_reproduce', ''),
                 expected_result=form.cleaned_data.get('expected_result', ''),
@@ -362,21 +573,48 @@ def bug_edit_view(request, slug, bug_code):
                 module=form.cleaned_data.get('module'),
                 linked_task=form.cleaned_data.get('linked_task'),
                 browser_device=form.cleaned_data.get('browser_device', ''),
-                sprint=form.cleaned_data.get('sprint', 'Sprint 01'),
+                sprint=form.cleaned_data.get('sprint', ''),
                 assignee=form.cleaned_data.get('assignee'),
                 due_date=form.cleaned_data.get('due_date'),
                 labels=form.cleaned_data.get('labels', ''),
             )
+
+            # Handle file upload attachment
+            attached_file = request.FILES.get('attachment_file') or form.cleaned_data.get('attachment_file')
+            if attached_file:
+                try:
+                    from .services import attach_file_to_bug
+                    attach_file_to_bug(bug=bug, actor=request.user, file_obj=attached_file)
+                except Exception as e:
+                    messages.warning(request, f"Bug was updated, but file attachment failed: {e}")
+
+            # Handle external URL attachment
+            attached_url = form.cleaned_data.get('attachment_url')
+            if attached_url:
+                try:
+                    from .services import attach_url_to_bug
+                    url_name = form.cleaned_data.get('attachment_url_name')
+                    attach_url_to_bug(bug=bug, actor=request.user, url=attached_url, name=url_name)
+                except Exception as e:
+                    messages.warning(request, f"Bug was updated, but link attachment failed: {e}")
+
             messages.success(request, f"Bug {bug.bug_code} was successfully updated.")
             return redirect('bugs:bug_detail', slug=workspace.slug, bug_code=bug.bug_code)
     else:
         form = BugForm(instance=bug, workspace=workspace)
+
+    attachments = bug.attachments.select_related('file', 'file__uploaded_by').all()
 
     context = {
         'workspace': workspace,
         'membership': membership,
         'form': form,
         'bug': bug,
+        'attachments': attachments,
+        'assignee_user': assignee_user,
+        'selected_assignee_id': str(assignee_user.id) if assignee_user else '',
+        'reporter_user': reporter_user,
+        'selected_reporter_id': str(reporter_user.id) if reporter_user else '',
         'is_create': False,
     }
     return render(request, 'bugs/bug_form.html', context)
@@ -385,11 +623,9 @@ def bug_edit_view(request, slug, bug_code):
 @workspace_member_required
 def bug_status_update_view(request, slug, bug_code):
     """
-    Quick status transition via sidebar select dropdown.
+    Quick status transition via sidebar select dropdown or Kanban board.
+    Supports traditional POST with optional 'next' redirect and JSON/AJAX.
     """
-    if request.method != 'POST':
-        return redirect('bugs:bug_detail', slug=slug, bug_code=bug_code)
-
     workspace = request.workspace
     clean_code = bug_code.strip()
     if not clean_code.startswith('B-'):
@@ -397,14 +633,180 @@ def bug_status_update_view(request, slug, bug_code):
 
     bug = get_object_or_404(Bug, workspace=workspace, bug_code=clean_code)
 
+    if request.method != 'POST':
+        return redirect('bugs:bug_detail', slug=slug, bug_code=bug.bug_code)
+
+    is_ajax = (
+        request.headers.get('x-requested-with') == 'XMLHttpRequest' or
+        request.content_type == 'application/json' or
+        request.GET.get('format') == 'json'
+    )
+
     new_status = request.POST.get('status')
+    if is_ajax and not new_status:
+        import json
+        try:
+            data = json.loads(request.body.decode('utf-8'))
+            new_status = data.get('status')
+        except Exception:
+            pass
+
     if new_status in dict(BugStatus.choices):
         change_bug_status(bug, new_status, request.user)
+        if is_ajax:
+            from django.http import JsonResponse
+            return JsonResponse({
+                'success': True,
+                'bug_code': bug.bug_code,
+                'status': new_status,
+                'status_display': bug.get_status_display()
+            })
         messages.success(request, f"Status updated to '{bug.get_status_display()}'.")
     else:
+        if is_ajax:
+            from django.http import JsonResponse
+            return JsonResponse({'success': False, 'error': 'Invalid status choice.'}, status=400)
         messages.error(request, "Invalid status choice.")
 
-    return redirect('bugs:bug_detail', slug=workspace.slug, bug_code=bug.bug_code)
+    next_url = request.POST.get('next') or request.GET.get('next')
+    return safe_redirect(
+        request,
+        next_url,
+        fallback=reverse('bugs:bug_detail', kwargs={'slug': workspace.slug, 'bug_code': bug.bug_code}),
+    )
+
+
+@workspace_member_required
+def bug_board_view(request, slug):
+    """
+    Kanban Board view grouping bugs into 4 triage columns:
+    Open -> In Progress -> Resolved -> Closed.
+    Matches design-previews/bug-management/index.html.
+    """
+    workspace = request.workspace
+    membership = request.membership
+
+    bugs_qs = Bug.objects.filter(workspace=workspace).select_related(
+        'assignee', 'reporter', 'module', 'linked_task'
+    )
+
+    # Search filter
+    q = request.GET.get('q', '').strip()
+    if q:
+        clean_code_q = q.lstrip('#')
+        bugs_qs = bugs_qs.filter(
+            Q(bug_code__icontains=clean_code_q) |
+            Q(title__icontains=q) |
+            Q(description__icontains=q)
+        )
+
+    # Priority filter
+    priority_filter = request.GET.get('priority', '').strip()
+    if priority_filter:
+        bugs_qs = bugs_qs.filter(priority=priority_filter)
+
+    # Severity filter
+    severity_filter = request.GET.get('severity', '').strip()
+    if severity_filter:
+        bugs_qs = bugs_qs.filter(severity=severity_filter)
+
+    # Module filter
+    module_filter = request.GET.get('module', '').strip()
+    if module_filter:
+        bugs_qs = bugs_qs.filter(module_id=module_filter)
+
+    # Assignee filter
+    assignee_filter = request.GET.get('assignee', '').strip()
+    if assignee_filter == 'me':
+        bugs_qs = bugs_qs.filter(assignee=request.user)
+    elif assignee_filter == 'unassigned':
+        bugs_qs = bugs_qs.filter(assignee__isnull=True)
+    elif assignee_filter and assignee_filter != 'all':
+        bugs_qs = bugs_qs.filter(assignee_id=assignee_filter)
+
+    # Sprint filter
+    sprint_filter = request.GET.get('sprint', '').strip()
+    if sprint_filter:
+        if sprint_filter.lower() == 'backlog':
+            bugs_qs = bugs_qs.filter(Q(sprint='') | Q(sprint__isnull=True) | Q(sprint__iexact='backlog'))
+        else:
+            bugs_qs = bugs_qs.filter(sprint=sprint_filter)
+
+    all_bugs = list(bugs_qs.order_by('-created_at'))
+
+    open_bugs = [b for b in all_bugs if b.status == BugStatus.OPEN]
+    in_progress_bugs = [b for b in all_bugs if b.status == BugStatus.IN_PROGRESS]
+    resolved_bugs = [b for b in all_bugs if b.status == BugStatus.RESOLVED]
+    closed_bugs = [b for b in all_bugs if b.status == BugStatus.CLOSED]
+
+    columns = [
+        {
+            'status': BugStatus.OPEN,
+            'name': 'Open',
+            'color_class': 'bg-rose-500',
+            'badge_class': 'text-rose-600 bg-rose-500/10 border-rose-500/20',
+            'bugs': open_bugs,
+            'count': len(open_bugs),
+        },
+        {
+            'status': BugStatus.IN_PROGRESS,
+            'name': 'In Progress',
+            'color_class': 'bg-blue-500',
+            'badge_class': 'text-blue-600 bg-blue-500/10 border-blue-500/20',
+            'bugs': in_progress_bugs,
+            'count': len(in_progress_bugs),
+        },
+        {
+            'status': BugStatus.RESOLVED,
+            'name': 'Resolved',
+            'color_class': 'bg-emerald-500',
+            'badge_class': 'text-emerald-600 bg-emerald-500/10 border-emerald-500/20',
+            'bugs': resolved_bugs,
+            'count': len(resolved_bugs),
+        },
+        {
+            'status': BugStatus.CLOSED,
+            'name': 'Closed',
+            'color_class': 'bg-purple-500',
+            'badge_class': 'text-purple-600 bg-purple-500/10 border-purple-500/20',
+            'bugs': closed_bugs,
+            'count': len(closed_bugs),
+        },
+    ]
+
+    active_members = WorkspaceMembership.objects.filter(
+        workspace=workspace,
+        status=MembershipStatus.ACTIVE
+    ).select_related('user')
+
+    workspace_modules = WorkspaceModule.objects.filter(workspace=workspace, is_active=True).order_by('name')
+
+    from tasks.models import Sprint, SprintStatus
+    workspace_sprints = Sprint.objects.filter(workspace=workspace).exclude(status=SprintStatus.CANCELLED).order_by('-created_at')
+
+    total_count = len(all_bugs)
+    critical_count = sum(1 for b in all_bugs if b.priority == BugPriority.CRITICAL or b.severity == BugSeverity.SEV1)
+
+    context = {
+        'workspace': workspace,
+        'membership': membership,
+        'columns': columns,
+        'total_bugs': total_count,
+        'critical_count': critical_count,
+        'active_members': active_members,
+        'workspace_modules': workspace_modules,
+        'workspace_sprints': workspace_sprints,
+        'current_q': q,
+        'current_priority': priority_filter,
+        'current_severity': severity_filter,
+        'current_module': module_filter,
+        'current_assignee': assignee_filter,
+        'current_sprint': sprint_filter,
+        'BugStatus': BugStatus,
+        'BugPriority': BugPriority,
+        'BugSeverity': BugSeverity,
+    }
+    return render(request, 'bugs/bug_board.html', context)
 
 
 @workspace_member_required
@@ -551,7 +953,7 @@ def bug_comment_edit_view(request, slug, bug_code, comment_id):
         else:
             comment.content = content
             comment.save(update_fields=['content', 'updated_at'])
-            snippet = content[:60] + ('...' if len(content) > 60 else '')
+            snippet = content[:100] + ('...' if len(content) > 100 else '')
             BugActivity.objects.create(
                 bug=bug,
                 actor=request.user,
@@ -672,54 +1074,29 @@ def bug_attachment_upload_view(request, slug, bug_code):
         return HttpResponseBadRequest("POST required")
 
     file_obj = request.FILES.get('file')
-    if not file_obj:
-        messages.error(request, "Please select a file to upload.")
+    url_val = request.POST.get('url') or request.POST.get('attachment_url') or request.POST.get('external_url')
+    if not file_obj and not url_val:
+        messages.error(request, "Please select a file to upload or provide an external URL.")
         return redirect(f"{reverse('bugs:bug_detail', kwargs={'slug': slug, 'bug_code': bug.bug_code})}?tab=attachments")
 
-    if file_obj.size > MAX_FILE_SIZE_BYTES:
-        messages.error(request, f"File size exceeds limit ({MAX_FILE_SIZE_BYTES // (1024 * 1024)}MB).")
+    if url_val:
+        try:
+            from .services import attach_url_to_bug
+            url_name = request.POST.get('name') or request.POST.get('attachment_url_name') or request.POST.get('title')
+            attach_url_to_bug(bug=bug, actor=request.user, url=url_val, name=url_name)
+            messages.success(request, "Link attached successfully.")
+        except Exception as e:
+            messages.error(request, f"Link attachment failed: {e}")
         return redirect(f"{reverse('bugs:bug_detail', kwargs={'slug': slug, 'bug_code': bug.bug_code})}?tab=attachments")
 
     try:
-        import mimetypes
-        original_name = file_obj.name
-        checksum = compute_sha256(file_obj)
-        mime_type, _ = mimetypes.guess_type(original_name)
-        mime_type = mime_type or file_obj.content_type or 'application/octet-stream'
-        category = detect_file_category(original_name, mime_type)
-
-        storage_path = SupabaseStorageService.upload_file(
-            file_obj=file_obj,
-            workspace_id=workspace.id,
-            filename=original_name,
-            content_type=mime_type
-        )
-
-        stored_file = StoredFile.objects.create(
-            workspace=workspace,
-            uploaded_by=request.user,
-            name=original_name,
-            original_name=original_name,
-            storage_path=storage_path,
-            mime_type=mime_type,
-            category=category,
-            size_bytes=file_obj.size,
-            checksum=checksum,
-            description=f"Attached to defect {bug.bug_code}"
-        )
-
-        BugAttachment.objects.create(bug=bug, file=stored_file)
-
-        BugActivity.objects.create(
-            bug=bug,
-            actor=request.user,
-            action=BugActivity.Action.ATTACHMENT_ADDED,
-            message=f"Attached file '{original_name}' ({stored_file.formatted_size})"
-        )
-
-        messages.success(request, f"File '{original_name}' uploaded successfully.")
-    except Exception as e:
-        logger.exception("File upload failed for bug %s: %s", getattr(bug, 'id', None), e)
+        from .services import attach_file_to_bug
+        attach_file_to_bug(bug=bug, actor=request.user, file_obj=file_obj)
+        messages.success(request, f"File '{file_obj.name}' uploaded successfully.")
+    except ValueError as e:
+        messages.error(request, str(e))
+    except Exception:
+        logger.exception("File upload failed for bug %s", getattr(bug, 'id', None))
         messages.error(request, "File upload failed. An unexpected error occurred.")
 
     return redirect(f"{reverse('bugs:bug_detail', kwargs={'slug': slug, 'bug_code': bug.bug_code})}?tab=attachments")
@@ -746,15 +1123,21 @@ def bug_attachment_delete_view(request, slug, bug_code, attachment_id):
     if not can_delete:
         raise PermissionDenied("You do not have permission to delete this attachment.")
 
-    file_name = attachment.file.name
-    attachment.delete()
+    from django.db import transaction
+    from files.services import cleanup_unreferenced_attachment_file
 
-    BugActivity.objects.create(
-        bug=bug,
-        actor=request.user,
-        action=BugActivity.Action.UPDATED,
-        message=f"Removed attachment '{file_name}'"
-    )
+    stored_file = attachment.file
+    file_name = stored_file.name
+    with transaction.atomic():
+        attachment.delete()
+        cleanup_unreferenced_attachment_file(stored_file)
+
+        BugActivity.objects.create(
+            bug=bug,
+            actor=request.user,
+            action=BugActivity.Action.UPDATED,
+            message=f"Removed attachment '{file_name}'"
+        )
 
     messages.success(request, f"Attachment '{file_name}' removed.")
     return redirect(f"{reverse('bugs:bug_detail', kwargs={'slug': slug, 'bug_code': bug.bug_code})}?tab=attachments")

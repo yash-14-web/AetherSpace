@@ -1,0 +1,246 @@
+{% extends 'base.html' %}
+{% load rich_text %}
+
+{% block title %}Request Code Review • {{ workspace.name }} — AetherSpace{% endblock %}
+
+{% block content %}
+<div class="max-w-4xl mx-auto space-y-8 py-4"
+     x-data="{
+        taskPickerOpen: false,
+        taskSearchQuery: '',
+        selectedTaskId: '{% if preselected_task %}{{ preselected_task.id }}{% endif %}',
+        selectedTaskCode: '{% if preselected_task %}{{ preselected_task.task_code }}{% endif %}',
+        selectedTaskTitle: '{% if preselected_task %}{{ preselected_task.title|escapejs }}{% endif %}',
+        selectedTaskPriority: '{% if preselected_task %}{{ preselected_task.priority }}{% endif %}',
+        selectedTaskStatus: '{% if preselected_task %}{{ preselected_task.get_status_display }}{% endif %}',
+        title: '{% if form.title.value %}{{ form.title.value|escapejs }}{% elif preselected_task %}Code Review: {{ preselected_task.title|escapejs }}{% endif %}',
+        tasks: [
+            {% for t in tasks %}
+            {
+                id: '{{ t.id }}',
+                code: '{{ t.task_code }}',
+                title: '{{ t.title|escapejs }}',
+                priority: '{{ t.priority }}',
+                status: '{{ t.get_status_display }}'
+            }{% if not forloop.last %},{% endif %}
+            {% endfor %}
+        ],
+        get filteredTasks() {
+            if (!this.taskSearchQuery.trim()) return this.tasks;
+            const q = this.taskSearchQuery.toLowerCase();
+            return this.tasks.filter(t => t.code.toLowerCase().includes(q) || t.title.toLowerCase().includes(q));
+        },
+        selectTask(t) {
+            this.selectedTaskId = t.id;
+            this.selectedTaskCode = t.code;
+            this.selectedTaskTitle = t.title;
+            this.selectedTaskPriority = t.priority;
+            this.selectedTaskStatus = t.status;
+            this.title = 'Code Review: ' + t.title;
+            this.taskPickerOpen = false;
+            this.taskSearchQuery = '';
+        }
+     }">
+
+    <!-- Open Header Section -->
+    <div class="border-b border-slate-200 dark:border-zinc-800 pb-5">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div>
+                <div class="flex items-center space-x-2 text-xs font-mono text-slate-500 dark:text-zinc-400 mb-1.5">
+                    <a href="{% url 'workspaces:workspace_dashboard' slug=workspace.slug %}" class="hover:underline">{{ workspace.name }}</a>
+                    <span>/</span>
+                    <a href="{% url 'tasks:code_review_list' slug=workspace.slug %}" class="hover:underline text-slate-700 dark:text-zinc-300">Code Reviews</a>
+                    <span>/</span>
+                    <span class="text-blue-600 dark:text-blue-400 font-bold">New Request</span>
+                </div>
+                <div class="flex items-center space-x-3">
+                    <div class="w-9 h-9 rounded-xl bg-blue-100 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 flex items-center justify-center font-bold shrink-0">
+                        <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 20l4-16m4 4l4 4-4 4M6 16l-4-4 4-4" />
+                        </svg>
+                    </div>
+                    <h1 class="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900 dark:text-zinc-100 font-sans">
+                        Request Code Review
+                    </h1>
+                </div>
+                <p class="text-xs text-slate-500 dark:text-zinc-400 mt-1.5 font-mono">
+                    Create and broadcast a formal code review request for your completed task branch.
+                </p>
+            </div>
+
+            <div class="flex items-center space-x-2.5 shrink-0">
+                <a href="{% url 'tasks:code_review_list' slug=workspace.slug %}"
+                   class="h-9 inline-flex items-center space-x-1.5 px-4 py-2 text-xs font-mono font-medium rounded-none border border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-slate-700 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-800 transition">
+                    <span>&larr; Back to Reviews</span>
+                </a>
+            </div>
+        </div>
+    </div>
+
+    <!-- Spacious Form (Normal Open Canvas Layout) -->
+    <form method="post" action="{% url 'tasks:code_review_request_workspace' slug=workspace.slug %}" class="space-y-8">
+        {% csrf_token %}
+
+        <!-- Hidden input bound to Alpine selected task ID for form submission -->
+        <input type="hidden" name="task" :value="selectedTaskId" required>
+
+        <!-- 1. TASK SELECTION & CONTEXT (Wide Two-Column Underline Grid) -->
+        <div class="space-y-4 pb-6 border-b border-slate-200 dark:border-zinc-800">
+            <div class="flex items-center justify-between">
+                <span class="text-xs font-mono font-bold uppercase tracking-wider text-slate-700 dark:text-zinc-300">
+                    1. Target Task Association <span class="text-rose-500">*</span>
+                </span>
+                <button type="button" @click="taskPickerOpen = !taskPickerOpen"
+                        class="text-xs font-mono text-blue-600 dark:text-blue-400 hover:underline flex items-center space-x-1 cursor-pointer">
+                    <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
+                    </svg>
+                    <span x-text="taskPickerOpen ? 'Close Task Search' : 'Search & Select Different Task'"></span>
+                </button>
+            </div>
+
+            <!-- Searchable Task Input (Opens when user toggles) -->
+            <div x-show="taskPickerOpen" x-transition class="relative">
+                <div class="relative flex items-center">
+                    <svg class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+                    </svg>
+                    <input type="text" x-model="taskSearchQuery" placeholder="Type task ID (e.g. 619347) or task title to filter..."
+                           class="w-full pl-9 pr-4 py-2 text-xs font-mono bg-slate-50 dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-none focus:outline-none focus:border-blue-500">
+                </div>
+
+                <!-- Live Filtered Task Dropdown -->
+                <div class="absolute left-0 right-0 top-full mt-1 bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 shadow-2xl z-30 max-h-56 overflow-y-auto divide-y divide-slate-100 dark:divide-zinc-800 font-mono text-xs">
+                    <template x-for="t in filteredTasks" :key="t.id">
+                        <div @click="selectTask(t)" class="p-3 hover:bg-slate-50 dark:hover:bg-zinc-800 cursor-pointer flex items-center justify-between transition">
+                            <div class="flex items-center space-x-3 truncate">
+                                <span class="text-blue-600 dark:text-blue-400 font-bold" x-text="`T-${t.code}`"></span>
+                                <span class="text-slate-800 dark:text-zinc-200 font-sans truncate" x-text="t.title"></span>
+                            </div>
+                            <span class="text-[10px] px-1.5 py-0.5 rounded-none border border-slate-200 dark:border-zinc-700 bg-slate-100 dark:bg-zinc-800 text-slate-600 dark:text-zinc-400 font-bold" x-text="t.priority"></span>
+                        </div>
+                    </template>
+                </div>
+            </div>
+
+            <!-- Task ID & Task Title (Exact Parity with Task Detail) -->
+            <div class="grid grid-cols-1 md:grid-cols-12 gap-8">
+                <div class="md:col-span-4">
+                    <label class="block text-xs font-semibold text-slate-600 dark:text-zinc-400 mb-1.5">Task ID</label>
+                    <div class="w-full py-2.5 border-b border-slate-200 dark:border-zinc-800 text-sm font-mono text-slate-800 dark:text-zinc-200 flex items-center justify-between">
+                        <span class="font-bold text-blue-600 dark:text-blue-400" x-text="selectedTaskCode ? `T - ${selectedTaskCode}` : 'Select Task'"></span>
+                        <template x-if="selectedTaskStatus">
+                            <span class="text-[10px] px-1.5 py-0.2 rounded-none bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20" x-text="selectedTaskStatus"></span>
+                        </template>
+                    </div>
+                    {% if form.task.errors %}
+                        <p class="text-xs text-rose-500 mt-1 font-mono">{{ form.task.errors.0 }}</p>
+                    {% endif %}
+                </div>
+                <div class="md:col-span-8">
+                    <label class="block text-xs font-semibold text-slate-600 dark:text-zinc-400 mb-1.5">Task Title</label>
+                    <div class="w-full py-2.5 border-b border-slate-200 dark:border-zinc-800 text-sm text-slate-800 dark:text-zinc-200 truncate font-sans">
+                        <span x-text="selectedTaskTitle || 'No task selected'"></span>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 2. REVIEW REQUEST TITLE (Spacious Underline) -->
+        <div class="space-y-2 pb-6 border-b border-slate-200 dark:border-zinc-800">
+            <div class="flex items-center justify-between">
+                <label class="block text-xs font-semibold text-slate-700 dark:text-zinc-300">
+                    Review Request Title <span class="text-rose-500">*</span>
+                </label>
+                <span class="text-[11px] font-mono text-slate-400 dark:text-zinc-500" x-text="`${title.length}/120 characters`"></span>
+            </div>
+            <input type="text" name="title" x-model="title" required
+                   placeholder="e.g. Code Review: Add authentication module" 
+                   class="w-full bg-transparent border-0 border-b border-slate-200 dark:border-zinc-800 text-slate-900 dark:text-zinc-100 placeholder-slate-400 dark:placeholder-zinc-500 focus:outline-none focus:ring-0 focus:border-blue-600 text-base py-2.5 px-0 transition font-sans">
+            {% if form.title.errors %}
+                <p class="text-xs text-rose-500 mt-1 font-mono">{{ form.title.errors.0 }}</p>
+            {% endif %}
+        </div>
+
+        <!-- 3. GITHUB PULL REQUEST URL & GIT BRANCH (Spacious Underline with Link Icon) -->
+        <div class="space-y-2 pb-6 border-b border-slate-200 dark:border-zinc-800">
+            <div class="flex items-center justify-between">
+                <label class="block text-xs font-semibold text-slate-700 dark:text-zinc-300">
+                    GitHub / GitLab Pull Request URL <span class="text-rose-500">*</span>
+                </label>
+                <template x-if="selectedTaskCode">
+                    <span class="text-[11px] font-mono text-slate-400 dark:text-zinc-500">
+                        Branch: <span class="text-slate-700 dark:text-zinc-300 font-bold" x-text="`main ← feat/task-${selectedTaskCode}`"></span>
+                    </span>
+                </template>
+            </div>
+            <div class="relative flex items-center">
+                <div class="absolute left-0 pointer-events-none text-slate-400 dark:text-zinc-500">
+                    <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1"/>
+                    </svg>
+                </div>
+                <input type="url" name="github_pr_url" value="{{ form.github_pr_url.value|default:'' }}" required
+                       placeholder="https://github.com/org/repo/pull/123" 
+                       class="w-full bg-transparent border-0 border-b border-slate-200 dark:border-zinc-800 text-slate-900 dark:text-zinc-100 placeholder-slate-400 dark:placeholder-zinc-500 font-mono text-sm py-2.5 pl-6 pr-0 focus:outline-none focus:ring-0 focus:border-blue-600 transition">
+            </div>
+            {% if form.github_pr_url.errors %}
+                <p class="text-xs text-rose-500 mt-1 font-mono">{{ form.github_pr_url.errors.0 }}</p>
+            {% endif %}
+        </div>
+
+        <!-- 4. REQUESTER & ASSIGNED REVIEWER (Wide Side-by-Side Grid with Generous Gap) -->
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-8 items-start pb-6 border-b border-slate-200 dark:border-zinc-800">
+            
+            <!-- Left: Requester -->
+            <div>
+                <label class="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1.5">Requester</label>
+                <div class="flex items-center space-x-3 py-2.5 border-b border-slate-200 dark:border-zinc-800 text-slate-800 dark:text-zinc-200 text-sm">
+                    {% include 'components/avatar.html' with user=request.user size='w-7 h-7' text_size='text-[10px]' %}
+                    <div class="min-w-0">
+                        <div class="flex items-center space-x-2">
+                            <span class="font-bold text-slate-900 dark:text-zinc-100 truncate">{{ request.user.get_full_name|default:request.user.username }}</span>
+                            <span class="text-[10px] font-mono px-1.5 py-0.2 rounded-none bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20">Initiator</span>
+                        </div>
+                        <span class="text-[11px] font-mono text-slate-400">{{ request.user.email }}</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Right: Assigned Reviewer (Search-First People Picker) -->
+            <div>
+                <label class="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1.5">
+                    Assigned Reviewer <span class="text-rose-500">*</span>
+                </label>
+                {% include 'components/people_search_select.html' with initial_user=reviewer_user field_name='reviewer' workspace_slug=workspace.slug required=True variant='underline' placeholder='Search reviewer by name, contributor ID...' %}
+                {% if form.reviewer.errors %}
+                    <p class="text-xs text-rose-500 mt-1 font-mono">{{ form.reviewer.errors.0 }}</p>
+                {% endif %}
+            </div>
+
+        </div>
+
+        <!-- 5. NOTES / INSTRUCTIONS FOR REVIEWERS (Roomy & Wide Markdown Toolbar) -->
+        <div class="space-y-3 pb-6 border-b border-slate-200 dark:border-zinc-800">
+            {% include 'components/rich_text_editor.html' with field_name='description' field_id='cr_description' initial_content=form.description.value|default:'' label='Notes / Instructions for Reviewers' required=True variant='underline' placeholder='Context, files to review, testing instructions, edge cases...' rows=5 %}
+            {% if form.description.errors %}
+                <p class="text-xs text-rose-500 mt-1 font-mono">{{ form.description.errors.0 }}</p>
+            {% endif %}
+        </div>
+
+        <!-- 6. ACTION BUTTONS (Wide, Balanced & Non-Congested) -->
+        <div class="flex items-center justify-between pt-2">
+            <a href="{% url 'tasks:code_review_list' slug=workspace.slug %}" 
+               class="px-6 py-2.5 text-sm font-semibold rounded-none border border-slate-200 dark:border-zinc-700 text-slate-700 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-800 transition">
+                Cancel
+            </a>
+            <button type="submit" 
+                    class="px-7 py-2.5 text-sm font-bold rounded-none bg-blue-600 text-white hover:bg-blue-700 transition shadow-sm cursor-pointer">
+                Submit Code Review Request
+            </button>
+        </div>
+
+    </form>
+
+</div>
+{% endblock %}

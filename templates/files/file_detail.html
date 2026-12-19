@@ -576,7 +576,8 @@
             </div>
         </div>
 
-        <!-- Upload New Version Form -->
+        <!-- Upload New Version Form (Authorized editors/uploaders/managers only) -->
+        {% if can_edit %}
         <form method="POST" action="{% url 'files:file_version_upload' slug=workspace.slug file_id=file.id %}" enctype="multipart/form-data" class="p-4 rounded-xl bg-slate-50 dark:bg-zinc-800/40 border border-slate-200 dark:border-zinc-700 space-y-3">
             {% csrf_token %}
             <h4 class="text-xs font-bold text-slate-800 dark:text-zinc-200">Upload New Version</h4>
@@ -598,6 +599,7 @@
                 Submit New Version
             </button>
         </form>
+        {% endif %}
 
         <!-- Versions List -->
         <div class="space-y-3">
@@ -616,6 +618,12 @@
                         {% if v.note %}<p class="text-xs text-slate-600 dark:text-zinc-300 mt-1 italic">"{{ v.note }}"</p>{% endif %}
                     </div>
                 </div>
+                {% if v.storage_path or v.external_url %}
+                <a href="{% url 'files:file_download' slug=workspace.slug file_id=file.id %}?version={{ v.id }}"
+                   class="px-2.5 py-1 text-[11px] font-semibold rounded-lg border border-slate-200 dark:border-zinc-700 hover:bg-slate-50 dark:hover:bg-zinc-800 text-slate-700 dark:text-zinc-300 transition-colors shrink-0">
+                    {% if file.is_external_link %}Open{% else %}Download{% endif %}
+                </a>
+                {% endif %}
             </div>
             {% endfor %}
         </div>

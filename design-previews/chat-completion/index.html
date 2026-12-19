@@ -1,0 +1,520 @@
+<!DOCTYPE html>
+<html lang="en" class="dark h-full">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AetherSpace — Chat Completion Mockup (Edit/Delete, Receipts &amp; Safe Retry)</title>
+  <style>
+    :root {
+      --bg-canvas: #090d16;
+      --bg-panel: #0c1322;
+      --bg-elevated: #111a2e;
+      --bg-bubble-in: #1e293b;
+      --bg-bubble-out: #2563eb;
+      --border: #1e293b;
+      --text-primary: #f4f4f5;
+      --text-secondary: #94a3b8;
+      --text-muted: #64748b;
+      --accent: #2563eb;
+      --accent-hover: #1d4ed8;
+      --emerald: #10b981;
+      --amber: #f59e0b;
+      --rose: #f43f5e;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { height: 100%; font-family: Inter, ui-sans-serif, system-ui, -apple-system, sans-serif; background: var(--bg-canvas); color: var(--text-primary); overflow: hidden; }
+    .app { display: flex; flex-direction: column; height: 100vh; }
+
+    /* Top Simulation Banner + Global Header */
+    .sim-bar {
+      display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+      padding: 8px 16px; background: #0f172a; border-bottom: 1px solid var(--border); font-size: 12px; flex-shrink: 0;
+    }
+    .sim-title { display: flex; align-items: center; gap: 8px; font-weight: 700; color: #e2e8f0; }
+    .sim-badge { padding: 2px 8px; border-radius: 999px; background: rgba(37,99,235,0.2); color: #60a5fa; border: 1px solid rgba(59,130,246,0.35); font-size: 11px; font-weight: 600; }
+    .sim-controls { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .sim-btn {
+      padding: 5px 10px; border-radius: 8px; border: 1px solid #334155; background: #1e293b; color: #e2e8f0;
+      font-size: 11px; font-weight: 600; cursor: pointer; transition: 0.15s;
+    }
+    .sim-btn:hover { background: #334155; }
+    .sim-btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+    .sim-btn.primary:hover { background: var(--accent-hover); }
+    .sim-btn.active { background: rgba(16,185,129,0.16); border-color: rgba(16,185,129,0.5); color: #34d399; }
+
+    /* Main Chat Shell */
+    .chat-shell { display: flex; flex: 1; min-height: 0; overflow: hidden; }
+
+    /* Left Sidebar (288px) */
+    .sidebar {
+      width: 288px; flex-shrink: 0; background: var(--bg-panel); border-right: 1px solid var(--border);
+      display: flex; flex-direction: column; min-height: 0;
+    }
+    .sidebar-header {
+      height: 56px; padding: 0 14px; border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; gap: 10px; flex-shrink: 0; font-weight: 700; font-size: 14px;
+    }
+    .ws-icon {
+      width: 32px; height: 32px; border-radius: 10px; background: linear-gradient(135deg, #2563eb, #4f46e5);
+      display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 12px; color: #fff;
+    }
+    .sidebar-nav { flex: 1; min-height: 0; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 18px; }
+    .section-hdr { display: flex; align-items: center; justify-content: space-between; padding: 0 10px 6px; font-size: 11px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: var(--text-muted); }
+    .nav-list { display: flex; flex-direction: column; gap: 2px; }
+    .nav-item {
+      display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 12px;
+      cursor: pointer; transition: 0.15s; text-decoration: none; color: #cbd5e1;
+    }
+    .nav-item:hover { background: rgba(30,41,59,0.6); }
+    .nav-item.active { background: var(--accent); color: #fff; }
+    .ch-avatar {
+      width: 32px; height: 32px; border-radius: 999px; background: #1e293b; color: #93c5fd;
+      display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 12px; flex-shrink: 0;
+    }
+    .nav-item.active .ch-avatar { background: rgba(255,255,255,0.2); color: #fff; }
+    .ch-name { font-size: 14px; font-weight: 700; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .dm-avatar {
+      width: 32px; height: 32px; border-radius: 999px; background: linear-gradient(135deg, #7c3aed, #2563eb);
+      display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 11px; color: #fff; flex-shrink: 0; position: relative;
+    }
+    .dm-dot { position: absolute; right: 0; bottom: 0; width: 9px; height: 9px; border-radius: 999px; background: var(--emerald); border: 2px solid var(--bg-panel); }
+    .dm-meta { flex: 1; min-width: 0; }
+    .dm-top { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+    .dm-name { font-size: 12px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .dm-time { font-size: 10px; color: var(--text-muted); flex-shrink: 0; }
+    .nav-item.active .dm-time, .nav-item.active .dm-preview { color: #dbeafe; }
+    .dm-preview { font-size: 11px; color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
+    .sidebar-footer {
+      padding: 12px; border-top: 1px solid var(--border); background: rgba(15,23,42,0.5);
+      display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text-secondary); flex-shrink: 0;
+    }
+    .status-dot { width: 8px; height: 8px; border-radius: 999px; background: var(--emerald); }
+
+    /* Main Stream Pane */
+    .main-pane { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--bg-canvas); overflow: hidden; }
+    .conv-header {
+      height: 56px; padding: 0 20px; border-bottom: 1px solid var(--border); background: var(--bg-panel);
+      display: flex; align-items: center; justify-content: space-between; flex-shrink: 0;
+    }
+    .conv-title { display: flex; align-items: center; gap: 10px; }
+    .conv-title h2 { font-size: 14px; font-weight: 700; }
+    .conv-sub { font-size: 11px; color: var(--text-secondary); }
+    .live-pill {
+      display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px;
+      background: rgba(16,185,129,0.12); border: 1px solid rgba(16,185,129,0.35); color: #34d399; font-size: 11px; font-weight: 600;
+    }
+    .live-pill-dot { width: 7px; height: 7px; border-radius: 999px; background: var(--emerald); }
+
+    /* Message History Stream (ONLY vertical scroll area) */
+    .stream { flex: 1; min-height: 0; overflow-y: auto; padding: 20px 24px; display: flex; flex-direction: column; gap: 12px; }
+
+    /* Message Rows */
+    .msg-row { display: flex; align-items: flex-end; gap: 8px; position: relative; }
+    .msg-row.self { justify-content: flex-end; }
+    .msg-row.peer { justify-content: flex-start; }
+    .msg-row.channel-row { align-items: flex-start; justify-content: flex-start; padding: 6px 8px; border-radius: 12px; }
+    .msg-row.channel-row:hover { background: rgba(30,41,59,0.35); }
+    .msg-col { max-width: 68%; display: flex; flex-direction: column; }
+    .msg-row.self .msg-col { align-items: flex-end; }
+    .msg-row.peer .msg-col, .msg-row.channel-row .msg-col { align-items: flex-start; max-width: 82%; }
+
+    .msg-meta { display: flex; align-items: center; gap: 6px; font-size: 10px; color: var(--text-muted); margin-bottom: 3px; padding: 0 4px; }
+    .msg-author { font-weight: 700; color: #e2e8f0; font-size: 11px; }
+    .edited-tag { font-style: italic; color: #94a3b8; }
+
+    .bubble-wrap { position: relative; display: flex; align-items: center; gap: 6px; }
+    .msg-row.self .bubble-wrap { flex-direction: row-reverse; }
+
+    .bubble {
+      padding: 8px 12px; border-radius: 16px; font-size: 13px; line-height: 1.45; word-break: break-word;
+    }
+    .msg-row.self .bubble { background: var(--bg-bubble-out); color: #fff; border-top-right-radius: 4px; }
+    .msg-row.peer .bubble { background: var(--bg-bubble-in); color: #f1f5f9; border: 1px solid #334155; border-top-left-radius: 4px; }
+    .msg-row.channel-row .bubble { background: transparent; border: none; padding: 2px 0; color: #e2e8f0; border-radius: 0; }
+    .bubble.deleted {
+      background: rgba(30,41,59,0.45) !important; border: 1px dashed #475569 !important; color: #94a3b8 !important;
+      font-style: italic; padding: 7px 12px !important; border-radius: 12px !important;
+    }
+
+    /* Hover Actions (Edit / Delete for sender only) */
+    .hover-actions {
+      opacity: 0; transition: opacity 0.15s; display: flex; align-items: center; gap: 3px;
+      background: var(--bg-elevated); border: 1px solid #334155; border-radius: 10px; padding: 3px; box-shadow: 0 6px 18px rgba(0,0,0,0.35);
+    }
+    .msg-row:hover .hover-actions, .msg-row:focus-within .hover-actions { opacity: 1; }
+    .act-btn {
+      padding: 4px 7px; border-radius: 7px; border: none; background: transparent; color: #cbd5e1;
+      font-size: 11px; font-weight: 600; cursor: pointer;
+    }
+    .act-btn:hover { background: #1e293b; color: #fff; }
+    .act-btn.danger:hover { background: rgba(244,63,94,0.18); color: #fb7185; }
+
+    /* Inline Edit Form */
+    .edit-box { width: 100%; min-width: 260px; background: var(--bg-elevated); border: 1px solid #3b82f6; border-radius: 12px; padding: 8px; }
+    .edit-input {
+      width: 100%; background: #090d16; color: #f4f4f5; border: 1px solid #334155; border-radius: 8px;
+      padding: 6px 8px; font-size: 13px; font-family: inherit; resize: vertical; min-height: 48px;
+    }
+    .edit-actions { display: flex; align-items: center; justify-content: space-between; margin-top: 6px; gap: 8px; }
+    .edit-err { font-size: 11px; color: #fb7185; }
+
+    /* Receipts & Retry Status */
+    .receipt-row { display: flex; align-items: center; gap: 6px; margin-top: 3px; font-size: 10px; padding: 0 4px; }
+    .rcp-sending { color: #60a5fa; font-style: italic; }
+    .rcp-sent { color: #94a3b8; }
+    .rcp-delivered { color: #cbd5e1; }
+    .rcp-seen { color: #60a5fa; font-weight: 600; }
+    .rcp-failed { color: #fb7185; font-weight: 600; }
+    .rcp-uncertain { color: #fbbf24; font-weight: 600; }
+    .inline-link { background: none; border: none; color: #60a5fa; font-size: 10px; font-weight: 700; cursor: pointer; text-decoration: underline; }
+    .inline-link.muted { color: #94a3b8; }
+
+    /* Composer Footer (Always pinned at bottom) */
+    .composer {
+      padding: 14px 20px; border-top: 1px solid var(--border); background: var(--bg-panel); flex-shrink: 0;
+    }
+    .composer-box {
+      border: 1px solid #334155; border-radius: 14px; background: #090d16; overflow: hidden;
+    }
+    .toolbar {
+      display: flex; align-items: center; gap: 10px; padding: 7px 12px; border-bottom: 1px solid #1e293b;
+      font-size: 12px; color: var(--text-secondary);
+    }
+    .composer-row { display: flex; align-items: flex-end; gap: 10px; padding: 8px 12px; }
+    .composer-input {
+      flex: 1; background: transparent; border: none; outline: none; color: #f4f4f5; font-size: 13px;
+      font-family: inherit; resize: none; min-height: 22px; max-height: 120px; line-height: 1.4;
+    }
+    .send-btn {
+      padding: 7px 14px; border-radius: 10px; border: none; background: var(--accent); color: #fff;
+      font-size: 12px; font-weight: 700; cursor: pointer;
+    }
+    .send-btn:hover { background: var(--accent-hover); }
+
+    /* Confirm Modal */
+    .modal-backdrop {
+      position: fixed; inset: 0; background: rgba(0,0,0,0.65); display: none; align-items: center; justify-content: center; z-index: 50;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal {
+      width: 100%; max-width: 380px; background: var(--bg-panel); border: 1px solid #334155; border-radius: 16px;
+      padding: 18px; box-shadow: 0 20px 45px rgba(0,0,0,0.5);
+    }
+    .modal h3 { font-size: 15px; font-weight: 700; margin-bottom: 6px; }
+    .modal p { font-size: 12px; color: var(--text-secondary); line-height: 1.5; margin-bottom: 14px; }
+    .modal-btns { display: flex; justify-content: flex-end; gap: 8px; }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <!-- Interactive State Simulator Bar -->
+    <div class="sim-bar">
+      <div class="sim-title">
+        <span>AetherSpace Chat Completion Preview</span>
+        <span class="sim-badge">M3.6 • CHAT-07 • CHAT-08 • Durable CHAT-05</span>
+      </div>
+      <div class="sim-controls">
+        <button class="sim-btn active" id="modeDmBtn" onclick="setMode('dm')">DM View</button>
+        <button class="sim-btn" id="modeChBtn" onclick="setMode('channel')">Channel View</button>
+        <button class="sim-btn" onclick="simulatePeerDelivered()">Simulate Delivered (&#10003;&#10003;)</button>
+        <button class="sim-btn" onclick="simulatePeerSeen()">Simulate Seen (Blue &#10003;&#10003;)</button>
+        <button class="sim-btn" onclick="simulateSendFailure('rejected')">Test Rejected + Retry</button>
+        <button class="sim-btn" onclick="simulateSendFailure('uncertain')">Test Uncertain + Safe Retry</button>
+      </div>
+    </div>
+
+    <div class="chat-shell">
+      <!-- Left Sidebar -->
+      <aside class="sidebar">
+        <div class="sidebar-header">
+          <div class="ws-icon">AC</div>
+          <span>AetherSpace Core</span>
+        </div>
+        <div class="sidebar-nav">
+          <div>
+            <div class="section-hdr"><span>Channels</span><span>+ Add</span></div>
+            <div class="nav-list">
+              <div class="nav-item" id="nav-ch" onclick="setMode('channel')">
+                <div class="ch-avatar">#</div>
+                <div class="ch-name">general</div>
+              </div>
+              <div class="nav-item" onclick="setMode('channel')">
+                <div class="ch-avatar">#</div>
+                <div class="ch-name">project-updates</div>
+              </div>
+            </div>
+          </div>
+          <div>
+            <div class="section-hdr"><span>Direct Messages</span><span>+ New</span></div>
+            <div class="nav-list">
+              <div class="nav-item active" id="nav-dm" onclick="setMode('dm')">
+                <div class="dm-avatar">YM<span class="dm-dot"></span></div>
+                <div class="dm-meta">
+                  <div class="dm-top"><span class="dm-name">Yaswanth M</span><span class="dm-time" id="sidebarTime">2:14 PM</span></div>
+                  <div class="dm-preview" id="sidebarPreview">Updated the rollout notes</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="sidebar-footer">
+          <span class="status-dot"></span>
+          <span>ramu@gmail.com</span>
+        </div>
+      </aside>
+
+      <!-- Main Chat Column -->
+      <section class="main-pane">
+        <header class="conv-header">
+          <div class="conv-title">
+            <div class="dm-avatar" id="hdrAvatar">YM</div>
+            <div>
+              <h2 id="hdrTitle">Yaswanth M</h2>
+              <div class="conv-sub" id="hdrSub">Direct Message &bull; Hover your own messages to Edit or Delete</div>
+            </div>
+          </div>
+          <div class="live-pill"><span class="live-pill-dot"></span><span>Live</span></div>
+        </header>
+
+        <div class="stream" id="messageStream"></div>
+
+        <footer class="composer">
+          <form class="composer-box" onsubmit="sendNewMessage(event)">
+            <div class="toolbar">
+              <span><strong>B</strong></span><span><em>I</em></span><span><s>S</s></span><span>&lt;/&gt;</span><span>@</span>
+              <span style="margin-left:auto;font-size:11px;color:#64748b;">Composer stays pinned; only history scrolls</span>
+            </div>
+            <div class="composer-row">
+              <textarea id="composerInput" class="composer-input" rows="1" placeholder="Write a message (try sending, then hover to Edit/Delete or simulate receipts)..."></textarea>
+              <button type="submit" class="send-btn">Send</button>
+            </div>
+          </form>
+        </footer>
+      </section>
+    </div>
+  </div>
+
+  <!-- Delete Confirmation Modal -->
+  <div class="modal-backdrop" id="deleteModal">
+    <div class="modal">
+      <h3>Delete message for everyone?</h3>
+      <p>This removes the message text and attachments for all participants in this conversation and leaves a subtle deleted notice.</p>
+      <div class="modal-btns">
+        <button class="sim-btn" onclick="closeDeleteModal()">Cancel</button>
+        <button class="sim-btn" style="background:#e11d48;border-color:#e11d48;color:#fff;" onclick="confirmDelete()">Delete for everyone</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let mode = 'dm';
+    let editingId = null;
+    let pendingDeleteId = null;
+    let idCounter = 100;
+
+    const messages = [
+      {
+        id: 'm1', isSelf: false, author: 'Yaswanth M', initial: 'Y', time: '2:10 PM',
+        text: 'Can you share the final Render deployment checklist once verified?',
+        edited: false, deleted: false, status: null
+      },
+      {
+        id: 'm2', isSelf: true, author: 'You', initial: 'R', time: '2:12 PM',
+        text: 'Yes! Phase 1C Chat reliability checks are verified and ready.',
+        edited: true, editedAt: '2:13 PM', deleted: false, status: 'seen', seenDetail: 'Seen by Yaswanth M • 2:13 PM'
+      },
+      {
+        id: 'm3', isSelf: true, author: 'You', initial: 'R', time: '2:14 PM',
+        text: 'Updated the rollout notes with the 2.5s visible-tab sync details.',
+        edited: false, deleted: false, status: 'delivered', seenDetail: 'Delivered to recipient device'
+      },
+      {
+        id: 'm4', isSelf: true, author: 'You', initial: 'R', time: '2:14 PM',
+        text: 'Temporary draft note removed.',
+        edited: false, deleted: true, status: 'sent'
+      }
+    ];
+
+    function setMode(nextMode) {
+      mode = nextMode;
+      document.getElementById('modeDmBtn').classList.toggle('active', mode === 'dm');
+      document.getElementById('modeChBtn').classList.toggle('active', mode === 'channel');
+      document.getElementById('nav-dm').classList.toggle('active', mode === 'dm');
+      document.getElementById('nav-ch').classList.toggle('active', mode === 'channel');
+      document.getElementById('hdrAvatar').textContent = mode === 'dm' ? 'YM' : '#';
+      document.getElementById('hdrTitle').textContent = mode === 'dm' ? 'Yaswanth M' : '# general';
+      document.getElementById('hdrSub').textContent = mode === 'dm'
+        ? 'Direct Message • Hover your own messages to Edit or Delete'
+        : 'Channel • Hover your own messages to Edit or Delete';
+      render();
+    }
+
+    function escapeHtml(str) {
+      return String(str).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+    }
+
+    function renderReceipt(msg) {
+      if (!msg.isSelf || msg.deleted) return '';
+      if (msg.status === 'sending') return '<div class="receipt-row"><span class="rcp-sending">Sending...</span></div>';
+      if (msg.status === 'sent') return '<div class="receipt-row"><span class="rcp-sent">&#10003; Sent</span></div>';
+      if (msg.status === 'delivered') return `<div class="receipt-row"><span class="rcp-delivered" title="${escapeHtml(msg.seenDetail || '')}">&#10003;&#10003; Delivered</span></div>`;
+      if (msg.status === 'seen') {
+        const label = mode === 'channel' ? '&#10003;&#10003; Seen by 3 members' : '&#10003;&#10003; Seen';
+        return `<div class="receipt-row"><span class="rcp-seen" title="${escapeHtml(msg.seenDetail || '')}">${label}</span></div>`;
+      }
+      if (msg.status === 'rejected') {
+        return `<div class="receipt-row"><span class="rcp-failed">Rejected before save</span><button class="inline-link" onclick="retryMessage('${msg.id}')">Retry</button><button class="inline-link muted" onclick="dismissMsg('${msg.id}')">Dismiss</button></div>`;
+      }
+      if (msg.status === 'uncertain') {
+        return `<div class="receipt-row"><span class="rcp-uncertain">Unconfirmed (idempotent key ready)</span><button class="inline-link" onclick="retryMessage('${msg.id}')">Safe Retry</button><button class="inline-link muted" onclick="dismissMsg('${msg.id}')">Dismiss</button></div>`;
+      }
+      return '';
+    }
+
+    function render() {
+      const container = document.getElementById('messageStream');
+      container.innerHTML = messages.map(msg => {
+        const isChannel = mode === 'channel';
+        const rowClass = isChannel ? 'msg-row channel-row' : (msg.isSelf ? 'msg-row self' : 'msg-row peer');
+        const avatarHtml = `<div class="dm-avatar" style="width:28px;height:28px;font-size:10px;">${escapeHtml(msg.initial)}</div>`;
+        const editedBadge = msg.edited && !msg.deleted ? `<span class="edited-tag" title="Edited ${escapeHtml(msg.editedAt || '')}">(edited)</span>` : '';
+
+        let bodyHtml = '';
+        if (editingId === msg.id) {
+          bodyHtml = `
+            <div class="edit-box">
+              <textarea class="edit-input" id="editInput-${msg.id}">${escapeHtml(msg.text)}</textarea>
+              <div class="edit-actions">
+                <span class="edit-err" id="editErr-${msg.id}"></span>
+                <div style="display:flex;gap:6px;">
+                  <button type="button" class="sim-btn" onclick="cancelEdit()">Cancel</button>
+                  <button type="button" class="sim-btn primary" onclick="saveEdit('${msg.id}')">Save</button>
+                </div>
+              </div>
+            </div>`;
+        } else if (msg.deleted) {
+          bodyHtml = `<div class="bubble deleted">Message deleted by ${msg.isSelf ? 'you' : escapeHtml(msg.author)}</div>`;
+        } else {
+          const actions = msg.isSelf && msg.status !== 'rejected' && msg.status !== 'uncertain' ? `
+            <div class="hover-actions">
+              <button type="button" class="act-btn" onclick="startEdit('${msg.id}')">Edit</button>
+              <button type="button" class="act-btn danger" onclick="openDeleteModal('${msg.id}')">Delete</button>
+            </div>` : '';
+          bodyHtml = `
+            <div class="bubble-wrap">
+              <div class="bubble">${escapeHtml(msg.text)}</div>
+              ${actions}
+            </div>`;
+        }
+
+        const metaHtml = `
+          <div class="msg-meta">
+            <span class="msg-author">${escapeHtml(msg.author)}</span>
+            <span>&bull;</span>
+            <span>${escapeHtml(msg.time)}</span>
+            ${editedBadge}
+          </div>`;
+
+        return `
+          <div class="${rowClass}">
+            ${(!msg.isSelf || isChannel) ? avatarHtml : ''}
+            <div class="msg-col">
+              ${metaHtml}
+              ${bodyHtml}
+              ${renderReceipt(msg)}
+            </div>
+            ${(msg.isSelf && !isChannel) ? avatarHtml : ''}
+          </div>`;
+      }).join('');
+      container.scrollTop = container.scrollHeight;
+      updateSidebarPreview();
+    }
+
+    function updateSidebarPreview() {
+      const last = [...messages].reverse().find(m => m.status !== 'rejected' && m.status !== 'uncertain');
+      if (!last) return;
+      document.getElementById('sidebarPreview').textContent = last.deleted ? 'Message deleted' : last.text;
+      document.getElementById('sidebarTime').textContent = last.time;
+    }
+
+    function startEdit(id) { editingId = id; render(); }
+    function cancelEdit() { editingId = null; render(); }
+    function saveEdit(id) {
+      const val = document.getElementById('editInput-' + id).value.trim();
+      if (!val) {
+        document.getElementById('editErr-' + id).textContent = 'Message cannot be empty.';
+        return;
+      }
+      const msg = messages.find(m => m.id === id);
+      if (msg) {
+        msg.text = val;
+        msg.edited = true;
+        msg.editedAt = 'Just now';
+      }
+      editingId = null;
+      render();
+    }
+
+    function openDeleteModal(id) {
+      pendingDeleteId = id;
+      document.getElementById('deleteModal').classList.add('open');
+    }
+    function closeDeleteModal() {
+      pendingDeleteId = null;
+      document.getElementById('deleteModal').classList.remove('open');
+    }
+    function confirmDelete() {
+      const msg = messages.find(m => m.id === pendingDeleteId);
+      if (msg) { msg.deleted = true; msg.text = ''; }
+      closeDeleteModal();
+      render();
+    }
+
+    function sendNewMessage(e) {
+      e.preventDefault();
+      const input = document.getElementById('composerInput');
+      const text = input.value.trim();
+      if (!text) return;
+      const id = 'm' + (++idCounter);
+      messages.push({ id, isSelf: true, author: 'You', initial: 'R', time: 'Just now', text, edited: false, deleted: false, status: 'sending' });
+      input.value = '';
+      render();
+      setTimeout(() => {
+        const msg = messages.find(m => m.id === id);
+        if (msg && msg.status === 'sending') { msg.status = 'sent'; render(); }
+      }, 450);
+    }
+
+    function simulatePeerDelivered() {
+      messages.forEach(m => { if (m.isSelf && !m.deleted && m.status === 'sent') { m.status = 'delivered'; m.seenDetail = 'Delivered to recipient device'; } });
+      render();
+    }
+    function simulatePeerSeen() {
+      messages.forEach(m => { if (m.isSelf && !m.deleted && (m.status === 'sent' || m.status === 'delivered')) { m.status = 'seen'; m.seenDetail = 'Seen by Yaswanth M • Just now'; } });
+      render();
+    }
+    function simulateSendFailure(kind) {
+      const id = 'm' + (++idCounter);
+      messages.push({
+        id, isSelf: true, author: 'You', initial: 'R', time: 'Just now',
+        text: kind === 'rejected' ? 'Sample rejected send (pre-commit error)' : 'Sample mid-flight dropped message (safe idempotent retry)',
+        edited: false, deleted: false, status: kind
+      });
+      render();
+    }
+    function retryMessage(id) {
+      const msg = messages.find(m => m.id === id);
+      if (!msg) return;
+      msg.status = 'sending';
+      render();
+      setTimeout(() => { msg.status = 'sent'; render(); }, 500);
+    }
+    function dismissMsg(id) {
+      const idx = messages.findIndex(m => m.id === id);
+      if (idx !== -1) { messages.splice(idx, 1); render(); }
+    }
+
+    render();
+  </script>
+</body>
+</html>

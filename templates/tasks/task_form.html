@@ -5,303 +5,276 @@
 {% endblock %}
 
 {% block content %}
-<div class="max-w-6xl mx-auto space-y-6" x-data="{
-    title: '{{ form.title.value|default:''|escapejs }}',
-    description: `{{ form.description.value|default:''|escapejs }}`,
-    insertMarkdown(prefix, suffix) {
-        const textarea = document.getElementById('{{ form.description.id_for_label }}');
-        if (!textarea) return;
-        const start = textarea.selectionStart;
-        const end = textarea.selectionEnd;
-        const text = textarea.value;
-        const sel = text.substring(start, end);
-        const replacement = prefix + sel + suffix;
-        textarea.value = text.substring(0, start) + replacement + text.substring(end);
-        textarea.focus();
-        textarea.setSelectionRange(start + prefix.length, end + prefix.length);
-    }
-}">
+<div class="max-w-4xl mx-auto py-4 sm:py-6 space-y-6">
     
-    <!-- Header & Breadcrumbs (Panel 4 & 5 Reference) -->
-    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 dark:border-zinc-800 pb-4">
-        <div>
-            <div class="flex items-center space-x-2 text-xs text-slate-500 dark:text-zinc-400 mb-1">
-                <a href="{% url 'tasks:task_list' slug=workspace.slug %}" class="inline-flex items-center space-x-1 hover:text-aether-blue transition-colors font-medium">
-                    <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/>
-                    </svg>
-                    <span>Tasks</span>
-                </a>
-                <span>/</span>
-                <span class="text-slate-800 dark:text-zinc-200 font-medium">
-                    {% if is_create %}Create New Task{% else %}Edit T-{{ task.task_code }}{% endif %}
-                </span>
-            </div>
-            <div class="flex items-center space-x-3">
-                <h1 class="text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-zinc-50 tracking-tight">
-                    {% if is_create %}Create New Task{% else %}Edit Task T-{{ task.task_code }}{% endif %}
-                </h1>
-                {% if not is_create %}
-                    <span class="px-2.5 py-1 text-xs font-mono font-black rounded-lg bg-slate-100 dark:bg-zinc-800 text-slate-800 dark:text-zinc-200 border border-slate-200 dark:border-zinc-700">
-                        T-{{ task.task_code }}
-                    </span>
-                {% endif %}
-            </div>
-        </div>
-
-        <div class="flex items-center space-x-2">
-            <a href="{% if is_create %}{% url 'tasks:task_list' slug=workspace.slug %}{% else %}{% url 'tasks:task_detail' slug=workspace.slug task_code=task.task_code %}{% endif %}" 
-               class="px-4 py-2 text-xs font-semibold rounded-xl border border-slate-200 dark:border-zinc-800 text-slate-600 dark:text-zinc-400 hover:bg-slate-100 dark:hover:bg-zinc-800 transition">
-                Cancel
+    <!-- Breadcrumb & Page Header -->
+    <div class="space-y-1">
+        <div class="flex items-center space-x-1.5 text-xs text-slate-500 dark:text-zinc-400">
+            <a href="{% url 'tasks:task_list' slug=workspace.slug %}" class="hover:text-blue-600 dark:hover:text-blue-400 transition-colors">
+                &lt; Tasks
             </a>
-            <button type="submit" form="task-form"
-                    class="px-5 py-2 text-xs font-bold rounded-xl bg-aether-blue text-white hover:bg-blue-600 transition shadow-sm">
-                {% if is_create %}Create Task{% else %}Save Changes{% endif %}
-            </button>
+            <span>/</span>
+            <span class="text-slate-700 dark:text-zinc-300 font-medium">
+                {% if is_create %}Create New Task{% else %}Edit Task T-{{ task.task_code }}{% endif %}
+            </span>
+        </div>
+        <div class="flex items-center justify-between">
+            <div>
+                <h1 class="text-2xl font-bold text-slate-900 dark:text-zinc-50 tracking-tight">
+                    {% if is_create %}Create New Task{% else %}Edit Task{% endif %}
+                </h1>
+                <p class="text-xs sm:text-sm text-slate-500 dark:text-zinc-400 mt-0.5">
+                    {% if is_create %}Create and assign a new task for your workspace.{% else %}Modify task details and collaborate with your team.{% endif %}
+                </p>
+            </div>
+            {% if not is_create %}
+                <span class="px-2.5 py-1 text-xs font-mono font-bold rounded-lg bg-slate-100 dark:bg-zinc-800 text-slate-700 dark:text-zinc-300 border border-slate-200 dark:border-zinc-700">
+                    T-{{ task.task_code }}
+                </span>
+            {% endif %}
         </div>
     </div>
 
-    <!-- 2-Column Form Layout (Panels 4 & 5) -->
+    <!-- Main Underline Form (Strict Plain Horizontal Underline Specification) -->
     <form id="task-form" method="post" class="space-y-6">
         {% csrf_token %}
 
         {% if form.non_field_errors %}
-            <div class="p-4 rounded-xl bg-red-50 dark:bg-red-950/60 border border-red-200 dark:border-red-900/60 text-xs text-red-600 dark:text-red-400 space-y-1">
+            <div class="p-3 text-xs text-rose-600 dark:text-rose-400 border-b border-rose-200 dark:border-rose-900/60 bg-rose-50/40 dark:bg-rose-950/20 rounded-md">
                 {% for err in form.non_field_errors %}
-                    <p class="font-semibold">{{ err }}</p>
+                    <p class="font-medium">{{ err }}</p>
                 {% endfor %}
             </div>
         {% endif %}
 
-        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        <!-- 1. Task Title -->
+        <div class="space-y-1">
+            <label for="{{ form.title.id_for_label }}" class="block text-xs sm:text-sm font-semibold text-slate-700 dark:text-zinc-300">
+                Task Title <span class="text-rose-500">*</span>
+            </label>
+            {{ form.title }}
+            {% if form.title.errors %}
+                <p class="mt-1 text-xs text-rose-500 font-medium">{{ form.title.errors.0 }}</p>
+            {% endif %}
+        </div>
+
+        <hr class="border-t border-slate-200 dark:border-zinc-800 my-6">
+
+        <!-- 2. Description (Markdown Editor with Write/Preview and Underline Styling) -->
+        <div class="space-y-1">
+            {% include 'components/rich_text_editor.html' with field_name='description' field_id=form.description.id_for_label initial_content=form.description.value label='Description' required=True variant='underline' placeholder='Provide technical details, acceptance criteria, or context for this task...' rows=5 %}
+            {% if form.description.errors %}
+                <p class="mt-1 text-xs text-rose-500 font-medium">{{ form.description.errors.0 }}</p>
+            {% endif %}
+        </div>
+
+        <hr class="border-t border-slate-200 dark:border-zinc-800 my-6">
+
+        <!-- 2-Column Meta Fields Layout -->
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-x-12 gap-y-6">
             
-            <!-- Left Column: Title, Toolbar & Markdown Description (8 cols) -->
-            <div class="lg:col-span-8 space-y-6">
-                
-                <!-- Title Card -->
-                <div class="aether-card p-6 space-y-2">
-                    <label for="{{ form.title.id_for_label }}" class="block text-xs font-bold text-slate-700 dark:text-zinc-300">
-                        Task Title <span class="text-red-500">*</span>
-                    </label>
-                    {{ form.title }}
-                    {% if form.title.errors %}
-                        <p class="text-xs text-red-500 font-semibold">{{ form.title.errors.0 }}</p>
-                    {% endif %}
-                </div>
-
-                <!-- Description Card with Markdown Toolbar -->
-                <div class="aether-card p-6 space-y-3">
-                    {% include 'components/rich_text_editor.html' with field_name='description' field_id=form.description.id_for_label initial_content=form.description.value label='Description' placeholder='Provide technical details, acceptance criteria, or context for this task...' rows=6 %}
-                    {% if form.description.errors %}
-                        <p class="text-xs text-red-500 font-semibold">{{ form.description.errors.0 }}</p>
-                    {% endif %}
-                </div>
-
-                <!-- Subtasks Section (Dynamic & Database Backed) -->
-                <div class="aether-card p-6 space-y-4"
-                     x-data="{
-                         subtasks: {{ existing_subtasks_json|default:'[]'|safe }},
-                         newTitle: '',
-                         addSubtask() {
-                             const trimmed = this.newTitle.trim();
-                             if (!trimmed) return;
-                             this.subtasks.push({
-                                 id: 'temp_' + Date.now(),
-                                 title: trimmed,
-                                 is_completed: false
-                             });
-                             this.newTitle = '';
-                         },
-                         removeSubtask(index) {
-                             this.subtasks.splice(index, 1);
-                         }
-                     }">
-                    <!-- Hidden field carrying JSON payload on submit -->
-                    <input type="hidden" name="subtasks_json" :value="JSON.stringify(subtasks)">
-
-                    <div class="flex items-center justify-between">
-                        <div>
-                            <h3 class="text-xs font-bold uppercase tracking-wider text-slate-400 dark:text-zinc-500">
-                                Subtasks
-                            </h3>
-                            <p class="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5">
-                                Break down this task into smaller executable checklist items.
-                            </p>
-                        </div>
-                        <span class="text-xs font-semibold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-zinc-800 text-slate-600 dark:text-zinc-400"
-                              x-show="subtasks.length > 0"
-                              x-text="`${subtasks.filter(s => s.is_completed).length}/${subtasks.length} completed`"></span>
-                    </div>
-
-                    <!-- Add subtask input -->
-                    <div class="flex items-center gap-2">
-                        <div class="relative flex-1">
-                            <div class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
-                                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/>
-                                </svg>
-                            </div>
-                            <input type="text"
-                                   x-model="newTitle"
-                                   @keydown.enter.prevent="addSubtask()"
-                                   placeholder="Add a subtask (press Enter)..."
-                                   class="w-full pl-9 pr-3 py-2 text-xs rounded-xl bg-slate-50 dark:bg-[#0c1322] border border-slate-200 dark:border-zinc-800 text-slate-900 dark:text-zinc-100 placeholder-slate-400 dark:placeholder-zinc-500 focus:outline-none focus:ring-1 focus:ring-aether-blue">
-                        </div>
-                        <button type="button"
-                                @click="addSubtask()"
-                                class="px-3.5 py-2 text-xs font-bold rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-slate-700 dark:text-zinc-200 transition shrink-0">
-                            Add
-                        </button>
-                    </div>
-
-                    <!-- Subtasks list -->
-                    <div class="space-y-2" x-show="subtasks.length > 0">
-                        <template x-for="(st, index) in subtasks" :key="st.id || index">
-                            <div class="flex items-center space-x-3 p-2.5 rounded-xl border border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-[#0c1322] group hover:border-slate-300 dark:hover:border-zinc-700 transition">
-                                <input type="checkbox"
-                                       x-model="st.is_completed"
-                                       class="w-4 h-4 rounded text-aether-blue focus:ring-aether-blue bg-white dark:bg-zinc-900 border-slate-300 dark:border-zinc-700 cursor-pointer">
-                                <input type="text"
-                                       x-model="st.title"
-                                       class="text-xs bg-transparent border-none focus:outline-none focus:ring-0 flex-1 text-slate-800 dark:text-zinc-200"
-                                       :class="st.is_completed ? 'line-through text-slate-400 dark:text-zinc-500' : ''">
-                                <button type="button"
-                                        @click="removeSubtask(index)"
-                                        title="Remove subtask"
-                                        class="text-slate-400 hover:text-rose-500 p-1 opacity-0 group-hover:opacity-100 transition">
-                                    <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
-                                    </svg>
-                                </button>
-                            </div>
-                        </template>
-                    </div>
-
-                    <!-- Empty state -->
-                    <div x-show="subtasks.length === 0" class="text-center py-4 border border-dashed border-slate-200 dark:border-zinc-800 rounded-xl">
-                        <p class="text-xs text-slate-400 dark:text-zinc-500">No subtasks added yet. Break this task into smaller steps above.</p>
-                    </div>
-                </div>
-
+            <!-- 3. Assignee -->
+            <div class="space-y-1">
+                <label class="block text-xs sm:text-sm font-semibold text-slate-700 dark:text-zinc-300">
+                    Assignee <span class="text-rose-500">*</span>
+                </label>
+                {% if is_create %}
+                    {% include 'components/people_search_select.html' with initial_user=assignee_user field_name='assignee' workspace_slug=workspace.slug required=True variant='underline' placeholder='Search by Contributor ID, name, or email...' %}
+                {% else %}
+                    {% include 'components/people_search_select.html' with initial_user=assignee_user|default:task.assignee field_name='assignee' workspace_slug=workspace.slug required=True variant='underline' placeholder='Search by Contributor ID, name, or email...' %}
+                {% endif %}
+                {% if form.assignee.errors %}
+                    <p class="mt-1 text-xs text-rose-500 font-medium">{{ form.assignee.errors.0 }}</p>
+                {% endif %}
             </div>
 
-            <!-- Right Column: Assignee, Metadata & Permissions Sidebar (4 cols) -->
-            <div class="lg:col-span-4 space-y-5">
-                
-                <!-- Assignee Card with People Search Select -->
-                <div class="aether-card p-5 space-y-3">
-                    <label class="block text-xs font-bold text-slate-700 dark:text-zinc-300">
-                        Assignee
-                    </label>
-                    {% include 'components/people_search_select.html' with initial_user=task.assignee field_name='assignee' workspace_slug=workspace.slug required=False %}
-                    {% if form.assignee.errors %}
-                        <p class="text-xs text-red-500 font-semibold">{{ form.assignee.errors.0 }}</p>
-                    {% endif %}
+            <!-- 4. Workflow Status -->
+            <div class="space-y-1">
+                <label for="{{ form.status.id_for_label }}" class="block text-xs sm:text-sm font-semibold text-slate-700 dark:text-zinc-300">
+                    Workflow Status <span class="text-rose-500">*</span>
+                </label>
+                <div class="relative flex items-center">
+                    {{ form.status }}
                 </div>
-
-                <!-- Attributes Card -->
-                <div class="aether-card p-5 space-y-4">
-                    
-                    <!-- Workflow Status -->
-                    <div class="space-y-1.5">
-                        <label for="{{ form.status.id_for_label }}" class="block text-xs font-bold text-slate-700 dark:text-zinc-300">
-                            Workflow Status
-                        </label>
-                        {{ form.status }}
-                        {% if form.status.errors %}
-                            <p class="text-xs text-red-500 font-semibold">{{ form.status.errors.0 }}</p>
-                        {% endif %}
-                    </div>
-
-                    <!-- Sprint -->
-                    <div class="space-y-1.5">
-                        <label for="{{ form.sprint.id_for_label }}" class="block text-xs font-bold text-slate-700 dark:text-zinc-300">
-                            Sprint Iteration
-                        </label>
-                        {{ form.sprint }}
-                        {% if form.sprint.errors %}
-                            <p class="text-xs text-red-500 font-semibold">{{ form.sprint.errors.0 }}</p>
-                        {% endif %}
-                    </div>
-
-                    <!-- Priority -->
-                    <div class="space-y-1.5">
-                        <label for="{{ form.priority.id_for_label }}" class="block text-xs font-bold text-slate-700 dark:text-zinc-300">
-                            Priority Level
-                        </label>
-                        {{ form.priority }}
-                        {% if form.priority.errors %}
-                            <p class="text-xs text-red-500 font-semibold">{{ form.priority.errors.0 }}</p>
-                        {% endif %}
-                    </div>
-
-                    <!-- Due Date -->
-                    <div class="space-y-1.5">
-                        <label for="{{ form.due_date.id_for_label }}" class="block text-xs font-bold text-slate-700 dark:text-zinc-300">
-                            Due Date
-                        </label>
-                        {{ form.due_date }}
-                        {% if form.due_date.errors %}
-                            <p class="text-xs text-red-500 font-semibold">{{ form.due_date.errors.0 }}</p>
-                        {% endif %}
-                    </div>
-
-                    <!-- Estimated Hours -->
-                    <div class="space-y-1.5">
-                        <label for="{{ form.estimated_hours.id_for_label }}" class="block text-xs font-bold text-slate-700 dark:text-zinc-300">
-                            Estimated Hours
-                        </label>
-                        {{ form.estimated_hours }}
-                        {% if form.estimated_hours.errors %}
-                            <p class="text-xs text-red-500 font-semibold">{{ form.estimated_hours.errors.0 }}</p>
-                        {% endif %}
-                    </div>
-
-                    <!-- Tags -->
-                    <div class="space-y-1.5">
-                        <label for="{{ form.tags.id_for_label }}" class="block text-xs font-bold text-slate-700 dark:text-zinc-300">
-                            Tags
-                        </label>
-                        {{ form.tags }}
-                        {% if form.tags.errors %}
-                            <p class="text-xs text-red-500 font-semibold">{{ form.tags.errors.0 }}</p>
-                        {% endif %}
-                    </div>
-
-                </div>
-
-                <!-- Manager & Admin Delete Task Action in Edit mode -->
-                {% if not is_create and membership.can_manage_content %}
-                    <div class="aether-card p-5 space-y-3 border-rose-200 dark:border-rose-900/40 bg-rose-50/20 dark:bg-rose-950/10">
-                        <h4 class="text-xs font-bold text-rose-600 dark:text-rose-400">Danger Zone</h4>
-                        <p class="text-[11px] text-slate-500 dark:text-zinc-400 leading-relaxed">
-                            Deleting this task will permanently remove its history and audit events.
-                        </p>
-                        <a href="{% url 'tasks:task_delete' slug=workspace.slug task_code=task.task_code %}"
-                           class="w-full flex items-center justify-center space-x-2 px-3 py-2 text-xs font-bold rounded-xl text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100 dark:hover:bg-rose-900/60 border border-rose-200 dark:border-rose-900/60 transition">
-                            <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/>
-                            </svg>
-                            <span>Delete Task</span>
-                        </a>
-                    </div>
+                {% if form.status.errors %}
+                    <p class="mt-1 text-xs text-rose-500 font-medium">{{ form.status.errors.0 }}</p>
                 {% endif %}
+            </div>
 
-                <!-- Form Action Buttons -->
-                <div class="flex items-center space-x-3 pt-2">
-                    <button type="submit"
-                            class="flex-1 py-2.5 px-4 text-xs font-bold rounded-xl bg-aether-blue text-white hover:bg-blue-600 transition shadow-sm text-center">
-                        {% if is_create %}Create Task{% else %}Save Changes{% endif %}
-                    </button>
-                    <a href="{% if is_create %}{% url 'tasks:task_list' slug=workspace.slug %}{% else %}{% url 'tasks:task_detail' slug=workspace.slug task_code=task.task_code %}{% endif %}"
-                       class="py-2.5 px-4 text-xs font-semibold rounded-xl border border-slate-200 dark:border-zinc-800 text-slate-600 dark:text-zinc-400 hover:bg-slate-100 dark:hover:bg-zinc-800 transition text-center">
-                        Cancel
-                    </a>
+            <!-- 5. Sprint Iteration -->
+            <div class="space-y-1">
+                <label for="{{ form.sprint_ref.id_for_label }}" class="block text-xs sm:text-sm font-semibold text-slate-700 dark:text-zinc-300">
+                    Sprint Iteration <span class="text-rose-500">*</span>
+                </label>
+                <div class="relative flex items-center">
+                    {{ form.sprint_ref }}
                 </div>
+                {% if form.sprint_ref.errors %}
+                    <p class="mt-1 text-xs text-rose-500 font-medium">{{ form.sprint_ref.errors.0 }}</p>
+                {% endif %}
+            </div>
 
+            <!-- 6. Priority Level -->
+            <div class="space-y-1">
+                <label for="{{ form.priority.id_for_label }}" class="block text-xs sm:text-sm font-semibold text-slate-700 dark:text-zinc-300">
+                    Priority Level <span class="text-rose-500">*</span>
+                </label>
+                <div class="relative flex items-center">
+                    {{ form.priority }}
+                </div>
+                {% if form.priority.errors %}
+                    <p class="mt-1 text-xs text-rose-500 font-medium">{{ form.priority.errors.0 }}</p>
+                {% endif %}
+            </div>
+
+            <!-- 7. Due Date -->
+            <div class="space-y-1">
+                <label for="{{ form.due_date.id_for_label }}" class="block text-xs sm:text-sm font-semibold text-slate-700 dark:text-zinc-300">
+                    Due Date <span class="text-rose-500">*</span>
+                </label>
+                <div class="relative flex items-center">
+                    {{ form.due_date }}
+                </div>
+                {% if form.due_date.errors %}
+                    <p class="mt-1 text-xs text-rose-500 font-medium">{{ form.due_date.errors.0 }}</p>
+                {% endif %}
+            </div>
+
+            <!-- 8. Estimated Hours -->
+            <div class="space-y-1">
+                <label for="{{ form.estimated_hours.id_for_label }}" class="block text-xs sm:text-sm font-semibold text-slate-700 dark:text-zinc-300">
+                    Estimated Hours <span class="text-rose-500">*</span>
+                </label>
+                <div class="relative flex items-center">
+                    {{ form.estimated_hours }}
+                </div>
+                {% if form.estimated_hours.errors %}
+                    <p class="mt-1 text-xs text-rose-500 font-medium">{{ form.estimated_hours.errors.0 }}</p>
+                {% endif %}
+            </div>
+
+            <!-- 9. Tags -->
+            <div class="space-y-1">
+                <label for="{{ form.tags.id_for_label }}" class="block text-xs sm:text-sm font-semibold text-slate-700 dark:text-zinc-300">
+                    Tags <span class="text-rose-500">*</span>
+                </label>
+                <div class="relative flex items-center">
+                    {{ form.tags }}
+                </div>
+                {% if form.tags.errors %}
+                    <p class="mt-1 text-xs text-rose-500 font-medium">{{ form.tags.errors.0 }}</p>
+                {% endif %}
             </div>
 
         </div>
+
+        <hr class="border-t border-slate-200 dark:border-zinc-800 my-6">
+
+        <!-- 10. Subtasks (Dynamic Checklist & Underline Input) -->
+        <div class="space-y-3"
+             x-data="{
+                 subtasks: {{ existing_subtasks_json|default:'[]'|safe }},
+                 newTitle: '',
+                 addSubtask() {
+                     const trimmed = this.newTitle.trim();
+                     if (!trimmed) return;
+                     this.subtasks.push({
+                         id: 'temp_' + Date.now(),
+                         title: trimmed,
+                         is_completed: false
+                     });
+                     this.newTitle = '';
+                 },
+                 removeSubtask(index) {
+                     this.subtasks.splice(index, 1);
+                 }
+             }">
+            <input type="hidden" name="subtasks_json" :value="JSON.stringify(subtasks)">
+
+            <div>
+                <div class="flex items-center justify-between">
+                    <label class="block text-xs sm:text-sm font-semibold text-slate-700 dark:text-zinc-300">
+                        Subtasks
+                    </label>
+                    <span class="text-xs text-slate-500 dark:text-zinc-400"
+                          x-show="subtasks.length > 0"
+                          x-text="`${subtasks.filter(s => s.is_completed).length}/${subtasks.length} completed`"></span>
+                </div>
+                <p class="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
+                    Break down this task into smaller executable checklist items.
+                </p>
+            </div>
+
+            <!-- Add Subtask Underline Input -->
+            <div class="relative flex items-center pt-1">
+                <div class="absolute left-0 pointer-events-none text-slate-400 dark:text-zinc-500">
+                    <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/>
+                    </svg>
+                </div>
+                <input type="text"
+                       x-model="newTitle"
+                       @keydown.enter.prevent="addSubtask()"
+                       placeholder="Add a subtask (press Enter)..."
+                       class="w-full pl-6 pr-14 py-2 text-sm bg-transparent border-0 border-b border-slate-200 dark:border-zinc-800 text-slate-900 dark:text-zinc-100 placeholder-slate-400 dark:placeholder-zinc-500 focus:outline-none focus:ring-0 focus:border-blue-600 transition">
+                <button type="button"
+                        @click="addSubtask()"
+                        x-show="newTitle.trim().length > 0"
+                        class="absolute right-0 text-xs font-semibold text-blue-600 dark:text-blue-400 hover:text-blue-700 transition">
+                    Add
+                </button>
+            </div>
+
+            <!-- Subtasks Checklist -->
+            <div class="space-y-1 pt-1" x-show="subtasks.length > 0">
+                <template x-for="(st, index) in subtasks" :key="st.id || index">
+                    <div class="flex items-center space-x-3 py-1.5 border-b border-slate-100 dark:border-zinc-800/60 group">
+                        <input type="checkbox"
+                               x-model="st.is_completed"
+                               class="w-4 h-4 rounded text-blue-600 focus:ring-blue-500 bg-transparent border-slate-300 dark:border-zinc-700 cursor-pointer">
+                        <input type="text"
+                               x-model="st.title"
+                               class="text-sm bg-transparent border-none focus:outline-none focus:ring-0 flex-1 text-slate-800 dark:text-zinc-200"
+                               :class="st.is_completed ? 'line-through text-slate-400 dark:text-zinc-500' : ''">
+                        <button type="button"
+                                @click="removeSubtask(index)"
+                                title="Remove subtask"
+                                class="text-slate-400 hover:text-rose-500 p-1 opacity-0 group-hover:opacity-100 transition">
+                            <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
+                            </svg>
+                        </button>
+                    </div>
+                </template>
+            </div>
+
+            {% if form.subtasks_json.errors %}
+                <p class="mt-1 text-xs text-rose-500 font-medium">{{ form.subtasks_json.errors.0 }}</p>
+            {% endif %}
+        </div>
+
+        <!-- Form Actions Bar (Bottom Right matching approved mockup) -->
+        <div class="flex items-center justify-end space-x-3 pt-6 border-t border-slate-200 dark:border-zinc-800">
+            <a href="{% if is_create %}{% url 'tasks:task_list' slug=workspace.slug %}{% else %}{% url 'tasks:task_detail' slug=workspace.slug task_code=task.task_code %}{% endif %}" 
+               class="px-5 py-2 text-sm font-semibold rounded-lg border border-slate-200 dark:border-zinc-700 text-slate-700 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-800 transition">
+                Cancel
+            </a>
+            <button type="submit"
+                    class="px-6 py-2 text-sm font-semibold rounded-lg bg-blue-600 text-white hover:bg-blue-700 transition shadow-sm">
+                {% if is_create %}Create Task{% else %}Save Changes{% endif %}
+            </button>
+        </div>
+
+        {% if not is_create and membership.can_manage_content %}
+            <div class="pt-6 border-t border-slate-200 dark:border-zinc-800 flex items-center justify-between text-xs">
+                <span class="text-slate-400 dark:text-zinc-500">Need to delete this task?</span>
+                <a href="{% url 'tasks:task_delete' slug=workspace.slug task_code=task.task_code %}"
+                   class="text-rose-600 dark:text-rose-400 hover:underline font-semibold">
+                    Delete Task
+                </a>
+            </div>
+        {% endif %}
+
     </form>
 
 </div>

@@ -3,6 +3,8 @@ import mimetypes
 from datetime import datetime, date, time, timedelta
 from django.utils import timezone
 from django.urls import reverse
+from django.core.signing import TimestampSigner, BadSignature, SignatureExpired
+from django.db import transaction
 from django.db.models import Q
 
 from tasks.models import Task, TaskStatus
@@ -146,16 +148,22 @@ def get_unified_schedule_items(workspace, start_date, end_date, categories=None,
                 'dt_sort': timezone.make_aware(datetime.combine(b.due_date, time(17, 0, 0)), current_tz)
             })
 
-    # 4. Meetings
+    # 4. Meetings (excluding any Meeting already represented by a linked CalendarEvent to avoid duplicates)
     if 'meetings' in active_cats:
+        linked_meeting_ids = CalendarEvent.objects.filter(
+            workspace=workspace,
+            linked_meeting__isnull=False
+        ).values_list('linked_meeting_id', flat=True)
         meets_qs = Meeting.objects.filter(
             workspace=workspace,
             scheduled_start__lte=dt_end,
             scheduled_start__gte=dt_start
-        ).exclude(status=MeetingStatus.CANCELLED).select_related('host')
+        ).exclude(status=MeetingStatus.CANCELLED).exclude(id__in=linked_meeting_ids).select_related('host')
 
         if member_id:
-            meets_qs = meets_qs.filter(Q(host_id=member_id) | Q(participants__user_id=member_id)).distinct()
+            meets_qs = meets_qs.filter(
+                Q(host_id=member_id) | Q(participants__user_id=member_id) | Q(invites__user_id=member_id)
+            ).distinct()
 
         for m in meets_qs:
             local_start = m.scheduled_start.astimezone(current_tz)
@@ -190,12 +198,14 @@ def get_unified_schedule_items(workspace, start_date, end_date, categories=None,
     return items
 
 
-def build_month_calendar_matrix(workspace, year, month, categories=None, member_id=None):
+def build_month_calendar_matrix(workspace, year, month, target_date=None, categories=None, member_id=None):
     """
     Builds a 7-column grid matrix for Sunday to Saturday with all padding days
     and attached schedule items.
     """
     today = timezone.localdate()
+    if target_date is None:
+        target_date = today
 
     # Determine first day and number of days in the month
     # py_calendar.monthrange returns (weekday_of_first_day, number_of_days)
@@ -238,7 +248,9 @@ def build_month_calendar_matrix(workspace, year, month, categories=None, member_
             'day_number': curr_date.day,
             'is_current_month': (curr_date.month == month),
             'is_today': (curr_date == today),
+            'is_selected': (curr_date == target_date),
             'is_past': (curr_date < today),
+            'has_items': bool(items_by_date.get(curr_date)),
             'items': items_by_date.get(curr_date, [])
         })
         curr_date += timedelta(days=1)
@@ -246,12 +258,13 @@ def build_month_calendar_matrix(workspace, year, month, categories=None, member_
     # Chunk into rows of 7 days
     weeks = [matrix[i:i + 7] for i in range(0, len(matrix), 7)]
 
-    # Mini calendar for left sidebar (current month view)
+    # Mini calendar for right sidebar (current month view)
     mini_calendar = {
         'year': year,
         'month': month,
         'month_name': py_calendar.month_name[month],
         'weeks': weeks,
+        'target_date': target_date,
     }
 
     return {
@@ -338,6 +351,7 @@ def build_day_calendar_matrix(workspace, target_date, categories=None, member_id
         hourly_slots.append({
             'hour': h,
             'label': slot_label,
+            'time_label': slot_label,
             'items': slot_items
         })
 
@@ -346,14 +360,229 @@ def build_day_calendar_matrix(workspace, target_date, categories=None, member_id
 
     return {
         'target_date': target_date,
+        'date': target_date,
+        'day_name': target_date.strftime('%A'),
+        'day_short_name': target_date.strftime('%a'),
         'prev_day': prev_day,
         'next_day': next_day,
         'is_today': (target_date == today),
+        'all_items': items,
         'all_day_items': all_day_items,
         'timed_items': timed_items,
         'hourly_slots': hourly_slots,
         'total_items_count': len(items),
     }
+
+
+def get_upcoming_schedule_items(workspace, limit=6, categories=None, member_id=None):
+    """
+    Returns only future or currently ongoing schedule items (CalendarEvents, Meetings, Tasks, Bugs)
+    strictly ordered by start/sort datetime ASC.
+    CRITICAL INVARIANTS:
+    - Never include meetings that have ended (status == ENDED, or actual_end < now, or scheduled_end < now if not live).
+    - Never include cancelled events or completed tasks/closed bugs.
+    - Ongoing live events are included only while now <= scheduled_end (or within grace period).
+    """
+    now = timezone.now()
+    today = timezone.localdate()
+    current_tz = timezone.get_current_timezone()
+
+    active_cats = categories if categories is not None else ['events', 'tasks', 'bugs', 'meetings', 'milestones']
+    items = []
+
+    # 1. Calendar Events (General / Milestone)
+    if 'events' in active_cats or 'milestones' in active_cats:
+        events_qs = CalendarEvent.objects.filter(
+            workspace=workspace,
+            end_at__gte=now,
+        ).exclude(
+            status__in=[EventStatus.CANCELLED, EventStatus.COMPLETED]
+        ).select_related('created_by')
+
+        if member_id:
+            events_qs = events_qs.filter(Q(created_by_id=member_id) | Q(attendees__user_id=member_id)).distinct()
+
+        for ev in events_qs:
+            is_milestone = (ev.event_type == CalendarEventType.MILESTONE)
+            if is_milestone and 'milestones' not in active_cats:
+                continue
+            if not is_milestone and 'events' not in active_cats:
+                continue
+
+            local_start = ev.start_at.astimezone(current_tz)
+            local_end = ev.end_at.astimezone(current_tz)
+            time_str = "All day" if ev.is_all_day else f"{local_start.strftime('%I:%M %p')} - {local_end.strftime('%I:%M %p')}"
+            short_time = "All day" if ev.is_all_day else local_start.strftime('%I:%M %p')
+
+            if local_start.date() == today:
+                date_label = "Today"
+            elif local_start.date() == today + timedelta(days=1):
+                date_label = "Tomorrow"
+            else:
+                date_label = local_start.strftime("%b %d")
+
+            items.append({
+                'id': f"event-{ev.id}",
+                'raw_id': str(ev.id),
+                'title': ev.title,
+                'date': local_start.date(),
+                'date_label': date_label,
+                'start_time': short_time,
+                'time_display': time_str,
+                'is_all_day': ev.is_all_day,
+                'category': 'milestone' if is_milestone else 'event',
+                'category_label': 'Milestone' if is_milestone else 'Event',
+                'color': 'amber' if is_milestone else 'blue',
+                'detail_url': reverse('calendars:event_detail', kwargs={'slug': workspace.slug, 'event_id': ev.id}),
+                'dt_sort': ev.start_at,
+                'is_live': (ev.start_at <= now <= ev.end_at),
+            })
+
+    # 2. Meetings: strictly future or live ongoing (excluding ended, cancelled, passed, or already CalendarEvent-linked)
+    if 'meetings' in active_cats:
+        linked_meeting_ids = CalendarEvent.objects.filter(
+            workspace=workspace,
+            linked_meeting__isnull=False
+        ).values_list('linked_meeting_id', flat=True)
+        meets_qs = Meeting.objects.filter(
+            workspace=workspace
+        ).exclude(
+            status__in=[MeetingStatus.ENDED, MeetingStatus.CANCELLED]
+        ).exclude(
+            id__in=linked_meeting_ids
+        ).filter(
+            # Live meeting that has not recorded an actual_end
+            Q(status=MeetingStatus.LIVE, actual_end__isnull=True) |
+            # Scheduled meeting in the future
+            Q(status=MeetingStatus.SCHEDULED, scheduled_start__gte=now) |
+            # Scheduled meeting currently within its scheduled window
+            Q(status=MeetingStatus.SCHEDULED, scheduled_start__lt=now, scheduled_end__gte=now)
+        ).select_related('host')
+
+        if member_id:
+            meets_qs = meets_qs.filter(
+                Q(host_id=member_id) | Q(participants__user_id=member_id) | Q(invites__user_id=member_id)
+            ).distinct()
+
+        for m in meets_qs:
+            if m.actual_end and m.actual_end < now:
+                continue
+            if m.status != MeetingStatus.LIVE and m.scheduled_end and m.scheduled_end < now:
+                continue
+
+            local_start = m.scheduled_start.astimezone(current_tz)
+            local_end = m.scheduled_end.astimezone(current_tz) if m.scheduled_end else local_start + timedelta(minutes=30)
+            time_str = f"{local_start.strftime('%I:%M %p')} - {local_end.strftime('%I:%M %p')}"
+            short_time = local_start.strftime('%I:%M %p')
+
+            if local_start.date() == today:
+                date_label = "Today"
+            elif local_start.date() == today + timedelta(days=1):
+                date_label = "Tomorrow"
+            else:
+                date_label = local_start.strftime("%b %d")
+
+            items.append({
+                'id': f"meeting-{m.id}",
+                'raw_id': str(m.id),
+                'title': m.title,
+                'date': local_start.date(),
+                'date_label': date_label,
+                'start_time': short_time,
+                'time_display': time_str,
+                'is_all_day': False,
+                'category': 'meeting',
+                'category_label': 'Meeting',
+                'color': 'purple',
+                'code': m.meeting_code,
+                'detail_url': reverse('meetings:meeting_detail', kwargs={'slug': workspace.slug, 'meeting_code': m.meeting_code}),
+                'dt_sort': m.scheduled_start,
+                'is_live': (m.status == MeetingStatus.LIVE),
+            })
+
+    # 3. Tasks due in future or today (excluding completed)
+    if 'tasks' in active_cats:
+        tasks_qs = Task.objects.filter(
+            workspace=workspace,
+            due_date__gte=today,
+        ).exclude(
+            status=TaskStatus.DONE
+        ).select_related('assignee')
+
+        if member_id:
+            tasks_qs = tasks_qs.filter(assignee_id=member_id)
+
+        for t in tasks_qs:
+            if t.due_date == today:
+                date_label = "Today"
+            elif t.due_date == today + timedelta(days=1):
+                date_label = "Tomorrow"
+            else:
+                date_label = t.due_date.strftime("%b %d")
+
+            sort_dt = timezone.make_aware(datetime.combine(t.due_date, time(17, 0, 0)), current_tz)
+            items.append({
+                'id': f"task-{t.id}",
+                'raw_id': str(t.id),
+                'title': t.title,
+                'date': t.due_date,
+                'date_label': date_label,
+                'start_time': 'Due 5 PM',
+                'time_display': 'Due by End of Day',
+                'is_all_day': True,
+                'category': 'task',
+                'category_label': 'Task',
+                'color': 'emerald',
+                'code': t.task_code,
+                'detail_url': reverse('tasks:task_detail', kwargs={'slug': workspace.slug, 'task_code': t.task_code}),
+                'dt_sort': sort_dt,
+                'is_live': False,
+            })
+
+    # 4. Bugs due in future or today (excluding closed / resolved)
+    if 'bugs' in active_cats:
+        bugs_qs = Bug.objects.filter(
+            workspace=workspace,
+            due_date__gte=today,
+        ).exclude(
+            status__in=[BugStatus.CLOSED, BugStatus.RESOLVED]
+        ).select_related('assignee')
+
+        if member_id:
+            bugs_qs = bugs_qs.filter(assignee_id=member_id)
+
+        for b in bugs_qs:
+            if b.due_date == today:
+                date_label = "Today"
+            elif b.due_date == today + timedelta(days=1):
+                date_label = "Tomorrow"
+            else:
+                date_label = b.due_date.strftime("%b %d")
+
+            sort_dt = timezone.make_aware(datetime.combine(b.due_date, time(17, 0, 0)), current_tz)
+            items.append({
+                'id': f"bug-{b.id}",
+                'raw_id': str(b.id),
+                'title': b.title,
+                'date': b.due_date,
+                'date_label': date_label,
+                'start_time': 'Due 5 PM',
+                'time_display': 'Due by End of Day',
+                'is_all_day': True,
+                'category': 'bug',
+                'category_label': 'Bug',
+                'color': 'rose',
+                'code': b.bug_code,
+                'detail_url': reverse('bugs:bug_detail', kwargs={'slug': workspace.slug, 'bug_code': b.bug_code}),
+                'dt_sort': sort_dt,
+                'is_live': False,
+            })
+
+    # Sort chronological by start time ASC
+    items.sort(key=lambda x: x['dt_sort'])
+    if limit:
+        return items[:limit]
+    return items
 
 
 def build_agenda_stream(workspace, target_date, categories=None, member_id=None, days_ahead=14):
@@ -403,7 +632,13 @@ def build_agenda_stream(workspace, target_date, categories=None, member_id=None,
         'events': sum(1 for it in today_items if it['category'] == 'event'),
     }
 
-    upcoming_items = [it for it in items if it['date'] >= today][:6]
+    # Strictly future and ongoing schedule items (excluding past ended events)
+    upcoming_items = get_upcoming_schedule_items(
+        workspace=workspace,
+        limit=6,
+        categories=categories,
+        member_id=member_id
+    )
 
     return {
         'date_groups': date_groups,
@@ -562,14 +797,14 @@ def create_calendar_event(workspace, user, data, invitees=None, uploaded_files=N
     linked_meeting = data.get('linked_meeting')
     meeting_link = data.get('meeting_link', '')
 
-    # Auto-link or create Meeting in Meet Hub if AetherSpace room is generated
-    if meeting_link and '/meetings/w/' in meeting_link and not linked_meeting:
+    # Auto-link or create Meeting in Meet Hub if an internal AetherSpace room link is provided
+    if meeting_link and ('/meetings/w/' in meeting_link or '/meetings/room/' in meeting_link) and not linked_meeting:
         import re
-        code_match = re.search(r'meet-[a-z0-9]{4}-[a-z0-9]{4}', meeting_link)
+        code_match = re.search(r'meet-[a-z0-9]{4}-[a-z0-9]{4}', meeting_link, re.IGNORECASE)
         if code_match:
-            meet_code = code_match.group(0)
+            meet_code = code_match.group(0).lower()
             from meetings.models import Meeting, MeetingStatus, MeetingType, MeetingInvite
-            existing_m = Meeting.objects.filter(workspace=workspace, meeting_code=meet_code).first()
+            existing_m = Meeting.objects.filter(workspace=workspace, meeting_code__iexact=meet_code).first()
             if not existing_m:
                 existing_m = Meeting.objects.create(
                     workspace=workspace,
@@ -591,6 +826,7 @@ def create_calendar_event(workspace, user, data, invitees=None, uploaded_files=N
                                 defaults={'status': 'PENDING'}
                             )
             linked_meeting = existing_m
+            meeting_link = f"/meetings/room/{existing_m.meeting_code}/"
 
     event = CalendarEvent(
         workspace=workspace,
@@ -630,6 +866,7 @@ def create_calendar_event(workspace, user, data, invitees=None, uploaded_files=N
     )
 
     # Add invited users
+    invited_recipients = []
     if invitees:
         for u in invitees:
             if u != user:
@@ -638,5 +875,177 @@ def create_calendar_event(workspace, user, data, invitees=None, uploaded_files=N
                     user=u,
                     defaults={'status': 'INVITED'}
                 )
+                invited_recipients.append(u)
+
+    if invited_recipients:
+        def _dispatch_created_emails():
+            from notifications.email_service import send_calendar_event_email
+            for recipient in invited_recipients:
+                send_calendar_event_email(
+                    event=event,
+                    recipient=recipient,
+                    action='invited',
+                    actor=user,
+                )
+
+        transaction.on_commit(_dispatch_created_emails)
 
     return event
+
+
+RSVP_SIGNER_SALT = "aetherspace.calendar_meet.rsvp.v1"
+RSVP_TOKEN_MAX_AGE_SECONDS = 72 * 3600
+
+
+def generate_email_rsvp_token(user_id, workspace_slug, target_type, target_id, decision):
+    """
+    Generate a signed, expiring, recipient-bound RSVP token for email links.
+    """
+    signer = TimestampSigner(salt=RSVP_SIGNER_SALT)
+    payload = {
+        'uid': str(user_id),
+        'ws': str(workspace_slug),
+        'tt': str(target_type),
+        'tid': str(target_id),
+        'dec': str(decision).upper(),
+    }
+    return signer.sign_object(payload)
+
+
+def verify_email_rsvp_token(token, max_age=RSVP_TOKEN_MAX_AGE_SECONDS):
+    """
+    Verify and decode a signed email RSVP token.
+    Raises SignatureExpired or BadSignature on invalid/expired tokens.
+    """
+    signer = TimestampSigner(salt=RSVP_SIGNER_SALT)
+    return signer.unsign_object(token, max_age=max_age)
+
+
+def build_email_rsvp_links(user, workspace_slug, target_type, target_id, site_url=''):
+    """
+    Build signed Yes / Maybe / No RSVP landing URLs for a specific recipient.
+    """
+    base = (site_url or '').rstrip('/')
+    links = {}
+    for key, decision in (('yes_url', 'ACCEPTED'), ('maybe_url', 'TENTATIVE'), ('no_url', 'DECLINED')):
+        token = generate_email_rsvp_token(user.id, workspace_slug, target_type, target_id, decision)
+        path = reverse('calendars:email_rsvp', kwargs={'token': token})
+        links[key] = f"{base}{path}" if base else path
+    return links
+
+
+def apply_rsvp_decision(event, user, decision):
+    """
+    Atomically persist CalendarEventAttendee RSVP decision and bidirectionally
+    synchronize linked MeetingInvite without downgrading TENTATIVE to INVITED.
+    """
+    from .models import AttendeeStatus
+    from meetings.models import MeetingInvite
+
+    with transaction.atomic():
+        attendee = CalendarEventAttendee.objects.filter(event=event, user=user).first()
+        if attendee is None:
+            attendee = CalendarEventAttendee.objects.create(
+                event=event,
+                user=user,
+                status=decision,
+            )
+        else:
+            attendee.status = decision
+            attendee.save(update_fields=['status'])
+
+        if event.linked_meeting_id:
+            meet_status = (
+                'ACCEPTED' if decision == AttendeeStatus.ACCEPTED
+                else ('DECLINED' if decision == AttendeeStatus.DECLINED else 'PENDING')
+            )
+            invite, created = MeetingInvite.objects.get_or_create(
+                meeting=event.linked_meeting,
+                user=user,
+                defaults={'status': meet_status},
+            )
+            if not created and invite.status != meet_status:
+                invite.status = meet_status
+                invite.save(update_fields=['status'])
+
+    return attendee
+
+
+def sync_calendar_event_to_meeting(event, actor=None):
+    """
+    Synchronize CalendarEvent edits (title, description, schedule, status, and invitees)
+    back to its linked Meet Hub Meeting atomically, with recursion guards and
+    preservation of existing attendee RSVP states (never converting TENTATIVE to INVITED).
+    """
+    if not event or not event.linked_meeting_id:
+        return None
+    if getattr(event, '_syncing_from_meeting', False):
+        return None
+
+    from django.core.exceptions import PermissionDenied, ValidationError
+    from django.db import transaction
+    from meetings.models import MeetingStatus, MeetingType, MeetingInvite
+    from meetings.services import cancel_meeting
+
+    with transaction.atomic():
+        meeting = event.linked_meeting
+        if meeting.workspace_id != event.workspace_id:
+            raise ValidationError("Linked meeting does not belong to this workspace.")
+        if meeting.meeting_type in (MeetingType.INSTANT, MeetingType.CHAT_CALL):
+            return None
+
+        if actor is not None:
+            from workspaces.models import WorkspaceMembership, MembershipStatus
+            is_host = (meeting.host_id == actor.id)
+            membership = WorkspaceMembership.objects.filter(
+                workspace=event.workspace,
+                user=actor,
+                status=MembershipStatus.ACTIVE,
+            ).first()
+            can_manage = bool(membership and membership.can_manage_content) or actor.is_superuser or getattr(actor, 'is_admin_role', False)
+            if not (is_host or can_manage):
+                raise PermissionDenied("You do not have permission to modify the linked meeting.")
+
+        meeting._syncing_from_calendar = True
+
+        if event.status == EventStatus.CANCELLED and meeting.status != MeetingStatus.CANCELLED:
+            cancel_meeting(meeting, actor or meeting.host)
+            return meeting
+
+        update_fields = []
+        if meeting.title != event.title:
+            meeting.title = event.title
+            update_fields.append('title')
+        new_desc = event.description or ''
+        if meeting.description != new_desc:
+            meeting.description = new_desc
+            update_fields.append('description')
+        if event.start_at and meeting.scheduled_start != event.start_at:
+            meeting.scheduled_start = event.start_at
+            update_fields.append('scheduled_start')
+        if event.end_at and meeting.scheduled_end != event.end_at:
+            meeting.scheduled_end = event.end_at
+            update_fields.append('scheduled_end')
+
+        if update_fields:
+            update_fields.append('updated_at')
+            meeting.save(update_fields=update_fields)
+
+        # Sync invitees from CalendarEventAttendee -> MeetingInvite without losing RSVP states
+        attendees = list(event.attendees.all())
+        attendee_user_ids = {att.user_id for att in attendees if att.user_id != meeting.host_id}
+        meeting.invites.exclude(user_id__in=attendee_user_ids).delete()
+        for att in attendees:
+            if att.user_id == meeting.host_id:
+                continue
+            mapped_status = (
+                'ACCEPTED' if att.status == 'ACCEPTED'
+                else ('DECLINED' if att.status == 'DECLINED' else 'PENDING')
+            )
+            MeetingInvite.objects.get_or_create(
+                meeting=meeting,
+                user_id=att.user_id,
+                defaults={'status': mapped_status},
+            )
+
+        return meeting

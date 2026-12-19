@@ -1,0 +1,268 @@
+{% extends 'base.html' %}
+
+{% block title %}Bug Board • {{ workspace.name }} — AetherSpace{% endblock %}
+
+{% block content %}
+<div class="space-y-6 max-w-7xl mx-auto">
+    
+    <!-- Top Action & Navigation Header -->
+    <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-200 dark:border-zinc-800 pb-4">
+        <div>
+            <div class="flex items-center space-x-2 text-xs font-mono text-slate-400 dark:text-zinc-500 mb-1">
+                <span>{{ workspace.name }}</span>
+                <span>/</span>
+                <span class="text-rose-500 font-semibold">Agile Board</span>
+            </div>
+            <h1 class="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-zinc-50">
+                Bug Board
+            </h1>
+            <p class="text-xs text-slate-500 dark:text-zinc-400 mt-1 max-w-2xl">
+                Visual Kanban board grouping workspace defects by workflow triage state.
+            </p>
+        </div>
+
+        <div class="flex items-center space-x-3 shrink-0">
+            <!-- 3-Way View Switcher: Dashboard | List | Board (Active) -->
+            <div class="inline-flex border border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-zinc-900 p-0.5 text-xs font-medium">
+                <a href="{% url 'bugs:bug_dashboard' slug=workspace.slug %}" 
+                   class="flex items-center space-x-1.5 px-3 py-1.5 text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-200 transition">
+                    <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/>
+                    </svg>
+                    <span>Dashboard</span>
+                </a>
+                <a href="{% url 'bugs:bug_list' slug=workspace.slug %}" 
+                   class="flex items-center space-x-1.5 px-3 py-1.5 text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-200 transition">
+                    <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"/>
+                    </svg>
+                    <span>List</span>
+                </a>
+                <a href="{% url 'bugs:bug_board' slug=workspace.slug %}" 
+                   class="flex items-center space-x-1.5 px-3 py-1.5 bg-white dark:bg-zinc-800 text-slate-900 dark:text-zinc-100 font-bold shadow-xs">
+                    <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 17V7m0 10a2 2 0 01-2 2H5a2 2 0 01-2-2V7a2 2 0 012-2h2a2 2 0 012 2m0 10a2 2 0 002 2h2a2 2 0 002-2M9 7a2 2 0 012-2h2a2 2 0 012 2m0 10V7m0 10a2 2 0 002 2h2a2 2 0 002-2V7a2 2 0 00-2-2h-2a2 2 0 00-2 2"/>
+                    </svg>
+                    <span>Board</span>
+                </a>
+            </div>
+
+            <!-- Modules Manager Button -->
+            <a href="{% url 'workspaces:modules' slug=workspace.slug %}" 
+               data-testid="workspace-modules-btn"
+               class="inline-flex items-center space-x-1.5 px-3 py-1.5 text-xs font-medium border border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-slate-700 dark:text-zinc-300 hover:text-rose-500 transition shadow-xs">
+                <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"/>
+                </svg>
+                <span>Modules</span>
+            </a>
+
+            <!-- + Raise Bug CTA -->
+            <a href="{% url 'bugs:bug_create' slug=workspace.slug %}" 
+               data-testid="raise-bug-btn"
+               class="inline-flex items-center space-x-1.5 px-3.5 py-1.5 text-xs font-semibold bg-rose-600 hover:bg-rose-700 text-white transition shadow-xs">
+                <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/>
+                </svg>
+                <span>Report Bug</span>
+            </a>
+        </div>
+    </div>
+
+    <!-- Inline Continuous Metrics Bar (Mockup Parity: Total, Open, In Progress, Resolved, Sev 1) -->
+    <div class="flex flex-wrap items-center gap-6 sm:gap-8 text-xs pb-3 border-b border-slate-200 dark:border-zinc-800">
+        <div class="flex items-center space-x-2">
+            <span class="text-slate-400 dark:text-zinc-500 font-mono text-[11px] uppercase">Total Defects:</span>
+            <span class="font-mono font-bold text-sm text-slate-900 dark:text-zinc-100">{{ total_bugs }}</span>
+        </div>
+        <span class="h-3 w-px bg-slate-200 dark:border-zinc-800"></span>
+        <div class="flex items-center space-x-2">
+            <span class="w-2 h-2 bg-rose-500 inline-block"></span>
+            <span class="text-slate-500 dark:text-zinc-400">Open:</span>
+            <span class="font-mono font-bold text-rose-600 dark:text-rose-400">{{ columns.0.count }}</span>
+        </div>
+        <span class="h-3 w-px bg-slate-200 dark:border-zinc-800"></span>
+        <div class="flex items-center space-x-2">
+            <span class="w-2 h-2 bg-blue-500 inline-block"></span>
+            <span class="text-slate-500 dark:text-zinc-400">In Progress:</span>
+            <span class="font-mono font-bold text-blue-600 dark:text-blue-400">{{ columns.1.count }}</span>
+        </div>
+        <span class="h-3 w-px bg-slate-200 dark:border-zinc-800"></span>
+        <div class="flex items-center space-x-2">
+            <span class="w-2 h-2 bg-emerald-500 inline-block"></span>
+            <span class="text-slate-500 dark:text-zinc-400">Resolved:</span>
+            <span class="font-mono font-bold text-emerald-600 dark:text-emerald-400">{{ columns.2.count }}</span>
+        </div>
+        <span class="h-3 w-px bg-slate-200 dark:border-zinc-800"></span>
+        <div class="flex items-center space-x-2">
+            <span class="px-1 py-0.2 text-[10px] font-mono bg-red-500/10 text-red-500 font-bold uppercase">Sev 1</span>
+            <span class="text-slate-500 dark:text-zinc-400">Critical / Blocker:</span>
+            <span class="font-mono font-bold text-red-600 dark:text-red-400">{{ critical_count }}</span>
+        </div>
+    </div>
+
+    <!-- Search & Filter Bar -->
+    <form method="get" class="flex flex-wrap items-center gap-2.5">
+        <!-- Search input -->
+        <div class="relative flex-1 min-w-[200px]">
+            <input type="text" name="q" value="{{ current_q }}" placeholder="Search by bug ID, title, or keyword..." 
+                   class="w-full pl-8 pr-3 py-1.5 text-xs border border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-slate-900 dark:text-zinc-100 placeholder-slate-400 focus:outline-none focus:border-rose-500 transition">
+            <div class="absolute inset-y-0 left-0 pl-2.5 flex items-center pointer-events-none text-slate-400">
+                <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
+                </svg>
+            </div>
+        </div>
+
+        <!-- Priority filter -->
+        <select name="priority" onchange="this.form.submit()" 
+                class="px-2.5 py-1.5 text-xs border border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-slate-700 dark:text-zinc-300 focus:outline-none focus:border-rose-500 cursor-pointer">
+            <option value="">All Priorities</option>
+            <option value="CRITICAL" {% if current_priority == 'CRITICAL' %}selected{% endif %}>Critical</option>
+            <option value="HIGH" {% if current_priority == 'HIGH' %}selected{% endif %}>High</option>
+            <option value="MEDIUM" {% if current_priority == 'MEDIUM' %}selected{% endif %}>Medium</option>
+            <option value="LOW" {% if current_priority == 'LOW' %}selected{% endif %}>Low</option>
+        </select>
+
+        <!-- Severity filter -->
+        <select name="severity" onchange="this.form.submit()" 
+                class="px-2.5 py-1.5 text-xs border border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-slate-700 dark:text-zinc-300 focus:outline-none focus:border-rose-500 cursor-pointer">
+            <option value="">All Severities</option>
+            <option value="SEV1" {% if current_severity == 'SEV1' %}selected{% endif %}>SEV1 - Blocker</option>
+            <option value="SEV2" {% if current_severity == 'SEV2' %}selected{% endif %}>SEV2 - Major</option>
+            <option value="SEV3" {% if current_severity == 'SEV3' %}selected{% endif %}>SEV3 - Moderate</option>
+            <option value="SEV4" {% if current_severity == 'SEV4' %}selected{% endif %}>SEV4 - Minor</option>
+        </select>
+
+        <!-- Module filter -->
+        <select name="module" onchange="this.form.submit()" 
+                class="px-2.5 py-1.5 text-xs border border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-slate-700 dark:text-zinc-300 focus:outline-none focus:border-rose-500 cursor-pointer">
+            <option value="">All Modules</option>
+            {% for m in workspace_modules %}
+                <option value="{{ m.id }}" {% if current_module == m.id|stringformat:'s' %}selected{% endif %}>{{ m.name }}</option>
+            {% endfor %}
+        </select>
+
+        <!-- Assignee filter -->
+        <select name="assignee" onchange="this.form.submit()" 
+                class="px-2.5 py-1.5 text-xs border border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-slate-700 dark:text-zinc-300 focus:outline-none focus:border-rose-500 cursor-pointer">
+            <option value="">All Assignees</option>
+            <option value="me" {% if current_assignee == 'me' %}selected{% endif %}>Assigned to Me</option>
+            <option value="unassigned" {% if current_assignee == 'unassigned' %}selected{% endif %}>Unassigned</option>
+            {% for member in active_members %}
+                <option value="{{ member.user.id }}" {% if current_assignee == member.user.id|stringformat:'s' %}selected{% endif %}>
+                    {{ member.user.full_name|default:member.user.email }}
+                </option>
+            {% endfor %}
+        </select>
+
+        <!-- Sprint filter -->
+        <select name="sprint" onchange="this.form.submit()" 
+                class="px-2.5 py-1.5 text-xs border border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-slate-700 dark:text-zinc-300 focus:outline-none focus:border-rose-500 cursor-pointer">
+            <option value="">All Sprints</option>
+            <option value="backlog" {% if current_sprint == 'backlog' %}selected{% endif %}>Unassigned (Backlog)</option>
+            {% for sprint in workspace_sprints %}
+                <option value="{{ sprint.name }}" {% if current_sprint == sprint.name %}selected{% endif %}>
+                    {{ sprint.name }}
+                </option>
+            {% endfor %}
+        </select>
+
+        {% if current_q or current_priority or current_severity or current_module or current_assignee or current_sprint %}
+            <a href="{% url 'bugs:bug_board' slug=workspace.slug %}" 
+               class="px-2.5 py-1.5 text-xs text-rose-500 hover:text-rose-600 transition font-medium">
+                Reset
+            </a>
+        {% endif %}
+    </form>
+
+    <!-- Kanban Columns Grid (4 Columns: Open, In Progress, Resolved, Closed) -->
+    <div class="grid grid-cols-1 md:grid-cols-4 gap-4 overflow-x-auto pb-4 items-start">
+        {% for col in columns %}
+            <div class="bg-slate-50 dark:bg-zinc-900/60 border border-slate-200 dark:border-zinc-800 flex flex-col min-h-[500px]">
+                
+                <!-- Column Header -->
+                <div class="p-3 border-b border-slate-200 dark:border-zinc-800 flex items-center justify-between bg-white dark:bg-zinc-900">
+                    <div class="flex items-center space-x-2">
+                        <span class="w-2 h-2 {{ col.color_class }} inline-block"></span>
+                        <span class="text-xs font-bold text-slate-800 dark:text-zinc-200 uppercase tracking-wider font-mono">{{ col.name }}</span>
+                    </div>
+                    <span class="text-[10px] font-mono px-1.5 py-0.2 bg-slate-100 dark:bg-zinc-800 text-slate-600 dark:text-zinc-400 font-bold border border-slate-200 dark:border-zinc-700">
+                        {{ col.count }}
+                    </span>
+                </div>
+
+                <!-- Column Cards Container -->
+                <div class="p-2 space-y-2.5 flex-1 overflow-y-auto">
+                    {% for bug in col.bugs %}
+                        <div class="p-3 bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 hover:border-slate-400 dark:hover:border-zinc-600 transition shadow-xs group relative">
+                            
+                            <!-- Top: Bug Code & Priority Badge -->
+                            <div class="flex items-center justify-between text-[10px] font-mono mb-1.5">
+                                <a href="{% url 'bugs:bug_detail' slug=workspace.slug bug_code=bug.bug_code %}" 
+                                   class="font-bold text-slate-500 dark:text-zinc-400 group-hover:text-rose-500 hover:underline">
+                                    {{ bug.bug_code }}
+                                </a>
+                                {% if bug.priority == 'CRITICAL' %}
+                                    <span class="uppercase px-1.5 py-0.2 text-[9px] font-bold text-red-600 bg-red-500/10 border border-red-500/20">Critical</span>
+                                {% elif bug.priority == 'HIGH' %}
+                                    <span class="uppercase px-1.5 py-0.2 text-[9px] font-bold text-amber-600 bg-amber-500/10 border border-amber-500/20">High</span>
+                                {% elif bug.priority == 'MEDIUM' %}
+                                    <span class="uppercase px-1.5 py-0.2 text-[9px] font-bold text-blue-600 bg-blue-500/10 border border-blue-500/20">Medium</span>
+                                {% else %}
+                                    <span class="uppercase px-1.5 py-0.2 text-[9px] font-bold text-slate-500 bg-slate-500/10">Low</span>
+                                {% endif %}
+                            </div>
+
+                            <!-- Title -->
+                            <h3 class="text-xs font-semibold text-slate-900 dark:text-zinc-100 mb-2 line-clamp-2 leading-snug">
+                                <a href="{% url 'bugs:bug_detail' slug=workspace.slug bug_code=bug.bug_code %}" class="hover:text-rose-500 transition">
+                                    {{ bug.title }}
+                                </a>
+                            </h3>
+
+                            <!-- Metadata row: Module & Severity -->
+                            <div class="flex items-center space-x-2 text-[10px] font-mono text-slate-400 dark:text-zinc-500 mb-2">
+                                <span class="truncate">{{ bug.module.name|default:"Unspecified" }}</span>
+                                <span>•</span>
+                                <span class="uppercase font-bold">{{ bug.severity }}</span>
+                            </div>
+
+                            <!-- Bottom Info: Assignee & Fast Status Transition -->
+                            <div class="flex items-center justify-between pt-2 border-t border-slate-100 dark:border-zinc-800 text-[10px]">
+                                <!-- Assignee Info -->
+                                <div class="flex items-center space-x-1.5">
+                                    {% if bug.assignee %}
+                                        {% include 'components/people_hover_card.html' with target_user=bug.assignee workspace_slug=workspace.slug show_name=True avatar_size='w-4 h-4' %}
+                                    {% else %}
+                                        <span class="text-slate-400 italic">Unassigned</span>
+                                    {% endif %}
+                                </div>
+
+                                <!-- Fast Status Changer Form -->
+                                <form method="post" action="{% url 'bugs:bug_status_update' slug=workspace.slug bug_code=bug.bug_code %}" class="inline-block">
+                                    {% csrf_token %}
+                                    <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                                    <select name="status" onchange="this.form.submit()" 
+                                            class="text-[10px] py-0.5 px-1 bg-transparent border border-slate-200 dark:border-zinc-800 text-slate-600 dark:text-zinc-400 hover:border-rose-400 focus:outline-none cursor-pointer">
+                                        <option value="OPEN" {% if bug.status == 'OPEN' %}selected{% endif %}>Open</option>
+                                        <option value="IN_PROGRESS" {% if bug.status == 'IN_PROGRESS' %}selected{% endif %}>In Progress</option>
+                                        <option value="RESOLVED" {% if bug.status == 'RESOLVED' %}selected{% endif %}>Resolved</option>
+                                        <option value="CLOSED" {% if bug.status == 'CLOSED' %}selected{% endif %}>Closed</option>
+                                    </select>
+                                </form>
+                            </div>
+                        </div>
+                    {% empty %}
+                        <div class="py-12 text-center text-xs text-slate-400 dark:text-zinc-500 border border-dashed border-slate-200 dark:border-zinc-800">
+                            No defects in this state
+                        </div>
+                    {% endfor %}
+                </div>
+            </div>
+        {% endfor %}
+    </div>
+
+</div>
+{% endblock %}
+

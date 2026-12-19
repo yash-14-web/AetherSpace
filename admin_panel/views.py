@@ -1,16 +1,21 @@
 import json
+import os
 import base64
 import logging
+import secrets
 from django.shortcuts import render, get_object_or_404, redirect
 from django.urls import reverse
 from django.http import JsonResponse, HttpResponse
 from django.contrib import messages
 from django.utils import timezone
+from django.utils.http import url_has_allowed_host_and_scheme
+from django.core.cache import cache
 from django.core.paginator import Paginator
 from django.db.models import Q, Sum, Count
 from django.views.decorators.http import require_POST
 from django.views.decorators.clickjacking import xframe_options_sameorigin
 from django.conf import settings
+from core.utils import safe_redirect
 
 logger = logging.getLogger(__name__)
 
@@ -26,6 +31,7 @@ from tasks.models import Task, TaskStatus
 from bugs.models import Bug, BugStatus, BugSeverity
 from files.models import StoredFile
 
+from django.db import transaction
 from .models import AuditLog, AuditActionStatus, AdminAlert, AlertSeverity, AlertCategory
 from .permissions import platform_admin_required, get_client_ip
 from .services import AuditLogService, StorageSyncService, SystemHealthService, DataExportService
@@ -34,6 +40,37 @@ from .forms import (
     AdminUserRoleForm, AdminWorkspaceQuotaForm, AdminWorkspaceStatusForm,
     AdminRequestDecisionForm
 )
+from core.forms import AdminSupportUpdateForm
+from core.models import (
+    SupportActivity,
+    SupportCategory,
+    SupportInternalNote,
+    SupportPriority,
+    SupportRequest,
+    SupportResponse,
+    SupportStatus,
+)
+from core.support_service import apply_support_triage_update
+from notifications.email_service import (
+    send_support_admin_response_email,
+    send_support_resolved_email,
+    send_support_status_update_email,
+)
+
+
+def _sync_dynamic_alerts_if_stale(max_age_seconds=30):
+    """Debounce automatic alert evaluation on GET views; POST sync_alerts runs unconditionally."""
+    cache_key = 'admin_panel:alerts_last_synced'
+    try:
+        if cache.get(cache_key):
+            return
+    except Exception:
+        pass
+    SystemHealthService.sync_dynamic_alerts()
+    try:
+        cache.set(cache_key, 1, timeout=max_age_seconds)
+    except Exception:
+        pass
 
 
 # -------------------------------------------------------------------------
@@ -43,7 +80,7 @@ from .forms import (
 @platform_admin_required
 def admin_dashboard(request):
     """Main administrative dashboard & system overview."""
-    SystemHealthService.sync_dynamic_alerts()
+    _sync_dynamic_alerts_if_stale()
     overview = SystemHealthService.get_system_overview()
     recent_audits = AuditLog.objects.select_related('actor', 'workspace').order_by('-created_at')[:8]
     active_alerts = AdminAlert.objects.filter(is_resolved=False).order_by('-created_at')[:5]
@@ -119,25 +156,26 @@ def user_list(request):
 def user_details(request, user_id):
     """Detailed administrative user inspection and role/status controls."""
     target_user = get_object_or_404(User, id=user_id)
-    memberships = WorkspaceMembership.objects.filter(
-        user=target_user
-    ).select_related('workspace', 'reporting_to', 'reporting_to__user')
+    all_memberships = list(
+        WorkspaceMembership.objects.filter(
+            user=target_user
+        ).select_related('workspace', 'reporting_to', 'reporting_to__user').order_by('-joined_at')
+    )
+    active_memberships = [m for m in all_memberships if m.status == MembershipStatus.ACTIVE]
+    inactive_memberships = [m for m in all_memberships if m.status != MembershipStatus.ACTIVE]
 
     assigned_tasks = Task.objects.filter(assignee=target_user).select_related('workspace').order_by('-updated_at')[:8]
     reported_bugs = Bug.objects.filter(reporter=target_user).select_related('workspace').order_by('-created_at')[:8]
-    user_audits = AuditLog.objects.filter(
-        Q(actor=target_user) | Q(target_type='User', target_id=str(target_user.id))
-    ).order_by('-created_at')[:10]
 
     role_form = AdminUserRoleForm(user_instance=target_user)
 
     context = {
         'active_section': 'users',
         'target_user': target_user,
-        'memberships': memberships,
+        'memberships': active_memberships,
+        'inactive_memberships': inactive_memberships,
         'assigned_tasks': assigned_tasks,
         'reported_bugs': reported_bugs,
-        'user_audits': user_audits,
         'role_form': role_form,
         'page_title': f"User: {target_user.full_name or target_user.email}",
     }
@@ -147,25 +185,36 @@ def user_details(request, user_id):
 @require_POST
 @platform_admin_required
 def toggle_user_status(request, user_id):
-    """Activate or deactivate user account."""
-    target_user = get_object_or_404(User, id=user_id)
-    if target_user == request.user:
-        messages.error(request, "Security protection: You cannot deactivate your own account.")
-        return redirect('admin_panel:user_details', user_id=user_id)
+    """Activate or deactivate user account under row lock and sole-admin protection."""
+    with transaction.atomic():
+        target_user = get_object_or_404(User.objects.select_for_update(), id=user_id)
+        if target_user == request.user:
+            messages.error(request, "Security protection: You cannot deactivate your own account.")
+            return redirect('admin_panel:user_details', user_id=user_id)
 
-    target_user.is_active = not target_user.is_active
-    target_user.save(update_fields=['is_active'])
+        if target_user.is_active and target_user.is_admin_role:
+            other_admin_exists = User.objects.filter(
+                Q(role=UserRole.ADMIN) | Q(is_superuser=True),
+                is_active=True,
+            ).exclude(id=target_user.id).exists()
+            if not other_admin_exists:
+                messages.error(request, "Security protection: Cannot deactivate the sole active Platform Administrator.")
+                return redirect('admin_panel:user_details', user_id=user_id)
 
-    action = 'USER_ACTIVATED' if target_user.is_active else 'USER_DEACTIVATED'
-    AuditLogService.log(
-        action=action,
-        actor=request.user,
-        target_type='User',
-        target_id=str(target_user.id),
-        target_repr=target_user.email,
-        ip_address=get_client_ip(request),
-        metadata={'new_status': target_user.is_active}
-    )
+        target_user.is_active = not target_user.is_active
+        target_user.save(update_fields=['is_active'])
+
+        action = 'USER_ACTIVATED' if target_user.is_active else 'USER_DEACTIVATED'
+        AuditLogService.log(
+            action=action,
+            actor=request.user,
+            target_type='User',
+            target_id=str(target_user.id),
+            target_repr=target_user.email,
+            ip_address=get_client_ip(request),
+            metadata={'new_status': target_user.is_active}
+        )
+
     status_str = "activated" if target_user.is_active else "deactivated"
     try:
         from notifications.email_service import send_account_status_email
@@ -180,28 +229,35 @@ def toggle_user_status(request, user_id):
 @require_POST
 @platform_admin_required
 def update_user_role(request, user_id):
-    """Update user platform-wide role."""
-    target_user = get_object_or_404(User, id=user_id)
-    form = AdminUserRoleForm(request.POST, user_instance=target_user)
-    if form.is_valid():
-        old_role = target_user.role
-        new_role = form.cleaned_data['role']
-        target_user.role = new_role
-        target_user.save(update_fields=['role'])
+    """Update user platform-wide role atomically under sole-admin protection."""
+    with transaction.atomic():
+        target_user = get_object_or_404(User.objects.select_for_update(), id=user_id)
+        form = AdminUserRoleForm(request.POST, user_instance=target_user)
+        if form.is_valid():
+            old_role = target_user.role
+            new_role = form.cleaned_data['role']
+            target_user.role = new_role
+            update_fields = ['role']
+            # Consistently revoke staff/superuser privileges when a user holds a non-Admin role
+            if new_role != UserRole.ADMIN and (target_user.is_staff or target_user.is_superuser):
+                target_user.is_staff = False
+                target_user.is_superuser = False
+                update_fields.extend(['is_staff', 'is_superuser'])
+            target_user.save(update_fields=update_fields)
 
-        AuditLogService.log(
-            action='USER_ROLE_CHANGED',
-            actor=request.user,
-            target_type='User',
-            target_id=str(target_user.id),
-            target_repr=target_user.email,
-            ip_address=get_client_ip(request),
-            metadata={'old_role': old_role, 'new_role': new_role}
-        )
-        messages.success(request, f"Role for '{target_user.email}' updated to {target_user.get_role_display()}.")
-    else:
-        for error in form.errors.values():
-            messages.error(request, error)
+            AuditLogService.log(
+                action='USER_ROLE_CHANGED',
+                actor=request.user,
+                target_type='User',
+                target_id=str(target_user.id),
+                target_repr=target_user.email,
+                ip_address=get_client_ip(request),
+                metadata={'old_role': old_role, 'new_role': new_role}
+            )
+            messages.success(request, f"Role for '{target_user.email}' updated to {target_user.get_role_display()}.")
+        else:
+            for error in form.errors.values():
+                messages.error(request, error)
     return redirect('admin_panel:user_details', user_id=user_id)
 
 
@@ -209,35 +265,55 @@ def update_user_role(request, user_id):
 @platform_admin_required
 def approve_user(request, user_id):
     """
-    Approve a pending user registration.
-    Sets status to APPROVED, sets approved_by and approved_at, activates account,
-    and optionally confirms or promotes role.
+    Approve a pending user registration atomically.
+    Preserves existing approval history for already-approved accounts.
     """
-    target_user = get_object_or_404(User, id=user_id)
-    target_user.approval_status = ApprovalStatus.APPROVED
-    target_user.approved_by = request.user
-    target_user.approved_at = timezone.now()
-    target_user.is_active = True
+    with transaction.atomic():
+        target_user = get_object_or_404(User.objects.select_for_update(), id=user_id)
+        if target_user == request.user:
+            messages.error(request, "Security protection: You cannot approve your own account.")
+            return redirect('admin_panel:user_details', user_id=user_id)
 
-    assigned_role = request.POST.get('role', '').strip()
-    if assigned_role in dict(UserRole.choices):
-        target_user.role = assigned_role
+        if target_user.approval_status == ApprovalStatus.APPROVED:
+            messages.warning(
+                request,
+                f"Account '{target_user.email}' is already approved; existing approval history preserved."
+            )
+            return redirect('admin_panel:user_details', user_id=user_id)
 
-    target_user.save()
+        target_user.approval_status = ApprovalStatus.APPROVED
+        target_user.approved_by = request.user
+        target_user.approved_at = timezone.now()
+        target_user.is_active = True
 
-    AuditLogService.log(
-        action='USER_APPROVED',
-        actor=request.user,
-        target_type='User',
-        target_id=str(target_user.id),
-        target_repr=f"{target_user.contributor_id} ({target_user.email})",
-        ip_address=get_client_ip(request),
-        metadata={
-            'contributor_id': target_user.contributor_id,
-            'role': target_user.role,
-            'approved_at': target_user.approved_at.isoformat()
-        }
-    )
+        assigned_role = request.POST.get('role', '').strip()
+        if assigned_role in dict(UserRole.choices):
+            target_user.role = assigned_role
+
+        if target_user.role != UserRole.ADMIN and (target_user.is_staff or target_user.is_superuser):
+            target_user.is_staff = False
+            target_user.is_superuser = False
+
+        if 'can_access_internal_docs' in request.POST:
+            grant_internal_docs = request.POST.get('can_access_internal_docs', '').lower() in ('on', 'true', '1')
+            target_user.can_access_internal_docs = grant_internal_docs
+
+        target_user.save()
+
+        AuditLogService.log(
+            action='USER_APPROVED',
+            actor=request.user,
+            target_type='User',
+            target_id=str(target_user.id),
+            target_repr=f"{target_user.contributor_id} ({target_user.email})",
+            ip_address=get_client_ip(request),
+            metadata={
+                'contributor_id': target_user.contributor_id,
+                'role': target_user.role,
+                'can_access_internal_docs': target_user.can_access_internal_docs,
+                'approved_at': target_user.approved_at.isoformat()
+            }
+        )
 
     try:
         from notifications.email_service import send_account_approved_email
@@ -254,24 +330,85 @@ def approve_user(request, user_id):
 
 @require_POST
 @platform_admin_required
-def reject_user(request, user_id):
-    """
-    Reject a pending user registration.
-    """
+def toggle_internal_docs_access(request, user_id):
+    """Grant or revoke a user's access to standalone Internal Engineering Docs."""
     target_user = get_object_or_404(User, id=user_id)
-    target_user.approval_status = ApprovalStatus.REJECTED
-    target_user.is_active = False
-    target_user.save(update_fields=['approval_status', 'is_active'])
+    if target_user.is_admin_role:
+        messages.info(request, "Platform Administrators automatically retain access to Internal Engineering Docs.")
+        return redirect('admin_panel:user_details', user_id=user_id)
 
+    target_user.can_access_internal_docs = not target_user.can_access_internal_docs
+    target_user.save(update_fields=['can_access_internal_docs'])
+
+    audit_action = 'INTERNAL_DOCS_ACCESS_GRANTED' if target_user.can_access_internal_docs else 'INTERNAL_DOCS_ACCESS_REVOKED'
     AuditLogService.log(
-        action='USER_REJECTED',
+        action=audit_action,
         actor=request.user,
         target_type='User',
         target_id=str(target_user.id),
-        target_repr=f"{target_user.contributor_id} ({target_user.email})",
+        target_repr=target_user.email,
         ip_address=get_client_ip(request),
-        metadata={'contributor_id': target_user.contributor_id}
+        metadata={'can_access_internal_docs': target_user.can_access_internal_docs}
     )
+
+    if target_user.can_access_internal_docs:
+        from notifications.models import Notification, NotificationCategory, NotificationType
+        Notification.objects.create(
+            recipient=target_user,
+            actor=request.user,
+            category=NotificationCategory.SYSTEM,
+            notification_type=NotificationType.GENERAL,
+            title="Internal Engineering Docs Access Granted",
+            body="An administrator enabled your access to Internal Engineering Docs (/internal-docs/).",
+        )
+        messages.success(request, f"Granted Internal Engineering Docs access to '{target_user.email}'.")
+    else:
+        messages.success(request, f"Revoked Internal Engineering Docs access for '{target_user.email}'.")
+
+    return redirect('admin_panel:user_details', user_id=user_id)
+
+
+@require_POST
+@platform_admin_required
+def reject_user(request, user_id):
+    """
+    Reject a pending user registration under self-lockout and approval-history protection.
+    """
+    with transaction.atomic():
+        target_user = get_object_or_404(User.objects.select_for_update(), id=user_id)
+        if target_user == request.user:
+            messages.error(request, "Security protection: You cannot reject your own account.")
+            return redirect('admin_panel:user_details', user_id=user_id)
+
+        if target_user.approval_status == ApprovalStatus.APPROVED:
+            messages.error(
+                request,
+                f"Account '{target_user.email}' is already approved. Use Deactivate Account instead of registration rejection."
+            )
+            return redirect('admin_panel:user_details', user_id=user_id)
+
+        if target_user.is_active and target_user.is_admin_role:
+            other_admin_exists = User.objects.filter(
+                Q(role=UserRole.ADMIN) | Q(is_superuser=True),
+                is_active=True,
+            ).exclude(id=target_user.id).exists()
+            if not other_admin_exists:
+                messages.error(request, "Security protection: Cannot reject the sole active Platform Administrator.")
+                return redirect('admin_panel:user_details', user_id=user_id)
+
+        target_user.approval_status = ApprovalStatus.REJECTED
+        target_user.is_active = False
+        target_user.save(update_fields=['approval_status', 'is_active'])
+
+        AuditLogService.log(
+            action='USER_REJECTED',
+            actor=request.user,
+            target_type='User',
+            target_id=str(target_user.id),
+            target_repr=f"{target_user.contributor_id} ({target_user.email})",
+            ip_address=get_client_ip(request),
+            metadata={'contributor_id': target_user.contributor_id}
+        )
 
     try:
         from notifications.email_service import send_account_status_email
@@ -292,74 +429,81 @@ def reject_user(request, user_id):
 
 @platform_admin_required
 def roles_permissions(request):
-    """Display comprehensive system and workspace RBAC capability matrix."""
+    """Display comprehensive system and workspace RBAC capability matrix (Platform vs Workspace roles)."""
     matrix = [
         {
-            'module': 'Platform Administration',
-            'desc': 'Access to Admin Panel, system configuration, audit logs, and global health.',
+            'module': 'Platform Administration & Governance',
+            'desc': 'Access Admin Panel, quota governance (Platform Admin-only), Meet 31d restrictions, audit logs, and module status.',
             'admin': True,
             'manager': False,
             'contributor': False,
         },
         {
-            'module': 'Workspace Creation & Deletion',
-            'desc': 'Create new workspaces and delete owned workspaces.',
+            'module': 'Workspace Creation & Owned Management',
+            'desc': 'Create new workspaces (creator receives Workspace Admin role inside that workspace while retaining global role).',
             'admin': True,
             'manager': True,
             'contributor': False,
         },
         {
-            'module': 'Workspace Settings & Quotas',
-            'desc': 'Adjust max seats, storage quotas, and workspace branding.',
+            'module': 'Platform Quota Overrides (Seats & Storage MB)',
+            'desc': 'Modify workspace max_seats and storage_quota_mb limits (Platform Admin only; Workspace Admins view read-only quotas).',
             'admin': True,
             'manager': False,
             'contributor': False,
         },
         {
-            'module': 'Member Management & Invites',
-            'desc': 'Invite members, assign workspace roles, and configure reporting lines.',
+            'module': 'Workspace Team & Invitations',
+            'desc': 'Workspace Admins invite/remove members, assign workspace roles, and manage reporting lines within their workspace.',
             'admin': True,
             'manager': False,
+            'contributor': False,
+        },
+        {
+            'module': 'Sprint, Content & Code Review Triage',
+            'desc': 'Orchestrate sprints, review approvals (no self-approval), and triage defects as Workspace Admin or Workspace Manager.',
+            'admin': True,
+            'manager': True,
             'contributor': False,
         },
         {
             'module': 'Task Creation & Assignment',
-            'desc': 'Create 6-digit numeric tasks (#619347), assign assignees, and set priorities.',
+            'desc': 'Create 6-digit numeric tasks (#619347), update status, and collaborate across assigned workspaces.',
             'admin': True,
             'manager': True,
             'contributor': True,
         },
         {
-            'module': 'Bug Tracking & Severity Triage',
-            'desc': 'Report bugs (B-882316), triage Sev-1/Sev-2 issues, and manage resolution.',
+            'module': 'Bug Tracking & Evidence',
+            'desc': 'Report bugs (B-882316), attach private evidence (up to 20 MB per file), and comment on defects.',
             'admin': True,
             'manager': True,
             'contributor': True,
         },
         {
             'module': 'Chat & Channels',
-            'desc': 'Participate in team channels, direct messaging, and asset sharing.',
+            'desc': 'Participate in authorized workspace channels, direct messaging, and private file sharing.',
             'admin': True,
             'manager': True,
             'contributor': True,
         },
         {
             'module': 'Meeting Rooms & Hub',
-            'desc': 'Start instant audio/video rooms, schedule calendar meetings, and join calls.',
+            'desc': 'Start instant audio/video rooms, schedule calendar meetings, and join calls (subject to Meet Governance).',
             'admin': True,
             'manager': True,
             'contributor': True,
         },
         {
             'module': 'File Storage & Management',
-            'desc': 'Upload workspace files (up to 20 MB / 50 MB free-tier quota) and cloud links.',
+            'desc': 'Upload workspace files (20 MB per-file cap toward workspace-configured quota) and external cloud links.',
             'admin': True,
             'manager': True,
             'contributor': True,
         },
         {
-            'module': 'Audit Logs Inspection',
-            'desc': 'Review administrative history, login events, and security logs.',
+            'module': 'Platform Audit Logs Inspection',
+            'desc': 'Review platform-wide administrative history, failed actions, and security logs.',
             'admin': True,
             'manager': False,
             'contributor': False,
@@ -411,11 +555,40 @@ def invitations_list(request):
 @require_POST
 @platform_admin_required
 def resend_invitation(request, invite_id):
-    """Refresh token and re-issue expiration for an invitation."""
-    invite = get_object_or_404(WorkspaceInvitation, id=invite_id)
-    invite.expires_at = timezone.now() + timezone.timedelta(days=7)
-    invite.status = InvitationStatus.PENDING
-    invite.save(update_fields=['expires_at', 'status'])
+    """Refresh token, re-issue expiration, and dispatch invitation email for PENDING or EXPIRED invitations."""
+    with transaction.atomic():
+        invite = get_object_or_404(
+            WorkspaceInvitation.objects.select_for_update().select_related('workspace'),
+            id=invite_id
+        )
+        if invite.status not in (InvitationStatus.PENDING, InvitationStatus.EXPIRED):
+            messages.error(
+                request,
+                f"Cannot resend invitation for '{invite.email}' because its status is {invite.get_status_display()}."
+            )
+            return redirect('admin_panel:invitations_list')
+
+        invite.token = secrets.token_urlsafe(32)
+        invite.expires_at = timezone.now() + timezone.timedelta(days=7)
+        invite.status = InvitationStatus.PENDING
+        invite.save(update_fields=['token', 'expires_at', 'status'])
+
+    invite_url = request.build_absolute_uri(
+        reverse('workspaces:accept_invitation', kwargs={'token': invite.token})
+    )
+    email_sent = False
+    try:
+        from notifications.email_service import send_workspace_invitation_email
+        email_sent = send_workspace_invitation_email(
+            invitation=invite,
+            recipient_email=invite.email,
+            workspace=invite.workspace,
+            invitation_url=invite_url,
+            role_name=invite.get_role_display(),
+            actor=request.user,
+        )
+    except Exception as e:
+        logger.warning("Failed to resend invitation email to %s: %s", invite.email, e)
 
     AuditLogService.log(
         action='INVITATION_RESENT',
@@ -426,27 +599,41 @@ def resend_invitation(request, invite_id):
         workspace=invite.workspace,
         ip_address=get_client_ip(request),
     )
-    messages.success(request, f"Invitation for '{invite.email}' has been refreshed and extended by 7 days.")
+    if email_sent:
+        messages.success(request, f"Invitation for '{invite.email}' has been refreshed (valid 7 days) and resent via email.")
+    else:
+        messages.warning(
+            request,
+            f"Invitation for '{invite.email}' was refreshed for 7 days, though email delivery could not be confirmed."
+        )
     return redirect('admin_panel:invitations_list')
 
 
 @require_POST
 @platform_admin_required
 def revoke_invitation(request, invite_id):
-    """Revoke an active invitation."""
-    invite = get_object_or_404(WorkspaceInvitation, id=invite_id)
-    invite.status = InvitationStatus.REVOKED
-    invite.save(update_fields=['status'])
+    """Revoke a PENDING invitation."""
+    with transaction.atomic():
+        invite = get_object_or_404(WorkspaceInvitation.objects.select_for_update(), id=invite_id)
+        if invite.status != InvitationStatus.PENDING:
+            messages.error(
+                request,
+                f"Only pending invitations can be revoked (current status: {invite.get_status_display()})."
+            )
+            return redirect('admin_panel:invitations_list')
 
-    AuditLogService.log(
-        action='INVITATION_REVOKED',
-        actor=request.user,
-        target_type='WorkspaceInvitation',
-        target_id=str(invite.id),
-        target_repr=invite.email,
-        workspace=invite.workspace,
-        ip_address=get_client_ip(request),
-    )
+        invite.status = InvitationStatus.REVOKED
+        invite.save(update_fields=['status'])
+
+        AuditLogService.log(
+            action='INVITATION_REVOKED',
+            actor=request.user,
+            target_type='WorkspaceInvitation',
+            target_id=str(invite.id),
+            target_repr=invite.email,
+            workspace=invite.workspace,
+            ip_address=get_client_ip(request),
+        )
     messages.success(request, f"Invitation for '{invite.email}' has been revoked.")
     return redirect('admin_panel:invitations_list')
 
@@ -464,7 +651,6 @@ def workspace_list(request):
     workspaces_qs = Workspace.objects.annotate(
         active_members_count=Count('memberships', filter=Q(memberships__status=MembershipStatus.ACTIVE)),
         files_count=Count('files', filter=Q(files__is_trashed=False)),
-        storage_used_bytes=Sum('files__size_bytes', filter=Q(files__is_trashed=False, files__is_external_link=False))
     ).select_related('owner').order_by('-created_at')
 
     if query:
@@ -475,6 +661,17 @@ def workspace_list(request):
     paginator = Paginator(workspaces_qs, 12)
     page_number = request.GET.get('page')
     workspaces_page = paginator.get_page(page_number)
+
+    from files.services import get_workspaces_storage_bytes_map
+    ws_ids = [ws.id for ws in workspaces_page.object_list]
+    storage_bytes_map = get_workspaces_storage_bytes_map(ws_ids)
+    for ws in workspaces_page.object_list:
+        used_bytes = storage_bytes_map.get(ws.id, 0)
+        quota_mb = ws.storage_quota_mb or 50
+        quota_bytes = quota_mb * 1024 * 1024
+        ws.storage_used_bytes = used_bytes
+        ws.formatted_storage_used = StorageSyncService.format_bytes(used_bytes)
+        ws.storage_pct = min(round((used_bytes / quota_bytes) * 100, 1), 100) if quota_bytes > 0 else 0
 
     context = {
         'active_section': 'workspaces',
@@ -492,33 +689,29 @@ def workspace_details(request, slug):
     """Detailed workspace inspection for platform administrators."""
     workspace = get_object_or_404(Workspace, slug=slug)
     members = workspace.memberships.select_related('user', 'reporting_to', 'reporting_to__user').order_by('-role')
+    active_members_count = sum(1 for m in members if m.status == MembershipStatus.ACTIVE)
+    seat_pct = min(round((active_members_count / workspace.max_seats) * 100), 100) if workspace.max_seats else 0
     quota_form = AdminWorkspaceQuotaForm(workspace=workspace)
     status_form = AdminWorkspaceStatusForm(workspace=workspace)
 
-    storage_bytes = StoredFile.objects.filter(
-        workspace=workspace,
-        is_trashed=False,
-        is_external_link=False
-    ).aggregate(total=Sum('size_bytes'))['total'] or 0
+    from files.services import get_workspace_storage_metrics
+    ws_storage = get_workspace_storage_metrics(workspace)
+    storage_bytes = ws_storage['total_bytes']
+    storage_pct = ws_storage['percentage']
 
-    quota_bytes = (workspace.storage_quota_mb or 50) * 1024 * 1024
-    storage_pct = round((storage_bytes / quota_bytes) * 100, 1) if quota_bytes > 0 else 0
-
-    recent_tasks = Task.objects.filter(workspace=workspace).order_by('-created_at')[:6]
-    recent_bugs = Bug.objects.filter(workspace=workspace).order_by('-created_at')[:6]
     ws_audits = AuditLog.objects.filter(workspace=workspace).order_by('-created_at')[:8]
 
     context = {
         'active_section': 'workspaces',
         'workspace': workspace,
         'members': members,
+        'active_members_count': active_members_count,
+        'seat_pct': seat_pct,
         'quota_form': quota_form,
         'status_form': status_form,
         'storage_bytes': storage_bytes,
         'formatted_storage': StorageSyncService.format_bytes(storage_bytes),
         'storage_pct': min(storage_pct, 100),
-        'recent_tasks': recent_tasks,
-        'recent_bugs': recent_bugs,
         'ws_audits': ws_audits,
         'page_title': f"Workspace: {workspace.name}",
     }
@@ -548,34 +741,42 @@ def toggle_workspace_status(request, slug):
             metadata={'old_status': old_status, 'new_status': new_status}
         )
         messages.success(request, f"Workspace '{workspace.name}' status changed to {workspace.get_status_display()}.")
+    else:
+        for err in form.errors.values():
+            messages.error(request, err)
     return redirect('admin_panel:workspace_details', slug=slug)
 
 
 @require_POST
 @platform_admin_required
 def update_workspace_quota(request, slug):
-    """Update seats and storage quota for a workspace."""
-    workspace = get_object_or_404(Workspace, slug=slug)
-    form = AdminWorkspaceQuotaForm(request.POST, workspace=workspace)
-    if form.is_valid():
-        workspace.max_seats = form.cleaned_data['max_seats']
-        workspace.storage_quota_mb = form.cleaned_data['storage_quota_mb']
-        workspace.save(update_fields=['max_seats', 'storage_quota_mb'])
+    """Update seats and storage quota for a workspace under workspace row lock."""
+    from django.db import transaction
+    from files.services import lock_workspace_for_quota
 
-        AuditLogService.log(
-            action='WORKSPACE_QUOTA_UPDATED',
-            actor=request.user,
-            target_type='Workspace',
-            target_id=str(workspace.id),
-            target_repr=workspace.name,
-            workspace=workspace,
-            ip_address=get_client_ip(request),
-            metadata={'max_seats': workspace.max_seats, 'storage_quota_mb': workspace.storage_quota_mb}
-        )
-        messages.success(request, f"Quotas for '{workspace.name}' updated ({workspace.max_seats} seats, {workspace.storage_quota_mb} MB).")
-    else:
-        for err in form.errors.values():
-            messages.error(request, err)
+    workspace = get_object_or_404(Workspace, slug=slug)
+    with transaction.atomic():
+        workspace = lock_workspace_for_quota(workspace.id)
+        form = AdminWorkspaceQuotaForm(request.POST, workspace=workspace)
+        if form.is_valid():
+            workspace.max_seats = form.cleaned_data['max_seats']
+            workspace.storage_quota_mb = form.cleaned_data['storage_quota_mb']
+            workspace.save(update_fields=['max_seats', 'storage_quota_mb'])
+
+            AuditLogService.log(
+                action='WORKSPACE_QUOTA_UPDATED',
+                actor=request.user,
+                target_type='Workspace',
+                target_id=str(workspace.id),
+                target_repr=workspace.name,
+                workspace=workspace,
+                ip_address=get_client_ip(request),
+                metadata={'max_seats': workspace.max_seats, 'storage_quota_mb': workspace.storage_quota_mb}
+            )
+            messages.success(request, f"Quotas for '{workspace.name}' updated ({workspace.max_seats} seats, {workspace.storage_quota_mb} MB).")
+        else:
+            for err in form.errors.values():
+                messages.error(request, err)
     return redirect('admin_panel:workspace_details', slug=slug)
 
 
@@ -587,60 +788,224 @@ def update_workspace_quota(request, slug):
 def workspace_requests(request):
     """
     Admin Access Request Center.
-    Review, filter, inspect, and decide all platform and workspace access requests.
+    Review, filter, inspect, and decide all platform and workspace access requests
+    (including GlobalAccessRequest and direct WorkspaceAccessRequest records).
     Supports tabs: Pending, Approved, Rejected, Expired, All.
     """
+    from dataclasses import dataclass
+    from core.utils import validate_external_url
+
     SystemHealthService.sync_dynamic_alerts()
 
-    status_filter = request.GET.get('status', 'PENDING').strip().upper()
+    raw_status = request.GET.get('status') or request.GET.get('tab') or 'PENDING'
+    status_filter = raw_status.strip().upper()
     workspace_filter = request.GET.get('workspace', '').strip()
     action_filter = request.GET.get('action', '').strip()
     urgency_filter = request.GET.get('urgency', '').strip()
     q = request.GET.get('q', '').strip()
 
-    # Automatically mark past-due pending requests as EXPIRED if past 7 days,
-    # and mark expired approved requests whose grants are expired
     now = timezone.now()
-    TemporaryAccessGrant.objects.filter(is_revoked=False, expires_at__lte=now)
+    pending_cutoff = now - timezone.timedelta(days=7)
 
-    requests_qs = GlobalAccessRequest.objects.select_related(
+    # Lazily expire stale PENDING requests (>7 days) and APPROVED GlobalAccessRequests whose grants expired
+    GlobalAccessRequest.objects.filter(
+        status=AccessRequestStatus.PENDING,
+        created_at__lte=pending_cutoff,
+    ).update(status=AccessRequestStatus.EXPIRED)
+    WorkspaceAccessRequest.objects.filter(
+        status=AccessRequestStatus.PENDING,
+        created_at__lte=pending_cutoff,
+    ).update(status=AccessRequestStatus.EXPIRED)
+    GlobalAccessRequest.objects.filter(
+        status=AccessRequestStatus.APPROVED,
+        grants__isnull=False,
+    ).exclude(
+        grants__is_revoked=False,
+        grants__expires_at__gt=now,
+    ).update(status=AccessRequestStatus.EXPIRED)
+
+    global_qs = GlobalAccessRequest.objects.select_related(
         'workspace', 'user', 'reviewed_by'
     ).prefetch_related('grants').order_by('-created_at')
+    ws_req_qs = WorkspaceAccessRequest.objects.select_related(
+        'workspace', 'user', 'reviewed_by'
+    ).order_by('-created_at')
 
-    # Tab counts
-    count_pending = GlobalAccessRequest.objects.filter(status=AccessRequestStatus.PENDING).count()
-    count_approved = GlobalAccessRequest.objects.filter(status=AccessRequestStatus.APPROVED).count()
-    count_rejected = GlobalAccessRequest.objects.filter(status=AccessRequestStatus.REJECTED).count()
-    count_expired = GlobalAccessRequest.objects.filter(status=AccessRequestStatus.EXPIRED).count()
-    count_all = GlobalAccessRequest.objects.count()
+    # Combined Tab counts
+    count_pending = (
+        GlobalAccessRequest.objects.filter(status=AccessRequestStatus.PENDING).count()
+        + WorkspaceAccessRequest.objects.filter(status=AccessRequestStatus.PENDING).count()
+    )
+    count_approved = (
+        GlobalAccessRequest.objects.filter(status=AccessRequestStatus.APPROVED).count()
+        + WorkspaceAccessRequest.objects.filter(status=AccessRequestStatus.APPROVED).count()
+    )
+    count_rejected = (
+        GlobalAccessRequest.objects.filter(status=AccessRequestStatus.REJECTED).count()
+        + WorkspaceAccessRequest.objects.filter(status=AccessRequestStatus.REJECTED).count()
+    )
+    count_expired = (
+        GlobalAccessRequest.objects.filter(status=AccessRequestStatus.EXPIRED).count()
+        + WorkspaceAccessRequest.objects.filter(status=AccessRequestStatus.EXPIRED).count()
+    )
+    count_all = GlobalAccessRequest.objects.count() + WorkspaceAccessRequest.objects.count()
 
     if status_filter in ['PENDING', 'APPROVED', 'REJECTED', 'EXPIRED']:
-        requests_qs = requests_qs.filter(status=status_filter)
+        global_qs = global_qs.filter(status=status_filter)
+        ws_req_qs = ws_req_qs.filter(status=status_filter)
 
     if workspace_filter:
-        requests_qs = requests_qs.filter(Q(workspace__slug=workspace_filter) | Q(workspace__id__iexact=workspace_filter))
+        global_qs = global_qs.filter(Q(workspace__slug=workspace_filter) | Q(workspace__id__iexact=workspace_filter))
+        ws_req_qs = ws_req_qs.filter(Q(workspace__slug=workspace_filter) | Q(workspace__id__iexact=workspace_filter))
+
     if action_filter:
-        requests_qs = requests_qs.filter(action=action_filter)
+        global_qs = global_qs.filter(action=action_filter)
+        if action_filter != AccessRequestAction.WORKSPACE_ACCESS:
+            ws_req_qs = ws_req_qs.none()
+
     if urgency_filter:
-        requests_qs = requests_qs.filter(urgency=urgency_filter)
+        global_qs = global_qs.filter(urgency=urgency_filter)
+        if urgency_filter != AccessRequestUrgency.NORMAL:
+            ws_req_qs = ws_req_qs.none()
+
     if q:
-        requests_qs = requests_qs.filter(
+        global_qs = global_qs.filter(
             Q(user__email__icontains=q) |
             Q(user__full_name__icontains=q) |
             Q(user__contributor_id__icontains=q) |
             Q(reason__icontains=q) |
             Q(target_resource_id__icontains=q)
         )
+        ws_req_qs = ws_req_qs.filter(
+            Q(user__email__icontains=q) |
+            Q(user__full_name__icontains=q) |
+            Q(user__contributor_id__icontains=q) |
+            Q(message__icontains=q)
+        )
 
-    paginator = Paginator(requests_qs, 15)
+    @dataclass
+    class _AccessRequestRow:
+        id: object
+        user: object
+        workspace: object
+        action: str
+        action_display: str
+        target_resource_id: str
+        urgency: str
+        urgency_display: str
+        requested_duration: str
+        duration_display: str
+        reason: str
+        goal_description: str
+        evidence_url: str
+        evidence_file: str
+        status: str
+        status_display: str
+        created_at: object
+        is_global: bool
+
+        def get_action_display(self):
+            return self.action_display
+
+        def get_urgency_display(self):
+            return self.urgency_display
+
+        def get_requested_duration_display(self):
+            return self.duration_display
+
+        def get_status_display(self):
+            return self.status_display
+
+    combined_rows = []
+    for req in global_qs:
+        combined_rows.append(_AccessRequestRow(
+            id=req.id,
+            user=req.user,
+            workspace=req.workspace,
+            action=req.action,
+            action_display=req.get_action_display(),
+            target_resource_id=req.target_resource_id,
+            urgency=req.urgency,
+            urgency_display=req.get_urgency_display(),
+            requested_duration=req.requested_duration,
+            duration_display=req.get_requested_duration_display(),
+            reason=req.reason,
+            goal_description=req.goal_description,
+            evidence_url=req.evidence_url,
+            evidence_file=req.evidence_file,
+            status=req.status,
+            status_display=req.get_status_display(),
+            created_at=req.created_at,
+            is_global=True,
+        ))
+    for wreq in ws_req_qs:
+        combined_rows.append(_AccessRequestRow(
+            id=wreq.id,
+            user=wreq.user,
+            workspace=wreq.workspace,
+            action=AccessRequestAction.WORKSPACE_ACCESS,
+            action_display='Workspace Join Access',
+            target_resource_id='',
+            urgency=AccessRequestUrgency.NORMAL,
+            urgency_display='Normal',
+            requested_duration=AccessDurationChoice.ONE_HOUR,
+            duration_display='Permanent Membership',
+            reason=wreq.message or 'Direct workspace access request',
+            goal_description='',
+            evidence_url='',
+            evidence_file='',
+            status=wreq.status,
+            status_display=wreq.get_status_display(),
+            created_at=wreq.created_at,
+            is_global=False,
+        ))
+
+    combined_rows.sort(key=lambda r: r.created_at, reverse=True)
+
+    paginator = Paginator(combined_rows, 15)
     page_number = request.GET.get('page')
     requests_page = paginator.get_page(page_number)
+
+    # Build strictly sanitized JSON payload keyed by request UUID (prevents stored XSS in HTML/JS handlers)
+    requests_payload = {}
+    for req in requests_page:
+        raw_url = (req.evidence_url or '').strip()
+        safe_url = ''
+        unsafe_url_blocked = False
+        if raw_url:
+            is_valid_url, cleaned_url, _ = validate_external_url(raw_url, allowed_schemes=('http', 'https'))
+            if is_valid_url:
+                safe_url = cleaned_url
+            else:
+                unsafe_url_blocked = True
+
+        requests_payload[str(req.id)] = {
+            'id': str(req.id),
+            'requester': req.user.email,
+            'requester_name': req.user.full_name or req.user.email,
+            'contributor_id': req.user.contributor_id or 'CONTRIB',
+            'workspace': req.workspace.name if req.workspace else 'Global',
+            'action': req.get_action_display(),
+            'action_code': req.action,
+            'target': req.target_resource_id or '—',
+            'urgency': req.get_urgency_display(),
+            'duration': req.get_requested_duration_display(),
+            'duration_code': req.requested_duration,
+            'reason': req.reason or '',
+            'goal': req.goal_description or '',
+            'evidence_url': safe_url,
+            'evidence_url_blocked': unsafe_url_blocked,
+            'evidence_file': req.evidence_file or '',
+            'created_at': req.created_at.strftime('%b %d, %Y %H:%M') if req.created_at else '',
+            'is_workspace_join': (not req.is_global) or (req.action == AccessRequestAction.WORKSPACE_ACCESS),
+        }
 
     all_workspaces = Workspace.objects.all().order_by('name')
 
     context = {
         'active_section': 'requests',
         'requests_page': requests_page,
+        'requests_payload': requests_payload,
         'status_filter': status_filter,
         'workspace_filter': workspace_filter,
         'action_filter': action_filter,
@@ -655,6 +1020,7 @@ def workspace_requests(request):
         'actions': AccessRequestAction.choices,
         'urgencies': AccessRequestUrgency.choices,
         'durations': AccessDurationChoice.choices,
+        'workspace_roles': WorkspaceRole.choices,
         'page_title': 'Admin Access Request Center',
     }
     return render(request, 'admin_panel/requests/workspace_requests.html', context)
@@ -665,102 +1031,171 @@ def workspace_requests(request):
 def decide_workspace_request(request, request_id):
     """
     Approve or reject an access request in the Admin Access Request Center.
-    Creates time-limited, auditable TemporaryAccessGrant upon approval.
-    Enforces that users cannot approve their own requests.
-    Requires rejection reason on rejection.
+    Atomic, replay-safe (PENDING only), prevents self-approval, and enforces seat limits.
     """
-    access_request = GlobalAccessRequest.objects.filter(id=request_id).first()
-    is_global = True
-    if not access_request:
-        access_request = get_object_or_404(WorkspaceAccessRequest, id=request_id)
-        is_global = False
-
-    # Security rule: Requester cannot approve their own request
-    if access_request.user == request.user:
-        messages.error(request, "Security violation: You cannot approve or reject your own access request.")
-        return redirect('admin_panel:workspace_requests')
+    from django.core.exceptions import ValidationError
+    from workspaces.models import activate_workspace_membership
 
     decision = request.POST.get('decision', '').strip().upper()
-    admin_note = request.POST.get('admin_note', '').strip()
+    if decision not in ('APPROVE', 'REJECT'):
+        messages.error(request, "Invalid decision action submitted.")
+        return redirect('admin_panel:workspace_requests')
+
+    admin_note = (
+        request.POST.get('admin_note', '').strip()
+        or request.POST.get('admin_notes', '').strip()
+    )
+    rejection_reason = request.POST.get('rejection_reason', '').strip()
+
+    if decision == 'REJECT' and not rejection_reason:
+        messages.error(request, "A rejection reason is strictly required to reject an access request.")
+        return redirect('admin_panel:workspace_requests')
+
     now = timezone.now()
+    grant = None
+    is_global = True
+    action_name = 'workspace.access'
+    expires_at = now + timezone.timedelta(hours=1)
 
-    if decision == 'APPROVE':
-        duration_choice = request.POST.get('duration', AccessDurationChoice.ONE_HOUR).strip()
-        custom_hours = request.POST.get('custom_hours', '').strip()
+    with transaction.atomic():
+        access_request = GlobalAccessRequest.objects.select_for_update().select_related('user', 'workspace').filter(id=request_id).first()
+        if not access_request:
+            access_request = get_object_or_404(
+                WorkspaceAccessRequest.objects.select_for_update().select_related('user', 'workspace'),
+                id=request_id
+            )
+            is_global = False
 
-        # Calculate expiration
-        if duration_choice == AccessDurationChoice.ONE_TIME:
-            expires_at = now + timezone.timedelta(minutes=30)
-        elif duration_choice == AccessDurationChoice.ONE_HOUR:
-            expires_at = now + timezone.timedelta(hours=1)
-        elif duration_choice == AccessDurationChoice.FOUR_HOURS:
-            expires_at = now + timezone.timedelta(hours=4)
-        elif duration_choice == AccessDurationChoice.TODAY:
-            midnight = (now + timezone.timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
-            expires_at = midnight
-        elif duration_choice == AccessDurationChoice.CUSTOM and custom_hours.isdigit() and int(custom_hours) > 0:
-            expires_at = now + timezone.timedelta(hours=int(custom_hours))
-        else:
-            expires_at = now + timezone.timedelta(hours=1)
+        # Security rule: Requester cannot approve or reject their own request
+        if access_request.user == request.user:
+            messages.error(request, "Security violation: You cannot approve or reject your own access request.")
+            return redirect('admin_panel:workspace_requests')
 
-        access_request.status = AccessRequestStatus.APPROVED
-        access_request.reviewed_by = request.user
-        access_request.reviewed_at = now
-        if hasattr(access_request, 'admin_note'):
-            access_request.admin_note = admin_note
-        access_request.save()
+        # Replay / race-condition guard: only PENDING requests may be decided
+        if access_request.status != AccessRequestStatus.PENDING:
+            messages.warning(
+                request,
+                f"This access request has already been processed ({access_request.get_status_display()})."
+            )
+            return redirect('admin_panel:workspace_requests')
 
         action_name = getattr(access_request, 'action', 'workspace.access')
-        grant = None
 
-        # For workspace-level join requests, activate or create the workspace membership
-        if access_request.workspace and (not is_global or action_name == 'workspace.access'):
-            role = request.POST.get('role', WorkspaceRole.CONTRIBUTOR)
-            if role not in WorkspaceRole.values:
-                role = WorkspaceRole.CONTRIBUTOR
-            membership, _ = WorkspaceMembership.objects.get_or_create(
-                workspace=access_request.workspace,
-                user=access_request.user,
-                defaults={'role': role, 'status': MembershipStatus.ACTIVE}
+        if decision == 'APPROVE':
+            duration_choice = (
+                request.POST.get('duration', '').strip()
+                or request.POST.get('duration_choice', '').strip()
+                or AccessDurationChoice.ONE_HOUR
             )
-            if membership.status != MembershipStatus.ACTIVE:
-                membership.status = MembershipStatus.ACTIVE
-                membership.save(update_fields=['status'])
+            custom_hours = request.POST.get('custom_hours', '').strip()
 
-        # For action-scoped permissions, create scoped temporary access grant
-        if access_request.workspace and action_name != 'workspace.access':
-            grant = TemporaryAccessGrant.objects.create(
-                user=access_request.user,
+            if duration_choice == AccessDurationChoice.ONE_TIME:
+                expires_at = now + timezone.timedelta(minutes=30)
+            elif duration_choice == AccessDurationChoice.ONE_HOUR:
+                expires_at = now + timezone.timedelta(hours=1)
+            elif duration_choice == AccessDurationChoice.FOUR_HOURS:
+                expires_at = now + timezone.timedelta(hours=4)
+            elif duration_choice == AccessDurationChoice.TODAY:
+                expires_at = (now + timezone.timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
+            elif duration_choice == AccessDurationChoice.CUSTOM and custom_hours.isdigit():
+                hours_int = int(custom_hours)
+                if hours_int < 1 or hours_int > 720:
+                    messages.error(request, "Custom duration must be between 1 and 720 hours.")
+                    return redirect('admin_panel:workspace_requests')
+                expires_at = now + timezone.timedelta(hours=hours_int)
+            else:
+                expires_at = now + timezone.timedelta(hours=1)
+
+            try:
+                if access_request.workspace and (not is_global or action_name == 'workspace.access'):
+                    role = request.POST.get('role', WorkspaceRole.CONTRIBUTOR)
+                    if role not in WorkspaceRole.values:
+                        role = WorkspaceRole.CONTRIBUTOR
+                    activate_workspace_membership(
+                        workspace=access_request.workspace,
+                        user=access_request.user,
+                        role=role,
+                        update_existing_role=False,
+                    )
+
+                access_request.status = AccessRequestStatus.APPROVED
+                access_request.reviewed_by = request.user
+                access_request.reviewed_at = now
+                if hasattr(access_request, 'admin_note'):
+                    access_request.admin_note = admin_note
+                access_request.save()
+            except ValidationError as exc:
+                transaction.set_rollback(True)
+                messages.error(request, "; ".join(exc.messages) if hasattr(exc, 'messages') else str(exc))
+                return redirect('admin_panel:workspace_requests')
+
+            if action_name == AccessRequestAction.DOCS_INTERNAL:
+                if not access_request.user.can_access_internal_docs:
+                    access_request.user.can_access_internal_docs = True
+                    access_request.user.save(update_fields=['can_access_internal_docs'])
+
+            if access_request.workspace and action_name != 'workspace.access':
+                grant = TemporaryAccessGrant.objects.create(
+                    user=access_request.user,
+                    workspace=access_request.workspace,
+                    action=action_name,
+                    target_resource_id=getattr(access_request, 'target_resource_id', ''),
+                    granted_by=request.user,
+                    expires_at=expires_at,
+                    reason=access_request.reason if hasattr(access_request, 'reason') else '',
+                    access_request=access_request if is_global else None
+                )
+
+            AuditLogService.log(
+                action='ACCESS_REQUEST_APPROVED',
+                actor=request.user,
+                target_type='GlobalAccessRequest' if is_global else 'WorkspaceAccessRequest',
+                target_id=str(access_request.id),
+                target_repr=f"{access_request.user.email} -> {action_name}",
                 workspace=access_request.workspace,
-                action=action_name,
-                target_resource_id=getattr(access_request, 'target_resource_id', ''),
-                granted_by=request.user,
-                expires_at=expires_at,
-                reason=access_request.reason if hasattr(access_request, 'reason') else '',
-                access_request=access_request if is_global else None
+                ip_address=get_client_ip(request),
+                metadata={
+                    'action': action_name,
+                    'expires_at': expires_at.isoformat(),
+                    'admin_note': admin_note,
+                    'grant_id': str(grant.id) if grant else None
+                }
             )
 
-        # AuditLog
-        AuditLogService.log(
-            action='ACCESS_REQUEST_APPROVED',
-            actor=request.user,
-            target_type='GlobalAccessRequest' if is_global else 'WorkspaceAccessRequest',
-            target_id=str(access_request.id),
-            target_repr=f"{access_request.user.email} -> {action_name}",
-            workspace=access_request.workspace,
-            ip_address=get_client_ip(request),
-            metadata={
-                'action': action_name,
-                'expires_at': expires_at.isoformat(),
-                'admin_note': admin_note,
-                'grant_id': str(grant.id) if grant else None
-            }
-        )
+        else:
+            access_request.status = AccessRequestStatus.REJECTED
+            access_request.reviewed_by = request.user
+            access_request.reviewed_at = now
+            if hasattr(access_request, 'rejection_reason'):
+                access_request.rejection_reason = rejection_reason
+            access_request.save()
 
-        # Notifications
-        ws_name = access_request.workspace.name if access_request.workspace else "Global Platform"
-        action_label = access_request.get_action_display() if hasattr(access_request, 'get_action_display') else action_name
-        from notifications.models import Notification, NotificationCategory, NotificationType, EmailEventType
+            AuditLogService.log(
+                action='ACCESS_REQUEST_REJECTED',
+                actor=request.user,
+                target_type='GlobalAccessRequest' if is_global else 'WorkspaceAccessRequest',
+                target_id=str(access_request.id),
+                target_repr=f"{access_request.user.email} -> {action_name}",
+                workspace=access_request.workspace,
+                ip_address=get_client_ip(request),
+                metadata={'rejection_reason': rejection_reason}
+            )
+
+    ws_name = access_request.workspace.name if access_request.workspace else "Global Platform"
+    action_label = access_request.get_action_display() if hasattr(access_request, 'get_action_display') else action_name
+    from notifications.models import Notification, NotificationCategory, NotificationType, EmailEventType
+
+    if decision == 'APPROVE':
+        if action_name == AccessRequestAction.DOCS_INTERNAL:
+            notif_body = f"Your request for Internal Engineering Docs access was approved by {request.user.email}. You can now browse /internal-docs/."
+            email_action_url = "/internal-docs/"
+        elif action_name == 'workspace.access':
+            notif_body = f"Your request to access workspace {ws_name} was approved by {request.user.email}."
+            email_action_url = f"/workspaces/w/{access_request.workspace.slug}/" if access_request.workspace else "/workspaces/"
+        else:
+            notif_body = f"Your access request for '{action_label}' in {ws_name} was approved by {request.user.email}. Temporary grant active until {expires_at:%Y-%m-%d %H:%M} UTC."
+            email_action_url = f"/workspaces/w/{access_request.workspace.slug}/" if access_request.workspace else "/workspaces/"
+
         Notification.objects.create(
             recipient=access_request.user,
             actor=request.user,
@@ -768,7 +1203,7 @@ def decide_workspace_request(request, request_id):
             category=NotificationCategory.SYSTEM,
             notification_type=NotificationType.GENERAL,
             title=f"Access Request Approved: {action_label}",
-            body=f"Your access request for '{action_label}' in {ws_name} was approved by {request.user.email}. Temporary grant active until {expires_at:%Y-%m-%d %H:%M} UTC.",
+            body=notif_body,
         )
 
         try:
@@ -783,8 +1218,8 @@ def decide_workspace_request(request, request_id):
                     'actor': request.user,
                     'workspace': access_request.workspace,
                     'title': f"Access Request Approved: {action_label}",
-                    'body': f"Your access request for '{action_label}' in {ws_name} has been approved until {expires_at:%Y-%m-%d %H:%M} UTC.",
-                    'action_url': f"/workspaces/w/{access_request.workspace.slug}/" if access_request.workspace else "/workspaces/",
+                    'body': notif_body,
+                    'action_url': email_action_url,
                 }
             )
         except Exception:
@@ -792,34 +1227,7 @@ def decide_workspace_request(request, request_id):
 
         messages.success(request, f"Access approved for {access_request.user.email} until {expires_at:%H:%M} UTC.")
 
-    elif decision == 'REJECT':
-        rejection_reason = request.POST.get('rejection_reason', '').strip()
-        if not rejection_reason:
-            messages.error(request, "A rejection reason is strictly required to reject an access request.")
-            return redirect('admin_panel:workspace_requests')
-
-        access_request.status = AccessRequestStatus.REJECTED
-        access_request.reviewed_by = request.user
-        access_request.reviewed_at = now
-        if hasattr(access_request, 'rejection_reason'):
-            access_request.rejection_reason = rejection_reason
-        access_request.save()
-
-        action_name = getattr(access_request, 'action', 'workspace.access')
-        AuditLogService.log(
-            action='ACCESS_REQUEST_REJECTED',
-            actor=request.user,
-            target_type='GlobalAccessRequest' if is_global else 'WorkspaceAccessRequest',
-            target_id=str(access_request.id),
-            target_repr=f"{access_request.user.email} -> {action_name}",
-            workspace=access_request.workspace,
-            ip_address=get_client_ip(request),
-            metadata={'rejection_reason': rejection_reason}
-        )
-
-        ws_name = access_request.workspace.name if access_request.workspace else "Global Platform"
-        action_label = access_request.get_action_display() if hasattr(access_request, 'get_action_display') else action_name
-        from notifications.models import Notification, NotificationCategory, NotificationType, EmailEventType
+    else:
         Notification.objects.create(
             recipient=access_request.user,
             actor=request.user,
@@ -898,6 +1306,73 @@ def member_management(request):
     return render(request, 'admin_panel/members/member_management.html', context)
 
 
+@require_POST
+@platform_admin_required
+def revoke_workspace_membership(request, membership_id):
+    """
+    Authorized Platform Admin workspace membership revocation while preserving historical
+    contributions (tasks, bugs, comments, files, time entries, messages).
+    Protects the sole active workspace administrator and revokes active temporary grants.
+    """
+    from files.services import lock_workspace_for_quota
+
+    next_url = (request.POST.get('next') or '').strip()
+    fallback_url = reverse('admin_panel:member_management')
+
+    with transaction.atomic():
+        membership = get_object_or_404(
+            WorkspaceMembership.objects.select_related('workspace', 'user'),
+            id=membership_id,
+        )
+        workspace = lock_workspace_for_quota(membership.workspace)
+        membership = WorkspaceMembership.objects.select_for_update().select_related('user', 'workspace').get(id=membership_id)
+        target_user = membership.user
+        ws_fallback = reverse('admin_panel:workspace_details', kwargs={'slug': workspace.slug})
+
+        if membership.role == WorkspaceRole.ADMIN and membership.status == MembershipStatus.ACTIVE:
+            other_active_admin_exists = WorkspaceMembership.objects.filter(
+                workspace=workspace,
+                role=WorkspaceRole.ADMIN,
+                status=MembershipStatus.ACTIVE,
+            ).exclude(id=membership.id).exists()
+            if not other_active_admin_exists:
+                messages.error(
+                    request,
+                    f"Cannot revoke the sole active administrator ('{target_user.email}') from '{workspace.name}'."
+                )
+                return safe_redirect(request, next_url, fallback=ws_fallback)
+
+        member_label = target_user.full_name or target_user.email
+        prev_role = membership.role
+        TemporaryAccessGrant.objects.filter(
+            workspace=workspace,
+            user=target_user,
+            is_revoked=False,
+        ).update(is_revoked=True)
+        membership.delete()
+
+        AuditLogService.log(
+            action='WORKSPACE_MEMBERSHIP_REVOKED',
+            actor=request.user,
+            target_type='User',
+            target_id=str(target_user.id),
+            target_repr=f"{member_label} ({target_user.email})",
+            workspace=workspace,
+            ip_address=get_client_ip(request),
+            metadata={
+                'workspace_slug': workspace.slug,
+                'previous_role': prev_role,
+                'historical_contributions_preserved': True,
+            },
+        )
+
+    messages.success(
+        request,
+        f"Revoked '{member_label}' membership from '{workspace.name}'. Historical tasks, bugs, files, and messages remain preserved."
+    )
+    return safe_redirect(request, next_url, fallback=fallback_url)
+
+
 # -------------------------------------------------------------------------
 # 8. Audit Logs (Screen 66)
 # -------------------------------------------------------------------------
@@ -932,10 +1407,16 @@ def audit_logs(request):
 
     distinct_actions = AuditLog.objects.values_list('action', flat=True).distinct()[:25]
     all_workspaces = Workspace.objects.all().order_by('name')
+    audit_meta_payload = {
+        str(log.id): json.dumps(log.metadata, indent=2, default=str)
+        for log in logs_page
+        if log.metadata
+    }
 
     context = {
         'active_section': 'audit',
         'logs_page': logs_page,
+        'audit_meta_payload': audit_meta_payload,
         'action_filter': action_filter,
         'status_filter': status_filter,
         'workspace_slug': workspace_slug,
@@ -1065,14 +1546,16 @@ def security_overview(request):
         'secret_key_configured': bool(getattr(settings, 'SECRET_KEY', None)),
         'debug_mode': settings.DEBUG,
         'csrf_cookie_secure': getattr(settings, 'CSRF_COOKIE_SECURE', False),
+        'csrf_cookie_httponly': getattr(settings, 'CSRF_COOKIE_HTTPONLY', False),
         'session_cookie_secure': getattr(settings, 'SESSION_COOKIE_SECURE', False),
         'session_cookie_httponly': getattr(settings, 'SESSION_COOKIE_HTTPONLY', True),
+        'redis_cache_enabled': bool(getattr(settings, 'REDIS_CACHE_ENABLED', False) and getattr(settings, 'REDIS_URL', '')),
         'password_hasher': settings.PASSWORD_HASHERS[0].split('.')[-1] if hasattr(settings, 'PASSWORD_HASHERS') else 'PBKDF2PasswordHasher',
         'failed_logins_recorded': AuditLog.objects.filter(action='USER_LOGIN_FAILED').count(),
         'recent_security_events': AuditLog.objects.filter(
             action__in=['USER_LOGIN_FAILED', 'USER_ROLE_CHANGED', 'USER_DEACTIVATED', 'PERMISSION_DENIED']
         ).order_by('-created_at')[:8],
-        'total_active_sessions': User.objects.filter(is_active=True, last_login__gte=timezone.now() - timezone.timedelta(days=1)).count(),
+        'recent_login_users_24h': User.objects.filter(is_active=True, last_login__gte=timezone.now() - timezone.timedelta(days=1)).count(),
     }
     context = {
         'active_section': 'security',
@@ -1153,6 +1636,10 @@ def export_workspace_backup(request):
     return response
 
 
+MAX_BACKUP_UPLOAD_BYTES = 2 * 1024 * 1024
+MAX_BACKUP_INLINE_B64_BYTES = 1_500_000  # Avoid exceeding Django's 2.5 MB DATA_UPLOAD_MAX_MEMORY_SIZE on form POST
+
+
 @require_POST
 @platform_admin_required
 def preview_backup_restore(request):
@@ -1169,20 +1656,39 @@ def preview_backup_restore(request):
         messages.error(request, "Invalid file format. Only authoritative .xlsx workbooks are supported.")
         return redirect('admin_panel:backup_restore')
 
+    if backup_file.size > MAX_BACKUP_UPLOAD_BYTES:
+        messages.error(request, "Backup workbook exceeds the 2 MB upload limit.")
+        return redirect('admin_panel:backup_restore')
+
     file_bytes = backup_file.read()
+    if len(file_bytes) > MAX_BACKUP_UPLOAD_BYTES:
+        messages.error(request, "Backup workbook exceeds the 2 MB upload limit.")
+        return redirect('admin_panel:backup_restore')
+
     preview = WorkspaceRestoreService.validate_and_preview_backup(
         file_content_bytes=file_bytes,
         actor=request.user
     )
 
     workspaces = Workspace.objects.all().order_by('name')
+    payload_token = secrets.token_urlsafe(24)
+    token_cached = False
+    try:
+        cache.set(f"admin_backup_preview:{request.user.id}:{payload_token}", file_bytes, timeout=900)
+        token_cached = True
+    except Exception:
+        token_cached = False
+
     payload_b64 = base64.b64encode(file_bytes).decode('utf-8')
+    include_inline_b64 = (not token_cached) or len(file_bytes) <= MAX_BACKUP_INLINE_B64_BYTES
 
     context = {
         'active_section': 'backup',
         'page_title': 'Backup Restore Preview',
         'preview': preview,
+        'payload_token': payload_token if token_cached else '',
         'payload_b64': payload_b64,
+        'include_inline_b64': include_inline_b64,
         'filename': backup_file.name,
         'workspaces': workspaces,
     }
@@ -1195,18 +1701,41 @@ def confirm_backup_restore(request):
     """
     Executes transactional database restore after explicit admin confirmation.
     """
-    payload_b64 = request.POST.get('payload_b64', '').strip()
-    target_workspace_slug = request.POST.get('target_workspace_slug', '').strip() or None
-
-    if not payload_b64:
-        messages.error(request, "No pending backup payload found for restoration.")
-        return redirect('admin_panel:backup_restore')
+    from django.core.exceptions import RequestDataTooBig
 
     try:
-        file_bytes = base64.b64decode(payload_b64)
-    except Exception as e:
-        logger.exception("Corrupt backup payload data: %s", e)
-        messages.error(request, "Corrupt backup payload data. Unable to decode backup file.")
+        payload_token = request.POST.get('payload_token', '').strip()
+        payload_b64 = request.POST.get('payload_b64', '').strip()
+        target_workspace_slug = request.POST.get('target_workspace_slug', '').strip() or None
+    except RequestDataTooBig:
+        messages.error(request, "Backup payload exceeds the maximum permitted 2 MB workbook limit.")
+        return redirect('admin_panel:backup_restore')
+
+    file_bytes = None
+    cache_key = None
+    if payload_token:
+        cache_key = f"admin_backup_preview:{request.user.id}:{payload_token}"
+        try:
+            file_bytes = cache.get(cache_key)
+        except Exception:
+            file_bytes = None
+
+    if file_bytes is None:
+        if not payload_b64:
+            messages.error(request, "No pending backup payload found for restoration (preview session may have expired).")
+            return redirect('admin_panel:backup_restore')
+        if len(payload_b64) > (MAX_BACKUP_UPLOAD_BYTES * 4 // 3 + 64):
+            messages.error(request, "Backup payload exceeds the maximum permitted 2 MB workbook limit.")
+            return redirect('admin_panel:backup_restore')
+        try:
+            file_bytes = base64.b64decode(payload_b64, validate=True)
+        except Exception as e:
+            logger.exception("Corrupt backup payload data: %s", e)
+            messages.error(request, "Corrupt backup payload data. Unable to decode backup file.")
+            return redirect('admin_panel:backup_restore')
+
+    if len(file_bytes) > MAX_BACKUP_UPLOAD_BYTES:
+        messages.error(request, "Backup payload exceeds the maximum permitted 2 MB workbook limit.")
         return redirect('admin_panel:backup_restore')
 
     success, report = WorkspaceRestoreService.execute_transactional_restore(
@@ -1214,6 +1743,11 @@ def confirm_backup_restore(request):
         actor=request.user,
         target_workspace_slug=target_workspace_slug
     )
+    if cache_key:
+        try:
+            cache.delete(cache_key)
+        except Exception:
+            pass
 
     if success:
         messages.success(
@@ -1324,7 +1858,7 @@ def performance_overview(request):
 @platform_admin_required
 def alerts_list(request):
     """Actionable system health and resource alerts."""
-    SystemHealthService.sync_dynamic_alerts()
+    _sync_dynamic_alerts_if_stale()
     severity_filter = request.GET.get('severity', '').strip()
     status_filter = request.GET.get('status', 'active').strip().lower()
 
@@ -1419,7 +1953,7 @@ def test_integration(request, key):
             )
             messages.error(request, f"PostgreSQL health check failed: {status}")
     elif key == 'storage':
-        res = StorageSyncService.run_full_audit()
+        res = StorageSyncService.audit_storage_sync(limit=100)
         if res.get('is_healthy'):
             messages.success(request, f"Storage check passed: {res.get('synced_count')} files verified in storage.")
         else:
@@ -1444,24 +1978,34 @@ def api_people_search(request):
     - Searches by contributor_id, name, email, or username.
     """
     q = request.GET.get('q', '').strip()
-    if not q:
+    active_only = request.GET.get('active_only') == '1'
+    allow_empty = request.GET.get('allow_empty') == 'true'
+    if not q and not (active_only and allow_empty):
         return JsonResponse({'status': 'ok', 'users': []})
 
-    users = User.objects.filter(
-        Q(contributor_id__icontains=q) |
-        Q(full_name__icontains=q) |
-        Q(email__icontains=q) |
-        Q(username__icontains=q)
-    ).order_by('full_name', 'email')[:20]
+    users = User.objects.all()
+    if active_only:
+        users = users.filter(is_active=True)
+    if q:
+        users = users.filter(
+            Q(contributor_id__icontains=q) |
+            Q(full_name__icontains=q) |
+            Q(email__icontains=q) |
+            Q(username__icontains=q)
+        )
+    users = users.order_by('full_name', 'email')[:(10 if not q else 20)]
 
     user_data = []
     for u in users:
+        display_name = u.full_name or u.email.split('@')[0]
+        initials = ''.join([p[0].upper() for p in display_name.split()[:2]]) or display_name[:1].upper()
         user_data.append({
             'id': str(u.id),
             'contributor_id': u.contributor_id,
-            'full_name': u.full_name or u.email.split('@')[0],
+            'full_name': display_name,
+            'initials': initials,
             'email': u.email,
-            'role': u.role,
+            'role': u.get_role_display(),
             'role_display': u.get_role_display(),
             'approval_status': u.approval_status,
             'approval_status_display': u.get_approval_status_display(),
@@ -1627,5 +2171,333 @@ def email_preview_render(request, template_key):
 
     content_type = 'text/plain; charset=utf-8' if as_text else 'text/html; charset=utf-8'
     return HttpResponse(content, content_type=content_type)
+
+
+# -------------------------------------------------------------------------
+# 18. Internal Engineering Documentation Viewer (Admin-Only HTML Format)
+# -------------------------------------------------------------------------
+
+@platform_admin_required
+def internal_docs_index(request):
+    """Redirect legacy /admin-panel/docs/ URL to the standalone Internal Engineering Docs portal."""
+    query = request.GET.get('q', '').strip()
+    target = reverse('core:internal_docs')
+    if query:
+        from urllib.parse import urlencode
+        target = f"{target}?{urlencode({'q': query})}"
+    return redirect(target)
+
+
+@platform_admin_required
+def internal_docs_detail(request, doc_path):
+    """Redirect legacy /admin-panel/docs/<path>/ URL to the standalone Internal Engineering Docs portal."""
+    return redirect('core:internal_docs_detail', doc_path=doc_path)
+
+
+# -------------------------------------------------------------------------
+# 19. Platform Support Requests Triage (Admin Only)
+# -------------------------------------------------------------------------
+
+@platform_admin_required
+def support_requests_list(request):
+    """
+    Master Admin Panel queue listing all platform-level SupportRequests (/admin-panel/support/).
+    """
+    q = request.GET.get('q', '').strip()
+    category_filter = request.GET.get('category', '').strip()
+    status_filter = request.GET.get('status', '').strip()
+    priority_filter = request.GET.get('priority', '').strip()
+    workspace_filter = request.GET.get('workspace', '').strip()
+
+    qs = SupportRequest.objects.select_related('requester', 'workspace').order_by('-created_at')
+    if category_filter and category_filter in dict(SupportCategory.choices):
+        qs = qs.filter(category=category_filter)
+    if status_filter and status_filter in dict(SupportStatus.choices):
+        qs = qs.filter(status=status_filter)
+    if priority_filter and priority_filter in dict(SupportPriority.choices):
+        qs = qs.filter(priority=priority_filter)
+    if workspace_filter == '__platform__':
+        qs = qs.filter(workspace__isnull=True)
+    elif workspace_filter:
+        import uuid as uuid_lib
+        try:
+            qs = qs.filter(workspace__id=uuid_lib.UUID(workspace_filter))
+        except (ValueError, TypeError):
+            qs = qs.none()
+    if q:
+        qs = qs.filter(
+            Q(ticket_code__icontains=q) |
+            Q(subject__icontains=q) |
+            Q(full_name__icontains=q) |
+            Q(email__icontains=q) |
+            Q(contributor_id__icontains=q) |
+            Q(workspace__name__icontains=q)
+        )
+
+    paginator = Paginator(qs, 20)
+    page_obj = paginator.get_page(request.GET.get('page'))
+
+    counts = {
+        'open': SupportRequest.objects.filter(status=SupportStatus.OPEN).count(),
+        'in_progress': SupportRequest.objects.filter(status=SupportStatus.IN_PROGRESS).count(),
+        'critical_high': SupportRequest.objects.filter(
+            priority__in=[SupportPriority.HIGH, SupportPriority.CRITICAL]
+        ).exclude(status__in=[SupportStatus.RESOLVED, SupportStatus.CLOSED]).count(),
+        'resolved': SupportRequest.objects.filter(status=SupportStatus.RESOLVED).count(),
+    }
+
+    return render(request, 'admin_panel/support_requests.html', {
+        'page_title': 'Support Requests',
+        'active_section': 'support',
+        'page_obj': page_obj,
+        'counts': counts,
+        'query': q,
+        'category_filter': category_filter,
+        'status_filter': status_filter,
+        'priority_filter': priority_filter,
+        'workspace_filter': workspace_filter,
+        'workspace_choices': Workspace.objects.filter(status=WorkspaceStatus.ACTIVE).order_by('name'),
+        'category_choices': SupportCategory.choices,
+        'status_choices': SupportStatus.choices,
+        'priority_choices': SupportPriority.choices,
+    })
+
+
+@platform_admin_required
+def support_request_detail(request, ticket_code):
+    """
+    Platform Administrator triage, public response, isolated private notes,
+    and manual GitHub Issue escalation view (/admin-panel/support/<ticket_code>/).
+    """
+    ticket = get_object_or_404(
+        SupportRequest.objects.select_related('requester', 'workspace').prefetch_related(
+            'responses__author',
+            'internal_notes__author',
+            'activities__actor',
+        ),
+        ticket_code=ticket_code.upper(),
+    )
+
+    if request.method == 'POST':
+        form = AdminSupportUpdateForm(request.POST)
+        if form.is_valid():
+            apply_support_triage_update(request, ticket, form)
+            messages.success(request, f"Support request {ticket.ticket_code} updated.")
+            return redirect('admin_panel:support_request_detail', ticket_code=ticket.ticket_code)
+    else:
+        form = AdminSupportUpdateForm(initial={
+            'status': ticket.status,
+            'priority': ticket.priority,
+            'github_issue_url': ticket.github_issue_url,
+            'resolution_summary': ticket.resolution_summary,
+        })
+
+    return render(request, 'admin_panel/support_detail.html', {
+        'page_title': f"Support {ticket.ticket_code}",
+        'active_section': 'support',
+        'ticket': ticket,
+        'form': form,
+        'status_choices': SupportStatus.choices,
+        'priority_choices': SupportPriority.choices,
+    })
+
+
+# ==============================================================================
+# 20. MEET SERVICE GOVERNANCE & ANALYTICS (ASP-PROP-MEET-001)
+# ==============================================================================
+
+@platform_admin_required
+def meet_governance_dashboard(request):
+    """Platform Admin-only Meet Service Governance & Internal Analytics console."""
+    import json
+    from django.contrib.auth import get_user_model
+    from meetings.models import (
+        MeetAccessRestriction, MeetRestrictionStatus,
+        MeetViolationLog, MeetAccessAppeal, MeetUsageAlertLog,
+    )
+    from meetings.governance import (
+        get_meet_analytics_data, get_mau_governance_summary, MAU_ALERT_THRESHOLDS,
+    )
+    from admin_panel.models import AuditLog
+    from workspaces.models import Workspace
+
+    import uuid as uuid_lib
+    User = get_user_model()
+    raw_range = request.GET.get('range', '30')
+    try:
+        range_days = int(raw_range or 30)
+    except (ValueError, TypeError):
+        range_days = 30
+    if range_days not in (7, 30, 90):
+        range_days = max(1, min(range_days, 365))
+
+    raw_ws = (request.GET.get('workspace') or '').strip()
+    workspace_id = None
+    if raw_ws:
+        try:
+            workspace_id = str(uuid_lib.UUID(raw_ws))
+        except (ValueError, TypeError):
+            workspace_id = None
+
+    raw_user = (request.GET.get('user') or '').strip()
+    user_id = None
+    if raw_user:
+        try:
+            user_id = str(uuid_lib.UUID(raw_user))
+        except (ValueError, TypeError):
+            user_id = None
+
+    meeting_type = request.GET.get('type', 'ALL')
+
+    analytics = get_meet_analytics_data(
+        range_days=range_days,
+        workspace_id=workspace_id,
+        user_id=user_id,
+        meeting_type=meeting_type,
+    )
+    active_restrictions = MeetAccessRestriction.objects.filter(
+        status=MeetRestrictionStatus.RESTRICTED
+    ).select_related('user', 'restricted_by')
+    restriction_history = MeetAccessRestriction.objects.exclude(
+        status=MeetRestrictionStatus.RESTRICTED
+    ).select_related('user', 'restricted_by', 'lifted_by')[:25]
+    violations = MeetViolationLog.objects.select_related('user', 'workspace', 'reviewed_by')[:25]
+    appeals = MeetAccessAppeal.objects.select_related('user', 'restriction', 'reviewed_by')[:25]
+    mau_alerts = MeetUsageAlertLog.objects.order_by('-year_month', '-threshold')[:15]
+    governance_audit_logs = AuditLog.objects.filter(
+        action__startswith='MEET_'
+    ).select_related('actor')[:25]
+
+    activity_series = {
+        'daily': analytics['daily_series'],
+        'weekly': analytics['weekly_series'],
+        'monthly': analytics['monthly_series'],
+    }
+
+    mau_summary = get_mau_governance_summary()
+    filter_user_obj = User.objects.filter(id=user_id).first() if user_id else None
+    requested_tab = (request.GET.get('tab') or 'overview').strip()
+    allowed_tabs = {'overview', 'analytics', 'access', 'violations', 'appeals', 'usage', 'history'}
+    active_tab = requested_tab if requested_tab in allowed_tabs else 'overview'
+
+    return render(request, 'admin_panel/meet_governance.html', {
+        'page_title': 'Meet Service Governance & Analytics',
+        'active_section': 'meet_governance',
+        'active_tab': active_tab,
+        'analytics': analytics,
+        'activity_series': activity_series,
+        'active_restrictions': active_restrictions,
+        'restriction_history': restriction_history,
+        'violations': violations,
+        'appeals': appeals,
+        'mau_alerts': mau_alerts,
+        'mau_thresholds': MAU_ALERT_THRESHOLDS,
+        'mau_summary': mau_summary,
+        'mau_threshold_rows': mau_summary['threshold_rows'],
+        'mau_limit': mau_summary['mau_limit'],
+        'mau_utilization_pct': mau_summary['utilization_pct'],
+        'mau_remaining': mau_summary['remaining'],
+        'next_mau_threshold': mau_summary['next_threshold'],
+        'last_mau_eval_at': mau_summary['last_evaluated_at'],
+        'governance_audit_logs': governance_audit_logs,
+        'open_violations_count': sum(1 for v in violations if v.status == 'PENDING'),
+        'pending_appeals_count': sum(1 for a in appeals if a.status == 'PENDING'),
+        'workspaces': Workspace.objects.order_by('name'),
+        'filter_user_obj': filter_user_obj,
+        'filter_range': range_days,
+        'filter_workspace': workspace_id or '',
+        'filter_user': user_id or '',
+        'filter_type': meeting_type,
+    })
+
+
+@platform_admin_required
+@require_POST
+def meet_governance_restrict(request):
+    """Issue a 31-day Meet & Chat Call restriction for a user."""
+    from django.contrib.auth import get_user_model
+    from meetings.governance import restrict_user_meet_access, DEFAULT_RESTRICTION_DAYS
+
+    User = get_user_model()
+    target_id = (request.POST.get('user_id') or '').strip()
+    if not target_id:
+        messages.error(request, "Please search and select an eligible user.")
+        return redirect('admin_panel:meet_governance')
+    target = get_object_or_404(User, id=target_id, is_active=True)
+    reason = request.POST.get('reason', '')
+    evidence = request.POST.get('evidence_reference', '')
+    try:
+        restrict_user_meet_access(
+            target_user=target,
+            actor=request.user,
+            reason=reason,
+            evidence_reference=evidence,
+            days=DEFAULT_RESTRICTION_DAYS,
+        )
+        messages.success(request, f"Restricted Meet & Chat calling access for {target.email} for 31 days.")
+    except Exception as exc:
+        messages.error(request, str(exc))
+    return redirect('admin_panel:meet_governance')
+
+
+@platform_admin_required
+@require_POST
+def meet_governance_restore(request, restriction_id):
+    """Manually restore a user's Meet & Chat Call access."""
+    from meetings.models import MeetAccessRestriction
+    from meetings.governance import restore_user_meet_access
+
+    restriction = get_object_or_404(MeetAccessRestriction, id=restriction_id)
+    lift_reason = request.POST.get('lift_reason', 'Manual Platform Admin restoration')
+    restore_user_meet_access(restriction, actor=request.user, lift_reason=lift_reason)
+    messages.success(request, f"Restored Meet access for {restriction.user.email}.")
+    return redirect('admin_panel:meet_governance')
+
+
+@platform_admin_required
+@require_POST
+def meet_governance_violation_decide(request, violation_id):
+    """Manually confirm or dismiss a Meet violation."""
+    from meetings.models import MeetViolationLog
+    from meetings.governance import review_meet_violation
+
+    violation = get_object_or_404(MeetViolationLog, id=violation_id)
+    decision = request.POST.get('decision', '')
+    reason = request.POST.get('restriction_reason', '')
+    try:
+        review_meet_violation(violation, actor=request.user, decision=decision, restriction_reason=reason)
+        if getattr(violation, '_already_restricted', False):
+            until_str = violation._existing_restricted_until.strftime('%b %d, %Y')
+            messages.warning(
+                request,
+                f"Violation {violation.id} marked {decision}. User already has an active restriction until {until_str}."
+            )
+        elif getattr(violation, '_restriction_applied', False):
+            messages.success(request, f"Violation {violation.id} marked {decision} and 31-day Meet restriction applied.")
+        else:
+            messages.success(request, f"Violation {violation.id} marked {decision}.")
+    except Exception as exc:
+        messages.error(request, str(exc))
+    return redirect('admin_panel:meet_governance')
+
+
+@platform_admin_required
+@require_POST
+def meet_governance_appeal_decide(request, appeal_id):
+    """Approve (early restoration) or reject a Meet access appeal."""
+    from meetings.models import MeetAccessAppeal
+    from meetings.governance import decide_meet_appeal
+
+    appeal = get_object_or_404(MeetAccessAppeal, id=appeal_id)
+    decision = request.POST.get('decision', '')
+    notes = request.POST.get('decision_notes', '')
+    try:
+        decide_meet_appeal(appeal, actor=request.user, decision=decision, notes=notes)
+        messages.success(request, f"Appeal {appeal.id} marked {decision}.")
+    except Exception as exc:
+        messages.error(request, str(exc))
+    return redirect('admin_panel:meet_governance')
+
+
 
 

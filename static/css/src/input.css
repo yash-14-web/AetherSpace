@@ -14,7 +14,7 @@
   input[type="search"],
   select,
   textarea {
-    @apply bg-white dark:bg-[#0c1322] text-slate-900 dark:text-zinc-100 border-slate-200 dark:border-zinc-800 placeholder-slate-400 dark:placeholder-zinc-500 text-sm;
+    @apply bg-white dark:bg-obsidian-900 text-slate-900 dark:text-zinc-100 border-slate-200 dark:border-zinc-800 placeholder-slate-400 dark:placeholder-zinc-500 text-sm;
   }
 
   /* Custom scrollbar for dark/light theme */
@@ -32,7 +32,7 @@
     @apply bg-slate-400 dark:bg-zinc-700;
   }
 
-  /* Chat bubble compact reset - eliminates unwanted spacing */
+  /* Chat bubble & rich-text compact reset with explicit list styles */
   .chat-bubble p {
     margin: 0;
   }
@@ -42,9 +42,135 @@
   .chat-bubble blockquote {
     margin: 0.25rem 0;
   }
-  .chat-bubble ul, .chat-bubble ol {
-    margin: 0.25rem 0;
-    padding-left: 1.25rem;
+
+  .aether-chat-editor ul,
+  .chat-bubble ul,
+  .aether-message-content ul,
+  .rich-text-content ul,
+  .aether-markdown-body ul,
+  .prose ul {
+    list-style-type: disc !important;
+    margin: 0.4rem 0 !important;
+    padding-left: 1.5rem !important;
+  }
+
+  .aether-chat-editor ol,
+  .chat-bubble ol,
+  .aether-message-content ol,
+  .rich-text-content ol,
+  .aether-markdown-body ol,
+  .prose ol {
+    list-style-type: decimal !important;
+    margin: 0.4rem 0 !important;
+    padding-left: 1.5rem !important;
+  }
+
+  .aether-chat-editor li,
+  .chat-bubble li,
+  .aether-message-content li,
+  .rich-text-content li,
+  .aether-markdown-body li,
+  .prose li {
+    display: list-item !important;
+    margin: 0.2rem 0 !important;
+    line-height: 1.5 !important;
+  }
+
+  .aether-chat-editor ul ul,
+  .chat-bubble ul ul,
+  .aether-message-content ul ul,
+  .rich-text-content ul ul,
+  .aether-markdown-body ul ul,
+  .prose ul ul {
+    list-style-type: circle !important;
+    margin: 0.15rem 0 !important;
+    padding-left: 1.25rem !important;
+  }
+
+  .aether-chat-editor ol ol,
+  .chat-bubble ol ol,
+  .aether-message-content ol ol,
+  .rich-text-content ol ol,
+  .aether-markdown-body ol ol,
+  .prose ol ol {
+    list-style-type: lower-alpha !important;
+    margin: 0.15rem 0 !important;
+    padding-left: 1.25rem !important;
+  }
+
+  .rich-text-content li.task-list-item,
+  .aether-markdown-body li.task-list-item,
+  .prose li.task-list-item {
+    list-style-type: none !important;
+    display: flex !important;
+    align-items: center !important;
+    padding-left: 0 !important;
+  }
+
+  .rich-text-content p,
+  .aether-markdown-body p,
+  .prose p {
+    margin-top: 0.35rem;
+    margin-bottom: 0.35rem;
+  }
+  .rich-text-content p:first-child,
+  .aether-markdown-body p:first-child,
+  .prose p:first-child {
+    margin-top: 0;
+  }
+  .rich-text-content p:last-child,
+  .aether-markdown-body p:last-child,
+  .prose p:last-child {
+    margin-bottom: 0;
+  }
+
+  .rich-text-content blockquote,
+  .aether-markdown-body blockquote,
+  .prose blockquote {
+    border-left: 3px solid #3b82f6 !important;
+    padding-left: 0.75rem !important;
+    margin: 0.4rem 0 !important;
+    font-style: italic !important;
+    color: #64748b !important;
+  }
+  .dark .rich-text-content blockquote,
+  .dark .aether-markdown-body blockquote,
+  .dark .prose blockquote {
+    color: #94a3b8 !important;
+  }
+
+  .rich-text-content code,
+  .aether-markdown-body code,
+  .prose code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace !important;
+    font-size: 0.875em !important;
+    padding: 0.15rem 0.35rem !important;
+    border-radius: 0.25rem !important;
+    background-color: rgba(148, 163, 184, 0.15) !important;
+  }
+  .dark .rich-text-content code,
+  .dark .aether-markdown-body code,
+  .dark .prose code {
+    background-color: rgba(63, 63, 70, 0.4) !important;
+  }
+
+  .rich-text-content pre,
+  .aether-markdown-body pre,
+  .prose pre {
+    padding: 0.75rem !important;
+    border-radius: 0.75rem !important;
+    overflow-x: auto !important;
+    margin: 0.5rem 0 !important;
+    background-color: #0f172a !important;
+    color: #f8fafc !important;
+  }
+  .rich-text-content pre code,
+  .aether-markdown-body pre code,
+  .prose pre code {
+    background-color: transparent !important;
+    padding: 0 !important;
+    border-radius: 0 !important;
+    color: inherit !important;
   }
 }
 
@@ -86,22 +212,40 @@
     @apply w-full px-3.5 py-2.5 text-sm rounded-lg border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#0c1322] text-slate-900 dark:text-zinc-100 placeholder-slate-400 dark:placeholder-zinc-500 focus:outline-none focus:ring-1 focus:ring-aether-blue focus:border-aether-blue transition-all;
   }
 
-  /* Bulletproof Meet Hub theme components (Guaranteed in both Dark & Light modes) */
-  .meet-card {
+  /* Dedicated Meet Hub Theme System (Approved Mockup Aligned) */
+  .meet-hub-hero-blue {
+    background: linear-gradient(135deg, #1d68f2 0%, #1a56db 50%, #1340b0 100%);
+    border: 1px solid rgba(59, 130, 246, 0.4);
+    box-shadow: 0 10px 25px -5px rgba(29, 78, 216, 0.35);
+  }
+  .meet-hub-hero-purple {
+    background: linear-gradient(135deg, #7c3aed 0%, #6d28d9 50%, #4c1d95 100%);
+    border: 1px solid rgba(147, 51, 234, 0.4);
+    box-shadow: 0 10px 25px -5px rgba(109, 40, 217, 0.35);
+  }
+
+  .meet-card,
+  .meet-hub-section-card {
     background-color: #ffffff;
     border: 1px solid #e2e8f0;
     color: #0f172a;
     border-radius: 1rem;
+    box-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.05);
   }
   .dark .meet-card,
   html.dark .meet-card,
-  :is(.dark *) .meet-card {
+  :is(.dark *) .meet-card,
+  .dark .meet-hub-section-card,
+  html.dark .meet-hub-section-card,
+  :is(.dark *) .meet-hub-section-card {
     background-color: #18181b !important;
     border-color: #27272a !important;
     color: #f4f4f5 !important;
+    box-shadow: 0 4px 20px -2px rgba(0, 0, 0, 0.5) !important;
   }
 
-  .meet-subcard {
+  .meet-subcard,
+  .meet-hub-inner-panel {
     background-color: #f8fafc;
     border: 1px solid #e2e8f0;
     color: #0f172a;
@@ -109,10 +253,89 @@
   }
   .dark .meet-subcard,
   html.dark .meet-subcard,
-  :is(.dark *) .meet-subcard {
-    background-color: #0f172a !important;
+  :is(.dark *) .meet-subcard,
+  .dark .meet-hub-inner-panel,
+  html.dark .meet-hub-inner-panel,
+  :is(.dark *) .meet-hub-inner-panel {
+    background-color: #141416 !important;
     border-color: #27272a !important;
     color: #f4f4f5 !important;
+  }
+
+  .meet-hub-pill-btn {
+    background-color: #f1f5f9;
+    border: 1px solid #cbd5e1;
+    color: #334155;
+    border-radius: 0.75rem;
+    transition: all 0.15s ease-in-out;
+  }
+  .meet-hub-pill-btn:hover {
+    background-color: #e2e8f0;
+    border-color: #94a3b8;
+    color: #0f172a;
+  }
+  .dark .meet-hub-pill-btn,
+  html.dark .meet-hub-pill-btn,
+  :is(.dark *) .meet-hub-pill-btn {
+    background-color: #18181b !important;
+    border-color: #27272a !important;
+    color: #cbd5e1 !important;
+  }
+  .dark .meet-hub-pill-btn:hover,
+  html.dark .meet-hub-pill-btn:hover,
+  :is(.dark *) .meet-hub-pill-btn:hover {
+    background-color: #27272a !important;
+    border-color: #3f3f46 !important;
+    color: #ffffff !important;
+  }
+
+  .meet-hub-member-card {
+    background-color: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 0.75rem;
+    transition: all 0.15s ease-in-out;
+  }
+  .meet-hub-member-card:hover {
+    background-color: #f1f5f9;
+    border-color: #3b82f6;
+  }
+  .dark .meet-hub-member-card,
+  html.dark .meet-hub-member-card,
+  :is(.dark *) .meet-hub-member-card {
+    background-color: #141416 !important;
+    border-color: #27272a !important;
+  }
+  .dark .meet-hub-member-card:hover,
+  html.dark .meet-hub-member-card:hover,
+  :is(.dark *) .meet-hub-member-card:hover {
+    background-color: #1f1f23 !important;
+    border-color: #2563eb !important;
+  }
+
+  .meet-hub-ready-pill {
+    background-color: #ecfdf5;
+    border: 1px solid #a7f3d0;
+    color: #065f46;
+  }
+  .dark .meet-hub-ready-pill,
+  html.dark .meet-hub-ready-pill,
+  :is(.dark *) .meet-hub-ready-pill {
+    background-color: #062319 !important;
+    border-color: rgba(16, 185, 129, 0.35) !important;
+    color: #34d399 !important;
+  }
+
+  .meet-hub-maint-pill {
+    background-color: #fffbeb;
+    border: 1px solid #fde68a;
+    color: #92400e;
+  }
+  .dark .meet-hub-maint-pill,
+  html.dark .meet-hub-maint-pill,
+  :is(.dark *) .meet-hub-maint-pill {
+    background-color: #271705 !important;
+    border-color: rgba(245, 158, 11, 0.35) !important;
+    color: #fbbf24 !important;
   }
 
   /* Robust Comment & Chat Formatting Toolbar (Dark Obsidian & Light Slate) */
@@ -296,5 +519,178 @@
   .animate-slow-spin {
     animation: slow-spin 10s linear infinite;
   }
+
+  /* Visual Identity Icon Grid & Selector Styles */
+  .identity-icon-grid {
+    display: grid !important;
+    grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+    gap: 0.5rem !important;
+  }
+  @media (min-width: 640px) {
+    .identity-icon-grid {
+      grid-template-columns: repeat(6, minmax(0, 1fr)) !important;
+    }
+  }
+  .identity-icon-btn {
+    aspect-ratio: 1 / 1 !important;
+    width: 100% !important;
+    height: 2.75rem !important;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    border-radius: 0.75rem !important;
+    transition: all 0.15s ease-in-out !important;
+    cursor: pointer !important;
+  }
+  @media (min-width: 640px) {
+    .identity-icon-btn {
+      height: 3rem !important;
+    }
+  }
 }
+
+/* ==========================================================================
+   Central Markdown & Rich Text Content Styles (Unpurged)
+   ========================================================================== */
+.rich-text-content,
+.aether-markdown-body,
+.prose {
+  line-height: 1.6;
+}
+
+.rich-text-content ul,
+.aether-markdown-body ul,
+.prose ul,
+.aether-chat-editor ul,
+.chat-bubble ul,
+.aether-message-content ul {
+  list-style-type: disc !important;
+  margin-top: 0.45rem !important;
+  margin-bottom: 0.45rem !important;
+  padding-left: 1.5rem !important;
+}
+
+.rich-text-content ol,
+.aether-markdown-body ol,
+.prose ol,
+.aether-chat-editor ol,
+.chat-bubble ol,
+.aether-message-content ol {
+  list-style-type: decimal !important;
+  margin-top: 0.45rem !important;
+  margin-bottom: 0.45rem !important;
+  padding-left: 1.5rem !important;
+}
+
+.rich-text-content li,
+.aether-markdown-body li,
+.prose li,
+.aether-chat-editor li,
+.chat-bubble li,
+.aether-message-content li {
+  display: list-item !important;
+  margin-top: 0.2rem !important;
+  margin-bottom: 0.2rem !important;
+  line-height: 1.5 !important;
+}
+
+.rich-text-content ul ul,
+.aether-markdown-body ul ul,
+.prose ul ul,
+.aether-chat-editor ul ul,
+.chat-bubble ul ul,
+.aether-message-content ul ul {
+  list-style-type: circle !important;
+  margin-top: 0.2rem !important;
+  margin-bottom: 0.2rem !important;
+  padding-left: 1.25rem !important;
+}
+
+.rich-text-content ol ol,
+.aether-markdown-body ol ol,
+.prose ol ol,
+.aether-chat-editor ol ol,
+.chat-bubble ol ol,
+.aether-message-content ol ol {
+  list-style-type: lower-alpha !important;
+  margin-top: 0.2rem !important;
+  margin-bottom: 0.2rem !important;
+  padding-left: 1.25rem !important;
+}
+
+.rich-text-content li.task-list-item,
+.aether-markdown-body li.task-list-item,
+.prose li.task-list-item {
+  list-style-type: none !important;
+  display: flex !important;
+  align-items: center !important;
+  padding-left: 0 !important;
+}
+
+.rich-text-content p,
+.aether-markdown-body p,
+.prose p {
+  margin-top: 0.35rem;
+  margin-bottom: 0.35rem;
+}
+.rich-text-content p:first-child,
+.aether-markdown-body p:first-child,
+.prose p:first-child {
+  margin-top: 0;
+}
+.rich-text-content p:last-child,
+.aether-markdown-body p:last-child,
+.prose p:last-child {
+  margin-bottom: 0;
+}
+
+.rich-text-content blockquote,
+.aether-markdown-body blockquote,
+.prose blockquote {
+  border-left: 3px solid #3b82f6 !important;
+  padding-left: 0.75rem !important;
+  margin: 0.45rem 0 !important;
+  font-style: italic !important;
+  color: #64748b !important;
+}
+.dark .rich-text-content blockquote,
+.dark .aether-markdown-body blockquote,
+.dark .prose blockquote {
+  color: #94a3b8 !important;
+}
+
+.rich-text-content code,
+.aether-markdown-body code,
+.prose code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace !important;
+  font-size: 0.875em !important;
+  padding: 0.15rem 0.35rem !important;
+  border-radius: 0.25rem !important;
+  background-color: rgba(148, 163, 184, 0.15) !important;
+}
+.dark .rich-text-content code,
+.dark .aether-markdown-body code,
+.dark .prose code {
+  background-color: rgba(63, 63, 70, 0.4) !important;
+}
+
+.rich-text-content pre,
+.aether-markdown-body pre,
+.prose pre {
+  padding: 0.75rem !important;
+  border-radius: 0.75rem !important;
+  overflow-x: auto !important;
+  margin: 0.5rem 0 !important;
+  background-color: #0f172a !important;
+  color: #f8fafc !important;
+}
+.rich-text-content pre code,
+.aether-markdown-body pre code,
+.prose pre code {
+  background-color: transparent !important;
+  padding: 0 !important;
+  border-radius: 0 !important;
+  color: inherit !important;
+}
+
 

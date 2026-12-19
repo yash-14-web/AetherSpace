@@ -96,8 +96,12 @@
                 return '<p class="text-xs text-slate-400 dark:text-zinc-500 italic">Nothing to preview</p>';
             }
 
-            // 1. Escape HTML special characters
+            // 1. Strip NUL sentinels and escape HTML special characters
+            const nonce = Math.random().toString(36).slice(2, 10);
+            const codeSentinel = `\u0000AETHER_CODE_${nonce}_`;
+            const linkSentinel = `\u0000AETHER_LINK_${nonce}_`;
             let s = text
+                .replace(/\u0000/g, '')
                 .replace(/&/g, '&amp;')
                 .replace(/</g, '&lt;')
                 .replace(/>/g, '&gt;')
@@ -110,14 +114,14 @@
                 const langClass = lang ? ` class="language-${lang}"` : '';
                 const html = `<pre class="bg-slate-900 text-slate-100 p-3 rounded-xl text-xs font-mono my-2 overflow-x-auto border border-slate-800"><code${langClass}>${code}</code></pre>`;
                 codeBlocks.push(html);
-                return `\n__AETHER_CODE_BLOCK_${codeBlocks.length - 1}__\n`;
+                return `\n${codeSentinel}${codeBlocks.length - 1}\u0000\n`;
             });
 
             // 3. Extract & preserve inline code
             s = s.replace(/`([^`\n]+)`/g, (match, code) => {
                 const html = `<code class="bg-slate-100 dark:bg-zinc-800 text-rose-500 px-1.5 py-0.5 rounded text-xs font-mono">${code}</code>`;
                 codeBlocks.push(html);
-                return `__AETHER_CODE_BLOCK_${codeBlocks.length - 1}__`;
+                return `${codeSentinel}${codeBlocks.length - 1}\u0000`;
             });
 
             // 4. Headings
@@ -131,17 +135,44 @@
             // 5. Blockquotes
             s = s.replace(/^\> (.*$)/gim, '<blockquote class="border-l-4 border-aether-blue pl-3 my-1.5 italic text-slate-600 dark:text-zinc-400 text-xs">$1</blockquote>');
 
-            // 6. Bold, Italic, Strikethrough (trim inner whitespace to match server pipeline)
+            // 6. Links (Safe protocols only) + protected bare HTTP/HTTPS auto-linking (before inline emphasis)
+            const linkPlaceholders = [];
+            s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^\)]+)\)/g, (m, label, url) => {
+                const anchor = `<a href="${url}" target="_blank" rel="noopener noreferrer" class="text-aether-blue dark:text-sky-400 underline font-medium hover:text-blue-600 break-all">${label}</a>`;
+                linkPlaceholders.push(anchor);
+                return `${linkSentinel}${linkPlaceholders.length - 1}\u0000`;
+            });
+
+            // Auto-link remaining bare http:// or https:// URLs safely (outside code blocks and Markdown links)
+            s = s.replace(/(^|[\s(>])((?:https?:\/\/)[^\s<>"'`]+?)(?=$|[\s<>"'`]|&lt;|&gt;|&quot;|&#039;)/gi, (m, prefix, rawUrl) => {
+                let cleanUrl = rawUrl;
+                let trailing = '';
+                const punctMatch = cleanUrl.match(/([.,!?;:]+)$/);
+                if (punctMatch) {
+                    trailing = punctMatch[1];
+                    cleanUrl = cleanUrl.slice(0, -trailing.length);
+                }
+                while (cleanUrl.endsWith(')') && (cleanUrl.match(/\(/g) || []).length < (cleanUrl.match(/\)/g) || []).length) {
+                    trailing = ')' + trailing;
+                    cleanUrl = cleanUrl.slice(0, -1);
+                }
+                if (!cleanUrl || !/^https?:\/\/\S+$/i.test(cleanUrl)) {
+                    return m;
+                }
+                const anchor = `<a href="${cleanUrl}" target="_blank" rel="noopener noreferrer" class="text-aether-blue dark:text-sky-400 underline font-medium hover:text-blue-600 break-all">${cleanUrl}</a>`;
+                linkPlaceholders.push(anchor);
+                return `${prefix}${linkSentinel}${linkPlaceholders.length - 1}\u0000${trailing}`;
+            });
+
+            // 7. Bold, Italic, Strikethrough (trim inner whitespace to match server pipeline)
             s = s.replace(/\*\*([^\*\n]+?)\*\*/g, (m, p1) => `<strong>${p1.trim()}</strong>`);
             s = s.replace(/\*([^\*\n]+?)\*/g, (m, p1) => `<em>${p1.trim()}</em>`);
             s = s.replace(/~~([^~\n]+?)~~/g, (m, p1) => `<del class="line-through text-slate-400">${p1.trim()}</del>`);
 
-            // 7. Links (Safe protocols only)
-            s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^\)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer" class="text-aether-blue dark:text-sky-400 underline font-medium hover:text-blue-600">$1</a>');
-
             // 8. Mentions in prose
-            s = s.replace(/@\[([^\]]+)\]\(([a-zA-Z0-9_-]+)\)/g, '<span class="aether-mention inline-flex items-center space-x-1 px-2 py-0.5 rounded-full text-xs font-semibold bg-blue-500/15 text-blue-600 dark:text-blue-400 border border-blue-500/25">@$1</span>');
-            s = s.replace(/@(\d{5}[A-Za-z])\b/g, '<span class="aether-mention inline-flex items-center space-x-1 px-1.5 py-0.5 rounded-full text-xs font-mono font-bold bg-blue-500/15 text-blue-600 dark:text-blue-400 border border-blue-500/25">@$1</span>');
+            s = s.replace(/@\[([^\]]+)\]\(([^\)]+)\)/g, '<span class="aether-mention inline-flex items-center space-x-1 px-2 py-0.5 rounded-full text-xs font-semibold bg-rose-500/15 text-rose-600 dark:text-rose-400 border border-rose-500/25">@$1</span>');
+            s = s.replace(/@(\d{5}[A-Za-z])\b/g, '<span class="aether-mention inline-flex items-center space-x-1 px-1.5 py-0.5 rounded-full text-xs font-mono font-bold bg-rose-500/15 text-rose-600 dark:text-rose-400 border border-rose-500/25">@$1</span>');
+            s = s.replace(/(^|[^a-zA-Z0-9_])@([a-zA-Z0-9_]+(?:\s+[a-zA-Z0-9_]+)?)(?=[,\s\n\r]|$)/g, '$1<span class="aether-mention inline-flex items-center space-x-1 px-2 py-0.5 rounded-full text-xs font-semibold bg-rose-500/15 text-rose-600 dark:text-rose-400 border border-rose-500/25">@$2</span>');
 
             // 9. Lists & Task Checkboxes (Properly wrapped in <ul> and <ol>)
             // First normalize standalone bracket checkboxes [ ] or [x] to - [ ] or - [x]
@@ -195,7 +226,7 @@
             // 11. Tables (Markdown tables)
             s = s.replace(/((?:^\|.+?\|(?:\n|$))+)/gm, (match) => {
                 const lines = match.trim().split('\n').map(l => l.trim()).filter(Boolean);
-                if (lines.length < 2) retur  n match;
+                if (lines.length < 2) return match;
                 // Header line
                 const headers = lines[0].split('|').slice(1, -1).map(h => `<th class="px-3 py-1.5 text-left text-xs font-bold border border-slate-200 dark:border-zinc-700 bg-slate-100 dark:bg-zinc-800">${h.trim()}</th>`).join('');
                 // Data rows (skip line 1 which is separator |---|---|)
@@ -206,9 +237,16 @@
                 return `<div class="overflow-x-auto my-2"><table class="min-w-full border-collapse border border-slate-200 dark:border-zinc-800"><thead><tr>${headers}</tr></thead><tbody>${rows}</tbody></table></div>`;
             });
 
-            // 12. Restore Code Blocks
+            // 12. Restore Links and Code Blocks
+            if (linkPlaceholders.length > 0) {
+                const linkRe = new RegExp(`\\u0000AETHER_LINK_${nonce}_(\\d+)\\u0000`, 'g');
+                s = s.replace(linkRe, (match, idx) => {
+                    return linkPlaceholders[parseInt(idx, 10)] || '';
+                });
+            }
             if (codeBlocks.length > 0) {
-                s = s.replace(/__AETHER_CODE_BLOCK_(\d+)__/g, (match, idx) => {
+                const codeRe = new RegExp(`\\u0000AETHER_CODE_${nonce}_(\\d+)\\u0000`, 'g');
+                s = s.replace(codeRe, (match, idx) => {
                     return codeBlocks[parseInt(idx, 10)] || '';
                 });
             }

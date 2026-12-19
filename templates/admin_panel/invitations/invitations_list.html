@@ -110,6 +110,25 @@
                 </tbody>
             </table>
         </div>
+
+        {% if invites_page.has_other_pages %}
+        <div class="px-5 py-3 border-t border-slate-100 dark:border-zinc-800 flex items-center justify-between text-xs text-slate-500 dark:text-zinc-400">
+            <span>Showing {{ invites_page.start_index }}–{{ invites_page.end_index }} of {{ invites_page.paginator.count }} invitations</span>
+            <div class="flex items-center space-x-1">
+                {% if invites_page.has_previous %}
+                <a href="?page={{ invites_page.previous_page_number }}&status={{ status_filter|urlencode }}&workspace={{ workspace_filter|urlencode }}" class="px-2.5 py-1 rounded bg-slate-100 dark:bg-zinc-800 text-slate-700 dark:text-zinc-300 font-semibold hover:bg-slate-200 dark:hover:bg-zinc-700">
+                    &larr; Prev
+                </a>
+                {% endif %}
+                <span class="px-3 py-1 font-bold">{{ invites_page.number }}</span>
+                {% if invites_page.has_next %}
+                <a href="?page={{ invites_page.next_page_number }}&status={{ status_filter|urlencode }}&workspace={{ workspace_filter|urlencode }}" class="px-2.5 py-1 rounded bg-slate-100 dark:bg-zinc-800 text-slate-700 dark:text-zinc-300 font-semibold hover:bg-slate-200 dark:hover:bg-zinc-700">
+                    Next &rarr;
+                </a>
+                {% endif %}
+            </div>
+        </div>
+        {% endif %}
     </div>
 
 </div>

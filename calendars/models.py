@@ -138,6 +138,17 @@ class CalendarEvent(models.Model):
             models.Index(fields=['created_by', 'start_at']),
         ]
 
+    def clean(self):
+        super().clean()
+        from django.core.exceptions import ValidationError
+        if self.workspace_id:
+            if self.linked_task_id and self.linked_task.workspace_id != self.workspace_id:
+                raise ValidationError({'linked_task': _("Selected task does not belong to this workspace.")})
+            if self.linked_bug_id and self.linked_bug.workspace_id != self.workspace_id:
+                raise ValidationError({'linked_bug': _("Selected bug does not belong to this workspace.")})
+            if self.linked_meeting_id and self.linked_meeting.workspace_id != self.workspace_id:
+                raise ValidationError({'linked_meeting': _("Selected meeting does not belong to this workspace.")})
+
     def __str__(self):
         return f"{self.title} ({self.workspace.name})"
 

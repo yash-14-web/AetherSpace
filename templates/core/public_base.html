@@ -1,0 +1,138 @@
+{% extends 'base.html' %}
+{% load static %}
+
+{% block extra_head %}
+<link rel="stylesheet" href="{% static 'css/public_pages.css' %}">
+{% block public_meta %}{% endblock %}
+{% endblock %}
+
+{% block layout %}
+<a href="#main-content" class="skip-link">Skip to main content</a>
+<div class="ambient-backdrop" aria-hidden="true"></div>
+<div class="ambient-grid" aria-hidden="true"></div>
+
+<!-- Floating Public Navigation Header -->
+<header class="site-header" id="site-header">
+  <div class="container">
+    <nav class="nav-shell" aria-label="Primary navigation">
+      <a href="{% if user.is_authenticated %}{% url 'workspaces:dashboard' %}{% else %}{% url 'core:landing' %}{% endif %}" class="brand-link">
+        <img src="{% static 'images/logo.png' %}" alt="AetherSpace logo" class="brand-logo" width="32" height="32">
+        <span>AetherSpace</span>
+      </a>
+
+      <ul class="nav-links">
+        <li><a href="{% url 'core:about' %}" class="nav-link{% if public_nav == 'about' %} is-active{% endif %}">About</a></li>
+        <li><a href="{% url 'core:docs' %}" class="nav-link{% if public_nav == 'docs' %} is-active{% endif %}">Docs</a></li>
+        <li><a href="{% url 'core:privacy' %}" class="nav-link{% if public_nav == 'privacy' %} is-active{% endif %}">Privacy</a></li>
+        <li><a href="{% url 'core:terms' %}" class="nav-link{% if public_nav == 'terms' %} is-active{% endif %}">Terms</a></li>
+        <li><a href="{% url 'core:contact' %}" class="nav-link{% if public_nav == 'contact' %} is-active{% endif %}">Contact &amp; Support</a></li>
+      </ul>
+
+      <div class="nav-actions">
+        {% if user.is_authenticated %}
+          <a href="{% url 'core:my_support_requests' %}" class="btn btn-ghost">My Support Requests</a>
+          <a href="{% url 'workspaces:dashboard' %}" class="btn btn-primary">Dashboard</a>
+        {% else %}
+          <a href="{% url 'accounts:login' %}" class="btn btn-ghost">Sign In</a>
+          <a href="{% url 'accounts:register' %}" class="btn btn-primary">Create Account</a>
+        {% endif %}
+      </div>
+
+      <button type="button" class="mobile-menu-btn" id="mobile-menu-btn" aria-expanded="false" aria-controls="mobile-drawer" aria-label="Toggle navigation menu">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M4 7h16M4 12h16M4 17h16"/>
+        </svg>
+      </button>
+    </nav>
+
+    <div class="mobile-drawer" id="mobile-drawer" aria-hidden="true">
+      <a href="{% url 'core:landing' %}">Home</a>
+      <a href="{% url 'core:about' %}">About AetherSpace</a>
+      <a href="{% url 'core:docs' %}">Documentation</a>
+      <a href="{% url 'core:privacy' %}"{% if public_nav == 'privacy' %} class="is-active"{% endif %}>Privacy Policy</a>
+      <a href="{% url 'core:terms' %}"{% if public_nav == 'terms' %} class="is-active"{% endif %}>Terms of Service</a>
+      <a href="{% url 'core:contact' %}"{% if public_nav == 'contact' %} class="is-active"{% endif %}>Contact &amp; Support</a>
+      {% if user.is_authenticated %}
+        <a href="{% url 'core:my_support_requests' %}">My Support Requests</a>
+        <a href="{% url 'workspaces:dashboard' %}" class="btn btn-primary" style="text-align:center;">Dashboard</a>
+      {% else %}
+        <a href="{% url 'accounts:login' %}">Sign In</a>
+        <a href="{% url 'accounts:register' %}" class="btn btn-primary" style="text-align:center;">Create Account</a>
+      {% endif %}
+    </div>
+  </div>
+</header>
+
+<main id="main-content">
+  {% block public_content %}{% endblock %}
+</main>
+
+<footer class="site-footer" aria-label="Footer">
+  <div class="container">
+    <div class="footer-grid">
+      <div>
+        <a href="{% url 'core:landing' %}" class="brand-link" style="margin-bottom:12px;">
+          <img src="{% static 'images/logo.png' %}" alt="AetherSpace logo" class="brand-logo" width="28" height="28">
+          <span>AetherSpace</span>
+        </a>
+        <p style="font-size:0.82rem;color:var(--text-muted);max-width:34ch;margin:0 0 12px;">
+          Independently developed internal team collaboration platform. Software source licensed under the MIT License.
+        </p>
+        <a href="https://github.com/yash-14-web/AetherSpace" target="_blank" rel="noopener noreferrer" style="font-size:0.8rem;color:#bfdbfe;">
+          GitHub Repository &nearr;
+        </a>
+      </div>
+
+      <div class="footer-col">
+        <div class="footer-heading">Product</div>
+        <ul>
+          <li><a href="{% url 'core:landing' %}#hero">Product Overview</a></li>
+          <li><a href="{% url 'core:landing' %}#features">Features</a></li>
+          <li><a href="{% url 'core:landing' %}#ecosystem">Ecosystem</a></li>
+          <li><a href="{% url 'core:landing' %}#workflow">How It Works</a></li>
+        </ul>
+      </div>
+
+      <div class="footer-col">
+        <div class="footer-heading">Platform</div>
+        <ul>
+          <li><a href="{% url 'core:about' %}">About AetherSpace</a></li>
+          <li><a href="{% url 'accounts:login' %}">Sign In</a></li>
+          <li><a href="{% url 'accounts:register' %}">Create Account</a></li>
+          {% if user.is_authenticated %}
+            <li><a href="{% url 'core:my_support_requests' %}">My Support Requests</a></li>
+          {% endif %}
+        </ul>
+      </div>
+
+      <div class="footer-col">
+        <div class="footer-heading">Resources</div>
+        <ul>
+          <li><a href="{% url 'core:docs' %}">Documentation</a></li>
+          <li><a href="{% url 'core:contact' %}"{% if public_nav == 'contact' %} class="is-current"{% endif %}>Contact &amp; Support</a></li>
+        </ul>
+      </div>
+
+      <div class="footer-col">
+        <div class="footer-heading">Legal &amp; License</div>
+        <ul>
+          <li><a href="{% url 'core:privacy' %}"{% if public_nav == 'privacy' %} class="is-current"{% endif %}>Privacy Policy</a></li>
+          <li><a href="{% url 'core:terms' %}"{% if public_nav == 'terms' %} class="is-current"{% endif %}>Terms of Service</a></li>
+          <li><a href="{% url 'core:terms' %}#t-09">MIT License</a></li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="footer-bottom">
+      <span>&copy; 2026 Yaswanth Munagoti &middot; AetherSpace (MIT License &mdash; Software Code).</span>
+      <span class="mono">Internal Team Collaboration Platform</span>
+    </div>
+  </div>
+</footer>
+
+<button type="button" class="back-to-top" id="back-to-top" aria-label="Back to top">&uarr; Back to top</button>
+{% endblock %}
+
+{% block extra_js %}
+<script src="{% static 'js/public_pages.js' %}"></script>
+{% endblock %}

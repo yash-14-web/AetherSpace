@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AetherSpace — M3.7 Unified Calendar, Meeting &amp; Chat Presence</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                        display: ['Plus Jakarta Sans', 'sans-serif'],
+                        mono: ['JetBrains Mono', 'monospace'],
+                    }
+                }
+            }
+        }
+    </script>
+</head>
+<body class="bg-slate-50 text-slate-900 dark:bg-[#09090b] dark:text-zinc-100 font-sans antialiased min-h-screen transition-colors"
+      x-data="presenceMockup()">
+
+    <!-- Top Header -->
+    <header class="sticky top-0 z-30 border-b border-slate-200 dark:border-zinc-800 bg-white/95 dark:bg-[#0c1322]/95 backdrop-blur px-4 sm:px-8 py-3">
+        <div class="max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center space-x-3">
+                <div class="w-8 h-8 rounded-lg bg-blue-600 text-white font-display font-extrabold text-sm flex items-center justify-center">A</div>
+                <div>
+                    <div class="flex items-center space-x-2">
+                        <h1 class="font-display text-sm font-bold tracking-tight">AetherSpace — M3.7 Unified Calendar, Meeting &amp; Chat Presence</h1>
+                        <span class="text-[10px] font-mono font-semibold px-2 py-0.5 border border-blue-500/30 bg-blue-500/10 text-blue-600 dark:text-blue-400">DESIGN PREVIEW</span>
+                    </div>
+                    <p class="text-[11px] text-slate-500 dark:text-zinc-400">Derived <code class="font-mono">in_meeting</code> presence &bull; Preserves manual preferences &bull; No confidential title leakage</p>
+                </div>
+            </div>
+            <button type="button" @click="toggleTheme()"
+                    class="px-3 py-1.5 text-xs font-semibold border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 hover:bg-slate-100 dark:hover:bg-zinc-800">
+                <span x-text="darkMode ? '☀ Light Mode' : '🌙 Dark Mode'"></span>
+            </button>
+        </div>
+    </header>
+
+    <main class="max-w-6xl mx-auto px-4 sm:px-8 py-6 space-y-6">
+
+        <!-- Architecture Principle Banner -->
+        <div class="p-4 border border-blue-500/30 bg-blue-500/5 dark:bg-blue-950/20 text-xs flex flex-wrap items-center justify-between gap-3">
+            <div>
+                <strong class="text-blue-600 dark:text-blue-400">Derived Presence Architecture (Zero Migration):</strong>
+                <span class="text-slate-700 dark:text-zinc-300">
+                    <code class="font-mono">UserProfile.preferences['status']</code> stores your manual choice untouched.
+                    Active <code class="font-mono">MeetingParticipant</code> / <code class="font-mono">CallSession</code> rows dynamically derive <code class="font-mono">in_meeting</code> and broadcast generic <code class="font-mono">aether:presence-change</code> events to Chat.
+                </span>
+            </div>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+
+            <!-- LEFT: Controls (Manual Status + Meeting/Call Lifecycle) -->
+            <div class="lg:col-span-6 space-y-5">
+
+                <!-- 1. Manual Availability & Custom Status -->
+                <div class="p-5 border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#0c1322] space-y-4">
+                    <div class="flex items-center justify-between border-b border-slate-200 dark:border-zinc-800 pb-2.5">
+                        <h2 class="font-display text-sm font-bold">1. Manual Availability &amp; Custom Status</h2>
+                        <span class="text-[10px] font-mono text-slate-400">POST /auth/api/status/update/</span>
+                    </div>
+
+                    <div class="grid grid-cols-3 gap-2">
+                        <template x-for="opt in manualOptions" :key="opt.id">
+                            <button type="button" @click="setManualStatus(opt.id)"
+                                    :class="manualStatus === opt.id
+                                        ? 'border-blue-600 bg-blue-600/10 text-blue-600 dark:text-blue-400 font-bold'
+                                        : 'border-slate-200 dark:border-zinc-700 text-slate-600 dark:text-zinc-300 hover:bg-slate-50 dark:hover:bg-zinc-800/60'"
+                                    class="px-2.5 py-1.5 text-xs border flex items-center space-x-1.5 transition-colors">
+                                <span class="w-2 h-2 rounded-full shrink-0" :class="opt.dotClass"></span>
+                                <span x-text="opt.label"></span>
+                            </button>
+                        </template>
+                    </div>
+
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                        <div>
+                            <label class="block text-[11px] font-semibold text-slate-500 dark:text-zinc-400">Custom Status Message</label>
+                            <input type="text" x-model="customMessage" @input="emitPresence('manual_message')"
+                                   placeholder="e.g. Reviewing PRs"
+                                   class="mt-1 w-full border-0 border-b border-slate-300 dark:border-zinc-700 bg-transparent px-0 py-1.5 text-xs focus:outline-none focus:border-blue-600">
+                        </div>
+                        <div>
+                            <label class="block text-[11px] font-semibold text-slate-500 dark:text-zinc-400">Status Expiry</label>
+                            <select x-model="expiryState" @change="emitPresence('expiry_change')"
+                                    class="mt-1 w-full border-0 border-b border-slate-300 dark:border-zinc-700 bg-transparent dark:bg-[#0c1322] px-0 py-1.5 text-xs focus:outline-none focus:border-blue-600">
+                                <option value="none">No expiration</option>
+                                <option value="active">Expires in 45 min (Active)</option>
+                                <option value="expired">Expired (Falls back to Available)</option>
+                            </select>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 2. Calendar, Meet Hub & Chat Call Lifecycle Simulator -->
+                <div class="p-5 border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#0c1322] space-y-4">
+                    <div class="flex items-center justify-between border-b border-slate-200 dark:border-zinc-800 pb-2.5">
+                        <h2 class="font-display text-sm font-bold">2. Calendar, Meet Hub &amp; Chat Call Lifecycle</h2>
+                        <span class="text-[10px] font-mono px-2 py-0.5 bg-slate-100 dark:bg-zinc-900 border border-slate-200 dark:border-zinc-700"
+                              x-text="`Active Sessions: ${activeMeetSessions + activeChatCalls}`"></span>
+                    </div>
+
+                    <!-- Scheduled Calendar Event (No premature In a meeting) -->
+                    <div class="p-3 border border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-[#090d16] flex items-center justify-between gap-3">
+                        <div class="text-xs">
+                            <div class="font-semibold">Scheduled Calendar Event: <span class="font-mono text-blue-500">UPCOMING</span></div>
+                            <div class="text-[11px] text-slate-500 dark:text-zinc-400">Confidential title: "Q4 Salary Review" — does NOT trigger presence until joined.</div>
+                        </div>
+                        <button type="button" @click="scheduledVisible = !scheduledVisible"
+                                class="px-2.5 py-1 text-[11px] font-semibold border border-slate-300 dark:border-zinc-700 shrink-0"
+                                x-text="scheduledVisible ? 'Scheduled ✓' : 'Schedule Event'"></button>
+                    </div>
+
+                    <!-- Session Controls -->
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+                        <button type="button" @click="joinMeetSession()"
+                                class="px-3 py-2 font-semibold bg-indigo-600 hover:bg-indigo-700 text-white transition-colors">
+                            + Join Meet Hub Room (Tab/Device)
+                        </button>
+                        <button type="button" @click="startChatCall()"
+                                class="px-3 py-2 font-semibold bg-emerald-600 hover:bg-emerald-700 text-white transition-colors">
+                            + Connect Chat Audio/Video Call
+                        </button>
+                        <button type="button" @click="leaveOneSession()"
+                                :disabled="(activeMeetSessions + activeChatCalls) === 0"
+                                :class="(activeMeetSessions + activeChatCalls) === 0 ? 'opacity-40 cursor-not-allowed' : 'hover:bg-slate-100 dark:hover:bg-zinc-800'"
+                                class="px-3 py-2 font-semibold border border-slate-300 dark:border-zinc-700">
+                            Leave 1 Active Session
+                        </button>
+                        <button type="button" @click="simulateUnexpectedDisconnect()"
+                                :disabled="(activeMeetSessions + activeChatCalls) === 0"
+                                :class="(activeMeetSessions + activeChatCalls) === 0 ? 'opacity-40 cursor-not-allowed' : 'hover:bg-rose-500/10 text-rose-500 border-rose-500/40'"
+                                class="px-3 py-2 font-semibold border border-slate-300 dark:border-zinc-700">
+                            Simulate Disconnect / Stale Prune
+                        </button>
+                    </div>
+
+                    <div class="text-[11px] text-slate-500 dark:text-zinc-400 flex items-center justify-between pt-1">
+                        <span>Meet Hub active sessions: <strong class="font-mono" x-text="activeMeetSessions"></strong></span>
+                        <span>Chat call active sessions: <strong class="font-mono" x-text="activeChatCalls"></strong></span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- RIGHT: Real-Time Chat UI Preview + State Inspector -->
+            <div class="lg:col-span-6 space-y-5">
+
+                <!-- 3. Live Chat DM Sidebar & Header Preview -->
+                <div class="border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#0c1322] overflow-hidden">
+                    <div class="px-4 py-2.5 border-b border-slate-200 dark:border-zinc-800 flex items-center justify-between bg-slate-50 dark:bg-[#090d16]">
+                        <span class="text-xs font-bold">3. Live Chat UI (<code class="font-mono">aether:presence-change</code>)</span>
+                        <span class="text-[10px] font-mono text-emerald-500">● Live WS Sync</span>
+                    </div>
+
+                    <!-- Simulated DM Header (direct_message.html) -->
+                    <div class="p-4 border-b border-slate-200 dark:border-zinc-800 flex items-center justify-between">
+                        <div class="flex items-center space-x-3">
+                            <div class="relative shrink-0">
+                                <div class="w-9 h-9 rounded-full bg-blue-600 text-white font-bold text-xs flex items-center justify-center">YM</div>
+                                <span class="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full ring-2 ring-white dark:ring-[#0c1322] transition-colors"
+                                      :class="effectiveMeta.dotClass"></span>
+                            </div>
+                            <div>
+                                <div class="flex items-center space-x-2">
+                                    <span class="text-xs font-bold">Peer View: Yaswanth M</span>
+                                    <span class="text-[10px] font-semibold px-1.5 py-0.5 rounded border transition-colors"
+                                          :class="effectiveMeta.badgeClass"
+                                          x-text="effectiveMeta.label"></span>
+                                </div>
+                                <p class="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5"
+                                   x-text="effectiveStatus === 'in_meeting' ? 'In a meeting' : (effectiveCustomMessage || 'No custom status message')"></p>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Simulated DM Sidebar Row (base_chat.html) -->
+                    <div class="p-4 space-y-2">
+                        <div class="text-[10px] uppercase tracking-wider font-bold text-slate-400">Direct Messages Sidebar Row</div>
+                        <div class="flex items-center space-x-2.5 px-2.5 py-2 rounded-xl bg-blue-600 text-white max-w-xs">
+                            <div class="relative shrink-0">
+                                <div class="w-8 h-8 rounded-full bg-blue-800 text-white font-bold text-[10px] flex items-center justify-center">YM</div>
+                                <span class="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full ring-2 ring-blue-600 transition-colors"
+                                      :class="effectiveMeta.dotClass"></span>
+                            </div>
+                            <div class="flex-1 min-w-0">
+                                <div class="flex items-center justify-between">
+                                    <span class="text-xs font-bold truncate">Yaswanth M</span>
+                                    <span class="text-[10px] text-blue-100">Now</span>
+                                </div>
+                                <span class="block text-[11px] text-blue-100 truncate" x-text="effectiveMeta.label"></span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 4. Derived State & WebSocket Event Log -->
+                <div class="p-4 border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#0c1322] space-y-3">
+                    <h3 class="text-xs font-bold uppercase tracking-wider text-slate-400">4. Derived Presence State &amp; Event Log</h3>
+                    <div class="grid grid-cols-2 gap-2 text-[11px] font-mono bg-slate-50 dark:bg-[#090d16] p-3 border border-slate-200 dark:border-zinc-800">
+                        <div>preferences.status: <strong class="text-blue-500" x-text="manualStatus"></strong></div>
+                        <div>effective_status: <strong class="text-indigo-400" x-text="effectiveStatus"></strong></div>
+                        <div>active_sessions: <strong x-text="activeMeetSessions + activeChatCalls"></strong></div>
+                        <div>expiry_state: <strong x-text="expiryState"></strong></div>
+                    </div>
+                    <div class="space-y-1 max-h-36 overflow-y-auto text-[11px] font-mono">
+                        <template x-for="(ev, i) in eventLog" :key="i">
+                            <div class="text-slate-600 dark:text-zinc-300 border-b border-slate-100 dark:border-zinc-800/60 pb-1" x-text="ev"></div>
+                        </template>
+                    </div>
+                </div>
+            </div>
+
+        </div>
+    </main>
+
+    <script>
+        function presenceMockup() {
+            return {
+                darkMode: true,
+                manualStatus: 'available',
+                customMessage: 'Deep work on API',
+                expiryState: 'none',
+                scheduledVisible: false,
+                activeMeetSessions: 0,
+                activeChatCalls: 0,
+                eventLog: ['[INIT] Connected to ws_presence_workspace (effective: available)'],
+                manualOptions: [
+                    { id: 'available', label: 'Available', dotClass: 'bg-emerald-500', badgeClass: 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 border-emerald-200 dark:border-emerald-800' },
+                    { id: 'busy', label: 'Busy', dotClass: 'bg-rose-500', badgeClass: 'bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400 border-rose-200 dark:border-rose-800' },
+                    { id: 'dnd', label: 'DND', dotClass: 'bg-red-600', badgeClass: 'bg-red-50 dark:bg-red-950/60 text-red-600 dark:text-red-400 border-red-200 dark:border-red-800' },
+                    { id: 'away', label: 'Away', dotClass: 'bg-amber-400', badgeClass: 'bg-amber-50 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400 border-amber-200 dark:border-amber-800' },
+                    { id: 'ooo', label: 'OOO', dotClass: 'bg-slate-400', badgeClass: 'bg-slate-50 dark:bg-zinc-800 text-slate-600 dark:text-zinc-400 border-slate-200 dark:border-zinc-700' },
+                    { id: 'offline', label: 'Offline', dotClass: 'bg-zinc-500', badgeClass: 'bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400 border-zinc-200 dark:border-zinc-700' },
+                ],
+                get effectiveManualStatus() {
+                    if (this.manualStatus === 'offline') return 'offline';
+                    if (this.expiryState === 'expired') return 'available';
+                    return this.manualStatus;
+                },
+                get effectiveCustomMessage() {
+                    if (this.expiryState === 'expired') return '';
+                    return this.customMessage;
+                },
+                get effectiveStatus() {
+                    if (this.manualStatus === 'offline') return 'offline';
+                    if ((this.activeMeetSessions + this.activeChatCalls) > 0) return 'in_meeting';
+                    return this.effectiveManualStatus;
+                },
+                get effectiveMeta() {
+                    if (this.effectiveStatus === 'in_meeting') {
+                        return {
+                            label: 'In a meeting',
+                            dotClass: 'bg-indigo-500',
+                            badgeClass: 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 border-indigo-200 dark:border-indigo-800'
+                        };
+                    }
+                    const opt = this.manualOptions.find(o => o.id === this.effectiveStatus) || this.manualOptions[0];
+                    return { label: opt.label, dotClass: opt.dotClass, badgeClass: opt.badgeClass };
+                },
+                setManualStatus(id) {
+                    this.manualStatus = id;
+                    this.emitPresence('manual_status');
+                },
+                joinMeetSession() {
+                    this.activeMeetSessions++;
+                    this.emitPresence('meet_join');
+                },
+                startChatCall() {
+                    this.activeChatCalls++;
+                    this.emitPresence('chat_call_connect');
+                },
+                leaveOneSession() {
+                    if (this.activeChatCalls > 0) this.activeChatCalls--;
+                    else if (this.activeMeetSessions > 0) this.activeMeetSessions--;
+                    this.emitPresence('session_leave');
+                },
+                simulateUnexpectedDisconnect() {
+                    this.activeMeetSessions = 0;
+                    this.activeChatCalls = 0;
+                    this.emitPresence('stale_prune_restore');
+                },
+                emitPresence(trigger) {
+                    const msg = this.effectiveStatus === 'in_meeting' ? '' : this.effectiveCustomMessage;
+                    this.eventLog.unshift(`[${trigger}] presence_change -> status="${this.effectiveStatus}" status_message="${msg}"`);
+                    if (this.eventLog.length > 15) this.eventLog.pop();
+                },
+                toggleTheme() {
+                    this.darkMode = !this.darkMode;
+                    document.documentElement.classList.toggle('dark', this.darkMode);
+                }
+            };
+        }
+    </script>
+</body>
+</html>

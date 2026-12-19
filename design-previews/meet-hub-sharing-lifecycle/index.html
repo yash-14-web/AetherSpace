@@ -1,0 +1,427 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AetherSpace — Meet Hub Sharing &amp; Lifecycle Mockup</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            obsidian: '#09090b',
+            carddark: '#18181b',
+            accent: '#2563eb'
+          }
+        }
+      }
+    }
+  </script>
+</head>
+<body class="min-h-screen bg-[#f8fafc] dark:bg-[#09090b] text-[#0f172a] dark:text-[#f4f4f5] antialiased transition-colors duration-200"
+      x-data="meetLifecycleDemo()" x-init="init()">
+
+  <!-- Top Bar -->
+  <header class="sticky top-0 z-30 border-b border-[#e2e8f0] dark:border-zinc-800 bg-white/90 dark:bg-[#09090b]/90 backdrop-blur">
+    <div class="max-w-6xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-4">
+      <div class="flex items-center gap-3">
+        <div class="w-8 h-8 rounded-lg bg-[#2563eb] text-white flex items-center justify-center font-bold text-sm shadow-sm">A</div>
+        <div>
+          <div class="text-sm font-bold leading-tight">AetherSpace Meet Hub</div>
+          <div class="text-[11px] text-[#64748b] dark:text-[#a1a1aa]">Instant Sharing &amp; Lifecycle Design Preview</div>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2">
+        <!-- View Switcher -->
+        <div class="hidden sm:flex items-center rounded-lg border border-[#e2e8f0] dark:border-zinc-800 bg-[#f8fafc] dark:bg-[#18181b] p-0.5 text-xs">
+          <button @click="activeView = 'creator'" :class="activeView === 'creator' ? 'bg-[#2563eb] text-white' : 'text-[#64748b] dark:text-[#a1a1aa] hover:text-[#0f172a] dark:hover:text-white'" class="px-2.5 py-1 rounded-md font-medium transition">Creator Flow</button>
+          <button @click="activeView = 'recipient'" :class="activeView === 'recipient' ? 'bg-[#2563eb] text-white' : 'text-[#64748b] dark:text-[#a1a1aa] hover:text-[#0f172a] dark:hover:text-white'" class="px-2.5 py-1 rounded-md font-medium transition">Recipient Join</button>
+          <button @click="activeView = 'states'" :class="activeView === 'states' ? 'bg-[#2563eb] text-white' : 'text-[#64748b] dark:text-[#a1a1aa] hover:text-[#0f172a] dark:hover:text-white'" class="px-2.5 py-1 rounded-md font-medium transition">Ended / Expired</button>
+        </div>
+
+        <button @click="toggleTheme()" class="px-2.5 py-1.5 rounded-lg border border-[#e2e8f0] dark:border-zinc-800 bg-white dark:bg-[#18181b] text-xs font-medium hover:bg-slate-50 dark:hover:bg-zinc-800 transition">
+          <span x-text="darkMode ? 'Light Mode' : 'Dark Mode'"></span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-6xl mx-auto px-4 sm:px-6 py-6 space-y-6">
+
+    <!-- Live Meeting State Banner -->
+    <section class="rounded-2xl border border-[#e2e8f0] dark:border-zinc-800 bg-white dark:bg-[#18181b] p-4 sm:p-5 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+      <div class="space-y-1">
+        <div class="flex items-center gap-2 flex-wrap">
+          <span class="text-xs font-semibold uppercase tracking-wider text-[#64748b] dark:text-[#a1a1aa]">Simulated Meeting State</span>
+          <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold"
+                :class="{
+                  'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400': meetingStatus === 'LIVE' && activeCount > 0,
+                  'bg-amber-500/15 text-amber-600 dark:text-amber-400': meetingStatus === 'LIVE' && activeCount === 0,
+                  'bg-blue-500/15 text-blue-600 dark:text-blue-400': meetingStatus === 'ENDED',
+                  'bg-rose-500/15 text-rose-600 dark:text-rose-400': meetingStatus === 'EXPIRED'
+                }">
+            <span class="w-1.5 h-1.5 rounded-full"
+                  :class="{
+                    'bg-emerald-500 animate-pulse': meetingStatus === 'LIVE' && activeCount > 0,
+                    'bg-amber-500 animate-pulse': meetingStatus === 'LIVE' && activeCount === 0,
+                    'bg-blue-500': meetingStatus === 'ENDED',
+                    'bg-rose-500': meetingStatus === 'EXPIRED'
+                  }"></span>
+            <span x-text="statusLabel()"></span>
+          </span>
+          <span class="font-mono text-xs px-2 py-0.5 rounded bg-slate-100 dark:bg-zinc-800 text-[#0f172a] dark:text-zinc-200" x-text="meetingCode"></span>
+        </div>
+        <p class="text-xs text-[#64748b] dark:text-[#a1a1aa]" x-text="statusDescription()"></p>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2">
+        <template x-if="meetingStatus === 'LIVE' && activeCount === 0">
+          <button @click="fastForwardGrace()" class="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold transition">
+            Fast-Forward 600s Grace Expiry
+          </button>
+        </template>
+        <button @click="resetSimulation()" class="px-3 py-1.5 rounded-lg border border-[#e2e8f0] dark:border-zinc-700 text-xs font-semibold hover:bg-slate-50 dark:hover:bg-zinc-800 transition">
+          Reset Simulation
+        </button>
+      </div>
+    </section>
+
+    <!-- Mobile View Switcher -->
+    <div class="flex sm:hidden items-center rounded-lg border border-[#e2e8f0] dark:border-zinc-800 bg-white dark:bg-[#18181b] p-1 text-xs">
+      <button @click="activeView = 'creator'" :class="activeView === 'creator' ? 'bg-[#2563eb] text-white' : 'text-[#64748b] dark:text-[#a1a1aa]'" class="flex-1 py-1.5 rounded-md font-medium">Creator</button>
+      <button @click="activeView = 'recipient'" :class="activeView === 'recipient' ? 'bg-[#2563eb] text-white' : 'text-[#64748b] dark:text-[#a1a1aa]'" class="flex-1 py-1.5 rounded-md font-medium">Recipient</button>
+      <button @click="activeView = 'states'" :class="activeView === 'states' ? 'bg-[#2563eb] text-white' : 'text-[#64748b] dark:text-[#a1a1aa]'" class="flex-1 py-1.5 rounded-md font-medium">Ended/Expired</button>
+    </div>
+
+    <!-- VIEW 1: CREATOR FLOW -->
+    <section x-show="activeView === 'creator'" class="space-y-6">
+      <!-- Step 1: Instant Meeting Created (Pre-Join Sharing Panel) -->
+      <div x-show="creatorStage === 'created'" class="max-w-xl mx-auto rounded-2xl border border-[#e2e8f0] dark:border-zinc-800 bg-white dark:bg-[#18181b] p-6 sm:p-8 space-y-6 shadow-sm">
+        <div class="flex items-start justify-between gap-4">
+          <div>
+            <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 mb-2">
+              Room Ready • 600s (10 min) Empty-Room Grace Active
+            </span>
+            <h1 class="text-xl font-bold" x-text="meetingTitle"></h1>
+            <p class="text-xs text-[#64748b] dark:text-[#a1a1aa] mt-1">
+              Share the meeting code or link before entering. Other workspace members can join immediately even if you haven't entered the room yet.
+            </p>
+          </div>
+        </div>
+
+        <!-- Immediate Code & Link Box -->
+        <div class="rounded-xl border border-[#e2e8f0] dark:border-zinc-800 bg-[#f8fafc] dark:bg-[#09090b] p-4 space-y-3">
+          <div class="flex items-center justify-between gap-3">
+            <div>
+              <div class="text-[11px] uppercase tracking-wider text-[#64748b] dark:text-[#a1a1aa] font-semibold">Meeting Code</div>
+              <div class="font-mono text-base font-bold text-[#0f172a] dark:text-white" x-text="meetingCode"></div>
+            </div>
+            <button @click="copyText(meetingCode, 'code')" class="px-3 py-1.5 rounded-lg border border-[#e2e8f0] dark:border-zinc-700 bg-white dark:bg-[#18181b] text-xs font-semibold hover:bg-slate-50 dark:hover:bg-zinc-800 transition">
+              <span x-text="copiedKey === 'code' ? 'Copied Code' : 'Copy Code'"></span>
+            </button>
+          </div>
+
+          <div class="border-t border-[#e2e8f0] dark:border-zinc-800 pt-3 flex items-center justify-between gap-3">
+            <div class="min-w-0">
+              <div class="text-[11px] uppercase tracking-wider text-[#64748b] dark:text-[#a1a1aa] font-semibold">Shareable Room Link</div>
+              <div class="font-mono text-xs text-[#2563eb] truncate" x-text="shareableUrl"></div>
+            </div>
+            <button @click="copyText(shareableUrl, 'link')" class="shrink-0 px-3 py-1.5 rounded-lg bg-[#2563eb] hover:bg-blue-700 text-white text-xs font-semibold transition">
+              <span x-text="copiedKey === 'link' ? 'Copied Link' : 'Copy Link'"></span>
+            </button>
+          </div>
+        </div>
+
+        <div class="flex flex-col sm:flex-row items-center gap-3 pt-1">
+          <button @click="enterRoom('creator')" class="w-full sm:flex-1 py-2.5 px-4 rounded-xl bg-[#2563eb] hover:bg-blue-700 text-white text-sm font-semibold transition">
+            Join Meeting Now
+          </button>
+          <button @click="activeView = 'recipient'" class="w-full sm:w-auto py-2.5 px-4 rounded-xl border border-[#e2e8f0] dark:border-zinc-700 text-xs font-semibold hover:bg-slate-50 dark:hover:bg-zinc-800 transition">
+            Test Recipient Join &rarr;
+          </button>
+        </div>
+      </div>
+
+      <!-- Step 2: Inside Room (Separate Leave vs End Meeting for Everyone) -->
+      <div x-show="creatorStage === 'in_room'" class="rounded-2xl border border-[#e2e8f0] dark:border-zinc-800 bg-white dark:bg-[#18181b] overflow-hidden shadow-sm">
+        <!-- Room Header -->
+        <div class="px-5 py-3.5 border-b border-[#e2e8f0] dark:border-zinc-800 flex flex-wrap items-center justify-between gap-3 bg-[#f8fafc] dark:bg-[#09090b]">
+          <div class="flex items-center gap-3">
+            <span class="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse"></span>
+            <div>
+              <div class="text-sm font-bold" x-text="meetingTitle"></div>
+              <div class="text-[11px] text-[#64748b] dark:text-[#a1a1aa] font-mono" x-text="meetingCode + ' • ' + activeCount + ' active participant(s)'"></div>
+            </div>
+          </div>
+
+          <div class="flex items-center gap-2">
+            <button @click="copyText(shareableUrl, 'room_link')" class="px-3 py-1.5 rounded-lg border border-[#e2e8f0] dark:border-zinc-700 bg-white dark:bg-[#18181b] text-xs font-semibold hover:bg-slate-50 dark:hover:bg-zinc-800 transition">
+              <span x-text="copiedKey === 'room_link' ? 'Copied Link' : 'Copy Link'"></span>
+            </button>
+
+            <!-- Separate Leave Meeting -->
+            <button @click="leaveMeeting('creator')" class="px-3.5 py-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 text-amber-600 dark:text-amber-400 hover:bg-amber-500/20 text-xs font-semibold transition"
+                    title="Leave without ending the meeting for others (600s / 10 min empty-room grace if last to leave)">
+              Leave Meeting
+            </button>
+
+            <!-- Explicit End Meeting for Everyone (Host/Manager only) -->
+            <button @click="endMeetingForAll()" class="px-3.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold transition"
+                    title="Immediately ends the session for all participants">
+              End Meeting for Everyone
+            </button>
+          </div>
+        </div>
+
+        <!-- Simulated Jitsi Stage -->
+        <div class="p-6 sm:p-10 bg-slate-900 text-white min-h-[260px] flex flex-col items-center justify-center text-center space-y-3">
+          <div class="w-14 h-14 rounded-full bg-[#2563eb] flex items-center justify-center text-lg font-bold">YM</div>
+          <div class="text-sm font-semibold">Jitsi Meet / 8x8 JaaS Conference Active</div>
+          <p class="text-xs text-zinc-400 max-w-md">
+            Clicking <strong>Leave Meeting</strong> sets <code class="text-zinc-200">left_at</code> and keeps the room <code class="text-emerald-400">LIVE</code> during the 600-second (10-minute) empty-room grace period. Clicking <strong>End Meeting for Everyone</strong> immediately closes all participant sessions and sets status to <code class="text-rose-400">ENDED</code>.
+          </p>
+        </div>
+      </div>
+
+      <!-- Step 3: Left Room — Grace Period & Reconnect -->
+      <div x-show="creatorStage === 'left_grace'" class="max-w-xl mx-auto rounded-2xl border border-amber-500/30 bg-white dark:bg-[#18181b] p-6 space-y-4">
+        <div class="flex items-center justify-between">
+          <span class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-500/15 text-amber-600 dark:text-amber-400">
+            You Left • Room Still Live (<span x-text="formatGrace(graceRemaining)"></span> grace left)
+          </span>
+          <span class="font-mono text-xs text-[#64748b] dark:text-[#a1a1aa]" x-text="meetingCode"></span>
+        </div>
+        <h2 class="text-lg font-bold">Empty-Room Grace Period Active</h2>
+        <p class="text-xs text-[#64748b] dark:text-[#a1a1aa]">
+          Because you clicked <strong>Leave Meeting</strong> (not End for Everyone), the meeting remains joinable for <strong x-text="formatGrace(graceRemaining)"></strong> so invited recipients can enter or you can reconnect without seeing "Meeting Has Ended".
+        </p>
+        <div class="flex flex-wrap items-center gap-2 pt-1">
+          <button @click="enterRoom('creator')" class="px-4 py-2 rounded-xl bg-[#2563eb] hover:bg-blue-700 text-white text-xs font-semibold transition">
+            Rejoin Meeting
+          </button>
+          <button @click="activeView = 'recipient'" class="px-4 py-2 rounded-xl border border-[#e2e8f0] dark:border-zinc-700 text-xs font-semibold hover:bg-slate-50 dark:hover:bg-zinc-800 transition">
+            Simulate Recipient Joining Now &rarr;
+          </button>
+          <button @click="endMeetingForAll()" class="px-4 py-2 rounded-xl border border-rose-500/40 text-rose-600 dark:text-rose-400 text-xs font-semibold hover:bg-rose-500/10 transition">
+            End Meeting for Everyone
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- VIEW 2: RECIPIENT JOIN FLOW -->
+    <section x-show="activeView === 'recipient'" class="max-w-xl mx-auto rounded-2xl border border-[#e2e8f0] dark:border-zinc-800 bg-white dark:bg-[#18181b] p-6 space-y-5">
+      <div>
+        <h2 class="text-lg font-bold">Recipient Join Verification</h2>
+        <p class="text-xs text-[#64748b] dark:text-[#a1a1aa] mt-1">
+          Paste either the meeting code or the full shareable URL. Access checks <code class="font-mono">WorkspaceMembership(ACTIVE)</code> and meeting status before entering.
+        </p>
+      </div>
+
+      <div class="space-y-3">
+        <label class="block text-xs font-semibold">Meeting Code or Shareable URL</label>
+        <input type="text" x-model="recipientInput" placeholder="meet-k7xp-2m9q or https://aetherspace.app/meetings/room/meet-k7xp-2m9q/"
+               class="w-full px-3.5 py-2 rounded-xl border border-[#e2e8f0] dark:border-zinc-700 bg-[#f8fafc] dark:bg-[#09090b] text-xs font-mono focus:outline-none focus:ring-2 focus:ring-[#2563eb]" />
+        <div class="flex flex-wrap gap-2">
+          <button @click="recipientJoin()" class="px-4 py-2 rounded-xl bg-[#2563eb] hover:bg-blue-700 text-white text-xs font-semibold transition">
+            Join Meeting
+          </button>
+          <button @click="recipientInput = shareableUrl" class="px-3 py-2 rounded-xl border border-[#e2e8f0] dark:border-zinc-700 text-xs font-medium hover:bg-slate-50 dark:hover:bg-zinc-800 transition">
+            Use Copied Link
+          </button>
+          <button @click="recipientInput = meetingCode" class="px-3 py-2 rounded-xl border border-[#e2e8f0] dark:border-zinc-700 text-xs font-medium hover:bg-slate-50 dark:hover:bg-zinc-800 transition">
+            Use Code
+          </button>
+        </div>
+      </div>
+
+      <template x-if="recipientFeedback">
+        <div class="p-3.5 rounded-xl border text-xs"
+             :class="recipientOk ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' : 'border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-300'"
+             x-text="recipientFeedback"></div>
+      </template>
+    </section>
+
+    <!-- VIEW 3: ENDED & EXPIRED STATES -->
+    <section x-show="activeView === 'states'" class="grid grid-cols-1 md:grid-cols-2 gap-6">
+      <!-- Ended Meeting Card -->
+      <div class="rounded-2xl border border-[#e2e8f0] dark:border-zinc-800 bg-white dark:bg-[#18181b] p-6 space-y-4">
+        <div class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-blue-500/15 text-blue-600 dark:text-blue-400">
+          Status: ENDED
+        </div>
+        <h3 class="text-lg font-bold">Meeting Has Ended</h3>
+        <p class="text-xs text-[#64748b] dark:text-[#a1a1aa]">
+          Shown only when the host/manager clicked <strong>End Meeting for Everyone</strong> or the <strong>600s (10-minute) empty-room grace period</strong> elapsed with 0 active participants.
+        </p>
+        <div class="p-3 rounded-xl bg-[#f8fafc] dark:bg-[#09090b] border border-[#e2e8f0] dark:border-zinc-800 text-xs space-y-1">
+          <div class="flex justify-between"><span class="text-[#64748b] dark:text-[#a1a1aa]">Code:</span><span class="font-mono font-semibold" x-text="meetingCode"></span></div>
+          <div class="flex justify-between"><span class="text-[#64748b] dark:text-[#a1a1aa]">Grace Period:</span><span>600s / 10 min (lazy evaluation, no keepalive)</span></div>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <button @click="reopenMeeting()" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition">
+            Re-open Meeting (Host/Manager)
+          </button>
+          <button @click="activeView = 'creator'" class="px-4 py-2 rounded-xl border border-[#e2e8f0] dark:border-zinc-700 text-xs font-semibold hover:bg-slate-50 dark:hover:bg-zinc-800 transition">
+            Back to Meet Hub
+          </button>
+        </div>
+      </div>
+
+      <!-- Expired Scheduled Meeting Card -->
+      <div class="rounded-2xl border border-[#e2e8f0] dark:border-zinc-800 bg-white dark:bg-[#18181b] p-6 space-y-4">
+        <div class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-rose-500/15 text-rose-600 dark:text-rose-400">
+          Status: EXPIRED (Scheduled Window Passed)
+        </div>
+        <h3 class="text-lg font-bold">Scheduled Meeting Expired</h3>
+        <p class="text-xs text-[#64748b] dark:text-[#a1a1aa]">
+          Shown when a <code class="font-mono">SCHEDULED</code> meeting's <code class="font-mono">scheduled_end</code> has passed and it was never started. Direct link/code access transitions it to <code class="font-mono">ENDED</code> instead of launching a dead room.
+        </p>
+        <div class="p-3 rounded-xl bg-[#f8fafc] dark:bg-[#09090b] border border-[#e2e8f0] dark:border-zinc-800 text-xs space-y-1">
+          <div class="flex justify-between"><span class="text-[#64748b] dark:text-[#a1a1aa]">Scheduled End:</span><span>Yesterday, 4:30 PM</span></div>
+          <div class="flex justify-between"><span class="text-[#64748b] dark:text-[#a1a1aa]">Direct Join:</span><span class="text-rose-500 font-semibold">Blocked &amp; Auto-Closed</span></div>
+        </div>
+        <button @click="meetingStatus = 'EXPIRED'; activeView = 'recipient'; recipientFeedback = '';" class="px-4 py-2 rounded-xl border border-[#e2e8f0] dark:border-zinc-700 text-xs font-semibold hover:bg-slate-50 dark:hover:bg-zinc-800 transition">
+          Simulate Expired Join Attempt
+        </button>
+      </div>
+    </section>
+
+  </main>
+
+  <script>
+    function meetLifecycleDemo() {
+      return {
+        darkMode: true,
+        activeView: 'creator',
+        creatorStage: 'created', // 'created' | 'in_room' | 'left_grace'
+        meetingStatus: 'LIVE',   // 'LIVE' | 'ENDED' | 'EXPIRED'
+        meetingTitle: 'Quick Sync • AetherSpace Core',
+        meetingCode: 'meet-k7xp-2m9q',
+        shareableUrl: 'https://aetherspace.app/meetings/room/meet-k7xp-2m9q/',
+        activeCount: 0,
+        graceRemaining: 600,
+        graceTimer: null,
+        copiedKey: null,
+        recipientInput: 'https://aetherspace.app/meetings/room/meet-k7xp-2m9q/',
+        recipientFeedback: '',
+        recipientOk: false,
+
+        init() {
+          this.startGraceCountdown();
+        },
+        toggleTheme() {
+          this.darkMode = !this.darkMode;
+          document.documentElement.classList.toggle('dark', this.darkMode);
+        },
+        formatGrace(sec) {
+          const m = Math.floor(sec / 60);
+          const s = sec % 60;
+          return `${m}m ${String(s).padStart(2, '0')}s`;
+        },
+        statusLabel() {
+          if (this.meetingStatus === 'ENDED') return 'ENDED';
+          if (this.meetingStatus === 'EXPIRED') return 'EXPIRED';
+          return this.activeCount > 0 ? 'LIVE (Active)' : `LIVE (Grace ${this.formatGrace(this.graceRemaining)})`;
+        },
+        statusDescription() {
+          if (this.meetingStatus === 'ENDED') return 'Meeting ended explicitly or 600s (10 min) empty-room grace period expired.';
+          if (this.meetingStatus === 'EXPIRED') return 'Scheduled meeting window passed without starting.';
+          if (this.activeCount > 0) return `${this.activeCount} active participant(s) inside the room.`;
+          return `Room is empty; staying LIVE for ${this.formatGrace(this.graceRemaining)} so participants can join or reconnect.`;
+        },
+        copyText(val, key) {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(val).catch(() => {});
+          }
+          this.copiedKey = key;
+          setTimeout(() => { if (this.copiedKey === key) this.copiedKey = null; }, 2000);
+        },
+        startGraceCountdown() {
+          if (this.graceTimer) clearInterval(this.graceTimer);
+          this.graceTimer = setInterval(() => {
+            if (this.meetingStatus === 'LIVE' && this.activeCount === 0) {
+              if (this.graceRemaining > 0) {
+                this.graceRemaining--;
+              } else {
+                this.meetingStatus = 'ENDED';
+                this.activeView = 'states';
+                clearInterval(this.graceTimer);
+              }
+            }
+          }, 1000);
+        },
+        enterRoom(who) {
+          if (this.meetingStatus !== 'LIVE') {
+            this.activeView = 'states';
+            return;
+          }
+          this.activeCount = Math.max(1, this.activeCount + (who === 'creator' && this.creatorStage !== 'in_room' ? 1 : 0));
+          if (who === 'creator') this.creatorStage = 'in_room';
+          this.graceRemaining = 600;
+        },
+        leaveMeeting(who) {
+          if (who === 'creator') {
+            this.activeCount = Math.max(0, this.activeCount - 1);
+            this.creatorStage = 'left_grace';
+            if (this.activeCount === 0 && this.meetingStatus === 'LIVE') {
+              this.graceRemaining = 600;
+              this.startGraceCountdown();
+            }
+          }
+        },
+        endMeetingForAll() {
+          this.activeCount = 0;
+          this.meetingStatus = 'ENDED';
+          this.activeView = 'states';
+        },
+        fastForwardGrace() {
+          this.graceRemaining = 0;
+          this.meetingStatus = 'ENDED';
+          this.activeView = 'states';
+        },
+        reopenMeeting() {
+          this.meetingStatus = 'LIVE';
+          this.activeCount = 1;
+          this.graceRemaining = 600;
+          this.creatorStage = 'in_room';
+          this.activeView = 'creator';
+        },
+        recipientJoin() {
+          const val = (this.recipientInput || '').trim().toLowerCase();
+          if (!val.includes(this.meetingCode)) {
+            this.recipientOk = false;
+            this.recipientFeedback = 'Invalid meeting code or link. Please check and try again.';
+            return;
+          }
+          if (this.meetingStatus === 'ENDED') {
+            this.recipientOk = false;
+            this.recipientFeedback = 'Meeting Has Ended. Host or workspace manager can re-open it from the status page.';
+            return;
+          }
+          if (this.meetingStatus === 'EXPIRED') {
+            this.recipientOk = false;
+            this.recipientFeedback = 'Scheduled meeting window has expired and is now closed.';
+            return;
+          }
+          this.activeCount++;
+          this.recipientOk = true;
+          this.recipientFeedback = `Authorized! Joined ${this.meetingCode} successfully (${this.activeCount} active participant(s)).`;
+        },
+        resetSimulation() {
+          this.meetingStatus = 'LIVE';
+          this.creatorStage = 'created';
+          this.activeCount = 0;
+          this.graceRemaining = 600;
+          this.recipientFeedback = '';
+          this.activeView = 'creator';
+          this.startGraceCountdown();
+        }
+      }
+    }
+  </script>
+</body>
+</html>

@@ -1,0 +1,368 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Contact &amp; Support — AetherSpace (Preview)</title>
+  <meta name="description" content="Native AetherSpace Contact and Support portal for reporting platform issues, login problems, workspace access requests, and security concerns.">
+  <link rel="icon" type="image/png" href="./assets/logo.png">
+  <link rel="stylesheet" href="./assets/styles.css">
+</head>
+<body>
+  <a href="#main-content" class="skip-link">Skip to main content</a>
+  <div class="ambient-backdrop" aria-hidden="true"></div>
+  <div class="ambient-grid" aria-hidden="true"></div>
+
+  <!-- Preview Bar -->
+  <div class="preview-bar" role="region" aria-label="Design preview navigation">
+    <div class="container preview-bar-inner">
+      <div class="preview-bar-label">
+        <span class="preview-dot" aria-hidden="true"></span>
+        <span>Proposed Route: <span class="mono">/contact/</span> · Native Support Mockup</span>
+      </div>
+      <nav class="preview-bar-links" aria-label="Preview pages">
+        <a href="./index.html">Hub</a>
+        <a href="./privacy.html">Privacy</a>
+        <a href="./terms.html">Terms</a>
+        <a href="./contact.html" class="is-current">Contact &amp; Support</a>
+        <a href="./my-support-requests.html">My Requests</a>
+        <a href="./admin-support-requests.html">Admin Queue</a>
+        <a href="./email-previews.html">Emails</a>
+        <a href="./navigation-preview.html">Nav Map</a>
+      </nav>
+    </div>
+  </div>
+
+  <!-- Floating Public Navigation Header -->
+  <header class="site-header" id="site-header">
+    <div class="container">
+      <nav class="nav-shell" aria-label="Primary navigation">
+        <a href="../landing-page/index.html" class="brand-link">
+          <img src="./assets/logo.png" alt="AetherSpace logo" class="brand-logo" width="32" height="32">
+          <span>AetherSpace</span>
+        </a>
+
+        <ul class="nav-links">
+          <li><a href="../landing-page/index.html#hero" class="nav-link">Product</a></li>
+          <li><a href="./privacy.html" class="nav-link">Privacy</a></li>
+          <li><a href="./terms.html" class="nav-link">Terms</a></li>
+          <li><a href="./contact.html" class="nav-link is-active">Contact &amp; Support</a></li>
+          <li><a href="./my-support-requests.html" class="nav-link">My Requests</a></li>
+        </ul>
+
+        <div class="nav-actions">
+          <a href="./navigation-preview.html#login-preview" class="btn btn-ghost">Sign In</a>
+          <a href="./admin-support-requests.html" class="btn btn-secondary btn-sm">Admin Queue</a>
+        </div>
+
+        <button type="button" class="mobile-menu-btn" id="mobile-menu-btn" aria-expanded="false" aria-controls="mobile-drawer" aria-label="Toggle navigation menu">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 7h16M4 12h16M4 17h16"/>
+          </svg>
+        </button>
+      </nav>
+
+      <div class="mobile-drawer" id="mobile-drawer" aria-hidden="true">
+        <a href="../landing-page/index.html">Landing Page</a>
+        <a href="./privacy.html">Privacy Policy</a>
+        <a href="./terms.html">Terms of Service</a>
+        <a href="./contact.html" class="is-active">Contact &amp; Support</a>
+        <a href="./my-support-requests.html">My Support Requests</a>
+      </div>
+    </div>
+  </header>
+
+  <main id="main-content">
+    <section class="page-hero">
+      <div class="container">
+        <div class="breadcrumb">
+          <a href="./index.html">Public Pages</a>
+          <span aria-hidden="true">/</span>
+          <span>Contact &amp; Support</span>
+        </div>
+        <span class="page-kicker">NATIVE AETHERSPACE SUPPORT SYSTEM</span>
+        <h1 class="page-title">Contact &amp; Platform Support</h1>
+        <p class="page-lead">
+          Report platform issues, login or approval lockouts, workspace access problems, feature suggestions, or security &amp; privacy concerns directly to AetherSpace Administration. Open to both guests and signed-in contributors.
+        </p>
+
+        <!-- Preview Visitor State Toggle -->
+        <div>
+          <div class="mode-toggle-strip" role="group" aria-label="Preview visitor state">
+            <button type="button" class="mode-toggle-btn is-active" data-auth-mode="guest">Preview: Guest Visitor</button>
+            <button type="button" class="mode-toggle-btn" data-auth-mode="authenticated">Preview: Signed-In Contributor (41820C)</button>
+          </div>
+          <div id="auth-mode-note" style="margin-top:8px;font-size:0.8rem;color:var(--text-muted);">
+            Previewing Guest Visitor: Contributor ID is optional so locked-out users can request login assistance.
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="contact-band">
+      <div class="container">
+        <div class="contact-grid">
+          <!-- Left: Support Channels & Docs Shortcut -->
+          <div>
+            <h2 style="margin:0 0 16px;font-size:1.25rem;font-weight:700;letter-spacing:-0.02em;">How Support Works</h2>
+
+            <div class="channel-list">
+              <div class="channel-item">
+                <div class="channel-head">
+                  <h3 class="channel-title">Platform Issues</h3>
+                  <span class="channel-tag">SUP-####</span>
+                </div>
+                <p class="channel-desc">Report AetherSpace errors (<span class="mono">ERR-500</span>), broken UI workflows, or notification glitches. Verified defects can be escalated by Admins to GitHub Issues.</p>
+                <button type="button" class="channel-action" data-select-category="Platform Issue">Report a platform issue &rarr;</button>
+              </div>
+
+              <div class="channel-item">
+                <div class="channel-head">
+                  <h3 class="channel-title">Account &amp; Login Assistance</h3>
+                  <span class="channel-tag">Guest Friendly</span>
+                </div>
+                <p class="channel-desc">Locked out, awaiting <span class="mono">PENDING</span> registration approval, or forgot your Contributor ID? Submit without signing in.</p>
+                <button type="button" class="channel-action" data-select-category="Account & Login Assistance">Get login help &rarr;</button>
+              </div>
+
+              <div class="channel-item">
+                <div class="channel-head">
+                  <h3 class="channel-title">Workspace &amp; Access Assistance</h3>
+                  <span class="channel-tag">RBAC &amp; Quotas</span>
+                </div>
+                <p class="channel-desc">Questions about workspace role scope, Internal Docs requests, or multi-workspace navigation permissions.</p>
+                <button type="button" class="channel-action" data-select-category="Workspace & Access Assistance">Request access help &rarr;</button>
+              </div>
+
+              <div class="channel-item">
+                <div class="channel-head">
+                  <h3 class="channel-title">Security &amp; Privacy Concerns</h3>
+                  <span class="channel-tag">Private Handling</span>
+                </div>
+                <p class="channel-desc">Report security vulnerabilities or data privacy requests discreetly—handled internally without publishing public GitHub issues.</p>
+                <button type="button" class="channel-action" data-select-category="Security & Privacy Concern">Submit private concern &rarr;</button>
+              </div>
+            </div>
+
+            <div class="docs-shortcut-strip">
+              <div>
+                <div style="font-weight:700;font-size:0.94rem;color:var(--text-primary);">Check Public Documentation First</div>
+                <div style="font-size:0.83rem;color:var(--text-muted);">Guides for Tasks, Sprints, Bug Triage, Code Reviews, and Chat.</div>
+              </div>
+              <a href="../../docs_public/00_GETTING_STARTED.md" class="btn btn-secondary btn-sm">Public Docs (/docs/) &nearr;</a>
+            </div>
+
+            <div style="margin-top:18px;display:flex;gap:18px;flex-wrap:wrap;font-size:0.82rem;">
+              <a href="./privacy.html" class="inline-link">Privacy Policy</a>
+              <a href="./terms.html" class="inline-link">Terms of Service</a>
+              <a href="./my-support-requests.html" class="inline-link" id="authed-requests-link" style="display:none;">Open My Support Requests &rarr;</a>
+            </div>
+          </div>
+
+          <!-- Right: Native Horizontal-Underline Support Request Form -->
+          <div class="contact-form-panel" id="enquiry-form" style="scroll-margin-top:96px;">
+            <h2 class="form-intro-title">Submit a Support Request</h2>
+            <p class="form-intro-sub">
+              Confirmation and status updates are sent via AetherSpace's centralized email engine. Frontend mockup only—no email or database writes occur here.
+            </p>
+
+            <form class="underline-form" id="contact-demo-form" novalidate>
+              <div class="form-row-2">
+                <div class="underline-field">
+                  <label for="contact-name" class="underline-label"><span>Full Name</span><span>Required</span></label>
+                  <input type="text" id="contact-name" name="full_name" class="underline-input" placeholder="Alex Rivera" autocomplete="name" required>
+                  <span class="field-error">Please enter your full name (at least 2 characters).</span>
+                </div>
+
+                <div class="underline-field">
+                  <label for="contact-email" class="underline-label"><span>Email Address</span><span>Required</span></label>
+                  <input type="email" id="contact-email" name="email" class="underline-input" placeholder="alex@team.local" autocomplete="email" required>
+                  <span class="field-error">Please enter a valid email address for support updates.</span>
+                </div>
+              </div>
+
+              <div class="form-row-2">
+                <div class="underline-field">
+                  <label for="contact-contributor-id" class="underline-label"><span>Contributor ID</span><span>Optional for Guests</span></label>
+                  <input type="text" id="contact-contributor-id" name="contributor_id" class="underline-input mono" placeholder="e.g. 26457C (leave blank if unknown)">
+                  <span class="field-error">Format must be 5 digits + C (e.g. 26457C), or leave blank.</span>
+                </div>
+
+                <div class="underline-field">
+                  <label for="contact-category" class="underline-label"><span>Request Category</span><span>Required</span></label>
+                  <select id="contact-category" name="category" class="underline-select" required>
+                    <option value="">Select category...</option>
+                    <option value="Platform Issue">Platform Issue</option>
+                    <option value="Account & Login Assistance">Account &amp; Login Assistance</option>
+                    <option value="Workspace & Access Assistance">Workspace &amp; Access Assistance</option>
+                    <option value="Feature Request">Feature Request</option>
+                    <option value="Security & Privacy Concern">Security &amp; Privacy Concern</option>
+                    <option value="General Feedback">General Feedback</option>
+                  </select>
+                  <span class="field-error">Please select a request category.</span>
+                </div>
+              </div>
+
+              <div class="underline-field">
+                <label for="contact-subject" class="underline-label"><span>Subject</span><span>Required</span></label>
+                <input type="text" id="contact-subject" name="subject" class="underline-input" placeholder="Concise summary of the issue or question" required>
+                <span class="field-error">Please enter a clear subject (at least 4 characters).</span>
+              </div>
+
+              <div class="underline-field">
+                <label for="contact-message" class="underline-label"><span>Description</span><span>No Attachments in Phase 1</span></label>
+                <textarea id="contact-message" name="description" class="underline-textarea" placeholder="Include steps to reproduce, error reference ID (e.g. ERR-500-...), or workspace context..." required></textarea>
+                <span class="field-error">Please provide a description (at least 12 characters).</span>
+              </div>
+
+              <div class="form-security-note">
+                <strong>Security Reminder:</strong> Never include passwords, session tokens, or API keys in support requests. By submitting, you acknowledge our <a href="./privacy.html" class="inline-link">Privacy Policy</a>.
+              </div>
+
+              <div class="form-footer-bar">
+                <span style="font-size:0.78rem;color:var(--text-muted);">Frontend demo · Generates fictional <span class="mono">SUP-####</span> ID</span>
+                <button type="submit" class="btn btn-primary">Submit Support Request &rarr;</button>
+              </div>
+            </form>
+
+            <!-- Simulated Confirmation -->
+            <div class="contact-success" id="contact-success" role="status" aria-live="polite">
+              <div class="success-kicker">SIMULATED SUPPORT SUBMISSION</div>
+              <div class="ticket-code-hero" id="contact-ticket-code">SUP-0042</div>
+              <h3 style="margin:0 0 8px;">Support Request Recorded (Preview)</h3>
+              <p id="contact-success-summary" style="color:var(--text-secondary);font-size:0.9rem;margin:0 0 10px;"></p>
+              <p id="guest-update-hint" style="color:var(--text-muted);font-size:0.83rem;margin:0 0 18px;"></p>
+              <div style="display:flex;gap:10px;flex-wrap:wrap;">
+                <button type="button" class="btn btn-secondary btn-sm" id="contact-reset-btn">Submit Another Preview</button>
+                <a href="./my-support-requests.html" class="btn btn-ghost btn-sm">View My Support Requests &rarr;</a>
+                <a href="./email-previews.html" class="btn btn-ghost btn-sm">Preview Confirmation Email &rarr;</a>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- FAQ Accordion -->
+    <section class="faq-section" aria-labelledby="faq-heading">
+      <div class="container">
+        <div class="faq-layout">
+          <div>
+            <span class="page-kicker">SUPPORT FAQ</span>
+            <h2 class="faq-heading" id="faq-heading">Frequently Asked Questions</h2>
+            <p style="margin:0;font-size:0.9rem;color:var(--text-secondary);">
+              Quick guidance on native support tickets, login recovery, project bug tracking vs platform support, and MIT licensing.
+            </p>
+          </div>
+
+          <div class="faq-list">
+            <div class="faq-item is-open">
+              <button type="button" class="faq-trigger" aria-expanded="true">
+                <span>What is the difference between Support Requests (SUP-####) and Workspace Bugs (B-######)?</span>
+                <span class="faq-icon" aria-hidden="true">+</span>
+              </button>
+              <div class="faq-panel">
+                Workspace Bugs (<span class="mono">B-######</span>) track software defects inside a team's active engineering project. Platform Support Requests (<span class="mono">SUP-####</span>) cover problems with AetherSpace itself—login lockouts, Admin approvals, permission issues, or platform bugs.
+              </div>
+            </div>
+
+            <div class="faq-item">
+              <button type="button" class="faq-trigger" aria-expanded="false">
+                <span>Can I look up my guest ticket publicly using just my SUP-0042 ID?</span>
+                <span class="faq-icon" aria-hidden="true">+</span>
+              </button>
+              <div class="faq-panel">
+                No. Support request IDs never serve as authorization credentials, and there is no unauthenticated lookup page by ticket ID. Guests receive status and response updates via email, while signed-in users view their own tickets inside <strong>My Support Requests</strong>.
+              </div>
+            </div>
+
+            <div class="faq-item">
+              <button type="button" class="faq-trigger" aria-expanded="false">
+                <span>Can I report login problems if my account is still PENDING approval?</span>
+                <span class="faq-icon" aria-hidden="true">+</span>
+              </button>
+              <div class="faq-panel">
+                Yes. The <span class="mono">/contact/</span> form accepts submissions without authentication and makes Contributor ID optional so pending or locked-out contributors can reach AetherSpace Administration.
+              </div>
+            </div>
+
+            <div class="faq-item">
+              <button type="button" class="faq-trigger" aria-expanded="false">
+                <span>Are platform defects automatically pushed to GitHub Issues?</span>
+                <span class="faq-icon" aria-hidden="true">+</span>
+              </button>
+              <div class="faq-panel">
+                No. Administrators review each report first and manually escalate verified technical defects to GitHub Issues when appropriate—never copying private requester emails or confidential workspace data, and keeping security vulnerabilities private.
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer" aria-label="Footer">
+    <div class="container">
+      <div class="footer-grid">
+        <div>
+          <a href="../landing-page/index.html" class="brand-link" style="margin-bottom:12px;">
+            <img src="./assets/logo.png" alt="AetherSpace logo" class="brand-logo" width="28" height="28">
+            <span>AetherSpace</span>
+          </a>
+          <p style="font-size:0.82rem;color:var(--text-muted);max-width:34ch;margin:0 0 12px;">
+            Independently developed internal team collaboration platform. Software source licensed under the MIT License.
+          </p>
+          <a href="https://github.com/yash-14-web/AetherSpace" target="_blank" rel="noopener noreferrer" style="font-size:0.8rem;color:#bfdbfe;">
+            GitHub Repository &nearr;
+          </a>
+        </div>
+
+        <div class="footer-col">
+          <h4>Product</h4>
+          <ul>
+            <li><a href="../landing-page/index.html#hero">Product Overview</a></li>
+            <li><a href="../landing-page/index.html#features">Features</a></li>
+            <li><a href="../landing-page/index.html#ecosystem">Ecosystem</a></li>
+            <li><a href="../landing-page/index.html#workflow">How It Works</a></li>
+          </ul>
+        </div>
+
+        <div class="footer-col">
+          <h4>Platform</h4>
+          <ul>
+            <li><a href="./navigation-preview.html#about-preview">About &amp; MIT License</a></li>
+            <li><a href="./navigation-preview.html#login-preview">Sign In</a></li>
+            <li><a href="./navigation-preview.html#registration-preview">Create Account</a></li>
+          </ul>
+        </div>
+
+        <div class="footer-col">
+          <h4>Resources</h4>
+          <ul>
+            <li><a href="../../docs_public/00_GETTING_STARTED.md">Documentation (/docs/)</a></li>
+            <li><a href="./contact.html" class="is-current">Contact &amp; Support</a></li>
+            <li><a href="./my-support-requests.html">My Support Requests</a></li>
+          </ul>
+        </div>
+
+        <div class="footer-col">
+          <h4>Legal &amp; License</h4>
+          <ul>
+            <li><a href="./privacy.html">Privacy Policy</a></li>
+            <li><a href="./terms.html">Terms of Service</a></li>
+            <li><a href="./terms.html#t-09">MIT License</a></li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="footer-bottom">
+        <span>&copy; 2026 Yaswanth Munagoti · AetherSpace (MIT License).</span>
+        <span class="mono">Proposed Production Route: /contact/</span>
+      </div>
+    </div>
+  </footer>
+
+  <button type="button" class="back-to-top" id="back-to-top" aria-label="Back to top">&uarr; Back to top</button>
+  <script src="./assets/script.js"></script>
+</body>
+</html>

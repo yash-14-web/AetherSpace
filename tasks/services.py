@@ -1,7 +1,10 @@
+import logging
 import secrets
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.utils import timezone
 from .models import Task, TaskActivity, TaskComment, TaskStatus, TaskPriority, CodeReviewRequest, CodeReviewStatus
+
+logger = logging.getLogger(__name__)
 
 
 def generate_unique_task_code() -> str:
@@ -17,12 +20,15 @@ def generate_unique_task_code() -> str:
         if not Task.objects.filter(task_code=candidate).exists():
             return candidate
 
-    # Fallback in theoretical saturation: sequential probe
+    # Fallback in theoretical saturation: sequential probe with existence check
     last_task = Task.objects.order_by('-created_at').first()
     if last_task and last_task.task_code.isdigit():
-        candidate_int = (int(last_task.task_code) + 1) % 900000 + 100000
-        return str(candidate_int)
-    return str(secrets.randbelow(900000) + 100000)
+        base = int(last_task.task_code)
+        for offset in range(1, 100):
+            candidate = str(((base - 100000 + offset) % 900000) + 100000)
+            if not Task.objects.filter(task_code=candidate).exists():
+                return candidate
+    raise RuntimeError("Failed to generate unique 6-digit task code.")
 
 
 @transaction.atomic
@@ -31,28 +37,53 @@ def create_task(workspace, reporter, title, description='', status=TaskStatus.TO
                 estimated_hours=None, sprint='Sprint 01', tags='', sprint_ref=None) -> Task:
     """
     Creates a new task in the given workspace, assigning a collision-free 6-digit ID,
-    and records an initial TaskActivity log.
+    enforcing active workspace membership for assignees, and recording an initial TaskActivity log.
     """
-    task_code = generate_unique_task_code()
-    
-    if sprint_ref and not sprint:
-        sprint = sprint_ref.name
+    from django.core.exceptions import ValidationError
+    from workspaces.models import WorkspaceMembership, MembershipStatus
 
-    task = Task.objects.create(
-        task_code=task_code,
-        workspace=workspace,
-        reporter=reporter,
-        title=title.strip(),
-        description=description.strip() if description else '',
-        status=status,
-        priority=priority,
-        assignee=assignee,
-        due_date=due_date,
-        estimated_hours=estimated_hours,
-        sprint=sprint or 'Sprint 01',
-        sprint_ref=sprint_ref,
-        tags=tags or ''
-    )
+    if assignee is not None:
+        is_member = WorkspaceMembership.objects.filter(
+            workspace=workspace,
+            user=assignee,
+            status=MembershipStatus.ACTIVE,
+        ).exists()
+        if not is_member:
+            raise ValidationError("Assignee must be an active member of this workspace.")
+
+    if sprint_ref and sprint_ref.workspace_id != workspace.id:
+        raise ValidationError("Selected sprint does not belong to this workspace.")
+
+    if sprint_ref:
+        sprint = sprint_ref.name
+    elif not sprint:
+        sprint = 'Backlog'
+
+    task = None
+    for attempt in range(5):
+        task_code = generate_unique_task_code()
+        try:
+            with transaction.atomic():
+                task = Task.objects.create(
+                    task_code=task_code,
+                    workspace=workspace,
+                    reporter=reporter,
+                    title=title.strip(),
+                    description=description.strip() if description else '',
+                    status=status,
+                    priority=priority,
+                    assignee=assignee,
+                    due_date=due_date,
+                    estimated_hours=estimated_hours,
+                    sprint=sprint,
+                    sprint_ref=sprint_ref,
+                    tags=tags or ''
+                )
+            break
+        except IntegrityError as exc:
+            if 'task_code' in str(exc).lower() and attempt < 4:
+                continue
+            raise
 
     # Log task creation activity
     TaskActivity.objects.create(
@@ -69,7 +100,7 @@ def create_task(workspace, reporter, title, description='', status=TaskStatus.TO
         author=reporter,
         comment_type=TaskComment.CommentType.SYSTEM,
         system_event_type=TaskComment.SystemEventType.TASK_CREATED,
-        content=task.description or '',
+        content=f"Task #{task.task_code} created by {reporter.full_name or reporter.username if reporter else 'System'} in '{workspace.name}'",
         metadata={
             'task_code': task.task_code,
             'display_code': task.display_code,
@@ -80,6 +111,7 @@ def create_task(workspace, reporter, title, description='', status=TaskStatus.TO
             'status_display': task.get_status_display(),
             'requester': (reporter.full_name or reporter.email) if reporter else 'Unknown',
             'assignee': (assignee.full_name or assignee.email) if assignee else 'Unassigned',
+            'sprint': task.sprint_display if hasattr(task, 'sprint_display') else (task.sprint or 'Backlog'),
             'description': task.description or '',
             'due_date': str(due_date) if due_date else None,
         }
@@ -148,6 +180,24 @@ def update_task(task: Task, actor, **kwargs) -> Task:
                 new_value=new_status,
                 message=f"Changed status from '{old_status}' to '{new_status}'"
             )
+            # Create system comment for status change
+            actor_name = (actor.full_name or actor.username or actor.email) if actor else "System"
+            TaskComment.objects.create(
+                task=task,
+                author=actor,
+                comment_type=TaskComment.CommentType.SYSTEM,
+                system_event_type=getattr(TaskComment.SystemEventType, 'TASK_STATUS_CHANGED', 'TASK_STATUS_CHANGED'),
+                content=f"{actor_name} changed the task status from {old_status} to {new_status}.",
+                metadata={
+                    'task_code': task.task_code,
+                    'title': task.title,
+                    'old_status': old_status,
+                    'new_status': new_status,
+                    'actor': actor_name,
+                    'changed_by': actor_name,
+                    'actor_id': str(actor.id) if actor else None,
+                }
+            )
             # Notify reporter of status update
             try:
                 from notifications.services import create_notification
@@ -205,6 +255,28 @@ def update_task(task: Task, actor, **kwargs) -> Task:
                 new_value=new_assignee_name,
                 message=f"Reassigned from {old_assignee_name} to {new_assignee_name}"
             )
+            # Create concise system comment on reassignment (no full description dump)
+            sprint_name = task.sprint_display if hasattr(task, 'sprint_display') else (task.sprint or 'Backlog')
+            TaskComment.objects.create(
+                task=task,
+                author=actor,
+                comment_type=TaskComment.CommentType.SYSTEM,
+                system_event_type=getattr(TaskComment.SystemEventType, 'TASK_ASSIGNED', 'TASK_ASSIGNED'),
+                content=f"T-{task.task_code} — {task.title} was assigned to {new_assignee_name}.",
+                metadata={
+                    'task_code': task.task_code,
+                    'display_code': task.display_code,
+                    'title': task.title,
+                    'previous_assignee': old_assignee_name,
+                    'assignee': new_assignee_name,
+                    'assignee_name': new_assignee_name,
+                    'assignee_id': target_assignee.id if target_assignee else None,
+                    'sprint': sprint_name,
+                    'status': task.get_status_display(),
+                    'priority': task.get_priority_display(),
+                    'actor': actor.full_name or actor.email if actor else 'System',
+                }
+            )
             # Notify new assignee
             try:
                 from notifications.services import create_notification
@@ -254,16 +326,120 @@ def update_task(task: Task, actor, **kwargs) -> Task:
             task.due_date = target_due
         updated_fields.append('due_date')
 
-    # Direct attribute updates
-    for field in ['title', 'description', 'estimated_hours', 'sprint', 'tags']:
-        if field in kwargs:
-            target_val = kwargs[field]
-            current_val = getattr(db_task, field) if db_task else getattr(task, field)
-            if target_val != current_val:
-                setattr(task, field, target_val)
-            else:
-                setattr(task, field, target_val)
-            updated_fields.append(field)
+    # Check sprint change
+    if 'sprint_ref' in kwargs or 'sprint' in kwargs:
+        target_sprint_ref = kwargs.get('sprint_ref')
+        target_sprint_name = kwargs.get('sprint')
+        if target_sprint_ref:
+            target_sprint_name = target_sprint_ref.name
+        elif target_sprint_name is None and target_sprint_ref is None:
+            target_sprint_name = 'Backlog'
+
+        current_sprint_ref = db_task.sprint_ref if db_task else task.sprint_ref
+        current_sprint_name = db_task.sprint if db_task else task.sprint
+
+        if target_sprint_ref != current_sprint_ref or target_sprint_name != current_sprint_name:
+            old_display = current_sprint_ref.name if current_sprint_ref else (current_sprint_name or "Backlog")
+            new_display = target_sprint_ref.name if target_sprint_ref else (target_sprint_name or "Backlog")
+            task.sprint_ref = target_sprint_ref
+            task.sprint = new_display
+            TaskActivity.objects.create(
+                task=task,
+                actor=actor,
+                action=TaskActivity.Action.UPDATED,
+                old_value=old_display,
+                new_value=new_display,
+                message=f"Moved task to sprint '{new_display}'"
+            )
+            updated_fields.extend(['sprint_ref', 'sprint'])
+        else:
+            task.sprint_ref = target_sprint_ref
+            task.sprint = target_sprint_name or task.sprint
+            updated_fields.extend(['sprint_ref', 'sprint'])
+
+    # Check title change
+    if 'title' in kwargs:
+        target_title = (kwargs['title'] or '').strip()
+        current_title = (db_task.title if db_task else task.title) or ''
+        if target_title != current_title:
+            task.title = target_title
+            if actor:
+                TaskActivity.objects.create(
+                    task=task,
+                    actor=actor,
+                    action=TaskActivity.Action.UPDATED,
+                    old_value=current_title[:255],
+                    new_value=target_title[:255],
+                    message=f"Updated task title to '{target_title[:100]}'"
+                )
+        else:
+            task.title = target_title
+        updated_fields.append('title')
+
+    # Check description change
+    if 'description' in kwargs:
+        target_desc = (kwargs['description'] or '').strip()
+        current_desc = ((db_task.description or '').strip() if db_task else (task.description or '').strip())
+        if target_desc != current_desc:
+            task.description = target_desc
+            old_snippet = (current_desc[:100] + '...') if len(current_desc) > 100 else (current_desc or 'Empty')
+            new_snippet = (target_desc[:100] + '...') if len(target_desc) > 100 else (target_desc or 'Empty')
+            if actor:
+                TaskActivity.objects.create(
+                    task=task,
+                    actor=actor,
+                    action=TaskActivity.Action.UPDATED,
+                    old_value=old_snippet[:255],
+                    new_value=new_snippet[:255],
+                    message="Updated task description"
+                )
+        else:
+            task.description = target_desc
+        updated_fields.append('description')
+
+    # Check estimated hours change
+    if 'estimated_hours' in kwargs:
+        target_hours = kwargs['estimated_hours']
+        current_hours = db_task.estimated_hours if db_task else task.estimated_hours
+        target_val = float(target_hours) if target_hours is not None else None
+        current_val = float(current_hours) if current_hours is not None else None
+        if target_val != current_val:
+            task.estimated_hours = target_hours
+            old_hours_str = f"{current_hours}h" if current_hours is not None else "None"
+            new_hours_str = f"{target_hours}h" if target_hours is not None else "None"
+            if actor:
+                TaskActivity.objects.create(
+                    task=task,
+                    actor=actor,
+                    action=TaskActivity.Action.UPDATED,
+                    old_value=old_hours_str,
+                    new_value=new_hours_str,
+                    message=f"Updated estimated hours from {old_hours_str} to {new_hours_str}"
+                )
+        else:
+            task.estimated_hours = target_hours
+        updated_fields.append('estimated_hours')
+
+    # Check tags change
+    if 'tags' in kwargs:
+        target_tags = (kwargs['tags'] or '').strip()
+        current_tags = ((db_task.tags or '').strip() if db_task else (task.tags or '').strip())
+        if target_tags != current_tags:
+            task.tags = target_tags
+            old_tags_str = current_tags or "None"
+            new_tags_str = target_tags or "None"
+            if actor:
+                TaskActivity.objects.create(
+                    task=task,
+                    actor=actor,
+                    action=TaskActivity.Action.UPDATED,
+                    old_value=old_tags_str[:255],
+                    new_value=new_tags_str[:255],
+                    message=f"Updated tags to '{new_tags_str[:100]}'"
+                )
+        else:
+            task.tags = target_tags
+        updated_fields.append('tags')
 
     if updated_fields:
         updated_fields.append('updated_at')
@@ -285,6 +461,7 @@ def sync_subtasks(task: Task, subtasks_data: list, actor=None) -> list:
     Synchronize subtasks for a task from an ordered list of dicts:
     [{ 'id': '...', 'title': '...', 'is_completed': False }, ...]
     Creates new subtasks, updates existing ones, and removes unreferenced ones.
+    Audits creations, title edits, status changes, and deletions in TaskActivity when actor is provided.
     """
     from .models import Subtask
     existing_subtasks = {str(st.id): st for st in task.subtasks.all()}
@@ -302,12 +479,36 @@ def sync_subtasks(task: Task, subtasks_data: list, actor=None) -> list:
         if raw_id in existing_subtasks:
             # Update existing
             st = existing_subtasks[raw_id]
+            old_title = st.title
+            old_completed = st.is_completed
+
             st.title = title
             st.is_completed = is_completed
             st.order = index
             st.save(update_fields=['title', 'is_completed', 'order', 'updated_at'])
             kept_ids.add(raw_id)
             result.append(st)
+
+            if actor:
+                if title != old_title:
+                    TaskActivity.objects.create(
+                        task=task,
+                        actor=actor,
+                        action=TaskActivity.Action.UPDATED,
+                        old_value=old_title,
+                        new_value=title,
+                        message=f"Updated subtask: '{title}'"
+                    )
+                if is_completed != old_completed:
+                    status_text = "completed" if is_completed else "reopened"
+                    TaskActivity.objects.create(
+                        task=task,
+                        actor=actor,
+                        action=TaskActivity.Action.UPDATED,
+                        old_value=str(old_completed),
+                        new_value=str(is_completed),
+                        message=f"Marked subtask '{title}' as {status_text}."
+                    )
         else:
             # Create new
             st = Subtask.objects.create(
@@ -319,10 +520,30 @@ def sync_subtasks(task: Task, subtasks_data: list, actor=None) -> list:
             kept_ids.add(str(st.id))
             result.append(st)
 
+            if actor:
+                TaskActivity.objects.create(
+                    task=task,
+                    actor=actor,
+                    action=TaskActivity.Action.UPDATED,
+                    old_value="",
+                    new_value=title,
+                    message=f"Added subtask: '{title}'"
+                )
+
     # Delete removed subtasks
     to_delete = [st for st_id, st in existing_subtasks.items() if st_id not in kept_ids]
     if to_delete:
         Subtask.objects.filter(id__in=[st.id for st in to_delete]).delete()
+        if actor:
+            for deleted_st in to_delete:
+                TaskActivity.objects.create(
+                    task=task,
+                    actor=actor,
+                    action=TaskActivity.Action.UPDATED,
+                    old_value=deleted_st.title,
+                    new_value="",
+                    message=f"Deleted subtask: '{deleted_st.title}'"
+                )
 
     return result
 
@@ -420,12 +641,12 @@ def generate_unique_code_review_code() -> str:
 
 
 @transaction.atomic
-def create_code_review_request(task: Task, requester, title: str, github_pr_url: str,
+def create_code_review_request(task: Task, requester, title: str, github_pr_url: str = '',
                                description: str = '', reviewer=None, status=CodeReviewStatus.REQUESTED) -> CodeReviewRequest:
     """
     Creates a new CodeReviewRequest linked to a Task, logs a real TaskActivity entry,
     and automatically posts a structured system comment in Task Comments.
-    Validates requester membership, reviewer membership (if provided), PR URL, and duplicate active requests.
+    Validates requester membership, reviewer membership (if provided), PR URL (if provided), and duplicate active requests.
     """
     import re
     from django.core.exceptions import PermissionDenied, ValidationError
@@ -448,19 +669,20 @@ def create_code_review_request(task: Task, requester, title: str, github_pr_url:
         ).exists():
             raise PermissionDenied("Selected reviewer is not an active member of this workspace.")
 
-    # Validate PR URL format
-    pr_pattern = re.compile(r'^https?://(www\.)?github\.com/[\w.-]+/[\w.-]+/pull/\d+/?$')
-    clean_url = github_pr_url.strip()
-    if not pr_pattern.match(clean_url):
-        raise ValidationError("Invalid GitHub Pull Request URL.")
+    clean_url = (github_pr_url or '').strip()
+    # Validate PR URL format only if provided
+    if clean_url:
+        pr_pattern = re.compile(r'^https?://(www\.)?github\.com/[\w.-]+/[\w.-]+/pull/\d+/?$')
+        if not pr_pattern.match(clean_url):
+            raise ValidationError("Invalid GitHub Pull Request URL.")
 
-    # Check duplicate active review request on the same task for the same PR URL
-    existing = CodeReviewRequest.objects.filter(
-        task=task,
-        github_pr_url=clean_url
-    ).exclude(status__in=[CodeReviewStatus.CLOSED, CodeReviewStatus.MERGED])
-    if existing.exists():
-        raise ValidationError("An active code review request for this pull request already exists on this task.")
+        # Check duplicate active review request on the same task for the same PR URL
+        existing = CodeReviewRequest.objects.filter(
+            task=task,
+            github_pr_url=clean_url
+        ).exclude(status__in=[CodeReviewStatus.CLOSED, CodeReviewStatus.MERGED, CodeReviewStatus.REJECTED])
+        if existing.exists():
+            raise ValidationError("An active code review request for this pull request already exists on this task.")
 
     review_code = generate_unique_code_review_code()
     cr = CodeReviewRequest.objects.create(
@@ -475,13 +697,14 @@ def create_code_review_request(task: Task, requester, title: str, github_pr_url:
     )
 
     # 1. Structured System Comment in COMMENTS
+    pr_suffix = f" for PR: {clean_url}" if clean_url else ""
     TaskComment.objects.create(
         task=task,
         author=requester,
         comment_type=TaskComment.CommentType.SYSTEM,
         system_event_type=TaskComment.SystemEventType.CODE_REVIEW_REQUESTED,
         code_review=cr,
-        content=f"Code Review {review_code} requested for PR: {clean_url}",
+        content=f"Code Review {review_code} requested{pr_suffix}",
         metadata={
             'review_code': review_code,
             'title': cr.title,
@@ -501,7 +724,7 @@ def create_code_review_request(task: Task, requester, title: str, github_pr_url:
         actor=requester,
         action=TaskActivity.Action.UPDATED,
         new_value=review_code,
-        message=f"Created Code Review Request {review_code}{reviewer_text} for PR: {clean_url}"
+        message=f"Created Code Review Request {review_code}{reviewer_text}{pr_suffix}"
     )
 
     return cr
@@ -519,9 +742,14 @@ def update_code_review_status(code_review: CodeReviewRequest, actor, new_status:
     if new_status not in dict(CodeReviewStatus.choices):
         raise ValidationError(f"Invalid code review status '{new_status}'.")
 
+    # Lock review row to serialize concurrent status updates
+    code_review = CodeReviewRequest.objects.select_for_update().get(pk=code_review.pk)
+    task = Task.objects.select_related('workspace').get(pk=code_review.task_id)
+    code_review.task = task
+
     # Permission check: Actor must be active workspace member
     membership = WorkspaceMembership.objects.filter(
-        workspace=code_review.task.workspace,
+        workspace=task.workspace,
         user=actor,
         status=MembershipStatus.ACTIVE
     ).first()
@@ -529,21 +757,51 @@ def update_code_review_status(code_review: CodeReviewRequest, actor, new_status:
     if not membership:
         raise PermissionDenied("Actor is not an active member of this workspace.")
 
-    # Admins, managers, and the requester/reviewer/assignee have permission to transition status
-    is_privileged = (membership.role in [WorkspaceRole.ADMIN, WorkspaceRole.MANAGER])
-    is_involved = (
-        actor.id == code_review.requester_id or
-        (code_review.reviewer_id and actor.id == code_review.reviewer_id) or
-        (code_review.task.assignee_id and actor.id == code_review.task.assignee_id)
+    # Block requester and task assignee from self-approving/deciding regardless of Admin/Manager role
+    is_self_author = (
+        actor.id == code_review.requester_id
+        or (task.assignee_id and actor.id == task.assignee_id)
     )
+    decision_statuses = {
+        CodeReviewStatus.APPROVED,
+        CodeReviewStatus.CHANGES_REQUESTED,
+        CodeReviewStatus.REJECTED,
+    }
+    if new_status in decision_statuses and is_self_author:
+        raise PermissionDenied("You cannot approve or submit a review decision on your own task or code review request.")
 
-    if not (is_privileged or is_involved):
+    # Admins, managers, or assigned reviewer can transition review statuses
+    is_privileged = (membership.role in [WorkspaceRole.ADMIN, WorkspaceRole.MANAGER])
+    is_assigned_reviewer = (code_review.reviewer_id and actor.id == code_review.reviewer_id)
+
+    if new_status in decision_statuses:
+        if not (is_privileged or is_assigned_reviewer):
+            raise PermissionDenied("Only an assigned reviewer or non-author Admin/Manager can approve or reject a code review.")
+    elif not (is_privileged or is_assigned_reviewer or is_self_author):
         raise PermissionDenied("You do not have permission to modify this code review status.")
 
     old_status_display = code_review.get_status_display()
     code_review.status = new_status
     code_review.save(update_fields=['status', 'updated_at'])
     new_status_display = code_review.get_status_display()
+
+    # Transition linked Task -> TESTING on APPROVED only when the transition is valid
+    if new_status == CodeReviewStatus.APPROVED and task.status in (
+        TaskStatus.TODO,
+        TaskStatus.IN_PROGRESS,
+        TaskStatus.CODE_REVIEW,
+    ):
+        prev_task_status_display = task.get_status_display()
+        task.status = TaskStatus.TESTING
+        task.save(update_fields=['status', 'updated_at'])
+        TaskActivity.objects.create(
+            task=task,
+            actor=actor,
+            action=TaskActivity.Action.STATUS_CHANGED,
+            old_value=prev_task_status_display,
+            new_value=task.get_status_display(),
+            message=f"Task automatically moved to Testing after Code Review {code_review.review_code} was approved.",
+        )
 
     # 1. Structured System Comment in COMMENTS
     TaskComment.objects.create(
@@ -571,6 +829,195 @@ def update_code_review_status(code_review: CodeReviewRequest, actor, new_status:
         new_value=new_status_display,
         message=f"🔵 Code Review {code_review.review_code} status changed: {old_status_display} → {new_status_display} by {actor.full_name or actor.email if actor else 'System'}"
     )
+
+    return code_review
+
+
+@transaction.atomic
+def submit_code_review_decision(code_review_id, actor, decision: str, message: str, verified_gates: list = None) -> CodeReviewRequest:
+    """
+    Submits an authoritative review decision (Approved, Changes Requested, or Rejected)
+    for a CodeReviewRequest within an isolated database transaction with row locking.
+
+    Requirements:
+    1. Validates decision is one of APPROVED, CHANGES_REQUESTED, REJECTED.
+    2. Validates non-empty, meaningful decision message (>= 3 chars).
+    3. Validates status transitions: can only decide on active reviewable states (REQUESTED, IN_REVIEW, or CHANGES_REQUESTED).
+       Terminal states (APPROVED, REJECTED, MERGED, CLOSED) cannot be decided upon.
+       Duplicate decision (same status) is rejected.
+    4. RBAC: Only assigned reviewer or workspace Admin/Manager can submit a decision.
+    5. Persists decision, updates CodeReviewRequest.
+    6. Creates structured audit TaskComment on the review's history timeline.
+    7. Creates user discussion TaskComment on the review's discussion feed.
+    8. Creates TaskActivity on the linked task with review code, status, reviewer, message, and review URL.
+    9. Dispatches in-app notification to the review requester (preventing self-notifications).
+    """
+    from django.core.exceptions import ValidationError, PermissionDenied
+    from django.urls import reverse
+    from workspaces.models import WorkspaceMembership, WorkspaceRole, MembershipStatus
+    from notifications.services import create_notification
+    from notifications.models import NotificationCategory, NotificationType
+
+    # 1. Allowed decisions
+    valid_decisions = [
+        CodeReviewStatus.APPROVED,
+        CodeReviewStatus.CHANGES_REQUESTED,
+        CodeReviewStatus.REJECTED
+    ]
+    if decision not in valid_decisions:
+        raise ValidationError(f"Invalid decision '{decision}'. Must be Approved, Changes Requested, or Rejected.")
+
+    # 2. Validate message
+    clean_message = (message or '').strip()
+    if len(clean_message) < 5:
+        raise ValidationError("A meaningful decision message is required (minimum 5 characters).")
+
+    # 3. Lock row to prevent race conditions or concurrent duplicate decisions
+    try:
+        code_review = CodeReviewRequest.objects.select_for_update().get(pk=code_review_id)
+    except CodeReviewRequest.DoesNotExist:
+        raise ValidationError("Code review request does not exist.")
+
+    # Load related task, workspace, and relationships separately after acquiring
+    # the review-row lock, without extending the FOR UPDATE locking query across nullable joins.
+    task = Task.objects.select_related('workspace').get(id=code_review.task_id)
+    code_review.task = task
+    workspace = task.workspace
+
+    # 4. RBAC check: Assigned reviewer or workspace Admin/Manager, never requester/assignee self-approval
+    if actor.id == code_review.requester_id or (task.assignee_id and actor.id == task.assignee_id):
+        raise PermissionDenied("Requesters and task assignees cannot approve or decide their own code review.")
+
+    is_assigned_reviewer = (code_review.reviewer_id and actor.id == code_review.reviewer_id)
+    is_admin_or_manager = WorkspaceMembership.objects.filter(
+        workspace=workspace,
+        user=actor,
+        role__in=[WorkspaceRole.ADMIN, WorkspaceRole.MANAGER],
+        status=MembershipStatus.ACTIVE
+    ).exists()
+
+    if not (is_assigned_reviewer or is_admin_or_manager):
+        raise PermissionDenied("Only the assigned reviewer or a workspace Admin/Manager can submit a review decision.")
+
+    # 5. Validate status transition
+    if code_review.status == decision:
+        raise ValidationError(f"Review is already {code_review.get_status_display()}.")
+
+    terminal_statuses = [
+        CodeReviewStatus.APPROVED,
+        CodeReviewStatus.REJECTED,
+        CodeReviewStatus.MERGED,
+        CodeReviewStatus.CLOSED
+    ]
+    if code_review.status in terminal_statuses:
+        raise ValidationError(
+            f"Cannot submit decision on a review that is already {code_review.get_status_display()}."
+        )
+
+    old_status_display = code_review.get_status_display()
+    code_review.status = decision
+    code_review.save(update_fields=['status', 'updated_at'])
+    decision_display = code_review.get_status_display()
+
+    if decision == CodeReviewStatus.APPROVED and task.status in (
+        TaskStatus.TODO,
+        TaskStatus.IN_PROGRESS,
+        TaskStatus.CODE_REVIEW,
+    ):
+        prev_task_status_display = task.get_status_display()
+        task.status = TaskStatus.TESTING
+        task.save(update_fields=['status', 'updated_at'])
+        TaskActivity.objects.create(
+            task=task,
+            actor=actor,
+            action=TaskActivity.Action.STATUS_CHANGED,
+            old_value=prev_task_status_display,
+            new_value=task.get_status_display(),
+            message=f"Task automatically moved to Testing after Code Review {code_review.review_code} was approved.",
+        )
+
+    reviewer_name = actor.full_name or actor.email
+
+    review_url = reverse('tasks:code_review_detail', kwargs={
+        'slug': workspace.slug,
+        'review_code': code_review.review_code
+    })
+
+    # Clean verified gates
+    clean_gates = [str(g).strip() for g in (verified_gates or []) if str(g).strip()]
+
+    # 6. System audit event for the review's Activity & History timeline (Tab 3)
+    TaskComment.objects.create(
+        task=code_review.task,
+        author=actor,
+        comment_type=TaskComment.CommentType.SYSTEM,
+        system_event_type=TaskComment.SystemEventType.CODE_REVIEW_STATUS_CHANGED,
+        code_review=code_review,
+        content=f"Review decision submitted: {decision_display}\n\n{clean_message}",
+        metadata={
+            'review_code': code_review.review_code,
+            'decision': decision,
+            'decision_display': decision_display,
+            'reviewer_name': reviewer_name,
+            'reviewer_id': str(actor.id),
+            'message': clean_message,
+            'old_status': old_status_display,
+            'new_status': decision_display,
+            'verified_gates': clean_gates,
+        }
+    )
+
+    # 7. Discussion comment for the review's Comments & Decision stream (Tab 2)
+    discussion_content = f"**Review Decision: {decision_display}**\n\n{clean_message}"
+    if clean_gates:
+        gates_md = "\n\n**Quality Gates Verified:**\n" + "\n".join([f"- ✔️ {g}" for g in clean_gates])
+        discussion_content += gates_md
+
+    TaskComment.objects.create(
+        task=code_review.task,
+        author=actor,
+        comment_type=TaskComment.CommentType.USER,
+        code_review=code_review,
+        content=discussion_content,
+        metadata={
+            'is_decision': True,
+            'decision': decision,
+            'decision_display': decision_display,
+            'reviewer_name': reviewer_name,
+            'rationale': clean_message,
+            'verified_gates': clean_gates,
+        }
+    )
+
+    # 8. Linked Task Activity Feed entry (TaskActivity)
+    TaskActivity.objects.create(
+        task=code_review.task,
+        actor=actor,
+        action=TaskActivity.Action.STATUS_CHANGED,
+        old_value=old_status_display,
+        new_value=decision_display,
+        message=(
+            f"Code review {code_review.review_code} decided as '{decision_display}' by {reviewer_name}. "
+            f"Message: {clean_message} "
+            f"(Review: {review_url})"
+        )
+    )
+
+    # 9. In-App Notification to Requester (suppressing self-notification)
+    if code_review.requester and code_review.requester_id != actor.id:
+        try:
+            create_notification(
+                recipient=code_review.requester,
+                category=NotificationCategory.TASK,
+                notification_type=NotificationType.TASK_STATUS_CHANGED,
+                title=f"Code Review {decision_display}: {code_review.review_code}",
+                body=f"{reviewer_name} marked '{code_review.title}' as {decision_display}: {clean_message}",
+                workspace=workspace,
+                actor=actor,
+                action_url=review_url
+            )
+        except Exception as e:
+            logger.error(f"Failed to create notification for code review decision: {e}")
 
     return code_review
 

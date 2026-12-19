@@ -1,0 +1,478 @@
+{% extends "admin_panel/base_admin.html" %}
+
+{% block admin_content %}
+<div class="max-w-7xl mx-auto space-y-4 text-xs"
+     x-data="meetGovernancePage()">
+
+    <!-- Header & Truthful Disclaimer -->
+    <div class="border-b border-slate-200 dark:border-zinc-800 pb-3 flex flex-wrap items-center justify-between gap-2">
+        <div>
+            <h2 class="text-lg font-bold text-slate-900 dark:text-zinc-100">Meet Service Governance &amp; Internal Analytics</h2>
+            <p class="text-[11px] text-slate-500 dark:text-zinc-400">
+                Platform Admin-only • 31-day default restriction • Lazy auto-restoration • Last updated: {{ analytics.generated_at|date:"M d, Y g:i A" }}
+            </p>
+        </div>
+        <span class="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-amber-500/15 text-amber-600 dark:text-amber-400">
+            Internal Estimate &ne; Authoritative 8x8 JaaS Billing
+        </span>
+    </div>
+
+    <!-- Governance Navigation Tabs -->
+    <nav class="flex flex-wrap items-center gap-1.5 border-b border-slate-200 dark:border-zinc-800 pb-2.5">
+        <button type="button" @click="activeTab = 'overview'"
+                :class="activeTab === 'overview' ? 'bg-blue-600 text-white font-semibold' : 'text-slate-600 dark:text-zinc-400 hover:bg-slate-100 dark:hover:bg-zinc-900'"
+                class="px-3 py-1.5 rounded-lg transition">Overview</button>
+        <button type="button" @click="activeTab = 'analytics'"
+                :class="activeTab === 'analytics' ? 'bg-blue-600 text-white font-semibold' : 'text-slate-600 dark:text-zinc-400 hover:bg-slate-100 dark:hover:bg-zinc-900'"
+                class="px-3 py-1.5 rounded-lg transition">Meet Analytics</button>
+        <button type="button" @click="activeTab = 'access'"
+                :class="activeTab === 'access' ? 'bg-blue-600 text-white font-semibold' : 'text-slate-600 dark:text-zinc-400 hover:bg-slate-100 dark:hover:bg-zinc-900'"
+                class="px-3 py-1.5 rounded-lg transition">Meet Access ({{ active_restrictions|length }})</button>
+        <button type="button" @click="activeTab = 'violations'"
+                :class="activeTab === 'violations' ? 'bg-blue-600 text-white font-semibold' : 'text-slate-600 dark:text-zinc-400 hover:bg-slate-100 dark:hover:bg-zinc-900'"
+                class="px-3 py-1.5 rounded-lg transition">Violations ({{ open_violations_count }})</button>
+        <button type="button" @click="activeTab = 'appeals'"
+                :class="activeTab === 'appeals' ? 'bg-blue-600 text-white font-semibold' : 'text-slate-600 dark:text-zinc-400 hover:bg-slate-100 dark:hover:bg-zinc-900'"
+                class="px-3 py-1.5 rounded-lg transition">Appeals ({{ pending_appeals_count }})</button>
+        <button type="button" @click="activeTab = 'usage'"
+                :class="activeTab === 'usage' ? 'bg-blue-600 text-white font-semibold' : 'text-slate-600 dark:text-zinc-400 hover:bg-slate-100 dark:hover:bg-zinc-900'"
+                class="px-3 py-1.5 rounded-lg transition">MAU Usage</button>
+        <button type="button" @click="activeTab = 'history'"
+                :class="activeTab === 'history' ? 'bg-blue-600 text-white font-semibold' : 'text-slate-600 dark:text-zinc-400 hover:bg-slate-100 dark:hover:bg-zinc-900'"
+                class="px-3 py-1.5 rounded-lg transition">History</button>
+    </nav>
+
+    <!-- OVERVIEW TAB -->
+    <section x-show="activeTab === 'overview'" class="space-y-4">
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            <div class="p-3.5 rounded-lg border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#18181b]">
+                <div class="text-[11px] text-slate-500 dark:text-zinc-400">Estimated Monthly MAU</div>
+                <div class="text-xl font-bold mt-1">{{ analytics.estimated_mau }} / {{ mau_limit|default:25 }}</div>
+                <div class="text-[10px] text-amber-600 dark:text-amber-400">Alerts only; no auto-blocking</div>
+            </div>
+            <div class="p-3.5 rounded-lg border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#18181b]">
+                <div class="text-[11px] text-slate-500 dark:text-zinc-400">Active Restrictions</div>
+                <div class="text-xl font-bold mt-1 text-rose-500">{{ active_restrictions|length }}</div>
+                <div class="text-[10px] text-slate-500 dark:text-zinc-400">31-day default duration</div>
+            </div>
+            <div class="p-3.5 rounded-lg border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#18181b]">
+                <div class="text-[11px] text-slate-500 dark:text-zinc-400">Pending Violations</div>
+                <div class="text-xl font-bold mt-1 text-amber-500">{{ open_violations_count }}</div>
+                <div class="text-[10px] text-slate-500 dark:text-zinc-400">Manual Admin review required</div>
+            </div>
+            <div class="p-3.5 rounded-lg border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#18181b]">
+                <div class="text-[11px] text-slate-500 dark:text-zinc-400">Pending Appeals</div>
+                <div class="text-xl font-bold mt-1 text-blue-600 dark:text-blue-400">{{ pending_appeals_count }}</div>
+                <div class="text-[10px] text-slate-500 dark:text-zinc-400">Early restoration queue</div>
+            </div>
+        </div>
+        <div class="border-t border-slate-200 dark:border-zinc-800 pt-3 flex flex-wrap gap-2">
+            <button type="button" @click="activeTab = 'access'" class="px-3 py-1.5 rounded-lg bg-blue-600 text-white font-semibold">Manage Meet Access</button>
+            <button type="button" @click="activeTab = 'analytics'" class="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-zinc-700 font-semibold">View Meet Analytics</button>
+            <button type="button" @click="activeTab = 'violations'" class="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-zinc-700 font-semibold">Review Violations</button>
+        </div>
+    </section>
+
+    <!-- MEET ANALYTICS TAB -->
+    <section x-show="activeTab === 'analytics'" class="space-y-4">
+        <form method="get" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5 items-end">
+            <input type="hidden" name="tab" value="analytics" />
+            <select name="range" class="px-3 py-2 rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-[#18181b]">
+                <option value="7" {% if filter_range == 7 %}selected{% endif %}>Last 7 Days</option>
+                <option value="30" {% if filter_range == 30 %}selected{% endif %}>Last 30 Days</option>
+                <option value="90" {% if filter_range == 90 %}selected{% endif %}>Last 90 Days</option>
+            </select>
+            <select name="workspace" class="px-3 py-2 rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-[#18181b]">
+                <option value="">All Workspaces</option>
+                {% for ws in workspaces %}
+                <option value="{{ ws.id }}" {% if filter_workspace == ws.id|stringformat:"s" %}selected{% endif %}>{{ ws.name }}</option>
+                {% endfor %}
+            </select>
+            <div>
+                {% url 'admin_panel:api_people_search' as analytics_people_url %}
+                {% include 'components/people_search_select.html' with field_name='user' initial_user=filter_user_obj variant='default' custom_search_url=analytics_people_url|add:'?active_only=1' placeholder='All Users (search)...' %}
+            </div>
+            <select name="type" class="px-3 py-2 rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-[#18181b]">
+                <option value="ALL" {% if filter_type == 'ALL' %}selected{% endif %}>All Meeting Types</option>
+                <option value="INSTANT" {% if filter_type == 'INSTANT' %}selected{% endif %}>Instant</option>
+                <option value="GENERAL" {% if filter_type == 'GENERAL' %}selected{% endif %}>General / Scheduled</option>
+                <option value="CHAT_AUDIO" {% if filter_type == 'CHAT_AUDIO' %}selected{% endif %}>Chat Audio</option>
+                <option value="CHAT_VIDEO" {% if filter_type == 'CHAT_VIDEO' %}selected{% endif %}>Chat Video</option>
+            </select>
+            <button type="submit" class="px-3 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold">Apply Filters</button>
+        </form>
+
+        <!-- KPI Row -->
+        <div class="grid grid-cols-2 lg:grid-cols-5 gap-3">
+            <div class="p-3.5 rounded-lg border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#18181b]">
+                <div class="text-[11px] text-slate-500 dark:text-zinc-400">Estimated Provider MAU</div>
+                <div class="text-xl font-bold mt-1">{{ analytics.estimated_mau }} / {{ mau_limit|default:25 }}</div>
+                <div class="text-[10px] text-slate-500 dark:text-zinc-400">Source: MeetingParticipant (&ge;2 peers)</div>
+            </div>
+            <div class="p-3.5 rounded-lg border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#18181b]">
+                <div class="text-[11px] text-slate-500 dark:text-zinc-400">Unique AetherSpace Users</div>
+                <div class="text-xl font-bold mt-1">{{ analytics.unique_users }}</div>
+                <div class="text-[10px] text-slate-500 dark:text-zinc-400">Source: Distinct user_id</div>
+            </div>
+            <div class="p-3.5 rounded-lg border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#18181b]">
+                <div class="text-[11px] text-slate-500 dark:text-zinc-400">Meetings (Active / Ended)</div>
+                <div class="text-xl font-bold mt-1"><span class="text-emerald-500">{{ analytics.active_meetings }}</span> / {{ analytics.completed_meetings }}</div>
+                <div class="text-[10px] text-slate-500 dark:text-zinc-400">Inst: {{ analytics.instant_meetings }} • Sched: {{ analytics.scheduled_meetings }}</div>
+            </div>
+            <div class="p-3.5 rounded-lg border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#18181b]">
+                <div class="text-[11px] text-slate-500 dark:text-zinc-400">Chat Calls (Audio / Video)</div>
+                <div class="text-xl font-bold mt-1">{{ analytics.chat_audio_calls }} / {{ analytics.chat_video_calls }}</div>
+                <div class="text-[10px] text-slate-500 dark:text-zinc-400">Source: CallSession</div>
+            </div>
+            <div class="p-3.5 rounded-lg border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#18181b]">
+                <div class="text-[11px] text-slate-500 dark:text-zinc-400">Meeting Hours / Avg</div>
+                <div class="text-xl font-bold mt-1">{{ analytics.total_hours }}h</div>
+                <div class="text-[10px] text-slate-500 dark:text-zinc-400">Avg participant: {{ analytics.avg_participant_minutes }}m</div>
+            </div>
+        </div>
+
+        <!-- Activity Chart + Client Distribution -->
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+            <div class="lg:col-span-2 rounded-lg border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#18181b] p-4 space-y-3">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                        <h3 class="text-sm font-bold text-slate-900 dark:text-zinc-100">Meeting Activity</h3>
+                        <p class="text-[11px] text-slate-500 dark:text-zinc-400">Real database counts across filtered window</p>
+                    </div>
+                    <div class="flex items-center gap-1 text-[11px] border border-slate-200 dark:border-zinc-700 rounded-lg p-0.5">
+                        <button type="button" @click="chartGranularity = 'daily'" :class="chartGranularity === 'daily' ? 'bg-blue-600 text-white' : 'text-slate-500 dark:text-zinc-400'" class="px-2 py-0.5 rounded">Daily</button>
+                        <button type="button" @click="chartGranularity = 'weekly'" :class="chartGranularity === 'weekly' ? 'bg-blue-600 text-white' : 'text-slate-500 dark:text-zinc-400'" class="px-2 py-0.5 rounded">Weekly</button>
+                        <button type="button" @click="chartGranularity = 'monthly'" :class="chartGranularity === 'monthly' ? 'bg-blue-600 text-white' : 'text-slate-500 dark:text-zinc-400'" class="px-2 py-0.5 rounded">Monthly</button>
+                    </div>
+                </div>
+
+                <div class="flex gap-3 items-stretch pt-1">
+                    <div class="h-32 flex flex-col justify-between text-[10px] font-mono text-slate-500 dark:text-zinc-400 text-right pr-1 select-none shrink-0">
+                        <span x-text="activityMax()"></span>
+                        <span x-text="Math.round(activityMax() / 2)"></span>
+                        <span>0</span>
+                    </div>
+                    <div class="flex-1 relative">
+                        <div class="h-32 relative border-l border-b border-slate-200 dark:border-zinc-700 flex items-end gap-3 px-3">
+                            <div class="pointer-events-none absolute inset-x-0 top-0 border-t border-dashed border-slate-200 dark:border-zinc-800"></div>
+                            <div class="pointer-events-none absolute inset-x-0 top-1/2 border-t border-dashed border-slate-200 dark:border-zinc-800"></div>
+                            <template x-for="bar in activitySeries()" :key="bar.label">
+                                <div class="flex-1 h-32 flex flex-col justify-end items-center relative group z-10">
+                                    <div class="hidden group-hover:block absolute -top-7 px-2 py-0.5 rounded bg-slate-900 dark:bg-zinc-100 text-white dark:text-zinc-900 text-[10px] font-mono whitespace-nowrap shadow z-20"
+                                         x-text="`${bar.label}: ${bar.val} meetings`"></div>
+                                    <span class="text-[10px] font-mono font-semibold text-slate-800 dark:text-zinc-200 mb-1" x-text="bar.val"></span>
+                                    <div class="w-full max-w-[44px] rounded-t-md bg-blue-600 dark:bg-blue-500 group-hover:bg-blue-700 dark:group-hover:bg-blue-400 transition-all duration-200"
+                                         :style="`height: ${bar.val > 0 ? Math.max(8, Math.round((bar.val / Math.max(1, activityMax())) * 104)) : 2}px`"
+                                         :title="`${bar.label}: ${bar.val} meetings`"></div>
+                                </div>
+                            </template>
+                        </div>
+                        <div class="flex gap-3 px-3 pt-1.5">
+                            <template x-for="bar in activitySeries()" :key="'x-' + bar.label">
+                                <div class="flex-1 text-center text-[11px] font-medium text-slate-500 dark:text-zinc-400" x-text="bar.label"></div>
+                            </template>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Browser / OS / Device Distribution -->
+            <div class="rounded-lg border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#18181b] p-4 space-y-2.5">
+                <h3 class="text-sm font-bold text-slate-900 dark:text-zinc-100">Admission Client Distribution</h3>
+                <p class="text-[10px] text-slate-500 dark:text-zinc-400">Coarse User-Agent captured at admission (90-day retention).</p>
+                <div class="space-y-1.5">
+                    <div class="font-semibold text-[11px]">Browser</div>
+                    {% for b in analytics.browser_counts %}
+                    <div class="space-y-0.5">
+                        <div class="flex justify-between"><span>{{ b.label }}</span><span class="font-mono">{{ b.pct }}% ({{ b.count }})</span></div>
+                        <div class="w-full h-1.5 rounded-full bg-slate-200 dark:bg-zinc-800 overflow-hidden"><div class="h-1.5 rounded-full bg-blue-600 dark:bg-blue-500" style="width: {{ b.pct }}%"></div></div>
+                    </div>
+                    {% empty %}
+                    <p class="text-[11px] text-slate-500 dark:text-zinc-400">No admission browser metadata yet (historical records remain Unknown).</p>
+                    {% endfor %}
+                </div>
+                <div class="border-t border-slate-200 dark:border-zinc-800 pt-2 space-y-1.5">
+                    <div class="font-semibold text-[11px]">OS &amp; Device</div>
+                    {% for o in analytics.os_counts %}
+                    <div class="space-y-0.5">
+                        <div class="flex justify-between"><span>{{ o.label }}</span><span class="font-mono">{{ o.pct }}% ({{ o.count }})</span></div>
+                        <div class="w-full h-1.5 rounded-full bg-slate-200 dark:bg-zinc-800 overflow-hidden"><div class="h-1.5 rounded-full bg-emerald-600 dark:bg-emerald-500" style="width: {{ o.pct }}%"></div></div>
+                    </div>
+                    {% empty %}
+                    <p class="text-[11px] text-slate-500 dark:text-zinc-400">No admission OS metadata yet.</p>
+                    {% endfor %}
+                    {% for d in analytics.device_counts %}
+                    <div class="flex justify-between text-[11px] pt-0.5"><span>Device: {{ d.label }}</span><span class="font-mono">{{ d.pct }}% ({{ d.count }})</span></div>
+                    {% endfor %}
+                </div>
+            </div>
+        </div>
+
+        <!-- Participant Session History -->
+        <div class="rounded-lg border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#18181b] overflow-x-auto">
+            <div class="px-3.5 py-2.5 border-b border-slate-200 dark:border-zinc-800 flex items-center justify-between">
+                <span class="font-bold">Individual Participant Session History</span>
+                <span class="text-[10px] text-slate-500 dark:text-zinc-400">90-day metadata retention • Historical rows show Unknown</span>
+            </div>
+            <table class="w-full text-left">
+                <thead class="border-b border-slate-200 dark:border-zinc-800 text-slate-500 dark:text-zinc-400">
+                    <tr>
+                        <th class="px-3 py-2">User</th>
+                        <th class="px-3 py-2">Workspace</th>
+                        <th class="px-3 py-2">Meeting</th>
+                        <th class="px-3 py-2">Client (Admission)</th>
+                        <th class="px-3 py-2">Joined</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-200 dark:divide-zinc-800">
+                    {% for s in analytics.recent_sessions %}
+                    <tr>
+                        <td class="px-3 py-2">{{ s.user.email }}</td>
+                        <td class="px-3 py-2 text-slate-500 dark:text-zinc-400">{{ s.meeting.workspace.name }}</td>
+                        <td class="px-3 py-2 font-mono">{{ s.meeting.meeting_code }}</td>
+                        <td class="px-3 py-2 text-[11px]">{{ s.client_browser|default:"Unknown" }} / {{ s.client_os|default:"Unknown" }} / {{ s.client_device_type|default:"Unknown" }}</td>
+                        <td class="px-3 py-2 text-[11px] text-slate-500 dark:text-zinc-400">{{ s.joined_at|date:"M d, g:i A" }}</td>
+                    </tr>
+                    {% empty %}
+                    <tr><td colspan="5" class="px-3 py-3 text-center text-slate-500 dark:text-zinc-400">No sessions in selected window.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    <!-- MEET ACCESS TAB -->
+    <section x-show="activeTab === 'access'" class="space-y-4">
+        <div class="border-b border-slate-200 dark:border-zinc-800 pb-4 space-y-3">
+            <h3 class="text-sm font-bold text-slate-900 dark:text-zinc-100">Issue 31-Day Meet &amp; Chat Call Restriction</h3>
+            <form method="post" action="{% url 'admin_panel:meet_governance_restrict' %}"
+                  @submit="if (!confirm('Confirm 31-day Meet & Chat calling restriction for this user?')) { $event.preventDefault(); }"
+                  class="grid grid-cols-1 md:grid-cols-4 gap-3 items-end">
+                {% csrf_token %}
+                <div>
+                    <label class="block text-[11px] font-semibold text-slate-600 dark:text-zinc-400 mb-1">Target User *</label>
+                    {% url 'admin_panel:api_people_search' as admin_people_url %}
+                    {% include 'components/people_search_select.html' with field_name='user_id' variant='underline' required=True custom_search_url=admin_people_url|add:'?active_only=1' placeholder='Search user by name or email...' %}
+                </div>
+                <div>
+                    <label class="block text-[11px] font-semibold text-slate-600 dark:text-zinc-400 mb-1">Mandatory Reason *</label>
+                    <input type="text" name="reason" required placeholder="Mandatory restriction reason..."
+                           class="w-full border-0 border-b border-slate-200 dark:border-zinc-800 bg-transparent rounded-none px-0 py-2 text-xs focus:outline-none focus:ring-0 focus:border-blue-600" />
+                </div>
+                <div>
+                    <label class="block text-[11px] font-semibold text-slate-600 dark:text-zinc-400 mb-1">Evidence Reference</label>
+                    <input type="text" name="evidence_reference" placeholder="e.g. Violation ID / Support Ticket"
+                           class="w-full border-0 border-b border-slate-200 dark:border-zinc-800 bg-transparent rounded-none px-0 py-2 text-xs focus:outline-none focus:ring-0 focus:border-blue-600" />
+                </div>
+                <button type="submit" class="px-4 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-semibold">Restrict for 31 Days</button>
+            </form>
+        </div>
+
+        <div class="space-y-2">
+            <h3 class="text-sm font-bold text-slate-900 dark:text-zinc-100">Active Restrictions ({{ active_restrictions|length }})</h3>
+            <div class="divide-y divide-slate-200 dark:divide-zinc-800 border-b border-slate-200 dark:border-zinc-800">
+                {% for r in active_restrictions %}
+                <div class="py-2.5 flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                        <span class="font-semibold">{{ r.user.email }}</span>
+                        <span class="text-rose-500 ml-2">Until {{ r.restricted_until|date:"M d, Y g:i A" }}</span>
+                        <div class="text-[11px] text-slate-500 dark:text-zinc-400">{{ r.reason }} {% if r.evidence_reference %}({{ r.evidence_reference }}){% endif %}</div>
+                    </div>
+                    <form method="post" action="{% url 'admin_panel:meet_governance_restore' restriction_id=r.id %}">
+                        {% csrf_token %}
+                        <button type="submit" class="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold">Restore Access</button>
+                    </form>
+                </div>
+                {% empty %}
+                <p class="py-3 text-slate-500 dark:text-zinc-400">No active Meet restrictions.</p>
+                {% endfor %}
+            </div>
+        </div>
+    </section>
+
+    <!-- VIOLATIONS TAB -->
+    <section x-show="activeTab === 'violations'" class="space-y-3">
+        <h3 class="text-sm font-bold text-slate-900 dark:text-zinc-100">Evidence-Based Violation Queue</h3>
+        <div class="divide-y divide-slate-200 dark:divide-zinc-800 border-b border-slate-200 dark:border-zinc-800">
+            {% for v in violations %}
+            <div class="py-3 flex flex-wrap items-center justify-between gap-3">
+                <div>
+                    <span class="font-semibold">{{ v.user.email }}</span>
+                    <span class="ml-2 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-100 dark:bg-zinc-800">{{ v.status }}</span>
+                    <div class="text-[11px] font-medium mt-0.5">{{ v.violation_type }}</div>
+                    <div class="text-[11px] text-slate-500 dark:text-zinc-400">{{ v.evidence_summary }}</div>
+                </div>
+                {% if v.status == 'PENDING' %}
+                <div class="flex items-center gap-2">
+                    <form method="post" action="{% url 'admin_panel:meet_governance_violation_decide' violation_id=v.id %}">
+                        {% csrf_token %}
+                        <input type="hidden" name="decision" value="CONFIRMED" />
+                        <input type="hidden" name="restriction_reason" value="{{ v.violation_type }}" />
+                        <button type="submit" class="px-3 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-semibold">Confirm &amp; Restrict (31d)</button>
+                    </form>
+                    <form method="post" action="{% url 'admin_panel:meet_governance_violation_decide' violation_id=v.id %}">
+                        {% csrf_token %}
+                        <input type="hidden" name="decision" value="DISMISSED" />
+                        <button type="submit" class="px-3 py-1 rounded-lg border border-slate-200 dark:border-zinc-700 font-semibold">Dismiss</button>
+                    </form>
+                </div>
+                {% endif %}
+            </div>
+            {% empty %}
+            <p class="py-3 text-slate-500 dark:text-zinc-400">No violations logged.</p>
+            {% endfor %}
+        </div>
+    </section>
+
+    <!-- APPEALS TAB -->
+    <section x-show="activeTab === 'appeals'" class="space-y-3">
+        <h3 class="text-sm font-bold text-slate-900 dark:text-zinc-100">Meet Access Appeals</h3>
+        <div class="divide-y divide-slate-200 dark:divide-zinc-800 border-b border-slate-200 dark:border-zinc-800">
+            {% for a in appeals %}
+            <div class="py-3 flex flex-wrap items-center justify-between gap-3">
+                <div>
+                    <span class="font-semibold">{{ a.user.email }}</span>
+                    <span class="ml-2 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-100 dark:bg-zinc-800">{{ a.status }}</span>
+                    <p class="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5">{{ a.message }}</p>
+                </div>
+                {% if a.status == 'PENDING' %}
+                <div class="flex items-center gap-2">
+                    <form method="post" action="{% url 'admin_panel:meet_governance_appeal_decide' appeal_id=a.id %}">
+                        {% csrf_token %}
+                        <input type="hidden" name="decision" value="APPROVED" />
+                        <button type="submit" class="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold">Approve &amp; Restore</button>
+                    </form>
+                    <form method="post" action="{% url 'admin_panel:meet_governance_appeal_decide' appeal_id=a.id %}">
+                        {% csrf_token %}
+                        <input type="hidden" name="decision" value="REJECTED" />
+                        <button type="submit" class="px-3 py-1 rounded-lg border border-rose-500/40 text-rose-600 dark:text-rose-400 font-semibold">Reject</button>
+                    </form>
+                </div>
+                {% endif %}
+            </div>
+            {% empty %}
+            <p class="py-3 text-slate-500 dark:text-zinc-400">No Meet access appeals recorded.</p>
+            {% endfor %}
+        </div>
+    </section>
+
+    <!-- MAU USAGE TAB -->
+    <section x-show="activeTab === 'usage'" class="space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+                <h3 class="text-sm font-bold text-slate-900 dark:text-zinc-100">Automatic Estimated MAU Monitoring</h3>
+                <p class="text-[11px] text-slate-500 dark:text-zinc-400">
+                    Evaluated automatically during room admissions (<code class="font-mono">record_participant_join</code>). Alerts only — never blocks admissions.
+                </p>
+            </div>
+            <span class="text-[11px] font-mono text-slate-500 dark:text-zinc-400">
+                Last evaluated: {% if last_mau_eval_at %}{{ last_mau_eval_at|date:"M d, Y g:i A" }}{% else %}Evaluated on room admission{% endif %}
+            </span>
+        </div>
+
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            <div class="p-3.5 rounded-lg border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#18181b]">
+                <div class="text-[11px] text-slate-500 dark:text-zinc-400">Current Estimated MAUs</div>
+                <div class="text-xl font-bold mt-1">{{ mau_summary.estimated_mau }} / {{ mau_limit }}</div>
+            </div>
+            <div class="p-3.5 rounded-lg border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#18181b]">
+                <div class="text-[11px] text-slate-500 dark:text-zinc-400">Estimated Utilization</div>
+                <div class="text-xl font-bold mt-1">{{ mau_utilization_pct }}%</div>
+            </div>
+            <div class="p-3.5 rounded-lg border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#18181b]">
+                <div class="text-[11px] text-slate-500 dark:text-zinc-400">Remaining Allowance</div>
+                <div class="text-xl font-bold mt-1">{{ mau_remaining }}</div>
+            </div>
+            <div class="p-3.5 rounded-lg border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#18181b]">
+                <div class="text-[11px] text-slate-500 dark:text-zinc-400">Next Alert Threshold</div>
+                <div class="text-xl font-bold mt-1">{% if next_mau_threshold %}{{ next_mau_threshold }} MAUs{% else %}Max Reached{% endif %}</div>
+            </div>
+        </div>
+
+        <div class="divide-y divide-slate-200 dark:divide-zinc-800 border-y border-slate-200 dark:border-zinc-800">
+            {% for row in mau_threshold_rows %}
+            <div class="py-2.5 flex items-center justify-between gap-3">
+                <div class="flex items-center gap-2.5">
+                    <span class="w-2 h-2 rounded-full {% if row.reached %}bg-amber-500{% else %}bg-slate-300 dark:bg-zinc-700{% endif %}"></span>
+                    <span class="font-semibold">Threshold {{ row.threshold }} MAUs</span>
+                </div>
+                <div class="flex items-center gap-3 text-[11px]">
+                    <span class="px-2 py-0.5 rounded-full font-semibold {% if row.reached %}bg-amber-500/15 text-amber-600 dark:text-amber-400{% else %}bg-slate-100 dark:bg-zinc-800 text-slate-500 dark:text-zinc-400{% endif %}">
+                        {% if row.reached %}Reached{% else %}Not Reached{% endif %}
+                    </span>
+                    <span class="text-slate-500 dark:text-zinc-400 font-mono">
+                        {% if row.alert %}Alerted {{ row.alert.triggered_at|date:"M d, g:i A" }}{% else %}Pending{% endif %}
+                    </span>
+                </div>
+            </div>
+            {% endfor %}
+        </div>
+
+        <div class="space-y-2">
+            <h4 class="text-xs font-bold text-slate-900 dark:text-zinc-100">Monthly Threshold Alert History (Deduplicated Once Per Month)</h4>
+            <div class="divide-y divide-slate-200 dark:divide-zinc-800 border-b border-slate-200 dark:border-zinc-800">
+                {% for m in mau_alerts %}
+                <div class="py-2 flex justify-between text-[11px]">
+                    <span>Month <strong>{{ m.year_month }}</strong> — Threshold {{ m.threshold }} reached (Est. MAU: {{ m.estimated_mau }})</span>
+                    <span class="text-slate-500 dark:text-zinc-400">{{ m.triggered_at|date:"M d, g:i A" }}</span>
+                </div>
+                {% empty %}
+                <p class="py-2.5 text-slate-500 dark:text-zinc-400">No MAU threshold alerts triggered yet.</p>
+                {% endfor %}
+            </div>
+        </div>
+    </section>
+
+    <!-- HISTORY TAB -->
+    <section x-show="activeTab === 'history'" class="space-y-3">
+        <h3 class="text-sm font-bold text-slate-900 dark:text-zinc-100">Immutable Governance History</h3>
+        <div class="divide-y divide-slate-200 dark:divide-zinc-800 border-b border-slate-200 dark:border-zinc-800">
+            {% for h in restriction_history %}
+            <div class="py-2.5 flex justify-between gap-4">
+                <div>
+                    <span class="font-semibold">{{ h.status }}</span> — {{ h.user.email }}
+                    <div class="text-[11px] text-slate-500 dark:text-zinc-400">{{ h.reason }} {% if h.lift_reason %}• {{ h.lift_reason }}{% endif %}</div>
+                </div>
+                <span class="text-[11px] text-slate-500 dark:text-zinc-400">{{ h.restricted_at|date:"M d, Y" }}</span>
+            </div>
+            {% endfor %}
+            {% for log in governance_audit_logs %}
+            <div class="py-2 flex justify-between gap-4 text-[11px]">
+                <span><strong>{{ log.action }}</strong> — {{ log.target_repr }} (by {{ log.actor_email }})</span>
+                <span class="text-slate-500 dark:text-zinc-400">{{ log.created_at|date:"M d, g:i A" }}</span>
+            </div>
+            {% endfor %}
+            {% if not restriction_history and not governance_audit_logs %}
+            <p class="py-3 text-slate-500 dark:text-zinc-400">No historical governance events yet.</p>
+            {% endif %}
+        </div>
+    </section>
+
+</div>
+{{ activity_series|json_script:"meet-activity-series" }}
+<script>
+function meetGovernancePage() {
+    let parsedSeries = { daily: [], weekly: [], monthly: [] };
+    try {
+        const el = document.getElementById('meet-activity-series');
+        if (el && el.textContent) {
+            parsedSeries = JSON.parse(el.textContent);
+        }
+    } catch (e) {
+        console.error('Failed to parse Meet activity series:', e);
+    }
+    return {
+        activeTab: '{{ active_tab|default:"overview"|escapejs }}',
+        chartGranularity: 'daily',
+        seriesData: parsedSeries,
+        activitySeries() {
+            return this.seriesData[this.chartGranularity] || [];
+        },
+        activityMax() {
+            const vals = this.activitySeries().map(function(b) { return Number(b.val) || 0; });
+            return Math.max.apply(null, [4].concat(vals));
+        }
+    };
+}
+</script>
+{% endblock %}

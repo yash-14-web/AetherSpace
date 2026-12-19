@@ -3,6 +3,7 @@ import uuid
 from django.db import models
 from django.conf import settings
 from django.urls import reverse
+from django.utils import timezone
 from workspaces.models import Workspace
 
 
@@ -113,6 +114,7 @@ class StoredFile(models.Model):
     name = models.CharField(max_length=255)
     original_name = models.CharField(max_length=255)
     storage_path = models.CharField(max_length=500, blank=True, default='')
+    storage_bucket = models.CharField(max_length=100, blank=True, default='')
     external_url = models.URLField(max_length=1000, blank=True, default='')
     is_external_link = models.BooleanField(default=False)
     mime_type = models.CharField(max_length=120, blank=True, default='application/octet-stream')
@@ -145,6 +147,7 @@ class StoredFile(models.Model):
             models.Index(fields=['workspace', 'is_trashed', '-updated_at']),
             models.Index(fields=['workspace', 'folder', 'is_trashed']),
             models.Index(fields=['workspace', 'category']),
+            models.Index(fields=['storage_bucket', 'storage_path'], name='files_sf_bucket_path_idx'),
         ]
 
     def __str__(self):
@@ -379,6 +382,7 @@ class FileVersion(models.Model):
     )
     version_number = models.PositiveIntegerField(default=1)
     storage_path = models.CharField(max_length=500, blank=True, default='')
+    storage_bucket = models.CharField(max_length=100, blank=True, default='')
     external_url = models.URLField(max_length=1000, blank=True, default='')
     size_bytes = models.PositiveBigIntegerField(default=0)
     uploaded_by = models.ForeignKey(
@@ -391,6 +395,9 @@ class FileVersion(models.Model):
 
     class Meta:
         ordering = ['-version_number']
+        indexes = [
+            models.Index(fields=['storage_bucket', 'storage_path'], name='files_fv_bucket_path_idx'),
+        ]
 
     def __str__(self):
         return f"{self.file.name} v{self.version_number}"
@@ -454,3 +461,40 @@ class FileActivity(models.Model):
 
     def __str__(self):
         return f"{self.actor.email} {self.action} on {self.file.name}"
+
+
+class PendingStorageDeletion(models.Model):
+    """
+    Durable server-side outbox for failed cloud object deletions across Chat, Files, Tasks, and Bugs.
+    Never exposed to client APIs or Supabase client queries.
+    """
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    workspace = models.ForeignKey(
+        Workspace,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='pending_storage_deletions'
+    )
+    bucket = models.CharField(max_length=100)
+    storage_path = models.CharField(max_length=500)
+    size_bytes = models.PositiveBigIntegerField(default=0)
+    last_error = models.TextField(blank=True, default='')
+    attempts = models.PositiveIntegerField(default=0)
+    next_retry_at = models.DateTimeField(default=timezone.now, db_index=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    resolved_at = models.DateTimeField(null=True, blank=True, db_index=True)
+
+    class Meta:
+        ordering = ['next_retry_at', 'created_at']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['bucket', 'storage_path'],
+                condition=models.Q(resolved_at__isnull=True),
+                name='unique_active_pending_storage_deletion'
+            )
+        ]
+
+    def __str__(self):
+        state = "resolved" if self.resolved_at else f"pending (attempts={self.attempts})"
+        return f"{self.bucket}/{self.storage_path} [{state}]"

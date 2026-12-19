@@ -1,655 +1,1183 @@
 {% extends 'base.html' %}
-{% load static %}
+{% load static static_assets %}
 
-{% block title %}AetherSpace — Lightweight Team Collaboration & Agile Workspace{% endblock %}
+{% block title %}AetherSpace — One Workspace. Infinite Possibilities.{% endblock %}
 
-{% block sidebar %}
-    <!-- Landing page uses full-width container without sidebar -->
+{% block extra_head %}
+<link rel="stylesheet" href="{% static 'css/landing.css' %}?v={% asset_version 'css/landing.css' %}">
+<link rel="stylesheet" href="{% static 'css/about_orbit.css' %}">
 {% endblock %}
 
-{% block content %}
-<div class="max-w-7xl mx-auto space-y-24 py-6 sm:py-10 px-4 sm:px-6 lg:px-8">
-    
-    <!-- 1. HERO SECTION (2-Column Desktop Grid) -->
-    <section class="grid grid-cols-1 lg:grid-cols-12 gap-12 lg:gap-8 items-center pt-4 sm:pt-8">
-        <!-- Left Hero Column: Headline, Copy, CTAs, Trust Items -->
-        <div class="lg:col-span-6 space-y-8 text-left">
-            <div class="space-y-4">
-                <h1 class="text-4xl sm:text-6xl font-black tracking-tight text-slate-900 dark:text-zinc-50 leading-[1.1]">
-                    Your Team.<br>
-                    Your Workspace.<br>
-                    One <span class="bg-gradient-to-r from-blue-600 via-indigo-500 to-cyan-400 bg-clip-text text-transparent">AetherSpace.</span>
-                </h1>
-                <p class="text-base sm:text-lg text-slate-600 dark:text-zinc-400 max-w-xl font-normal leading-relaxed">
-                    A modern collaboration and agile workspace to manage tasks, bugs, meetings, chats and files — built for focused teams of 5–15 members.
-                </p>
-            </div>
+{% block layout %}
+<a href="#main-content" class="skip-link">Skip to main content</a>
 
-            <!-- Action Buttons -->
-            <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-4 pt-2">
-                {% if user.is_authenticated %}
-                    <a href="{% url 'workspaces:dashboard' %}" class="aether-button-primary px-7 py-3 text-sm font-semibold shadow-xl shadow-blue-500/25 flex items-center justify-center space-x-2">
-                        <span>Go to Dashboard</span>
-                        <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14 5l7 7m0 0l-7 7m7-7H3"/>
-                        </svg>
-                    </a>
-                    <a href="{% url 'accounts:logout' %}" class="aether-button-secondary px-6 py-3 text-sm font-semibold text-center">
-                        Sign Out
-                    </a>
-                {% else %}
-                    <a href="{% url 'accounts:register' %}" class="aether-button-primary px-7 py-3 text-sm font-semibold shadow-xl shadow-blue-500/25 flex items-center justify-center space-x-2">
-                        <span>Get Started Free</span>
-                        <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14 5l7 7m0 0l-7 7m7-7H3"/>
-                        </svg>
-                    </a>
-                    <a href="#features" class="aether-button-secondary px-6 py-3 text-sm font-semibold flex items-center justify-center space-x-2">
-                        <span>Explore AetherSpace</span>
-                        <svg class="w-3.5 h-3.5 fill-current" viewBox="0 0 24 24">
-                            <polygon points="5 3 19 12 5 21 5 3"/>
-                        </svg>
-                    </a>
-                {% endif %}
-            </div>
+<!-- Real Hardware-Accelerated Three.js 3D WebGL Background (Fallback if WebGL disabled) -->
+<canvas id="three-bg-canvas" aria-hidden="true"></canvas>
+<div class="webgl-vignette" aria-hidden="true"></div>
 
-            <!-- 3 Trust Metrics (Row from Mockup) -->
-            <div class="pt-4 grid grid-cols-1 sm:grid-cols-3 gap-4 border-t border-slate-200/80 dark:border-zinc-800">
-                <div class="flex items-start space-x-2.5">
-                    <div class="w-7 h-7 rounded-lg bg-blue-50 dark:bg-blue-950/60 text-aether-blue flex items-center justify-center shrink-0 mt-0.5">
-                        <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/>
-                        </svg>
-                    </div>
-                    <div>
-                        <h4 class="text-xs font-bold text-slate-900 dark:text-zinc-100">Secure by design</h4>
-                        <p class="text-[11px] text-slate-500 dark:text-zinc-400">Enterprise grade security</p>
-                    </div>
-                </div>
+<!-- Floating Navigation Header -->
+<header class="site-header" id="site-header">
+  <div class="container">
+    <nav class="nav-shell" aria-label="Primary navigation">
+      <a href="#hero" class="brand-link">
+        <img src="{% static 'images/logo.png' %}" alt="AetherSpace logo" class="brand-logo" width="32" height="32">
+        <span>AetherSpace</span>
+      </a>
 
-                <div class="flex items-start space-x-2.5">
-                    <div class="w-7 h-7 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 text-indigo-500 flex items-center justify-center shrink-0 mt-0.5">
-                        <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z"/>
-                        </svg>
-                    </div>
-                    <div>
-                        <h4 class="text-xs font-bold text-slate-900 dark:text-zinc-100">Built for small teams</h4>
-                        <p class="text-[11px] text-slate-500 dark:text-zinc-400">Perfect for 5–15 members</p>
-                    </div>
-                </div>
+      <ul class="nav-links" id="desktop-nav">
+        <li><a href="#hero" class="nav-link is-active" data-section="hero">Product</a></li>
+        <li><a href="#features" class="nav-link" data-section="features">Features</a></li>
+        <li><a href="#workflow" class="nav-link" data-section="workflow">How It Works</a></li>
+        <li><a href="#ecosystem" class="nav-link" data-section="ecosystem">Ecosystem</a></li>
+        <li><a href="#about" class="nav-link" data-section="about">About</a></li>
+      </ul>
 
-                <div class="flex items-start space-x-2.5">
-                    <div class="w-7 h-7 rounded-lg bg-cyan-50 dark:bg-cyan-950/60 text-cyan-500 flex items-center justify-center shrink-0 mt-0.5">
-                        <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/>
-                        </svg>
-                    </div>
-                    <div>
-                        <h4 class="text-xs font-bold text-slate-900 dark:text-zinc-100">Fast & intuitive</h4>
-                        <p class="text-[11px] text-slate-500 dark:text-zinc-400">Get started in minutes</p>
-                    </div>
-                </div>
-            </div>
+      <div class="nav-actions">
+        {% if user.is_authenticated %}
+          <a href="{% url 'workspaces:dashboard' %}" class="btn btn-primary">Go to Dashboard</a>
+        {% else %}
+          <a href="{% url 'accounts:login' %}" class="btn btn-ghost">Sign In</a>
+          <a href="{% url 'accounts:register' %}" class="btn btn-primary">Create Account</a>
+        {% endif %}
+      </div>
+
+      <button type="button"
+              class="mobile-menu-btn"
+              id="mobile-menu-btn"
+              aria-expanded="false"
+              aria-controls="mobile-drawer"
+              aria-label="Toggle navigation menu">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M4 7h16M4 12h16M4 17h16"/>
+        </svg>
+      </button>
+    </nav>
+
+    <!-- Mobile Drawer -->
+    <div class="mobile-drawer" id="mobile-drawer" aria-hidden="true">
+      <a href="#hero" class="mobile-nav-item">Product</a>
+      <a href="#ecosystem" class="mobile-nav-item">3D Ecosystem</a>
+      <a href="#features" class="mobile-nav-item">Features</a>
+      <a href="#workflow" class="mobile-nav-item">How It Works</a>
+      <a href="#about" class="mobile-nav-item">About</a>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;padding-top:8px;border-top:1px solid rgba(148,163,184,0.14);">
+        {% if user.is_authenticated %}
+          <a href="{% url 'workspaces:dashboard' %}" class="btn btn-primary" style="grid-column:1/-1;text-align:center;">Go to Dashboard</a>
+        {% else %}
+          <a href="{% url 'accounts:login' %}" class="btn btn-secondary" style="text-align:center;">Sign In</a>
+          <a href="{% url 'accounts:register' %}" class="btn btn-primary" style="text-align:center;">Create Account</a>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+</header>
+
+<main id="main-content">
+  <!-- ===================================================================
+       1. CINEMATIC 3D HERO SECTION
+       =================================================================== -->
+  <section class="hero" id="hero" aria-labelledby="hero-heading">
+    <div class="container">
+      <div class="hero-copy reveal is-visible">
+        <div class="eyebrow">
+          <span class="eyebrow-dot" aria-hidden="true"></span>
+          <span>Built for Small, Focused Engineering Teams</span>
         </div>
 
-        <!-- Right Hero Column: Interactive 3D Perspective Product Showcase Card -->
-        <div class="lg:col-span-6 relative"
-             x-data="{
-                 tiltX: 0,
-                 tiltY: 0,
-                 activeTab: 'tasks',
-                 handleMove(e) {
-                     const rect = this.$el.getBoundingClientRect();
-                     const x = e.clientX - rect.left - rect.width / 2;
-                     const y = e.clientY - rect.top - rect.height / 2;
-                     this.tiltX = -(y / (rect.height / 2)) * 7;
-                     this.tiltY = (x / (rect.width / 2)) * 7;
-                 },
-                 handleLeave() {
-                     this.tiltX = 0;
-                     this.tiltY = 0;
-                 }
-             }"
-             @mousemove="handleMove($event)"
-             @mouseleave="handleLeave()">
-            
-            <!-- Ambient Glowing Backdrop -->
-            <div class="absolute -inset-3 rounded-3xl bg-gradient-to-tr from-blue-600/30 via-indigo-600/25 to-cyan-400/30 blur-2xl opacity-75 transition-opacity duration-300 pointer-events-none"></div>
+        <h1 class="hero-title" id="hero-heading">
+          One workspace.<br>
+          <span class="gradient-text">Infinite possibilities.</span>
+        </h1>
 
-            <!-- 3D Tilting Card Container -->
-            <div class="relative rounded-2xl border border-blue-500/30 dark:border-blue-500/20 bg-slate-900/95 text-white shadow-2xl overflow-hidden text-xs select-none backdrop-blur-md"
-                 :style="`transform: perspective(1000px) rotateX(${tiltX.toFixed(2)}deg) rotateY(${tiltY.toFixed(2)}deg); transition: ${tiltX === 0 && tiltY === 0 ? 'transform 0.4s ease-out' : 'transform 0.05s ease-out'}`">
-                
-                <!-- Browser Header Bar -->
-                <div class="bg-slate-950/95 px-4 py-3 border-b border-slate-800/80 flex items-center justify-between">
-                    <div class="flex items-center space-x-2">
-                        <div class="flex space-x-1.5">
-                            <span class="w-2.5 h-2.5 rounded-full bg-rose-500/80"></span>
-                            <span class="w-2.5 h-2.5 rounded-full bg-amber-500/80"></span>
-                            <span class="w-2.5 h-2.5 rounded-full bg-emerald-500/80"></span>
-                        </div>
-                        <span class="text-slate-500 font-light text-xs ml-1">|</span>
-                        <span class="font-bold text-xs text-white tracking-wide">AetherSpace Studio</span>
-                    </div>
+        <p class="hero-subtitle">
+          Plan projects, build software, review code and collaborate with your small team — all within one connected workspace engineered for clarity, isolation, and speed.
+        </p>
 
-                    <!-- Search Mock -->
-                    <div class="hidden sm:flex items-center w-56 bg-slate-900 border border-slate-800 rounded-md px-2 py-1 text-[11px] text-slate-400">
-                        <svg class="w-3 h-3 mr-1 text-slate-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
-                        </svg>
-                        <span class="truncate">Search tasks (619347)...</span>
-                        <kbd class="ml-auto font-mono text-[9px] px-1 bg-slate-800 rounded text-slate-400">⌘K</kbd>
-                    </div>
-
-                    <div class="flex items-center space-x-2">
-                        <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-                        <span class="text-[10px] text-slate-300 font-semibold font-mono">LIVE CLOUD</span>
-                    </div>
-                </div>
-
-                <!-- Showcase Navigation Tabs -->
-                <div class="bg-slate-950/80 px-4 py-2 border-b border-slate-800/70 flex items-center space-x-2 overflow-x-auto text-[11px]">
-                    <button type="button" @click="activeTab = 'tasks'"
-                            :class="activeTab === 'tasks' ? 'bg-blue-600 text-white font-bold' : 'text-slate-400 hover:text-white hover:bg-slate-800/60'"
-                            class="px-3 py-1 rounded-lg transition-all flex items-center space-x-1.5 shrink-0">
-                        <span>Tasks</span>
-                        <span class="font-mono text-[10px] opacity-75">#619347</span>
-                    </button>
-                    <button type="button" @click="activeTab = 'bugs'"
-                            :class="activeTab === 'bugs' ? 'bg-rose-600 text-white font-bold' : 'text-slate-400 hover:text-white hover:bg-slate-800/60'"
-                            class="px-3 py-1 rounded-lg transition-all flex items-center space-x-1.5 shrink-0">
-                        <span>Bugs</span>
-                        <span class="font-mono text-[10px] opacity-75">B-882316</span>
-                    </button>
-                    <button type="button" @click="activeTab = 'meetings'"
-                            :class="activeTab === 'meetings' ? 'bg-indigo-600 text-white font-bold' : 'text-slate-400 hover:text-white hover:bg-slate-800/60'"
-                            class="px-3 py-1 rounded-lg transition-all flex items-center space-x-1.5 shrink-0">
-                        <span>Meet Hub</span>
-                        <span class="text-[10px] opacity-75">WebRTC</span>
-                    </button>
-                    <button type="button" @click="activeTab = 'chat'"
-                            :class="activeTab === 'chat' ? 'bg-emerald-600 text-white font-bold' : 'text-slate-400 hover:text-white hover:bg-slate-800/60'"
-                            class="px-3 py-1 rounded-lg transition-all flex items-center space-x-1.5 shrink-0">
-                        <span>Team Chat</span>
-                        <span class="text-[10px] opacity-75">Search-First</span>
-                    </button>
-                </div>
-
-                <!-- Showcase Content Pane -->
-                <div class="p-4 bg-slate-900/90 min-h-[300px] flex flex-col justify-between">
-                    
-                    <!-- TAB 1: TASKS SHOWCASE -->
-                    <div x-show="activeTab === 'tasks'" class="space-y-3">
-                        <div class="flex items-center justify-between">
-                            <div>
-                                <h4 class="font-bold text-white text-xs">Kanban Sprint Board</h4>
-                                <p class="text-[10px] text-slate-400">Safe 6-digit collision-resistant task numbering</p>
-                            </div>
-                            <span class="px-2 py-0.5 rounded bg-blue-500/20 text-blue-300 font-mono text-[10px] font-bold">Sprint 4</span>
-                        </div>
-
-                        <div class="grid grid-cols-2 sm:grid-cols-3 gap-2 pt-1 text-[11px]">
-                            <!-- Column 1: In Progress -->
-                            <div class="p-2 rounded-xl bg-slate-950/60 border border-slate-800 space-y-2">
-                                <div class="flex items-center justify-between text-[10px] font-bold text-slate-400">
-                                    <span>IN PROGRESS</span>
-                                    <span class="px-1.5 rounded-full bg-blue-500/20 text-blue-400">1</span>
-                                </div>
-                                <div class="p-2 rounded-lg bg-slate-900 border border-slate-700/60 space-y-1.5 shadow-sm hover:border-blue-500 transition-colors">
-                                    <div class="flex items-center justify-between">
-                                        <span class="font-mono text-[9px] font-bold text-blue-400">#619347</span>
-                                        <span class="px-1 rounded bg-rose-500/20 text-rose-300 text-[8px] font-bold">High</span>
-                                    </div>
-                                    <div class="text-[11px] font-semibold text-white leading-tight">Live raise hand synchronization</div>
-                                    <div class="flex items-center justify-between pt-1 text-[9px] text-slate-400">
-                                        <span class="truncate">Yaswanth (26457C)</span>
-                                        <span class="text-blue-400 font-mono">Today</span>
-                                    </div>
-                                </div>
-                            </div>
-
-                            <!-- Column 2: Code Review -->
-                            <div class="p-2 rounded-xl bg-slate-950/60 border border-slate-800 space-y-2">
-                                <div class="flex items-center justify-between text-[10px] font-bold text-slate-400">
-                                    <span>CODE REVIEW</span>
-                                    <span class="px-1.5 rounded-full bg-purple-500/20 text-purple-400">1</span>
-                                </div>
-                                <div class="p-2 rounded-lg bg-slate-900 border border-slate-700/60 space-y-1.5 shadow-sm hover:border-purple-500 transition-colors">
-                                    <div class="flex items-center justify-between">
-                                        <span class="font-mono text-[9px] font-bold text-purple-400">#492108</span>
-                                        <span class="px-1 rounded bg-amber-500/20 text-amber-300 text-[8px] font-bold">Medium</span>
-                                    </div>
-                                    <div class="text-[11px] font-semibold text-white leading-tight">Direct member search-first picker</div>
-                                    <div class="flex items-center justify-between pt-1 text-[9px] text-slate-400">
-                                        <span class="truncate">Sarah (10943C)</span>
-                                        <span class="text-emerald-400 font-mono">Ready</span>
-                                    </div>
-                                </div>
-                            </div>
-
-                            <!-- Column 3: Done -->
-                            <div class="p-2 rounded-xl bg-slate-950/60 border border-slate-800 space-y-2 hidden sm:block">
-                                <div class="flex items-center justify-between text-[10px] font-bold text-slate-400">
-                                    <span>DONE</span>
-                                    <span class="px-1.5 rounded-full bg-emerald-500/20 text-emerald-400">2</span>
-                                </div>
-                                <div class="p-2 rounded-lg bg-slate-900/60 border border-slate-800 space-y-1 opacity-80">
-                                    <div class="flex items-center justify-between">
-                                        <span class="font-mono text-[9px] text-slate-500">#234190</span>
-                                        <span class="text-emerald-400 text-[8px]">✓ Closed</span>
-                                    </div>
-                                    <div class="text-[10px] text-slate-300 truncate">Contributor ID approval flow</div>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- TAB 2: BUGS SHOWCASE -->
-                    <div x-show="activeTab === 'bugs'" class="space-y-3" style="display: none;">
-                        <div class="flex items-center justify-between">
-                            <div>
-                                <h4 class="font-bold text-white text-xs">Defect Resolution Queue</h4>
-                                <p class="text-[10px] text-slate-400">Prefix-based bug IDs with severity and repro steps</p>
-                            </div>
-                            <span class="px-2 py-0.5 rounded bg-rose-500/20 text-rose-300 font-mono text-[10px] font-bold">2 Active</span>
-                        </div>
-
-                        <div class="p-3 rounded-xl bg-slate-950/70 border border-slate-800 space-y-2">
-                            <div class="flex items-center justify-between">
-                                <div class="flex items-center space-x-2">
-                                    <span class="font-mono font-bold text-xs text-rose-400">B-882316</span>
-                                    <span class="px-1.5 py-0.5 rounded bg-rose-900/40 text-rose-300 text-[9px] font-bold">CRITICAL</span>
-                                </div>
-                                <span class="text-[10px] text-slate-400">Reported 20m ago</span>
-                            </div>
-                            <div class="text-xs font-semibold text-white">Hardware camera indicator remains on after leave</div>
-                            <p class="text-[10px] text-slate-400 leading-normal">
-                                WebRTC track must invoke <code class="font-mono text-cyan-300">track.stop()</code> on mute/exit to trigger physical green LED turnoff immediately.
-                            </p>
-                            <div class="flex items-center justify-between pt-1 border-t border-slate-800 text-[10px]">
-                                <span class="text-emerald-400">✓ Resolved in Phase 15</span>
-                                <span class="font-mono text-slate-500">AetherSpace Meet</span>
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- TAB 3: MEETINGS SHOWCASE -->
-                    <div x-show="activeTab === 'meetings'" class="space-y-3" style="display: none;">
-                        <div class="flex items-center justify-between">
-                            <div>
-                                <h4 class="font-bold text-white text-xs">AetherSpace Meet Hub</h4>
-                                <p class="text-[10px] text-slate-400">WebRTC video with live synchronized raise hand & speech captions</p>
-                            </div>
-                            <span class="px-2 py-0.5 rounded bg-indigo-500/20 text-indigo-300 font-mono text-[10px]">3 In Call</span>
-                        </div>
-
-                        <div class="grid grid-cols-2 gap-2">
-                            <div class="relative aspect-video rounded-xl bg-[#282d22] border border-black/40 flex items-center justify-center overflow-hidden">
-                                <div class="w-10 h-10 rounded-full bg-emerald-600 text-white font-bold flex items-center justify-center text-sm">Y</div>
-                                <div class="absolute top-2 left-2">
-                                    <span class="px-1.5 py-0.5 rounded-full bg-blue-600 text-[9px] font-bold text-white flex items-center space-x-1">
-                                        <span>✋</span>
-                                        <span>Raised</span>
-                                    </span>
-                                </div>
-                                <div class="absolute bottom-2 left-2 text-[10px] font-semibold text-white">Yaswanth (Host)</div>
-                            </div>
-                            <div class="relative aspect-video rounded-xl bg-[#202124] border border-zinc-800 flex items-center justify-center overflow-hidden">
-                                <div class="w-10 h-10 rounded-full bg-indigo-600 text-white font-bold flex items-center justify-center text-sm">E</div>
-                                <div class="absolute bottom-2 left-2 text-[10px] font-semibold text-white">Elena R.</div>
-                                <div class="absolute top-2 right-2 text-emerald-400 text-xs">●</div>
-                            </div>
-                        </div>
-
-                        <div class="p-2 rounded-lg bg-black/60 border border-zinc-800 text-center text-[10px] text-slate-300 font-medium">
-                            <span class="text-blue-400 font-bold">CC:</span> "We're shipping the search-first update today with zero empty queries."
-                        </div>
-                    </div>
-
-                    <!-- TAB 4: CHAT SHOWCASE -->
-                    <div x-show="activeTab === 'chat'" class="space-y-3" style="display: none;">
-                        <div class="flex items-center justify-between">
-                            <div>
-                                <h4 class="font-bold text-white text-xs">Team Chat & Channels</h4>
-                                <p class="text-[10px] text-slate-400">Search-first people picker with Contributor ID tags</p>
-                            </div>
-                            <span class="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-mono text-[10px]">#general</span>
-                        </div>
-
-                        <div class="space-y-2 text-[11px]">
-                            <div class="flex items-start space-x-2">
-                                <div class="w-6 h-6 rounded-full bg-blue-600 text-white font-bold flex items-center justify-center text-[10px] shrink-0">Y</div>
-                                <div class="p-2 rounded-xl bg-slate-950 border border-slate-800 space-y-0.5 max-w-[85%]">
-                                    <div class="flex items-center space-x-1.5 text-[9px]">
-                                        <span class="font-bold text-blue-400">Yaswanth</span>
-                                        <span class="font-mono text-slate-500">26457C</span>
-                                    </div>
-                                    <div class="text-white">Admin approved the new team members. Direct workspace add is enabled!</div>
-                                </div>
-                            </div>
-                            <div class="flex items-start space-x-2">
-                                <div class="w-6 h-6 rounded-full bg-indigo-600 text-white font-bold flex items-center justify-center text-[10px] shrink-0">A</div>
-                                <div class="p-2 rounded-xl bg-slate-800 border border-slate-700 space-y-0.5 max-w-[85%]">
-                                    <div class="flex items-center space-x-1.5 text-[9px]">
-                                        <span class="font-bold text-indigo-400">Alex</span>
-                                        <span class="font-mono text-slate-400">31890C</span>
-                                    </div>
-                                    <div class="text-white">Logging in right now with Contributor ID. Ready for sprint sync!</div>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- Interactive Hint Footer -->
-                    <div class="pt-3 border-t border-slate-800/60 flex items-center justify-between text-[10px] text-slate-400">
-                        <span>✨ Move your cursor over the card to experience 3D perspective</span>
-                        <a href="{% url 'core:about' %}" class="text-blue-400 hover:underline font-medium">Explore all features →</a>
-                    </div>
-                </div>
-            </div>
-        </div>
-    </section>
-
-    <!-- 2. ALL-IN-ONE WORKSPACE SECTION (6 Feature Cards) -->
-    <section id="features" class="space-y-10 text-center pt-8">
-        <div class="space-y-3 max-w-3xl mx-auto">
-            <div class="inline-flex items-center px-3 py-1 rounded-full text-xs font-semibold bg-blue-50 dark:bg-blue-950/60 text-aether-blue border border-blue-200 dark:border-blue-900/50 uppercase tracking-wider">
-                All-in-One Workspace
-            </div>
-            <h2 class="text-3xl sm:text-4xl font-extrabold tracking-tight text-slate-900 dark:text-zinc-50">
-                Everything your team needs in one <span class="bg-gradient-to-r from-blue-600 via-indigo-500 to-cyan-400 bg-clip-text text-transparent">intelligent workspace</span>.
-            </h2>
+        <div class="hero-cta-row">
+          <a href="#ecosystem" class="btn btn-primary btn-lg">
+            <span>Explore AetherSpace</span>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M5 12h14m-6-6l6 6-6 6"/>
+            </svg>
+          </a>
+          <a href="#features" class="btn btn-secondary btn-lg">
+            <span>Discover Features</span>
+          </a>
         </div>
 
-        <!-- 6 Feature Cards (3x2 Grid) -->
-        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 text-left">
-            <!-- 1. Task Management -->
-            <div class="aether-card p-6 space-y-3 hover:border-blue-500/50 hover:shadow-lg transition-all group">
-                <div class="w-11 h-11 rounded-xl bg-blue-500/10 text-aether-blue flex items-center justify-center group-hover:scale-105 transition-transform">
-                    <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4"/>
-                    </svg>
-                </div>
-                <h3 class="text-base font-bold text-slate-900 dark:text-zinc-100">Task Management</h3>
-                <p class="text-xs text-slate-500 dark:text-zinc-400 leading-relaxed font-normal">
-                    Plan, track and deliver projects with clarity and speed using 6-digit numeric task identifiers and Kanban boards.
-                </p>
-            </div>
-
-            <!-- 2. Bug Tracking -->
-            <div class="aether-card p-6 space-y-3 hover:border-rose-500/50 hover:shadow-lg transition-all group">
-                <div class="w-11 h-11 rounded-xl bg-rose-500/10 text-rose-500 flex items-center justify-center group-hover:scale-105 transition-transform">
-                    <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/>
-                    </svg>
-                </div>
-                <h3 class="text-base font-bold text-slate-900 dark:text-zinc-100">Bug Tracking</h3>
-                <p class="text-xs text-slate-500 dark:text-zinc-400 leading-relaxed font-normal">
-                    Report, prioritize and resolve bugs efficiently with standardized B-###### keys and severity metrics.
-                </p>
-            </div>
-
-            <!-- 3. Team Chat -->
-            <div class="aether-card p-6 space-y-3 hover:border-emerald-500/50 hover:shadow-lg transition-all group">
-                <div class="w-11 h-11 rounded-xl bg-emerald-500/10 text-emerald-500 flex items-center justify-center group-hover:scale-105 transition-transform">
-                    <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"/>
-                    </svg>
-                </div>
-                <h3 class="text-base font-bold text-slate-900 dark:text-zinc-100">Team Chat</h3>
-                <p class="text-xs text-slate-500 dark:text-zinc-400 leading-relaxed font-normal">
-                    Real-time conversations with project channels, direct messages, and contextual asset mentions.
-                </p>
-            </div>
-
-            <!-- 4. Meet Hub -->
-            <div class="aether-card p-6 space-y-3 hover:border-indigo-500/50 hover:shadow-lg transition-all group">
-                <div class="w-11 h-11 rounded-xl bg-indigo-500/10 text-indigo-500 flex items-center justify-center group-hover:scale-105 transition-transform">
-                    <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z"/>
-                    </svg>
-                </div>
-                <h3 class="text-base font-bold text-slate-900 dark:text-zinc-100">Meet Hub</h3>
-                <p class="text-xs text-slate-500 dark:text-zinc-400 leading-relaxed font-normal">
-                    Start instant meetings or schedule them with one click using integrated WebRTC rooms.
-                </p>
-            </div>
-
-            <!-- 5. Calendar & Agenda -->
-            <div class="aether-card p-6 space-y-3 hover:border-amber-500/50 hover:shadow-lg transition-all group">
-                <div class="w-11 h-11 rounded-xl bg-amber-500/10 text-amber-500 flex items-center justify-center group-hover:scale-105 transition-transform">
-                    <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/>
-                    </svg>
-                </div>
-                <h3 class="text-base font-bold text-slate-900 dark:text-zinc-100">Calendar & Agenda</h3>
-                <p class="text-xs text-slate-500 dark:text-zinc-400 leading-relaxed font-normal">
-                    Stay on top of deadlines, standups, sprint cycles and delivery milestones in unified agendas.
-                </p>
-            </div>
-
-            <!-- 6. Files & Sharing -->
-            <div class="aether-card p-6 space-y-3 hover:border-cyan-500/50 hover:shadow-lg transition-all group">
-                <div class="w-11 h-11 rounded-xl bg-cyan-500/10 text-cyan-500 flex items-center justify-center group-hover:scale-105 transition-transform">
-                    <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z"/>
-                    </svg>
-                </div>
-                <h3 class="text-base font-bold text-slate-900 dark:text-zinc-100">Files & Sharing</h3>
-                <p class="text-xs text-slate-500 dark:text-zinc-400 leading-relaxed font-normal">
-                    Store, organize and share files securely with your team powered by Supabase Storage.
-                </p>
-            </div>
+        <div class="hero-meta-strip" aria-label="Core architectural capabilities">
+          <span class="hero-meta-item">Identity <code>#####C</code></span>
+          <span class="hero-meta-item">Tasks <code>619347</code> &middot; Bugs <code>B-882316</code></span>
+          <span class="hero-meta-item">Reviews <code>CR-746685</code></span>
+          <span class="hero-meta-item">Interactive 3D Spatial Canvas</span>
         </div>
-    </section>
+      </div>
 
-    <!-- 3. WHY TEAMS LOVE AETHERSPACE SECTION (4 Value Pillars) -->
-    <section id="solutions" class="space-y-10 text-center pt-8">
-        <div class="space-y-3 max-w-3xl mx-auto">
-            <div class="inline-flex items-center px-3 py-1 rounded-full text-xs font-semibold bg-indigo-50 dark:bg-indigo-950/60 text-indigo-500 border border-indigo-200 dark:border-indigo-900/50 uppercase tracking-wider">
-                Why Teams Love AetherSpace
+      <!-- 3D Interactive Product Showcase Stage -->
+      <div class="hero-stage-wrap reveal is-visible">
+        <div class="hero-stage-controls">
+          <div class="stage-mode-pills" role="tablist" aria-label="Hero showcase perspective">
+            <button type="button" class="stage-mode-btn is-active" data-hero-mode="overview" role="tab" aria-selected="true">Workspace Overview</button>
+            <button type="button" class="stage-mode-btn" data-hero-mode="delivery" role="tab" aria-selected="false">Tasks &amp; Code Review</button>
+            <button type="button" class="stage-mode-btn" data-hero-mode="collab" role="tab" aria-selected="false">Chat &amp; Meet Hub</button>
+          </div>
+          <span class="stage-hint">Move your cursor to orbit the 3D WebGL world and shift window depth</span>
+        </div>
+
+        <div class="hero-3d-scene" id="hero-3d-scene">
+          <div class="app-window" aria-label="AetherSpace Workspace Cockpit preview">
+            <div class="app-chrome">
+              <div class="chrome-dots" aria-hidden="true"><span></span><span></span><span></span></div>
+              <div class="chrome-cmd">
+                <span>Search tasks (619347), bugs (B-...), reviews...</span>
+                <kbd class="mono" style="font-size:0.65rem;color:#94a3b8;">Ctrl K</kbd>
+              </div>
+              <span class="chrome-status">
+                <span style="width:6px;height:6px;border-radius:50%;background:#34d399;"></span>
+                <span id="hero-chrome-badge">Workspace Isolated</span>
+              </span>
             </div>
-            <h2 class="text-3xl sm:text-4xl font-extrabold tracking-tight text-slate-900 dark:text-zinc-50">
-                Built for teams that <span class="bg-gradient-to-r from-blue-600 to-cyan-500 bg-clip-text text-transparent">move fast</span>.
-            </h2>
-            <p class="text-xs sm:text-sm text-slate-600 dark:text-zinc-400 max-w-xl mx-auto leading-relaxed">
-                AetherSpace brings together the right tools in a clean, minimal and distraction-free workspace so your team can focus on what matters.
+
+            <div class="app-body-grid">
+              <aside class="app-sidebar" aria-label="Workspace navigation preview">
+                <div class="ws-badge-card">
+                  <div class="ws-badge-title">Product Engineering</div>
+                  <div class="ws-badge-sub">Active Team &middot; Admin</div>
+                </div>
+                <div class="sidebar-nav-list">
+                  <div class="sidebar-item is-active" data-hero-nav="overview"><span>Workspace Cockpit</span><span class="sidebar-count">Live</span></div>
+                  <div class="sidebar-item" data-hero-nav="delivery"><span>Tasks &amp; Sprints</span><span class="sidebar-count">18</span></div>
+                  <div class="sidebar-item" data-hero-nav="delivery"><span>Code Reviews</span><span class="sidebar-count">4</span></div>
+                  <div class="sidebar-item"><span>Bug Triage</span><span class="sidebar-count">3</span></div>
+                  <div class="sidebar-item" data-hero-nav="collab"><span>Chat &amp; Meet Hub</span><span class="sidebar-count">#6</span></div>
+                  <div class="sidebar-item"><span>Calendar &amp; Agenda</span><span class="sidebar-count">5</span></div>
+                  <div class="sidebar-item"><span>Files &amp; Storage</span><span class="sidebar-count">18MB</span></div>
+                  <div class="sidebar-item"><span>Time Tracking</span><span class="sidebar-count">01:24</span></div>
+                </div>
+              </aside>
+
+              <div class="app-main" id="hero-main-pane">
+                <div class="app-main-top">
+                  <div>
+                    <h3 id="hero-pane-title">Sprint 04 — Platform Reliability &amp; Delivery</h3>
+                    <p id="hero-pane-sub">Unified telemetry across tasks, defects, PR reviews, and contributor velocity.</p>
+                  </div>
+                  <span class="badge-tag tag-blue mono" id="hero-pane-pill">Active Cycle</span>
+                </div>
+
+                <!-- HERO PANEL 1: WORKSPACE OVERVIEW -->
+                <div id="hero-pane-overview" style="display:flex;flex-direction:column;gap:14px;">
+                  <div class="kpi-strip">
+                    <div class="kpi-tile">
+                      <div class="kpi-label">Active Tasks</div>
+                      <div class="kpi-value">18</div>
+                      <div class="kpi-sub">14 committed in sprint</div>
+                    </div>
+                    <div class="kpi-tile">
+                      <div class="kpi-label">Open Bugs</div>
+                      <div class="kpi-value" style="color:#fecdd3;">3</div>
+                      <div class="kpi-sub">1 Sev 2 &middot; 2 Sev 3</div>
+                    </div>
+                    <div class="kpi-tile">
+                      <div class="kpi-label">Code Reviews</div>
+                      <div class="kpi-value" style="color:#ddd6fe;">4</div>
+                      <div class="kpi-sub">PR verification active</div>
+                    </div>
+                    <div class="kpi-tile">
+                      <div class="kpi-label">Logged Time</div>
+                      <div class="kpi-value" style="color:#a5f3fc;">34.5h</div>
+                      <div class="kpi-sub">Synced with tasks &amp; bugs</div>
+                    </div>
+                  </div>
+
+                  <div class="workspace-split">
+                    <div class="mini-panel">
+                      <div class="mini-panel-head">
+                        <span>7-Week Deliverables Throughput</span>
+                        <span class="mono" style="color:#a5f3fc;font-size:0.68rem;">Tasks + Bugs + CRs</span>
+                      </div>
+                      <div class="throughput-bars" aria-hidden="true">
+                        <div class="t-bar-col"><div class="t-bar" style="height:42%;"></div><span class="t-bar-label">W1</span></div>
+                        <div class="t-bar-col"><div class="t-bar" style="height:58%;"></div><span class="t-bar-label">W2</span></div>
+                        <div class="t-bar-col"><div class="t-bar" style="height:48%;"></div><span class="t-bar-label">W3</span></div>
+                        <div class="t-bar-col"><div class="t-bar" style="height:74%;"></div><span class="t-bar-label">W4</span></div>
+                        <div class="t-bar-col"><div class="t-bar" style="height:64%;"></div><span class="t-bar-label">W5</span></div>
+                        <div class="t-bar-col"><div class="t-bar" style="height:82%;"></div><span class="t-bar-label">W6</span></div>
+                        <div class="t-bar-col"><div class="t-bar is-peak" style="height:94%;"></div><span class="t-bar-label">W7</span></div>
+                      </div>
+                    </div>
+
+                    <div class="mini-panel">
+                      <div class="mini-panel-head">
+                        <span>Connected Work Queue</span>
+                        <span style="color:var(--text-muted);font-size:0.68rem;">Live State</span>
+                      </div>
+                      <div class="stream-list">
+                        <div class="stream-row">
+                          <span class="mono" style="color:#bfdbfe;">#619347</span>
+                          <span style="flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Multi-tab call ownership guard</span>
+                          <span class="badge-tag tag-blue">In Progress</span>
+                        </div>
+                        <div class="stream-row">
+                          <span class="mono" style="color:#ddd6fe;">CR-746685</span>
+                          <span style="flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Verify RBAC access boundary</span>
+                          <span class="badge-tag tag-emerald">Approved</span>
+                        </div>
+                        <div class="stream-row">
+                          <span class="mono" style="color:#fecdd3;">B-882316</span>
+                          <span style="flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Empty membership 403 handler</span>
+                          <span class="badge-tag tag-amber">Testing</span>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- HERO PANEL 2: TASKS & CODE REVIEW -->
+                <div id="hero-pane-delivery" style="display:none;flex-direction:column;gap:14px;">
+                  <div class="workspace-split">
+                    <div class="mini-panel">
+                      <div class="mini-panel-head">
+                        <span>Active Sprint Board</span>
+                        <span class="badge-tag tag-blue mono">Sprint 04</span>
+                      </div>
+                      <div class="stream-list">
+                        <div class="stream-row"><span class="mono" style="color:#bfdbfe;">#619347</span><span style="flex:1;">Call ownership tab guard</span><span class="badge-tag tag-blue">In Progress</span></div>
+                        <div class="stream-row"><span class="mono" style="color:#ddd6fe;">#492108</span><span style="flex:1;">Workspace 403 access boundary</span><span class="badge-tag tag-violet">Code Review</span></div>
+                        <div class="stream-row"><span class="mono" style="color:#a7f3d0;">#234190</span><span style="flex:1;">24h email token verification</span><span class="badge-tag tag-emerald">Done</span></div>
+                      </div>
+                    </div>
+
+                    <div class="mini-panel">
+                      <div class="mini-panel-head">
+                        <span class="mono" style="color:#ddd6fe;">CR-746685 &middot; Pull Request</span>
+                        <span class="badge-tag tag-emerald">5 / 5 Verified</span>
+                      </div>
+                      <div class="stream-list">
+                        <div class="stream-row"><span>PR #42 &middot; feat/call-guard</span><span class="badge-tag tag-emerald">APPROVED</span></div>
+                        <div class="stream-row"><span>Reviewer: Elena R (10492C)</span><span class="mono" style="color:#a5f3fc;">Clean Diff</span></div>
+                        <div class="stream-row"><span>Subtasks Linked</span><span class="mono" style="color:#bfdbfe;">4 / 4 Complete</span></div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- HERO PANEL 3: CHAT & MEET HUB -->
+                <div id="hero-pane-collab" style="display:none;flex-direction:column;gap:14px;">
+                  <div class="workspace-split">
+                    <div class="mini-panel">
+                      <div class="mini-panel-head">
+                        <span>#engineering-core</span>
+                        <span class="badge-tag tag-emerald">Live Channel</span>
+                      </div>
+                      <div class="stream-list">
+                        <div class="chat-msg">
+                          <strong style="color:#bfdbfe;font-size:0.72rem;">Alex M (10248C):</strong>
+                          <div style="font-size:0.72rem;color:var(--text-secondary);margin-top:2px;">Pushed PR review CR-746685 — ready for Meet Hub test.</div>
+                        </div>
+                        <div class="chat-msg">
+                          <strong style="color:#a7f3d0;font-size:0.72rem;">Jordan K (10831C):</strong>
+                          <div style="font-size:0.72rem;color:var(--text-secondary);margin-top:2px;">Verified 5/5 gates, hopping into meet-k7xp-2m9q now.</div>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div class="mini-panel">
+                      <div class="mini-panel-head">
+                        <span>Meet Hub &middot; meet-k7xp-2m9q</span>
+                        <span class="badge-tag tag-amber">Gated Room</span>
+                      </div>
+                      <div class="meet-stage-grid">
+                        <div class="meet-tile" style="padding:8px;">
+                          <div class="avatar-circle" style="width:32px;height:32px;font-size:0.75rem;background:rgba(37,99,235,0.35);color:#bfdbfe;">AM</div>
+                          <span style="font-size:0.68rem;margin-top:4px;">Alex M (Host)</span>
+                        </div>
+                        <div class="meet-tile" style="padding:8px;">
+                          <div class="avatar-circle" style="width:32px;height:32px;font-size:0.75rem;background:rgba(16,185,129,0.3);color:#a7f3d0;">JK</div>
+                          <span style="font-size:0.68rem;margin-top:4px;">Jordan K</span>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Floating 3D Satellites neatly anchored along lower rim (zero text overlap) -->
+          <div class="floating-layer floating-layer-left" data-depth="1.4" id="float-task">
+            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;">
+              <span class="badge-tag tag-blue mono">#619347</span>
+              <span class="badge-tag tag-cyan mono">01:24:18 Live</span>
+            </div>
+            <div style="font-weight:700;color:#fff;margin-bottom:4px;">Subtask Checklist &amp; Timer</div>
+            <div style="height:4px;border-radius:999px;background:rgba(148,163,184,0.2);overflow:hidden;">
+              <div style="width:80%;height:100%;background:linear-gradient(90deg,#2563eb,#22d3ee);"></div>
+            </div>
+          </div>
+
+          <div class="floating-layer floating-layer-top-right" data-depth="1.6" id="float-review">
+            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;">
+              <span class="badge-tag tag-violet mono">CR-746685</span>
+              <span class="badge-tag tag-emerald">APPROVED</span>
+            </div>
+            <div style="font-weight:700;color:#fff;margin-bottom:2px;">PR #42 &middot; Single-Tab Ownership Guard</div>
+            <div class="mono" style="font-size:0.65rem;color:#cbd5e1;">Reviewer: 10492C &middot; 5/5 Verified</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================================================================
+       2. INTERACTIVE 3D WORKSPACE ECOSYSTEM
+       =================================================================== -->
+  <section class="section ecosystem-section" id="ecosystem" aria-labelledby="ecosystem-heading">
+    <div class="container">
+      <div class="ecosystem-header reveal">
+        <div>
+          <div class="eyebrow">
+            <span class="eyebrow-dot" aria-hidden="true"></span>
+            <span>Connected Architecture</span>
+          </div>
+          <h2 class="section-heading" id="ecosystem-heading">
+            Eight modules. <span class="gradient-text">One shared source of truth.</span>
+          </h2>
+          <p class="section-lead">
+            AetherSpace connects planning, execution, reviews, defects, and team communication into one cohesive spatial workspace. Hover or select any module to trace its live connections.
+          </p>
+        </div>
+
+        <button type="button" class="btn btn-secondary" id="toggle-orbit-mode" aria-pressed="false">
+          <span id="orbit-mode-label">Switch to Accessible Grid</span>
+        </button>
+      </div>
+
+      <div class="ecosystem-layout reveal">
+        <div class="orbit-stage" id="orbit-stage">
+          <svg class="orbit-svg" viewBox="0 0 700 520" preserveAspectRatio="none" aria-hidden="true">
+            <defs>
+              <linearGradient id="beamGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stop-color="#3b82f6"/>
+                <stop offset="50%" stop-color="#6366f1"/>
+                <stop offset="100%" stop-color="#22d3ee"/>
+              </linearGradient>
+            </defs>
+            <ellipse cx="350" cy="260" rx="255" ry="186" class="orbit-guide"/>
+            <ellipse cx="350" cy="260" rx="165" ry="118" class="orbit-guide"/>
+
+            <line x1="350" y1="260" x2="350" y2="64" class="orbit-beam" data-edge="tasks sprint bugs reviews"/>
+            <line x1="350" y1="260" x2="546" y2="110" class="orbit-beam" data-edge="sprint tasks calendar"/>
+            <line x1="350" y1="260" x2="602" y2="260" class="orbit-beam" data-edge="reviews tasks collab"/>
+            <line x1="350" y1="260" x2="538" y2="408" class="orbit-beam" data-edge="bugs tasks reviews calendar"/>
+            <line x1="350" y1="260" x2="350" y2="454" class="orbit-beam" data-edge="collab tasks bugs chat meet"/>
+            <line x1="350" y1="260" x2="162" y2="408" class="orbit-beam" data-edge="chat meet collab"/>
+            <line x1="350" y1="260" x2="98" y2="260" class="orbit-beam" data-edge="meet chat calendar"/>
+            <line x1="350" y1="260" x2="154" y2="110" class="orbit-beam" data-edge="calendar sprint meet tasks"/>
+
+            <path d="M350,64 Q450,80 546,110" class="orbit-beam" data-edge="tasks sprint"/>
+            <path d="M350,64 Q490,148 602,260" class="orbit-beam" data-edge="tasks reviews"/>
+            <path d="M602,260 Q585,340 538,408" class="orbit-beam" data-edge="reviews bugs"/>
+            <path d="M350,64 Q450,240 538,408" class="orbit-beam" data-edge="tasks bugs"/>
+            <path d="M162,408 Q118,340 98,260" class="orbit-beam" data-edge="chat meet"/>
+            <path d="M98,260 Q116,180 154,110" class="orbit-beam" data-edge="meet calendar"/>
+            <path d="M154,110 Q250,80 350,64" class="orbit-beam" data-edge="calendar tasks"/>
+            <path d="M350,454 Q250,438 162,408" class="orbit-beam" data-edge="collab chat"/>
+          </svg>
+
+          <div class="orbit-core" aria-hidden="true">
+            <img src="{% static 'images/logo.png' %}" alt="">
+            <span>AetherSpace</span>
+            <small>Tenant Core</small>
+          </div>
+
+          <div class="orbit-nodes" role="listbox" aria-label="AetherSpace workspace modules">
+            <button type="button" class="orbit-node is-selected" data-module="tasks" style="--x:50%;--y:12.5%;" role="option" aria-selected="true">
+              <span class="node-icon tag-blue">#</span>
+              <span><span class="node-title">Tasks</span><span class="node-code">619347</span></span>
+            </button>
+
+            <button type="button" class="orbit-node" data-module="sprint" style="--x:78%;--y:21%;" role="option" aria-selected="false">
+              <span class="node-icon tag-cyan">SP</span>
+              <span><span class="node-title">Sprint Planning</span><span class="node-code">Backlog &amp; Cadence</span></span>
+            </button>
+
+            <button type="button" class="orbit-node" data-module="reviews" style="--x:86%;--y:50%;" role="option" aria-selected="false">
+              <span class="node-icon tag-violet">CR</span>
+              <span><span class="node-title">Code Reviews</span><span class="node-code">CR-746685</span></span>
+            </button>
+
+            <button type="button" class="orbit-node" data-module="bugs" style="--x:77%;--y:78%;" role="option" aria-selected="false">
+              <span class="node-icon tag-rose">B-</span>
+              <span><span class="node-title">Bugs</span><span class="node-code">B-882316</span></span>
+            </button>
+
+            <button type="button" class="orbit-node" data-module="collab" style="--x:50%;--y:87.5%;" role="option" aria-selected="false">
+              <span class="node-icon tag-emerald">ID</span>
+              <span><span class="node-title">Team Collaboration</span><span class="node-code">#####C &middot; Files &middot; Time</span></span>
+            </button>
+
+            <button type="button" class="orbit-node" data-module="chat" style="--x:23%;--y:78%;" role="option" aria-selected="false">
+              <span class="node-icon tag-emerald">#c</span>
+              <span><span class="node-title">Chat</span><span class="node-code">Channels &amp; DMs</span></span>
+            </button>
+
+            <button type="button" class="orbit-node" data-module="meet" style="--x:14%;--y:50%;" role="option" aria-selected="false">
+              <span class="node-icon tag-blue">MH</span>
+              <span><span class="node-title">Meetings</span><span class="node-code">Meet Hub</span></span>
+            </button>
+
+            <button type="button" class="orbit-node" data-module="calendar" style="--x:22%;--y:21%;" role="option" aria-selected="false">
+              <span class="node-icon tag-amber">CA</span>
+              <span><span class="node-title">Calendar</span><span class="node-code">Milestones &amp; RSVP</span></span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Module Telemetry Inspector -->
+        <aside class="ecosystem-inspector" id="ecosystem-inspector" aria-live="polite">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;">
+            <span class="badge-tag tag-blue mono" id="ins-code">#619347 &middot; Task Management</span>
+            <span class="badge-tag tag-emerald" id="ins-status">Implemented &amp; Tested</span>
+          </div>
+          <h3 class="inspector-title" id="ins-title">Task Management</h3>
+          <p class="inspector-desc" id="ins-desc">
+            Collision-safe 6-digit task IDs anchor engineering work across Kanban boards, mandatory subtask checklists, live time tracking stopwatches, and linked code reviews.
+          </p>
+          <dl class="inspector-meta">
+            <div>
+              <dt>Identifier / Rule</dt>
+              <dd id="ins-rule" class="mono">6-digit numeric (######)</dd>
+            </div>
+            <div>
+              <dt>Workspace Boundary</dt>
+              <dd id="ins-rbac">RBAC + Temp Access Grants</dd>
+            </div>
+          </dl>
+          <div>
+            <div style="font-size:0.72rem;text-transform:uppercase;letter-spacing:0.06em;color:var(--text-muted);margin-bottom:8px;">Connected Ecosystem Nodes</div>
+            <div class="connected-chips" id="ins-connections">
+              <button type="button" class="connected-chip" data-jump="sprint">Sprint Planning</button>
+              <button type="button" class="connected-chip" data-jump="reviews">Code Reviews</button>
+              <button type="button" class="connected-chip" data-jump="bugs">Bug Management</button>
+              <button type="button" class="connected-chip" data-jump="calendar">Calendar</button>
+            </div>
+          </div>
+        </aside>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================================================================
+       3. EDITORIAL PRODUCT STORYTELLING
+       =================================================================== -->
+  <section class="section" id="features" aria-labelledby="features-heading">
+    <div class="container">
+      <div class="reveal" style="max-width:740px;">
+        <div class="eyebrow">
+          <span class="eyebrow-dot" aria-hidden="true"></span>
+          <span>Product Architecture</span>
+        </div>
+        <h2 class="section-heading" id="features-heading">
+          Designed like an engineering tool, <span class="gradient-text">not a bloated suite.</span>
+        </h2>
+        <p class="section-lead">
+          Every surface in AetherSpace is tailored for agile small teams: multi-tiered dashboards, Kanban &amp; sprint planning, defect triage, pull request verification, team chat, scheduling, and cloud storage.
+        </p>
+      </div>
+
+      <div class="chapters">
+        <!-- CHAPTER 01: WORKSPACE & MASTER DASHBOARD -->
+        <article class="chapter reveal" aria-labelledby="ch1-title">
+          <div class="chapter-copy">
+            <div class="chapter-num">01 / OPERATIONAL VISIBILITY</div>
+            <h3 class="chapter-title" id="ch1-title">Workspace &amp; Master Dashboards</h3>
+            <p class="chapter-text">
+              Contributors focus inside a single Workspace Cockpit, while Managers and Admins oversee multiple projects together from the Master Dashboard — powered by grouped database aggregations with zero fabricated metrics.
             </p>
+            <ul class="chapter-bullets">
+              <li><strong>Cross-Workspace Workload Benchmark:</strong> Compare active tasks, open bugs, and pending reviews across every team workspace side by side.</li>
+              <li><strong>Contributor Activity Breakdown:</strong> Inspect Tasks, Bugs, and Code Reviews grouped by Raised, In Progress, and Done per member.</li>
+              <li><strong>Truthful Empty States:</strong> When no sprint is active yet, the dashboard guides managers straight into sprint setup rather than showing fake progress bars.</li>
+            </ul>
+          </div>
+
+          <div class="chapter-stage">
+            <div class="stage-frame">
+              <div class="stage-frame-head">
+                <div class="tab-pills" role="tablist" aria-label="Dashboard view switcher">
+                  <button type="button" class="tab-pill is-active" data-dash-view="master">Master Dashboard</button>
+                  <button type="button" class="tab-pill" data-dash-view="workspace">Workspace Cockpit</button>
+                </div>
+                <span class="badge-tag tag-cyan mono" id="dash-route-label">Executive Portfolio</span>
+              </div>
+
+              <div id="dash-panel-master" style="display:grid;gap:12px;">
+                <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px;">
+                  <div class="kpi-tile">
+                    <div class="kpi-label">Workspaces</div>
+                    <div class="kpi-value">4</div>
+                    <div class="kpi-sub">2 Admin &middot; 2 Manager</div>
+                  </div>
+                  <div class="kpi-tile">
+                    <div class="kpi-label">Portfolio Stream</div>
+                    <div class="kpi-value" style="color:#a5f3fc;">72% Tasks</div>
+                    <div class="kpi-sub">12% Bugs &middot; 16% PRs</div>
+                  </div>
+                  <div class="kpi-tile">
+                    <div class="kpi-label">Pending PR Gates</div>
+                    <div class="kpi-value" style="color:#ddd6fe;">4</div>
+                    <div class="kpi-sub">Across active repos</div>
+                  </div>
+                </div>
+                <div class="mini-panel">
+                  <div class="mini-panel-head">
+                    <span>Portfolio Isolation Grid</span>
+                    <span class="badge-tag tag-emerald">Grouped Queries</span>
+                  </div>
+                  <div class="stream-list">
+                    <div class="stream-row"><strong>Core Platform</strong><span class="mono" style="color:#bfdbfe;">12 Tasks &middot; 1 Bug &middot; 2 CRs</span><span class="badge-tag tag-blue">Sprint 04</span></div>
+                    <div class="stream-row"><strong>Mobile Companion</strong><span class="mono" style="color:#bfdbfe;">4 Tasks &middot; 2 Bugs &middot; 1 CR</span><span class="badge-tag tag-violet">Sprint 02</span></div>
+                  </div>
+                </div>
+              </div>
+
+              <div id="dash-panel-workspace" style="display:none;gap:12px;">
+                <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:10px;">
+                  <div class="kpi-tile">
+                    <div class="kpi-label">Active Sprint</div>
+                    <div class="kpi-value">Sprint 04</div>
+                    <div class="kpi-sub">11 of 14 items in flow</div>
+                  </div>
+                  <div class="kpi-tile">
+                    <div class="kpi-label">Today's Agenda</div>
+                    <div class="kpi-value" style="color:#fde68a;">2 Milestones</div>
+                    <div class="kpi-sub">Calendar &amp; Task deadlines</div>
+                  </div>
+                </div>
+                <div class="mini-panel">
+                  <div class="mini-panel-head">
+                    <span>My Assigned Queue</span>
+                    <span class="mono" style="font-size:0.66rem;color:var(--text-muted);">Live stopwatch ready</span>
+                  </div>
+                  <div class="stream-list">
+                    <div class="stream-row"><span class="mono">#619347</span><span style="flex:1;">Call ownership &amp; room signaling</span><span class="badge-tag tag-cyan">01:24h</span></div>
+                    <div class="stream-row"><span class="mono">#492108</span><span style="flex:1;">Form validation &amp; error recovery</span><span class="badge-tag tag-emerald">Done</span></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </article>
+
+        <!-- CHAPTER 02: TASK MANAGEMENT & SPRINT PLANNING -->
+        <article class="chapter is-reversed reveal" aria-labelledby="ch2-title">
+          <div class="chapter-copy">
+            <div class="chapter-num">02 / EXECUTION &amp; SPRINTS</div>
+            <h3 class="chapter-title" id="ch2-title">Task Management &amp; Sprint Planning</h3>
+            <p class="chapter-text">
+              Organize work using collision-resistant 6-digit task IDs, split backlog vs sprint commitment planning, required subtask checklists, and connected timers. Switch seamlessly between our actual in-product Task UI and the interactive sprint board.
+            </p>
+            <ul class="chapter-bullets">
+              <li><strong>Interactive Stage Progression:</strong> Switch to the Sprint Board tab and click any card to move it across <em>To Do &rarr; In Progress &rarr; Code Review &rarr; Done</em>.</li>
+              <li><strong>Mandatory Subtasks &amp; Audit Trails:</strong> Every title, description, estimate, and subtask update is logged atomically.</li>
+              <li><strong>Truthful Sprint Effort:</strong> Committed, completed, and remaining hours are calculated strictly from real task estimates.</li>
+            </ul>
+          </div>
+
+          <div class="chapter-stage">
+            <div class="stage-frame">
+              <div class="stage-frame-head">
+                <div class="tab-pills" role="tablist" aria-label="Task showcase mode">
+                  <button type="button" class="tab-pill is-active" data-task-view="screenshot">Real Product UI</button>
+                  <button type="button" class="tab-pill" data-task-view="board">Interactive Sprint Board</button>
+                </div>
+                <span class="mono" style="font-size:0.68rem;color:#a5f3fc;" id="sprint-counter">#619347 &middot; Product UI Capture</span>
+              </div>
+
+              <div id="task-screenshot-panel">
+                <div class="real-shot-frame">
+                  <img src="{% static 'images/landing/task-detail-real.png' %}" alt="AetherSpace Task Detail workspace view in dark mode" loading="lazy">
+                  <div class="real-shot-caption">
+                    <span>In-product view: <code class="mono">Task Detail (#619347)</code></span>
+                    <span class="badge-tag tag-blue">Live App UI</span>
+                  </div>
+                </div>
+              </div>
+
+              <div id="task-board-panel" style="display:none;">
+                <div class="kanban-mini" id="kanban-mini"></div>
+              </div>
+            </div>
+          </div>
+        </article>
+
+        <!-- CHAPTER 03: BUG MANAGEMENT -->
+        <article class="chapter reveal" aria-labelledby="ch3-title">
+          <div class="chapter-copy">
+            <div class="chapter-num">03 / DEFECT TRIAGE</div>
+            <h3 class="chapter-title" id="ch3-title">Bug Management with Full Task Context</h3>
+            <p class="chapter-text">
+              Defects carry unmistakable <code class="mono">B-######</code> identifiers, structured reproduction steps, target environment specs, and direct bi-directional links back to parent tasks — keeping engineering and QA aligned on one thread.
+            </p>
+            <ul class="chapter-bullets">
+              <li><strong>Four-Tier Severity Radar:</strong> Filter blockers (<code class="mono">SEV1</code>) through minor issues (<code class="mono">SEV4</code>) with strict workspace isolation.</li>
+              <li><strong>Repro &amp; Attachment Diagnostics:</strong> Expected vs Actual results, browser/device context, and cloud screenshot uploads.</li>
+              <li><strong>Cross-Linked Time &amp; Activity:</strong> Log fix hours directly against <code class="mono">B-882316</code> under the <em>Bug Fix</em> category.</li>
+            </ul>
+          </div>
+
+          <div class="chapter-stage">
+            <div class="stage-frame">
+              <div class="stage-frame-head">
+                <div class="tab-pills" role="tablist" aria-label="Filter bug severity">
+                  <button type="button" class="tab-pill is-active" data-bug-sev="ALL">All (3)</button>
+                  <button type="button" class="tab-pill" data-bug-sev="SEV1">Sev 1 Blocker</button>
+                  <button type="button" class="tab-pill" data-bug-sev="SEV2">Sev 2 Major</button>
+                </div>
+                <span class="badge-tag tag-rose mono">Defect Queue</span>
+              </div>
+
+              <div style="display:grid;gap:10px;" id="bug-list-container">
+                <div class="bug-item" data-sev="SEV2">
+                  <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+                    <div style="display:flex;align-items:center;gap:8px;">
+                      <span class="badge-tag tag-rose mono">B-882316</span>
+                      <span class="badge-tag tag-amber">SEV2 &middot; Major</span>
+                    </div>
+                    <span class="mono" style="font-size:0.68rem;color:var(--text-muted);">Linked Task: #619347</span>
+                  </div>
+                  <div style="font-weight:700;font-size:0.86rem;">Duplicate call redirect when multiple tabs are open</div>
+                  <div style="font-size:0.75rem;color:var(--text-secondary);">Environment: Staging &middot; Action: Isolate call ownership to the tab accepting the call.</div>
+                </div>
+
+                <div class="bug-item" data-sev="SEV1" style="border-color:rgba(244,63,94,0.48);">
+                  <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+                    <div style="display:flex;align-items:center;gap:8px;">
+                      <span class="badge-tag tag-rose mono">B-741092</span>
+                      <span class="badge-tag tag-rose">SEV1 &middot; Blocker</span>
+                    </div>
+                    <span class="mono" style="font-size:0.68rem;color:var(--text-muted);">Linked Task: #492108</span>
+                  </div>
+                  <div style="font-weight:700;font-size:0.86rem;">Unassigned contributor guard on global navigation routes</div>
+                  <div style="font-size:0.75rem;color:var(--text-secondary);">Environment: Production &middot; Resolved: Guard returns clean access-restricted response.</div>
+                </div>
+
+                <div class="bug-item" data-sev="SEV2">
+                  <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+                    <div style="display:flex;align-items:center;gap:8px;">
+                      <span class="badge-tag tag-rose mono">B-509314</span>
+                      <span class="badge-tag tag-blue">SEV3 &middot; Moderate</span>
+                    </div>
+                    <span class="mono" style="font-size:0.68rem;color:var(--text-muted);">Status: Resolved</span>
+                  </div>
+                  <div style="font-weight:700;font-size:0.86rem;">Preserve rich markdown bullets inside task activity stream</div>
+                  <div style="font-size:0.75rem;color:var(--text-secondary);">Environment: Development &middot; Verified across light &amp; dark mode viewports.</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </article>
+
+        <!-- CHAPTER 04: CODE REVIEW & PR VERIFICATION -->
+        <article class="chapter is-reversed reveal" aria-labelledby="ch4-title">
+          <div class="chapter-copy">
+            <div class="chapter-num">04 / ENGINEERING QUALITY</div>
+            <h3 class="chapter-title" id="ch4-title">Code Review &amp; Reviewer Gates</h3>
+            <p class="chapter-text">
+              Developers submit Pull Request links from any task into a structured <code class="mono">CR-######</code> review queue. Reviewers inspect the linked GitHub PR URL, track verification guidelines truthfully, and record explicit decisions (<code class="mono">APPROVED</code>, <code class="mono">CHANGES_REQUESTED</code>, or <code class="mono">MERGED</code>).
+            </p>
+            <ul class="chapter-bullets">
+              <li><strong>PR URL Context &amp; Duplicate Guard:</strong> Validates GitHub Pull Request links and prevents duplicate active requests on the same PR.</li>
+              <li><strong>Truthful Reviewer Guidelines:</strong> Interactive checklist for human verification (never pre-checked or fabricated automation).</li>
+              <li><strong>Decision Audit Log:</strong> Transitions update both the review lifecycle and linked task comments atomically.</li>
+            </ul>
+          </div>
+
+          <div class="chapter-stage">
+            <div class="stage-frame">
+              <div class="stage-frame-head">
+                <div>
+                  <span class="badge-tag tag-violet mono">CR-746685</span>
+                  <span style="font-weight:700;font-size:0.82rem;margin-left:8px;">Task #619347 &middot; feat/call-ownership-guard</span>
+                </div>
+                <span class="badge-tag tag-emerald mono" id="gates-counter">3 / 5 Verified</span>
+              </div>
+
+              <div style="display:grid;gap:8px;margin-bottom:14px;" id="gates-list">
+                <button type="button" class="gate-row is-checked" data-gate>
+                  <span>1. Server-side RBAC &amp; workspace boundary verified</span>
+                  <span class="gate-box" aria-hidden="true">&#10003;</span>
+                </button>
+                <button type="button" class="gate-row is-checked" data-gate>
+                  <span>2. Validation errors preserve user form input</span>
+                  <span class="gate-box" aria-hidden="true">&#10003;</span>
+                </button>
+                <button type="button" class="gate-row is-checked" data-gate>
+                  <span>3. Zero N+1 queries on task &amp; review detail view</span>
+                  <span class="gate-box" aria-hidden="true">&#10003;</span>
+                </button>
+                <button type="button" class="gate-row" data-gate>
+                  <span>4. Light &amp; Obsidian Dark contrast checked</span>
+                  <span class="gate-box" aria-hidden="true"></span>
+                </button>
+                <button type="button" class="gate-row" data-gate>
+                  <span>5. Linked regression tests updated</span>
+                  <span class="gate-box" aria-hidden="true"></span>
+                </button>
+              </div>
+
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:0.74rem;color:var(--text-secondary);padding-top:10px;border-top:1px solid var(--border-subtle);flex-wrap:wrap;">
+                <span>Lifecycle: <strong class="mono" style="color:#ddd6fe;" id="cr-lifecycle-label">IN_REVIEW</strong></span>
+                <div style="display:flex;gap:8px;">
+                  <button type="button" class="btn btn-secondary" style="padding:5px 10px;font-size:0.72rem;" id="cr-changes-btn">Request Changes</button>
+                  <button type="button" class="btn btn-primary" style="padding:5px 10px;font-size:0.72rem;" id="cr-approve-btn">Approve PR</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </article>
+
+        <!-- CHAPTER 05: UNIFIED CHAT & MEET HUB SHOWCASE -->
+        <article class="chapter reveal" aria-labelledby="ch5-title">
+          <div class="chapter-copy">
+            <div class="chapter-num">05 / TEAM COMMUNICATION</div>
+            <h3 class="chapter-title" id="ch5-title">Channels, Search-First DMs &amp; Meet Hub</h3>
+            <p class="chapter-text">
+              Keep engineering discussions anchored inside topic channels and canonical 1-on-1 direct messages powered by real-time WebSockets (with automatic polling fallback), paired with Jitsi / 8&times;8 JaaS video rooms inside Meet Hub.
+            </p>
+            <ul class="chapter-bullets">
+              <li><strong>Contributor ID Lookup:</strong> Start direct messages using name, username, or <code class="mono">#####C</code> ID — never exposing unsearched directories.</li>
+              <li><strong>Pinning, Reactions &amp; Attachments:</strong> Share files to cloud storage, pin architecture decisions, and mention teammates with alerts.</li>
+              <li><strong>Transparent Meet Hub Status:</strong> Video conferencing and 1-on-1 call ringing are built and actively gated under live rollout verification before general release.</li>
+            </ul>
+          </div>
+
+          <div class="chapter-stage">
+            <div class="stage-frame">
+              <div class="stage-frame-head">
+                <div class="tab-pills" role="tablist" aria-label="Communication view mode">
+                  <button type="button" class="tab-pill is-active" data-comms-view="chat">Channel Stream</button>
+                  <button type="button" class="tab-pill" data-comms-view="meet">Meet Hub Room</button>
+                </div>
+                <span class="badge-tag tag-emerald" id="comms-status-badge">WebSocket + Fallback</span>
+              </div>
+
+              <div class="comms-app-shell">
+                <aside class="comms-rail" aria-label="Channels and direct messages">
+                  <div class="comms-rail-label">Channels</div>
+                  <button type="button" class="comms-chan-btn is-active" data-comms-jump="chat"><span># engineering-core</span></button>
+                  <button type="button" class="comms-chan-btn" data-comms-jump="chat"><span># general</span></button>
+                  <button type="button" class="comms-chan-btn" data-comms-jump="chat"><span># release-ops</span></button>
+                  <div class="comms-rail-label">Direct Calls</div>
+                  <button type="button" class="comms-chan-btn" data-comms-jump="meet"><span>Jordan K (10831C)</span></button>
+                  <button type="button" class="comms-chan-btn" data-comms-jump="meet"><span>Elena R (10492C)</span></button>
+                </aside>
+
+                <div class="comms-main" id="comms-chat-panel">
+                  <div class="chat-stream">
+                    <div class="chat-msg">
+                      <div style="display:flex;justify-content:space-between;font-size:0.7rem;margin-bottom:4px;">
+                        <strong style="color:#bfdbfe;">Alex M <span class="mono" style="color:var(--text-muted);">10248C</span></strong>
+                        <span style="color:var(--text-muted);">10:14 AM</span>
+                      </div>
+                      <div style="color:var(--text-secondary);">Linked PR review <code class="mono" style="color:#ddd6fe;">CR-746685</code> to Task <code class="mono" style="color:#bfdbfe;">#619347</code>. Can you verify the multi-tab guard?</div>
+                    </div>
+                    <div class="chat-msg">
+                      <div style="display:flex;justify-content:space-between;font-size:0.7rem;margin-bottom:4px;">
+                        <strong style="color:#a7f3d0;">Jordan K <span class="mono" style="color:var(--text-muted);">10831C</span></strong>
+                        <span style="color:var(--text-muted);">10:15 AM</span>
+                      </div>
+                      <div style="color:var(--text-secondary);">Checking the PR gates now — let's hop on a quick 1-on-1 Meet Hub check.</div>
+                      <div style="display:flex;gap:6px;margin-top:8px;">
+                        <span class="badge-tag tag-blue">Approved 2</span>
+                        <span class="badge-tag tag-cyan">Pinned Spec</span>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="meet-dock">
+                    <span style="color:var(--text-muted);">Message #engineering-core &middot; @mention with Contributor ID</span>
+                    <span class="badge-tag tag-blue">Send</span>
+                  </div>
+                </div>
+
+                <div class="comms-main" id="comms-meet-panel" style="display:none;">
+                  <div class="meet-stage-grid">
+                    <div class="meet-tile">
+                      <div class="avatar-circle" style="background:rgba(37,99,235,0.34);color:#bfdbfe;">AM</div>
+                      <span style="font-size:0.76rem;font-weight:600;margin-top:8px;">Alex M (Host)</span>
+                      <span class="badge-tag tag-cyan" style="margin-top:4px;">Mic Active</span>
+                    </div>
+                    <div class="meet-tile">
+                      <div class="avatar-circle" style="background:rgba(16,185,129,0.3);color:#a7f3d0;">JK</div>
+                      <span style="font-size:0.76rem;font-weight:600;margin-top:8px;">Jordan K</span>
+                      <span class="badge-tag tag-emerald" style="margin-top:4px;">Connected</span>
+                    </div>
+                  </div>
+                  <div class="meet-dock">
+                    <span class="mono" style="color:#bfdbfe;">Room: meet-k7xp-2m9q</span>
+                    <span class="badge-tag tag-amber">Gated Release Verification</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </article>
+
+        <!-- CHAPTER 06: INTERACTIVE TIME TRACKING, CALENDAR, CLOUD FILES & RBAC -->
+        <article class="chapter is-reversed reveal" aria-labelledby="ch6-title">
+          <div class="chapter-copy">
+            <div class="chapter-num">06 / OPERATIONS &amp; GOVERNANCE</div>
+            <h3 class="chapter-title" id="ch6-title">Time Tracking, Calendar, Files &amp; Access Control</h3>
+            <p class="chapter-text">
+              Every operational detail lives inside the same workspace perimeter — from live circular task stopwatches and sprint agendas to versioned cloud files and strict role-based approvals.
+            </p>
+            <ul class="chapter-bullets">
+              <li><strong>Time Tracking &amp; Effort Logs:</strong> Circular task stopwatch and manual entries roll directly into sprint labor totals.</li>
+              <li><strong>Calendar &amp; Deadlines:</strong> Track milestones, tasks, defects, and meeting RSVPs on unified agendas.</li>
+              <li><strong>Versioned Cloud Storage &amp; RBAC:</strong> Upload assets to isolated object storage (never inside PostgreSQL) while enforcing server-side workspace roles.</li>
+            </ul>
+          </div>
+
+          <div class="chapter-stage">
+            <div class="stage-frame ops-showcase-panel">
+              <div class="stage-frame-head">
+                <div class="tab-pills" role="tablist" aria-label="Operations module showcase">
+                  <button type="button" class="tab-pill is-active" data-ops-view="time">Time Tracking UI</button>
+                  <button type="button" class="tab-pill" data-ops-view="calendar">Calendar</button>
+                  <button type="button" class="tab-pill" data-ops-view="files">Cloud Files</button>
+                  <button type="button" class="tab-pill" data-ops-view="rbac">RBAC Matrix</button>
+                </div>
+                <span class="badge-tag tag-cyan mono" id="ops-badge">Circular Stopwatch</span>
+              </div>
+
+              <div id="ops-panel-time" class="tt-cockpit">
+                <div class="tt-kpis">
+                  <div class="kpi-tile">
+                    <div class="kpi-label">Today's Hours</div>
+                    <div class="kpi-value">4h 15m</div>
+                    <div class="kpi-sub">Across 3 items</div>
+                  </div>
+                  <div class="kpi-tile">
+                    <div class="kpi-label">This Week</div>
+                    <div class="kpi-value" style="color:#a7f3d0;">24h 30m</div>
+                    <div class="kpi-sub">Logged labor</div>
+                  </div>
+                  <div class="kpi-tile">
+                    <div class="kpi-label">Sprint Total</div>
+                    <div class="kpi-value" style="color:#a5f3fc;">68h 10m</div>
+                    <div class="kpi-sub">9 work categories</div>
+                  </div>
+                </div>
+
+                <div class="tt-main-grid">
+                  <div style="display:grid;gap:10px;">
+                    <div style="font-size:0.72rem;font-weight:700;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.05em;">Active Work Item</div>
+                    <div style="display:flex;flex-wrap:wrap;gap:6px;">
+                      <button type="button" class="tab-pill is-active" data-tt-item="#619347 &middot; Call ownership guard" data-tt-cat="Task / Development">Task #619347</button>
+                      <button type="button" class="tab-pill" data-tt-item="B-882316 &middot; Router 403 handler" data-tt-cat="Bug Fix">Bug B-882316</button>
+                    </div>
+                    <div style="padding:10px 12px;border-radius:10px;background:rgba(12,23,51,0.72);border:1px solid var(--border-subtle);font-size:0.78rem;">
+                      <div style="font-weight:700;color:#fff;" id="tt-selected-item">#619347 &middot; Call ownership guard</div>
+                      <div style="font-size:0.7rem;color:#93c5fd;margin-top:3px;" id="tt-selected-cat">Category: Task / Development</div>
+                    </div>
+                    <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                      <button type="button" class="btn btn-primary" style="padding:7px 14px;font-size:0.74rem;" id="tt-toggle-btn">Pause Timer</button>
+                      <button type="button" class="btn btn-secondary" style="padding:7px 12px;font-size:0.74rem;" id="tt-reset-btn">Reset</button>
+                    </div>
+                  </div>
+
+                  <div class="tt-ring-card">
+                    <div class="tt-svg-wrap">
+                      <svg viewBox="0 0 120 120" width="122" height="122" aria-hidden="true">
+                        <circle cx="60" cy="60" r="52" fill="none" stroke="rgba(148,163,184,0.16)" stroke-width="7"></circle>
+                        <circle cx="60" cy="60" r="52" fill="none" stroke="#22d3ee" stroke-width="7" stroke-linecap="round" stroke-dasharray="326.7" stroke-dashoffset="78" id="tt-ring-arc"></circle>
+                      </svg>
+                      <div class="tt-svg-readout">
+                        <span class="tt-svg-time" id="tt-clock">01:24:18</span>
+                        <span class="tt-svg-sub">HRS : MIN : SEC</span>
+                      </div>
+                    </div>
+                    <span class="badge-tag tag-emerald" id="tt-status-pill">Running Live</span>
+                  </div>
+                </div>
+              </div>
+
+              <div id="ops-panel-calendar" style="display:none;">
+                <div class="calendar-mini-grid">
+                  <div class="cal-day"><span class="cal-day-num">MON 10</span><div class="cal-chip tag-blue">Sprint 04 Kickoff</div></div>
+                  <div class="cal-day"><span class="cal-day-num">TUE 11</span><div class="cal-chip tag-amber">#619347 Due</div></div>
+                  <div class="cal-day"><span class="cal-day-num">WED 12</span><div class="cal-chip tag-rose">B-882316 Triage</div></div>
+                  <div class="cal-day"><span class="cal-day-num">THU 13</span><div class="cal-chip tag-violet">CR-746685 Review</div></div>
+                  <div class="cal-day"><span class="cal-day-num">FRI 14</span><div class="cal-chip tag-emerald">Release Demo</div></div>
+                </div>
+              </div>
+
+              <div id="ops-panel-files" style="display:none;gap:10px;">
+                <div class="stream-list">
+                  <div class="stream-row"><strong>01_Architecture / system-diagram.pdf</strong><span class="badge-tag tag-blue">v3 &middot; 2.4 MB</span></div>
+                  <div class="stream-row"><strong>02_Design / landing-layout.fig</strong><span class="badge-tag tag-cyan">External Link &middot; 0 KB</span></div>
+                  <div class="stream-row"><strong>03_Specs / api-endpoints.md</strong><span class="badge-tag tag-emerald">SHA-256 Verified</span></div>
+                </div>
+                <div style="margin-top:10px;font-size:0.74rem;color:var(--text-muted);">
+                  Binaries stream strictly to isolated cloud object storage; PostgreSQL stores metadata and permissions only.
+                </div>
+              </div>
+
+              <div id="ops-panel-rbac" style="display:none;">
+                <div class="stream-list">
+                  <div class="stream-row"><strong style="color:#bfdbfe;">Admin</strong><span style="flex:1;">Approves Contributor registrations, audit logs, and workspace governance.</span><span class="badge-tag tag-blue">Platform Scope</span></div>
+                  <div class="stream-row"><strong style="color:#ddd6fe;">Manager</strong><span style="flex:1;">Runs sprint planning, team assignments, and multi-workspace oversight.</span><span class="badge-tag tag-violet">Multi-Workspace</span></div>
+                  <div class="stream-row"><strong style="color:#a7f3d0;">Contributor</strong><span style="flex:1;">Executes tasks, logs time, raises bugs, and joins authorized channels.</span><span class="badge-tag tag-emerald">Scoped Access</span></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================================================================
+       4. REDESIGNED VISUAL 3D LIFECYCLE SECTION (#workflow)
+       =================================================================== -->
+  <section class="section workflow-section" id="workflow" aria-labelledby="workflow-heading">
+    <div class="container">
+      <div class="reveal" style="max-width:760px;">
+        <div class="eyebrow">
+          <span class="eyebrow-dot" aria-hidden="true"></span>
+          <span>Engineering Lifecycle</span>
+        </div>
+        <h2 class="section-heading" id="workflow-heading">
+          Watch work transform from <span class="gradient-text">intake to shipped.</span>
+        </h2>
+        <p class="section-lead">
+          Select any milestone along the engineering pipeline to inspect how real workspace UI, reviews, bug linkage, and delivery telemetry evolve step by step.
+        </p>
+      </div>
+
+      <div class="pipeline-rail reveal" role="tablist" aria-label="Engineering lifecycle stages">
+        <button type="button" class="pipeline-btn is-active" data-wf="0" role="tab" aria-selected="true">
+          <span class="step-index">01</span>
+          <span class="step-name">Task Creation</span>
+        </button>
+        <button type="button" class="pipeline-btn" data-wf="1" role="tab" aria-selected="false">
+          <span class="step-index">02</span>
+          <span class="step-name">Sprint Planning</span>
+        </button>
+        <button type="button" class="pipeline-btn" data-wf="2" role="tab" aria-selected="false">
+          <span class="step-index">03</span>
+          <span class="step-name">Development</span>
+        </button>
+        <button type="button" class="pipeline-btn" data-wf="3" role="tab" aria-selected="false">
+          <span class="step-index">04</span>
+          <span class="step-name">Code Review</span>
+        </button>
+        <button type="button" class="pipeline-btn" data-wf="4" role="tab" aria-selected="false">
+          <span class="step-index">05</span>
+          <span class="step-name">Testing &amp; Bugs</span>
+        </button>
+        <button type="button" class="pipeline-btn" data-wf="5" role="tab" aria-selected="false">
+          <span class="step-index">06</span>
+          <span class="step-name">Completion</span>
+        </button>
+      </div>
+
+      <div class="lifecycle-canvas-stage reveal" aria-live="polite">
+        <div>
+          <div style="display:flex;align-items:center;gap:10px;margin-bottom:12px;">
+            <span class="badge-tag tag-blue mono" id="wf-badge">Stage 01 &middot; TO DO</span>
+            <span style="font-size:0.75rem;color:var(--text-muted);" id="wf-actors">Admin / Manager / Authorized Contributor</span>
+          </div>
+          <h3 style="margin:0 0 12px;font-size:1.45rem;" id="wf-title">Collision-Safe Task Intake</h3>
+          <p style="margin:0 0 18px;font-size:0.94rem;color:var(--text-secondary);" id="wf-desc">
+            Tasks are created with required estimates, assignee scoping, sprint or backlog placement, and verifiable subtask checklists. The system allocates a collision-safe 6-digit ID automatically.
+          </p>
+          <div style="font-size:0.8rem;color:var(--accent-cyan-soft);" id="wf-note">
+            Click any stage above to preview the live in-app UI transformation &rarr;
+          </div>
         </div>
 
-        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 text-center">
-            <!-- Pillar 1 -->
-            <div class="aether-card p-6 space-y-3 hover:border-blue-500/40 transition-colors">
-                <div class="w-12 h-12 mx-auto rounded-2xl bg-blue-50 dark:bg-blue-950/60 text-aether-blue flex items-center justify-center">
-                    <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z"/>
-                    </svg>
-                </div>
-                <h4 class="text-sm font-bold text-slate-900 dark:text-zinc-100">Collaborate Seamlessly</h4>
-                <p class="text-xs text-slate-500 dark:text-zinc-400 leading-relaxed font-normal">
-                    Chat, meet and share in real-time without switching between disconnected apps.
-                </p>
-            </div>
-
-            <!-- Pillar 2 -->
-            <div class="aether-card p-6 space-y-3 hover:border-indigo-500/40 transition-colors">
-                <div class="w-12 h-12 mx-auto rounded-2xl bg-indigo-50 dark:bg-indigo-950/60 text-indigo-500 flex items-center justify-center">
-                    <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <circle cx="12" cy="12" r="9" stroke-width="2"/>
-                        <circle cx="12" cy="12" r="5" stroke-width="2"/>
-                        <circle cx="12" cy="12" r="1" stroke-width="2"/>
-                    </svg>
-                </div>
-                <h4 class="text-sm font-bold text-slate-900 dark:text-zinc-100">Stay Organized</h4>
-                <p class="text-xs text-slate-500 dark:text-zinc-400 leading-relaxed font-normal">
-                    Tasks, bugs, files and schedules — everything structured cleanly in one place.
-                </p>
-            </div>
-
-            <!-- Pillar 3 -->
-            <div class="aether-card p-6 space-y-3 hover:border-emerald-500/40 transition-colors">
-                <div class="w-12 h-12 mx-auto rounded-2xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-500 flex items-center justify-center">
-                    <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/>
-                    </svg>
-                </div>
-                <h4 class="text-sm font-bold text-slate-900 dark:text-zinc-100">Secure & Private</h4>
-                <p class="text-xs text-slate-500 dark:text-zinc-400 leading-relaxed font-normal">
-                    Your data is protected with enterprise-grade encryption and Supabase isolation.
-                </p>
-            </div>
-
-            <!-- Pillar 4 -->
-            <div class="aether-card p-6 space-y-3 hover:border-cyan-500/40 transition-colors">
-                <div class="w-12 h-12 mx-auto rounded-2xl bg-cyan-50 dark:bg-cyan-950/60 text-cyan-500 flex items-center justify-center">
-                    <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19.428 15.428a2 2 0 00-1.022-.547l-2.387-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z"/>
-                    </svg>
-                </div>
-                <h4 class="text-sm font-bold text-slate-900 dark:text-zinc-100">Simple & Intuitive</h4>
-                <p class="text-xs text-slate-500 dark:text-zinc-400 leading-relaxed font-normal">
-                    A clean, modern interface that your team will genuinely love to use every day.
-                </p>
-            </div>
+        <div class="lifecycle-device-3d">
+          <div class="lifecycle-screen" id="wf-visual-screen"></div>
         </div>
-    </section>
+      </div>
 
-    <!-- 4. CALL TO ACTION BANNER (From Mockup) -->
-    <section class="relative rounded-2xl border border-blue-500/40 dark:border-blue-500/30 bg-gradient-to-r from-slate-900 via-slate-950 to-blue-950 text-white p-8 sm:p-10 shadow-2xl overflow-hidden">
-        <div class="absolute -right-16 -bottom-16 w-64 h-64 bg-aether-blue/20 rounded-full blur-3xl pointer-events-none"></div>
+      <div class="lifecycle-footer-bar reveal">
+        <span><strong style="color:#fecdd3;">Supporting Track — Bugs (B-######):</strong> Defects attach bi-directionally to parent tasks across Testing &amp; Triage.</span>
+        <span><strong style="color:#a7f3d0;">Supporting Track — Collaboration:</strong> Chat, Calendar &amp; Cloud Files stay synchronized with every milestone.</span>
+      </div>
+    </div>
+  </section>
 
-        <div class="relative z-10 flex flex-col md:flex-row items-center justify-between gap-6">
-            <div class="flex items-center space-x-4">
-                <div class="w-14 h-14 rounded-2xl bg-blue-500/10 border border-blue-400/30 flex items-center justify-center shrink-0 shadow-lg shadow-blue-500/20">
-                    <img src="{% static 'images/logo.png' %}" alt="AetherSpace Emblem" class="w-9 h-9 object-contain drop-shadow-md">
-                </div>
-                <div class="space-y-1">
-                    <h3 class="text-xl sm:text-2xl font-black tracking-tight text-white">
-                        Ready to create your workspace?
-                    </h3>
-                    <p class="text-xs sm:text-sm text-slate-300 font-normal">
-                        Join AetherSpace today and bring your team together.
-                    </p>
-                </div>
+  <!-- ===================================================================
+       5. INTERACTIVE ABOUT AETHERSPACE SECTION (#about)
+       =================================================================== -->
+  <section class="section about-section" id="about" aria-labelledby="about-heading">
+    <div class="container">
+      <div class="about-showcase reveal">
+        {% include 'core/_architecture_visual.html' %}
+
+        <div>
+          <div class="eyebrow">
+            <span class="eyebrow-dot" aria-hidden="true"></span>
+            <span>About AetherSpace</span>
+          </div>
+          <h2 class="section-heading" id="about-heading">
+            Built to eliminate tool fatigue for <span class="gradient-text">small teams.</span>
+          </h2>
+          <p style="color:var(--text-secondary);font-size:0.96rem;margin:0;">
+            Small software teams lose momentum switching between heavy issue trackers, noisy chat apps, scattered folders, and disconnected video calls. Explore the four core architectural principles behind AetherSpace:
+          </p>
+
+          <div class="about-accordion" id="about-accordion">
+            <div class="about-acc-item is-open">
+              <button type="button" class="about-acc-btn" aria-expanded="true">
+                <span class="about-acc-title"><span class="about-acc-num">01</span>Contributor ID &amp; Admin Approval</span>
+                <span class="mono" style="color:#22d3ee;">&minus;</span>
+              </button>
+              <div class="about-acc-body">
+                Every member receives a unique 5-digit Contributor ID (<code class="mono" style="color:#bae6fd;">#####C</code>) on registration and passes an explicit Administrator approval gate before gaining login access.
+              </div>
             </div>
 
-            <div class="flex items-center space-x-3 w-full md:w-auto">
-                {% if user.is_authenticated %}
-                    <a href="{% url 'workspaces:dashboard' %}" class="aether-button-primary w-full md:w-auto px-6 py-2.5 text-xs font-semibold shadow-lg shadow-blue-500/25 flex items-center justify-center space-x-2">
-                        <span>Go to Dashboard</span>
-                        <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14 5l7 7m0 0l-7 7m7-7H3"/>
-                        </svg>
-                    </a>
-                {% else %}
-                    <a href="{% url 'accounts:register' %}" class="aether-button-primary w-full md:w-auto px-6 py-2.5 text-xs font-semibold shadow-lg shadow-blue-500/25 flex items-center justify-center space-x-2">
-                        <span>Create Workspace</span>
-                        <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14 5l7 7m0 0l-7 7m7-7H3"/>
-                        </svg>
-                    </a>
-                    <a href="{% url 'accounts:login' %}" class="aether-button-secondary w-full md:w-auto px-5 py-2.5 text-xs font-semibold text-center border-slate-700 bg-slate-900/80 text-slate-200 hover:bg-slate-800">
-                        Sign In
-                    </a>
-                {% endif %}
+            <div class="about-acc-item">
+              <button type="button" class="about-acc-btn" aria-expanded="false">
+                <span class="about-acc-title"><span class="about-acc-num">02</span>Three-Tier Workspace RBAC</span>
+                <span class="mono" style="color:#94a3b8;">+</span>
+              </button>
+              <div class="about-acc-body">
+                Admin, Manager, and Contributor permissions are enforced strictly server-side on every view and API endpoint, backed by time-bounded Temporary Access Grants when elevated permissions are needed.
+              </div>
             </div>
+
+            <div class="about-acc-item">
+              <button type="button" class="about-acc-btn" aria-expanded="false">
+                <span class="about-acc-title"><span class="about-acc-num">03</span>Strict Workspace Tenant Isolation</span>
+                <span class="mono" style="color:#94a3b8;">+</span>
+              </button>
+              <div class="about-acc-body">
+                Tasks, defects, code reviews, channels, calendar schedules, and files remain partitioned per workspace so teams collaborating across multiple projects never cross-leak data.
+              </div>
+            </div>
+
+            <div class="about-acc-item">
+              <button type="button" class="about-acc-btn" aria-expanded="false">
+                <span class="about-acc-title"><span class="about-acc-num">04</span>Clean Storage &amp; Free-Tier Architecture</span>
+                <span class="mono" style="color:#94a3b8;">+</span>
+              </button>
+              <div class="about-acc-body">
+                Relational project state lives in PostgreSQL while uploaded files stream cleanly to isolated cloud object storage, avoiding database bloat and keeping infrastructure lightweight.
+              </div>
+            </div>
+          </div>
+
+          <div style="margin-top:22px;display:flex;gap:12px;flex-wrap:wrap;">
+            <a href="{% url 'accounts:register' %}" class="btn btn-primary">Request Workspace Access</a>
+            <a href="{% url 'core:about' %}" class="btn btn-secondary">Read Full Architecture</a>
+          </div>
         </div>
-    </section>
+      </div>
+    </div>
+  </section>
 
-    <!-- 5. COMPREHENSIVE FOOTER (From Mockup) -->
-    <footer id="about" class="pt-12 border-t border-slate-200 dark:border-zinc-800 text-slate-600 dark:text-zinc-400 space-y-12">
-        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-8">
-            <!-- Col 1: Brand & Social (4 cols) -->
-            <div class="lg:col-span-4 space-y-4">
-                <a href="{% url 'core:landing' %}" class="flex items-center space-x-2.5 group">
-                    <img src="{% static 'images/logo.png' %}" alt="AetherSpace Logo" class="w-8 h-8 object-contain drop-shadow-md">
-                    <span class="font-extrabold text-xl tracking-tight text-slate-900 dark:text-zinc-50">AetherSpace</span>
-                </a>
-                <p class="text-xs text-slate-500 dark:text-zinc-400 max-w-sm leading-relaxed font-normal">
-                    A modern collaboration and agile workspace for focused teams of 5–15 members.
-                </p>
-                <div class="flex items-center space-x-3 pt-1 text-slate-400 hover:text-slate-600 dark:hover:text-zinc-200">
-                    <!-- Twitter/X -->
-                    <a href="#" class="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-zinc-800 transition-colors" title="Twitter/X">
-                        <svg class="w-4 h-4 fill-current" viewBox="0 0 24 24">
-                            <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/>
-                        </svg>
-                    </a>
-                    <!-- LinkedIn -->
-                    <a href="#" class="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-zinc-800 transition-colors" title="LinkedIn">
-                        <svg class="w-4 h-4 fill-current" viewBox="0 0 24 24">
-                            <path d="M19 3a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h14m-.5 15.5v-5.3a3.26 3.26 0 0 0-3.26-3.26c-.85 0-1.84.52-2.28 1.3v-1.11h-2.79v8.37h2.79v-4.93c0-.77.62-1.4 1.39-1.4a1.4 1.4 0 0 1 1.4 1.4v4.93h2.75M6.46 8.76c.97 0 1.75-.79 1.75-1.76s-.78-1.75-1.75-1.75a1.75 1.75 0 0 0-1.75 1.75c0 .97.78 1.76 1.75 1.76m1.39 9.74v-8.37H5.07v8.37h2.78z"/>
-                        </svg>
-                    </a>
-                    <!-- GitHub -->
-                    <a href="https://github.com/yash-14-web/AetherSpace" target="_blank" rel="noopener noreferrer" class="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-zinc-800 transition-colors" title="GitHub">
-                        <svg class="w-4 h-4 fill-current" viewBox="0 0 24 24">
-                            <path fill-rule="evenodd" clip-rule="evenodd" d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0112 6.844c.85.004 1.705.115 2.504.337 1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0022 12.017C22 6.484 17.522 2 12 2z"/>
-                        </svg>
-                    </a>
-                </div>
-            </div>
-
-            <!-- Col 2: Product (2 cols) -->
-            <div class="lg:col-span-2 space-y-3 text-xs">
-                <h4 class="font-bold text-slate-900 dark:text-zinc-100">Product</h4>
-                <ul class="space-y-2 text-slate-500 dark:text-zinc-400">
-                    <li><a href="#features" class="hover:text-aether-blue transition-colors">Features</a></li>
-                    <li><a href="{% url 'core:about' %}" class="hover:text-aether-blue transition-colors">About AetherSpace</a></li>
-                    <li><a href="#" class="hover:text-aether-blue transition-colors">Changelog</a></li>
-                    <li><a href="#" class="hover:text-aether-blue transition-colors">Roadmap</a></li>
-                </ul>
-            </div>
-
-            <!-- Col 3: Resources (2 cols) -->
-            <div id="resources" class="lg:col-span-2 space-y-3 text-xs">
-                <h4 class="font-bold text-slate-900 dark:text-zinc-100">Resources</h4>
-                <ul class="space-y-2 text-slate-500 dark:text-zinc-400">
-                    <li><a href="{% url 'core:about' %}" class="hover:text-aether-blue transition-colors">Platform Guide</a></li>
-                    <li><a href="#" class="hover:text-aether-blue transition-colors">Documentation</a></li>
-                    <li><a href="#" class="hover:text-aether-blue transition-colors">Help Center</a></li>
-                    <li><a href="#" class="hover:text-aether-blue transition-colors">API Docs</a></li>
-                </ul>
-            </div>
-
-            <!-- Col 4: Company (2 cols) -->
-            <div class="lg:col-span-2 space-y-3 text-xs">
-                <h4 class="font-bold text-slate-900 dark:text-zinc-100">Company</h4>
-                <ul class="space-y-2 text-slate-500 dark:text-zinc-400">
-                    <li><a href="{% url 'core:about' %}" class="hover:text-aether-blue transition-colors">About Us</a></li>
-                    <li><a href="#" class="hover:text-aether-blue transition-colors">Careers</a></li>
-                    <li><a href="#" class="hover:text-aether-blue transition-colors">Contact</a></li>
-                    <li><a href="#" class="hover:text-aether-blue transition-colors">Privacy Policy</a></li>
-                </ul>
-            </div>
-
-            <!-- Col 5: Newsletter Subscribe (2 cols) -->
-            <div class="lg:col-span-2 space-y-3 text-xs">
-                <h4 class="font-bold text-slate-900 dark:text-zinc-100">Stay Updated</h4>
-                <p class="text-[11px] text-slate-500 dark:text-zinc-400">
-                    Subscribe to our newsletter for the latest product updates.
-                </p>
-                <div class="flex items-center space-x-1 pt-1">
-                    <input type="email" placeholder="Enter your email" 
-                           class="w-full px-2.5 py-1.5 text-xs bg-slate-50 dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-lg focus:outline-none focus:ring-1 focus:ring-aether-blue">
-                    <button type="button" class="aether-button-primary !p-2 shrink-0">
-                        <svg class="w-3.5 h-3.5 transform rotate-90" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8"/>
-                        </svg>
-                    </button>
-                </div>
-            </div>
+  <!-- ===================================================================
+       6. CLOSING CALL-TO-ACTION
+       =================================================================== -->
+  <section class="closing-cta" id="cta" aria-labelledby="cta-heading">
+    <div class="container">
+      <div class="cta-shell reveal">
+        <div class="cta-logo-ring" aria-hidden="true">
+          <img src="{% static 'images/logo.png' %}" alt="">
         </div>
-
-        <!-- Bottom Copyright Row -->
-        <div class="pt-6 border-t border-slate-100 dark:border-zinc-800/80 flex flex-col sm:flex-row items-center justify-between text-[11px] text-slate-400 dark:text-zinc-500 gap-4">
-            <span>© 2026 AetherSpace. All rights reserved.</span>
-            <div class="flex items-center space-x-4">
-                <a href="#" class="hover:text-slate-600 dark:hover:text-zinc-300 transition-colors">Terms of Service</a>
-                <a href="#" class="hover:text-slate-600 dark:hover:text-zinc-300 transition-colors">Privacy Policy</a>
-            </div>
+        <h2 class="section-heading" id="cta-heading" style="margin-inline:auto;max-width:680px;">
+          Your team. Your workflow.<br>
+          <span class="gradient-text">Your universe.</span>
+        </h2>
+        <p class="section-lead" style="margin-inline:auto;margin-bottom:28px;">
+          Bring every project, conversation and engineering workflow together with AetherSpace. Create a contributor account or sign in with your Contributor ID.
+        </p>
+        <div class="hero-cta-row" style="margin-top:0;">
+          {% if user.is_authenticated %}
+            <a href="{% url 'workspaces:dashboard' %}" class="btn btn-primary btn-lg">Go to Dashboard</a>
+          {% else %}
+            <a href="{% url 'accounts:register' %}" class="btn btn-primary btn-lg">Create Account</a>
+            <a href="{% url 'accounts:login' %}" class="btn btn-secondary btn-lg">Sign In with Contributor ID</a>
+          {% endif %}
         </div>
-    </footer>
-</div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<!-- ===================================================================
+     7. HONEST FOOTER
+     =================================================================== -->
+<footer class="site-footer" aria-label="Footer">
+  <div class="container">
+    <div class="footer-grid">
+      <div>
+        <a href="#hero" class="brand-link" style="margin-bottom:12px;">
+          <img src="{% static 'images/logo.png' %}" alt="AetherSpace logo" class="brand-logo" width="28" height="28">
+          <span>AetherSpace</span>
+        </a>
+        <p style="font-size:0.82rem;color:var(--text-muted);max-width:32ch;margin:0 0 12px;">
+          Focused project management, bug triage, team chat, scheduling, and engineering coordination for small teams.
+        </p>
+        <a href="https://github.com/yash-14-web/AetherSpace" target="_blank" rel="noopener noreferrer" style="font-size:0.8rem;color:#bfdbfe;">
+          GitHub Repository &nearr;
+        </a>
+      </div>
+
+      <div class="footer-col">
+        <h4>Product</h4>
+        <ul>
+          <li><a href="#hero">Product Overview</a></li>
+          <li><a href="#features">Features</a></li>
+          <li><a href="#ecosystem">Ecosystem</a></li>
+          <li><a href="#workflow">How It Works</a></li>
+        </ul>
+      </div>
+
+      <div class="footer-col">
+        <h4>Platform</h4>
+        <ul>
+          <li><a href="{% url 'core:about' %}">About AetherSpace</a></li>
+          <li><a href="{% url 'accounts:login' %}">Sign In</a></li>
+          <li><a href="{% url 'accounts:register' %}">Create Account</a></li>
+        </ul>
+      </div>
+
+      <div class="footer-col">
+        <h4>Resources</h4>
+        <ul>
+          <li><a href="{% url 'core:docs' %}">Documentation</a></li>
+          <li><a href="{% url 'core:contact' %}">Contact &amp; Support</a></li>
+        </ul>
+      </div>
+
+      <div class="footer-col">
+        <h4>Legal &amp; License</h4>
+        <ul>
+          <li><a href="{% url 'core:privacy' %}">Privacy Policy</a></li>
+          <li><a href="{% url 'core:terms' %}">Terms of Service</a></li>
+          <li><a href="{% url 'core:terms' %}#t-09">MIT License</a></li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="footer-bottom">
+      <span>&copy; 2026 Yaswanth Munagoti &middot; AetherSpace (MIT License &mdash; Software Code).</span>
+      <span class="mono">Built for Focused Engineering Teams</span>
+    </div>
+  </div>
+</footer>
+
+<div class="proto-toast" id="proto-toast" role="status" aria-live="polite"></div>
+{% endblock %}
+
+{% block extra_js %}
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
+<script src="{% static 'js/landing.js' %}?v={% asset_version 'js/landing.js' %}"></script>
+<script src="{% static 'js/about_orbit.js' %}" defer></script>
 {% endblock %}

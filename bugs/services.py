@@ -36,7 +36,7 @@ def create_bug(
     module=None,
     linked_task=None,
     browser_device="",
-    sprint="Sprint 01",
+    sprint="",
     assignee=None,
     due_date=None,
     labels="",
@@ -337,3 +337,96 @@ def change_bug_status(bug, new_status, actor):
         message=f"Status updated from '{old_display}' to '{new_display}'."
     )
     return bug
+
+
+@transaction.atomic
+def attach_file_to_bug(bug, actor, file_obj):
+    """
+    Attach an uploaded file to a defect with 10MB limits, dangerous extension checks,
+    and workspace storage quota enforcement.
+    """
+    if not file_obj:
+        raise ValueError("Please select a file to upload.")
+
+    max_attachment_bytes = 10 * 1024 * 1024
+    if file_obj.size > max_attachment_bytes:
+        raise ValueError("File size exceeds limit (10MB).")
+
+    import os
+    ext = os.path.splitext(file_obj.name)[1].lstrip('.').lower()
+    from files.services import DANGEROUS_EXTENSIONS
+    if ext in DANGEROUS_EXTENSIONS:
+        raise ValueError(f"Files with extension '.{ext}' are not permitted.")
+
+    from django.core.exceptions import ValidationError
+    from files.services import store_private_workspace_file
+    from .models import BugAttachment
+
+    try:
+        stored_file = store_private_workspace_file(
+            workspace=bug.workspace,
+            uploaded_by=actor,
+            file_obj=file_obj,
+            description=f"Attached to defect {bug.bug_code}",
+        )
+    except ValidationError as exc:
+        raise ValueError("; ".join(exc.messages) if hasattr(exc, 'messages') else str(exc))
+
+    attachment = BugAttachment.objects.create(bug=bug, file=stored_file)
+
+    BugActivity.objects.create(
+        bug=bug,
+        actor=actor,
+        action=BugActivity.Action.ATTACHMENT_ADDED,
+        message=f"Attached file '{stored_file.original_name}' ({stored_file.formatted_size})"
+    )
+    return attachment
+
+
+@transaction.atomic
+def attach_url_to_bug(bug, actor, url, name=None):
+    """
+    Attach an external URL link (Figma, GitHub, Loom, Drive, etc.) to a defect.
+    """
+    if not url or not str(url).strip():
+        raise ValueError("URL cannot be empty.")
+
+    url = str(url).strip()
+    from files.services import detect_external_provider
+    from files.models import StoredFile, FileCategory, FileVersion
+    from .models import BugAttachment
+
+    provider = detect_external_provider(url)
+    display_name = (name or '').strip() or f"{provider} Resource"
+
+    stored_file = StoredFile.objects.create(
+        workspace=bug.workspace,
+        uploaded_by=actor,
+        name=display_name,
+        original_name=display_name,
+        external_url=url,
+        is_external_link=True,
+        mime_type='text/uri-list',
+        category=FileCategory.URL_LINK,
+        size_bytes=0,
+        description=f"Attached URL to defect {bug.bug_code}"
+    )
+
+    FileVersion.objects.create(
+        file=stored_file,
+        version_number=1,
+        external_url=url,
+        size_bytes=0,
+        uploaded_by=actor,
+        note='Initial link added'
+    )
+
+    attachment = BugAttachment.objects.create(bug=bug, file=stored_file)
+
+    BugActivity.objects.create(
+        bug=bug,
+        actor=actor,
+        action=BugActivity.Action.ATTACHMENT_ADDED,
+        message=f"Attached link '{display_name}' ({url})"
+    )
+    return attachment

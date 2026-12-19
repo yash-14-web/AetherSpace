@@ -8,6 +8,8 @@ from django.utils.http import urlsafe_base64_encode, urlsafe_base64_decode
 from django.utils.encoding import force_bytes, force_str
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.urls import reverse
+from django.conf import settings
+from django.db import transaction
 
 from django.contrib.auth.decorators import login_required
 from django.views.decorators.http import require_POST
@@ -56,16 +58,24 @@ def login_view(request):
     next_url = request.POST.get('next') or request.GET.get('next', '')
 
     if request.method == 'POST':
+        from core.cache_utils import check_auth_rate_limit, reset_auth_rate_limit, safe_cache_set
+        check_auth_rate_limit(
+            request,
+            scope='login',
+            identifier=request.POST.get('contributor_id', ''),
+            max_attempts=5,
+            window_seconds=900,
+        )
         form = LoginForm(request.POST)
         if form.is_valid():
             user = form.get_user()
+            reset_auth_rate_limit(request, scope='login', identifier=request.POST.get('contributor_id', ''))
             login(request, user)
 
             # Auto-set status to available on successful login
             try:
-                from django.core.cache import cache
                 from django.utils import timezone
-                cache.set(f'user_last_seen_{user.id}', timezone.now().timestamp(), timeout=300)
+                safe_cache_set(f'user_last_seen_{user.id}', timezone.now().timestamp(), timeout=360)
                 profile, _ = UserProfile.objects.get_or_create(user=user)
                 pref = profile.preferences or {}
                 pref['status'] = 'available'
@@ -96,12 +106,13 @@ def login_view(request):
     })
 
 
+@require_POST
 def logout_view(request):
     if request.user.is_authenticated:
         try:
             # Delete online heartbeat
-            from django.core.cache import cache
-            cache.delete(f'user_last_seen_{request.user.id}')
+            from core.cache_utils import safe_cache_delete
+            safe_cache_delete(f'user_last_seen_{request.user.id}')
 
             # Auto-pause any active running timers on sign-out
             from timetracking.models import TimeEntry, TimerStatus
@@ -128,36 +139,66 @@ def logout_view(request):
     return response
 
 
+def _build_verification_url(request, user):
+    """Build an absolute one-time email verification URL (expires via PASSWORD_RESET_TIMEOUT)."""
+    token = account_verification_token.make_token(user)
+    uidb64 = urlsafe_base64_encode(force_bytes(user.pk))
+    return request.build_absolute_uri(
+        reverse('accounts:verify_email_confirm', kwargs={'uidb64': uidb64, 'token': token})
+    )
+
+
 def register_view(request):
     if request.user.is_authenticated:
         return redirect('workspaces:dashboard')
 
     if request.method == 'POST':
+        from core.cache_utils import check_auth_rate_limit
+        check_auth_rate_limit(
+            request,
+            scope='register',
+            identifier=request.POST.get('email', ''),
+            max_attempts=5,
+            window_seconds=3600,
+        )
         form = RegisterForm(request.POST)
         if form.is_valid():
             full_name = form.cleaned_data['full_name']
             email = form.cleaned_data['email']
             password = form.cleaned_data['password']
 
-            user = User.objects.create_user(
-                email=email,
-                password=password,
-                full_name=full_name,
-                is_verified=False,
-                role=UserRole.CONTRIBUTOR,
-                approval_status=ApprovalStatus.PENDING,
-            )
-            UserProfile.objects.create(user=user)
+            with transaction.atomic():
+                user = User.objects.create_user(
+                    email=email,
+                    password=password,
+                    full_name=full_name,
+                    is_verified=False,
+                    role=UserRole.CONTRIBUTOR,
+                    approval_status=ApprovalStatus.PENDING,
+                )
+                UserProfile.objects.create(user=user)
 
-            # Store in session for the Pending Approval view
+            verify_url = _build_verification_url(request, user)
+            try:
+                from notifications.email_service import send_email_verification_email
+                send_email_verification_email(user, verify_url)
+            except Exception as e:
+                logger.warning("Failed to send initial verification email for %s: %s", user.email, e)
+
+            # Store in session for Pending Approval / Verification views
             request.session['pending_contributor_id'] = user.contributor_id
             request.session['pending_user_name'] = user.full_name
             request.session['pending_user_email'] = user.email
+            request.session['pending_verification_email'] = user.email
+            if settings.DEBUG:
+                request.session['last_verify_url'] = verify_url
+            else:
+                request.session.pop('last_verify_url', None)
 
             # User must NOT be logged in! Pending accounts cannot bypass approval.
             messages.success(
                 request,
-                f"Registration successful! Your Contributor ID is {user.contributor_id}. Your account is awaiting Admin/Manager approval."
+                f"Registration successful! Your Contributor ID is {user.contributor_id}. A verification link has been sent to your email while your account awaits Admin/Manager approval."
             )
             return redirect('accounts:pending_approval')
     else:
@@ -177,7 +218,10 @@ def pending_approval_view(request):
     if request.user.is_authenticated:
         return redirect('workspaces:dashboard')
 
-    contributor_id = request.session.get('pending_contributor_id') or request.GET.get('cid', '')
+    import re
+    raw_cid = request.session.get('pending_contributor_id') or request.GET.get('cid', '')
+    candidate_cid = str(raw_cid).strip().upper()
+    contributor_id = candidate_cid if re.fullmatch(r'[0-9A-Z]{1,12}', candidate_cid) else ''
     user_name = request.session.get('pending_user_name', '')
     user_email = request.session.get('pending_user_email', '')
 
@@ -194,6 +238,14 @@ def forgot_password_view(request):
     reset_url = None
 
     if request.method == 'POST':
+        from core.cache_utils import check_auth_rate_limit
+        check_auth_rate_limit(
+            request,
+            scope='forgot_password',
+            identifier=request.POST.get('email', ''),
+            max_attempts=3,
+            window_seconds=900,
+        )
         form = ForgotPasswordForm(request.POST)
         if form.is_valid():
             email = form.cleaned_data['email']
@@ -204,8 +256,12 @@ def forgot_password_view(request):
                 reset_url = request.build_absolute_uri(
                     reverse('accounts:reset_password_confirm', kwargs={'uidb64': uidb64, 'token': token})
                 )
-                logger.info("Password reset link generated for %s: %s", user.email, reset_url)
-                request.session['last_reset_url'] = reset_url
+                if settings.DEBUG:
+                    logger.info("Password reset link generated for %s: %s", user.email, reset_url)
+                    request.session['last_reset_url'] = reset_url
+                else:
+                    logger.info("Password reset requested for %s", user.email)
+                    request.session.pop('last_reset_url', None)
                 try:
                     from notifications.email_service import send_password_reset_email
                     send_password_reset_email(user, reset_url)
@@ -218,7 +274,7 @@ def forgot_password_view(request):
     return render(request, 'accounts/forgot_password.html', {
         'form': form,
         'submitted': submitted,
-        'reset_url': reset_url or request.session.get('last_reset_url'),
+        'reset_url': (reset_url or request.session.get('last_reset_url')) if settings.DEBUG else None,
         'title': 'Forgot Password — AetherSpace',
     })
 
@@ -244,6 +300,7 @@ def reset_password_confirm_view(request, uidb64, token):
             new_password = form.cleaned_data['password']
             user.set_password(new_password)
             user.save()
+            request.session.pop('last_reset_url', None)
             messages.success(request, "Your password has been reset successfully. Please sign in.")
             return redirect('accounts:login')
     else:
@@ -265,17 +322,24 @@ def verification_view(request):
     resend_success = False
 
     if request.method == 'POST':
+        from core.cache_utils import check_auth_rate_limit
+        check_auth_rate_limit(
+            request,
+            scope='resend_verification',
+            identifier=request.POST.get('email', ''),
+            max_attempts=3,
+            window_seconds=900,
+        )
         form = ResendVerificationForm(request.POST)
         if form.is_valid():
             target_email = form.cleaned_data['email']
             user = User.objects.filter(email=target_email).first()
             if user and not user.is_verified:
-                token = account_verification_token.make_token(user)
-                uidb64 = urlsafe_base64_encode(force_bytes(user.pk))
-                verify_url = request.build_absolute_uri(
-                    reverse('accounts:verify_email_confirm', kwargs={'uidb64': uidb64, 'token': token})
-                )
-                request.session['last_verify_url'] = verify_url
+                verify_url = _build_verification_url(request, user)
+                if settings.DEBUG:
+                    request.session['last_verify_url'] = verify_url
+                else:
+                    request.session.pop('last_verify_url', None)
                 resend_success = True
                 try:
                     from notifications.email_service import send_email_verification_email
@@ -288,7 +352,7 @@ def verification_view(request):
 
     return render(request, 'accounts/verification.html', {
         'email': email or 'your email address',
-        'verify_url': request.session.get('last_verify_url'),
+        'verify_url': request.session.get('last_verify_url') if settings.DEBUG else None,
         'form': form,
         'resend_success': resend_success,
         'title': 'Verify Your Email — AetherSpace',
@@ -296,6 +360,14 @@ def verification_view(request):
 
 
 def verify_email_confirm_view(request, uidb64, token):
+    from core.cache_utils import check_auth_rate_limit
+    check_auth_rate_limit(
+        request,
+        scope='email_verification',
+        identifier=uidb64,
+        max_attempts=5,
+        window_seconds=900,
+    )
     try:
         uid = force_str(urlsafe_base64_decode(uidb64))
         user = User.objects.get(pk=uid)
@@ -305,6 +377,8 @@ def verify_email_confirm_view(request, uidb64, token):
     if user is not None and account_verification_token.check_token(user, token):
         user.is_verified = True
         user.save()
+        request.session.pop('last_verify_url', None)
+        request.session.pop('pending_verification_email', None)
         messages.success(request, "Your email has been verified! Welcome to AetherSpace.")
         return redirect('core:landing')
     else:
@@ -388,28 +462,6 @@ def profile_edit_view(request):
                         messages.error(request, err)
                 return redirect('accounts:profile_edit')
 
-        elif action == 'update_banner':
-            file_obj = request.FILES.get('banner_file')
-            banner_url = request.POST.get('banner_url', '').strip()
-            preset_gradient = request.POST.get('preset_gradient', '').strip()
-
-            success, msg = process_and_save_banner(
-                user,
-                file_obj=file_obj,
-                banner_url=banner_url,
-                preset_gradient=preset_gradient
-            )
-            if success:
-                messages.success(request, msg)
-            else:
-                messages.error(request, msg)
-            return redirect('accounts:profile_edit')
-
-        elif action == 'remove_banner':
-            remove_user_banner(user)
-            messages.success(request, "Banner removed. Default theme gradient restored.")
-            return redirect('accounts:profile_edit')
-
         elif action == 'update_profile':
             profile_form = ProfileUpdateForm(request.POST)
             if profile_form.is_valid():
@@ -420,7 +472,11 @@ def profile_edit_view(request):
                 profile.headline = profile_form.cleaned_data.get('headline', '').strip()
                 profile.bio = profile_form.cleaned_data.get('bio', '').strip()
                 profile.phone = profile_form.cleaned_data.get('phone', '').strip()
-                profile.save(update_fields=['headline', 'bio', 'phone', 'updated_at'])
+
+                skills_raw = profile_form.cleaned_data.get('skills', '')
+                skills_list = [s.strip() for s in skills_raw.split(',') if s.strip()]
+                profile.set_skills(skills_list)
+                profile.save(update_fields=['headline', 'bio', 'phone', 'preferences', 'updated_at'])
 
                 messages.success(request, "Your profile details have been saved successfully.")
                 return redirect('accounts:profile')
@@ -435,6 +491,7 @@ def profile_edit_view(request):
             'bio': profile.bio,
             'phone': profile.phone,
             'timezone': user.timezone or 'UTC',
+            'skills': ', '.join(profile.skills),
         })
         avatar_form = AvatarUploadForm()
 
@@ -445,11 +502,84 @@ def profile_edit_view(request):
         'profile_form': profile_form,
         'avatar_form': avatar_form,
         'preset_themes': PRESET_AVATAR_THEMES,
-        'preset_banners': PRESET_BANNER_THEMES,
         'active_tab': 'edit',
         'is_own_profile': True,
         'title': 'Edit Profile — AetherSpace',
     })
+
+
+@login_required
+@require_POST
+def profile_skills_update_view(request):
+    """
+    Authorized Skills Management Endpoint:
+    Allows profile owners to add, update, and remove skills stored in profile preferences.
+    Supports both JSON (AJAX) and form submissions.
+    """
+    import json
+    user = request.user
+    profile = get_or_create_user_profile(user)
+
+    skills_data = []
+    if request.content_type == 'application/json':
+        try:
+            data = json.loads(request.body.decode('utf-8'))
+            if 'skills' in data and isinstance(data['skills'], list):
+                skills_data = data['skills']
+            elif 'skill' in data and data.get('action') == 'add':
+                current = list(profile.skills)
+                current.append(str(data['skill']))
+                skills_data = current
+            elif 'skill' in data and data.get('action') == 'remove':
+                target = str(data['skill']).strip().lower()
+                skills_data = [s for s in profile.skills if s.strip().lower() != target]
+        except Exception:
+            return JsonResponse({'success': False, 'error': 'Invalid JSON format.'}, status=400)
+    else:
+        action = request.POST.get('action', 'set')
+        if action == 'add':
+            new_skill = request.POST.get('skill', '').strip()
+            current = list(profile.skills)
+            if new_skill:
+                current.append(new_skill)
+            skills_data = current
+        elif action == 'remove':
+            target = request.POST.get('skill', '').strip().lower()
+            skills_data = [s for s in profile.skills if s.strip().lower() != target]
+        else:
+            raw_skills = request.POST.get('skills', '')
+            if isinstance(raw_skills, str):
+                skills_data = [s.strip() for s in raw_skills.split(',') if s.strip()]
+            elif isinstance(raw_skills, list):
+                skills_data = raw_skills
+
+    # Server-side cleaning and validation
+    cleaned = []
+    seen = set()
+    for item in skills_data:
+        s = str(item).strip()
+        if not s:
+            continue
+        s = s[:50]
+        if s.lower() not in seen:
+            seen.add(s.lower())
+            cleaned.append(s)
+
+    if len(cleaned) > 30:
+        cleaned = cleaned[:30]
+
+    profile.set_skills(cleaned)
+    profile.save(update_fields=['preferences', 'updated_at'])
+
+    if request.headers.get('x-requested-with') == 'XMLHttpRequest' or request.content_type == 'application/json':
+        return JsonResponse({
+            'success': True,
+            'skills': profile.skills,
+            'message': 'Skills updated successfully.'
+        })
+
+    messages.success(request, 'Skills updated successfully.')
+    return redirect('accounts:profile')
 
 
 @login_required
@@ -748,16 +878,31 @@ def api_user_hover_card(request, user_identifier):
             viewer_in_ws = WorkspaceMembership.objects.filter(workspace=workspace, user=request.user, status='ACTIVE').exists()
             if not viewer_in_ws and not is_admin:
                 raise PermissionDenied("You do not have access to this workspace.")
-            target_ws_membership = WorkspaceMembership.objects.filter(workspace=workspace, user=target_user, status='ACTIVE').first()
+            target_ws_membership = WorkspaceMembership.objects.filter(workspace=workspace, user=target_user, status='ACTIVE').select_related('workspace').first()
 
-    if not is_self and not is_admin and not getattr(request.user, 'is_manager_role', False) and not workspace:
-        shared_workspace = WorkspaceMembership.objects.filter(
+    # Query all active memberships of the target user that the current viewer is authorized to see
+    if is_self or is_admin:
+        memberships_qs = list(WorkspaceMembership.objects.filter(
+            user=target_user,
+            status='ACTIVE',
+            workspace__status='ACTIVE'
+        ).select_related('workspace').order_by('workspace__name'))
+    else:
+        viewer_ws_ids = WorkspaceMembership.objects.filter(
             user=request.user,
             status='ACTIVE',
-            workspace__memberships__user=target_user,
-            workspace__memberships__status='ACTIVE'
-        ).exists()
-        if not shared_workspace:
+            workspace__status='ACTIVE'
+        ).values_list('workspace_id', flat=True)
+        memberships_qs = list(WorkspaceMembership.objects.filter(
+            user=target_user,
+            status='ACTIVE',
+            workspace__status='ACTIVE',
+            workspace_id__in=viewer_ws_ids
+        ).select_related('workspace').order_by('workspace__name'))
+
+    # If the viewer does not share any workspace with the target user, return minimal profile
+    if not is_self and not is_admin and not getattr(request.user, 'is_manager_role', False) and not workspace:
+        if not memberships_qs:
             profile = getattr(target_user, 'profile', None)
             sys_role = target_user.get_role_display() if hasattr(target_user, 'get_role_display') else target_user.role
             headline = getattr(profile, 'headline', '') if profile else ''
@@ -784,19 +929,27 @@ def api_user_hover_card(request, user_identifier):
                 'mailto_url': f"mailto:{target_user.email}",
                 'profile_url': f"/auth/profile/u/{target_user.id}/",
                 'is_self': False,
+                'memberships': [],
             })
 
-    if not target_ws_membership:
-        shared_membership = WorkspaceMembership.objects.filter(
-            user=target_user,
-            status='ACTIVE',
-            workspace__memberships__user=request.user,
-            workspace__memberships__status='ACTIVE'
-        ).select_related('workspace').first()
-        if shared_membership:
-            target_ws_membership = shared_membership
-            if not workspace:
-                workspace = shared_membership.workspace
+    if not target_ws_membership and memberships_qs:
+        target_ws_membership = memberships_qs[0]
+        if not workspace:
+            workspace = target_ws_membership.workspace
+
+    # Serialize authorized memberships
+    serialized_memberships = []
+    for m in memberships_qs:
+        ws = m.workspace
+        serialized_memberships.append({
+            'workspace_name': ws.name,
+            'workspace_slug': ws.slug,
+            'role': m.role,
+            'role_display': m.get_role_display(),
+            'functional_role': m.functional_role or '',
+            'tagging_role': m.role_tag or '',
+            'is_owner': (ws.owner_id == target_user.id),
+        })
 
     tagging_role = ''
     functional_role = ''
@@ -806,11 +959,14 @@ def api_user_hover_card(request, user_identifier):
 
     workspace_name = workspace.name if workspace else (target_ws_membership.workspace.name if target_ws_membership and target_ws_membership.workspace else '')
     workspace_role = target_ws_membership.get_role_display() if target_ws_membership else None
-    is_owner = False
-    if workspace and workspace.owner_id == target_user.id:
-        is_owner = True
-    elif target_ws_membership and target_ws_membership.workspace and target_ws_membership.workspace.owner_id == target_user.id:
-        is_owner = True
+    
+    # Ownership determination:
+    # If in a specific workspace context, reflects ownership of that workspace.
+    # Otherwise, True if the user is an owner of any authorized visible workspace.
+    if workspace:
+        is_owner = (workspace.owner_id == target_user.id)
+    else:
+        is_owner = any(m['is_owner'] for m in serialized_memberships)
 
     profile = getattr(target_user, 'profile', None)
     headline = getattr(profile, 'headline', '') if profile else ''
@@ -829,11 +985,17 @@ def api_user_hover_card(request, user_identifier):
 
     reporting_to_name = ''
     reporting_to_role = ''
+    direct_reports_count = 0
     if target_ws_membership:
         mgr = target_ws_membership.effective_reporting_to
         if mgr and mgr.user_id != target_user.id:
             reporting_to_name = mgr.user.full_name or mgr.user.email
             reporting_to_role = mgr.get_role_display()
+        direct_reports_count = WorkspaceMembership.objects.filter(
+            workspace=target_ws_membership.workspace,
+            reporting_to=target_ws_membership,
+            status='ACTIVE'
+        ).count()
 
     dm_url = f"/chat/w/{workspace.slug}/dm/{target_user.id}/" if (workspace and not is_self) else None
     mailto_url = f"mailto:{target_user.email}"
@@ -855,6 +1017,7 @@ def api_user_hover_card(request, user_identifier):
         'is_owner': is_owner,
         'reporting_to_name': reporting_to_name,
         'reporting_to_role': reporting_to_role,
+        'direct_reports_count': direct_reports_count,
         'headline': headline,
         'availability_status': getattr(target_user, 'availability_status', 'available'),
         'status_message': getattr(target_user, 'status_message', ''),
@@ -862,6 +1025,7 @@ def api_user_hover_card(request, user_identifier):
         'mailto_url': mailto_url,
         'profile_url': profile_url,
         'is_self': is_self,
+        'memberships': serialized_memberships,
     })
 
 
@@ -904,6 +1068,12 @@ def update_availability_status(request):
     profile.preferences = pref
     profile.save(update_fields=['preferences', 'updated_at'])
 
+    try:
+        from meetings.services import broadcast_user_presence
+        broadcast_user_presence(request.user)
+    except Exception:
+        pass
+
     # Time Tracking: Away, Out of Office, and Offline automatically transition running timers to PAUSED
     if status in ['away', 'ooo', 'offline']:
         try:
@@ -938,9 +1108,9 @@ def api_heartbeat(request):
     """
     Heartbeat ping from active browser sessions to refresh online presence cache.
     """
-    from django.core.cache import cache
     from django.utils import timezone
-    cache.set(f'user_last_seen_{request.user.id}', timezone.now().timestamp(), timeout=300)
+    from core.cache_utils import safe_cache_set
+    safe_cache_set(f'user_last_seen_{request.user.id}', timezone.now().timestamp(), timeout=360)
     return JsonResponse({'status': 'ok', 'user_id': str(request.user.id)})
 
 

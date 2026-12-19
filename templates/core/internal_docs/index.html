@@ -1,0 +1,136 @@
+{% extends 'base.html' %}
+{% load static %}
+
+{% block title %}{{ title }}{% endblock %}
+
+{% block extra_head %}
+{% include 'core/docs/_doc_prose_styles.html' %}
+{% endblock %}
+
+{% block layout %}
+<div class="min-h-screen flex flex-col bg-slate-50 text-slate-900 dark:bg-[#050811] dark:text-zinc-100"
+     x-data="{ internalSearch: '{{ query|escapejs }}', selectedCategory: 'ALL' }">
+    {% include 'core/internal_docs/_internal_header.html' %}
+
+    <main id="main-content" class="flex-1 max-w-[1680px] w-full mx-auto px-4 sm:px-6 lg:px-8 py-10 sm:py-14 space-y-10">
+        <!-- Hero Header -->
+        <section class="relative overflow-hidden rounded-3xl border border-slate-200 dark:border-zinc-800/80 bg-white dark:bg-[#0b1120] p-7 sm:p-10 shadow-sm">
+            <div class="max-w-3xl space-y-4">
+                <div class="inline-flex items-center space-x-2 px-3 py-1 rounded-full text-xs font-bold bg-indigo-50 dark:bg-indigo-950/70 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800/60">
+                    <span class="w-2 h-2 rounded-full bg-indigo-500 animate-pulse"></span>
+                    <span>Authorized Team Access &bull; {{ total_docs }} Engineering Specs</span>
+                </div>
+                <h1 class="text-3xl sm:text-5xl font-black tracking-tight text-slate-900 dark:text-white leading-tight">
+                    Internal Engineering <span class="bg-gradient-to-r from-indigo-500 via-purple-500 to-sky-400 bg-clip-text text-transparent">Architecture &amp; Specs.</span>
+                </h1>
+                <p class="text-base text-slate-600 dark:text-zinc-300 leading-relaxed max-w-2xl">
+                    Live HTML engineering documentation rendered from <code class="font-mono text-indigo-600 dark:text-indigo-400">docs/**/*.md</code> for Platform Administrators and explicitly approved contributors.
+                </p>
+
+                <form method="GET" action="{% url 'core:internal_docs' %}" class="pt-2 max-w-2xl space-y-3">
+                    <div class="relative flex items-center">
+                        <svg class="w-4 h-4 text-slate-400 absolute left-3.5 pointer-events-none" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
+                        </svg>
+                        <input type="search"
+                               name="q"
+                               x-model="internalSearch"
+                               value="{{ query }}"
+                               placeholder="Search architecture, database schema, service setup, APIs, WebSockets..."
+                               aria-label="Search internal documentation"
+                               class="w-full pl-10 pr-24 py-3 rounded-2xl text-sm sm:text-base bg-slate-50 dark:bg-[#060a14] border border-slate-200 dark:border-zinc-800 text-slate-900 dark:text-zinc-100 placeholder-slate-400 dark:placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/50 focus:border-indigo-500">
+                        <button type="submit" class="absolute right-2 px-3.5 py-1.5 rounded-xl text-xs font-bold bg-indigo-600 hover:bg-indigo-500 text-white transition-colors">
+                            Filter
+                        </button>
+                    </div>
+                    {% if query %}
+                        <div class="flex items-center space-x-2 text-xs text-slate-500 dark:text-zinc-400">
+                            <span>Filtered by <strong>"{{ query }}"</strong></span>
+                            <a href="{% url 'core:internal_docs' %}" class="text-indigo-600 dark:text-indigo-400 font-semibold hover:underline">Clear filter</a>
+                        </div>
+                    {% endif %}
+                </form>
+
+                {% if grouped_docs %}
+                    <div class="flex flex-wrap items-center gap-2 pt-1" role="tablist" aria-label="Filter internal docs by group">
+                        <button type="button"
+                                @click="selectedCategory = 'ALL'"
+                                :class="selectedCategory === 'ALL' ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-slate-50 dark:bg-zinc-900 border-slate-200 dark:border-zinc-700 text-slate-700 dark:text-zinc-300 hover:border-indigo-500'"
+                                class="px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-semibold border transition-colors">
+                            All Specs ({{ total_docs }})
+                        </button>
+                        {% for category, cat_docs in grouped_docs %}
+                            <button type="button"
+                                    @click="selectedCategory = '{{ category|escapejs }}'"
+                                    :class="selectedCategory === '{{ category|escapejs }}' ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-slate-50 dark:bg-zinc-900 border-slate-200 dark:border-zinc-700 text-slate-700 dark:text-zinc-300 hover:border-indigo-500'"
+                                    class="px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-semibold border transition-colors">
+                                {{ category }} ({{ cat_docs|length }})
+                            </button>
+                        {% endfor %}
+                    </div>
+                {% endif %}
+            </div>
+        </section>
+
+        <!-- Grouped Specs -->
+        {% if grouped_docs %}
+            <div class="space-y-10">
+                {% for category, cat_docs in grouped_docs %}
+                    <section class="space-y-4"
+                             x-show="selectedCategory === 'ALL' || selectedCategory === '{{ category|escapejs }}'">
+                        <div class="flex items-center justify-between border-b border-slate-200 dark:border-zinc-800/80 pb-2.5">
+                            <div class="flex items-center space-x-2.5">
+                                <h2 class="text-sm font-extrabold uppercase tracking-wider text-slate-600 dark:text-zinc-300">{{ category }}</h2>
+                                {% if 'Archived' in category or 'Legacy' in category %}
+                                    <span class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800/60">
+                                        Preserved Historical Archive
+                                    </span>
+                                {% endif %}
+                            </div>
+                            <span class="text-xs font-mono text-slate-500 dark:text-zinc-400">{{ cat_docs|length }} file{{ cat_docs|length|pluralize }}</span>
+                        </div>
+
+                        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+                            {% for item in cat_docs %}
+                                <a href="{% url 'core:internal_docs_detail' doc_path=item.rel_path %}"
+                                   x-show="!internalSearch || '{{ item.search_text|escapejs }} {{ item.rel_path|escapejs }}'.toLowerCase().includes(internalSearch.toLowerCase())"
+                                   class="group rounded-2xl border border-slate-200 dark:border-zinc-800/80 bg-white dark:bg-[#0b1120] p-6 flex flex-col justify-between space-y-4 hover:border-indigo-500/60 dark:hover:border-indigo-400/50 hover:shadow-lg hover:shadow-indigo-500/5 transition-all min-w-0">
+                                    <div class="space-y-2.5 min-w-0">
+                                        <div class="flex flex-wrap items-center justify-between gap-2 text-xs font-mono text-slate-500 dark:text-zinc-400">
+                                            <span class="break-all text-indigo-600 dark:text-indigo-400">{{ item.rel_path }}</span>
+                                            <span class="shrink-0">{{ item.reading_minutes }} min</span>
+                                        </div>
+                                        <h3 class="text-base sm:text-lg font-bold text-slate-900 dark:text-zinc-100 group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition-colors break-words">
+                                            {{ item.title }}
+                                        </h3>
+                                        {% if item.description %}
+                                            <p class="text-sm text-slate-600 dark:text-zinc-300 leading-relaxed break-words">
+                                                {{ item.description }}
+                                            </p>
+                                        {% endif %}
+                                    </div>
+                                    <div class="pt-3 border-t border-slate-100 dark:border-zinc-800/70 flex items-center justify-between text-xs font-semibold text-indigo-600 dark:text-indigo-400">
+                                        <span>Open spec</span>
+                                        <span class="group-hover:translate-x-1 transition-transform">&rarr;</span>
+                                    </div>
+                                </a>
+                            {% endfor %}
+                        </div>
+                    </section>
+                {% endfor %}
+            </div>
+        {% else %}
+            <div class="rounded-3xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#0b1120] p-12 text-center space-y-3">
+                <p class="text-base font-bold text-slate-900 dark:text-zinc-100">No internal specs matched "{{ query }}".</p>
+                <a href="{% url 'core:internal_docs' %}" class="inline-flex items-center px-4 py-2 rounded-xl text-xs font-bold bg-indigo-600 text-white hover:bg-indigo-500 transition-colors">
+                    Show All Internal Docs
+                </a>
+            </div>
+        {% endif %}
+    </main>
+
+    <footer class="border-t border-slate-200 dark:border-zinc-800/80 py-6 text-center text-xs text-slate-500 dark:text-zinc-500">
+        AetherSpace Internal Engineering Documentation &bull; Restricted Access
+    </footer>
+</div>
+{% endblock %}

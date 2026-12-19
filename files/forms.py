@@ -3,7 +3,7 @@ from django import forms
 from django.core.exceptions import ValidationError
 from django.contrib.auth import get_user_model
 from .models import Folder, StoredFile, FileCategory, FileShare, FileShareAccess, FileVersion
-from .services import MAX_FILE_SIZE_BYTES, DANGEROUS_EXTENSIONS
+from .services import MAX_FILE_SIZE_BYTES, DANGEROUS_EXTENSIONS, validate_uploaded_file
 
 User = get_user_model()
 
@@ -80,13 +80,15 @@ class FileUploadForm(forms.Form):
             if not uploaded_file:
                 self.add_error('file', "Please select a file to upload.")
             else:
-                if uploaded_file.size > MAX_FILE_SIZE_BYTES:
-                    size_mb = uploaded_file.size / (1024 * 1024)
-                    self.add_error('file', f"File size ({size_mb:.1f} MB) exceeds maximum allowed limit of 20 MB.")
-
-                ext = os.path.splitext(uploaded_file.name)[1].lstrip('.').lower()
-                if ext in DANGEROUS_EXTENSIONS:
-                    self.add_error('file', f"File extension '.{ext}' is restricted for security reasons.")
+                is_valid, clean_name, mime_type, err_msg = validate_uploaded_file(
+                    uploaded_file,
+                    workspace=self.workspace,
+                )
+                if not is_valid:
+                    self.add_error('file', err_msg)
+                else:
+                    cleaned_data['validated_filename'] = clean_name
+                    cleaned_data['validated_mime_type'] = mime_type
 
         elif upload_type == 'link':
             if not external_url:
@@ -215,3 +217,35 @@ class FileVersionUploadForm(forms.Form):
             'class': 'w-full px-3 py-2 text-xs rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-zinc-800 text-slate-900 dark:text-zinc-100'
         })
     )
+
+    def __init__(self, *args, workspace=None, stored_file=None, **kwargs):
+        self.workspace = workspace
+        self.stored_file = stored_file
+        super().__init__(*args, **kwargs)
+
+    def clean(self):
+        cleaned_data = super().clean()
+        if self.stored_file and self.stored_file.is_external_link:
+            external_url = (cleaned_data.get('external_url') or '').strip()
+            from core.utils import validate_external_url
+            is_valid, cleaned_url, err_msg = validate_external_url(external_url)
+            if not is_valid:
+                self.add_error('external_url', err_msg or "Invalid external link URL.")
+            else:
+                cleaned_data['external_url'] = cleaned_url
+        else:
+            uploaded_file = cleaned_data.get('file')
+            if not uploaded_file:
+                self.add_error('file', "Please select a replacement file to upload.")
+            else:
+                is_valid, clean_name, mime_type, err_msg = validate_uploaded_file(
+                    uploaded_file,
+                    workspace=self.workspace,
+                    current_file_size=0,
+                )
+                if not is_valid:
+                    self.add_error('file', err_msg)
+                else:
+                    cleaned_data['validated_filename'] = clean_name
+                    cleaned_data['validated_mime_type'] = mime_type
+        return cleaned_data

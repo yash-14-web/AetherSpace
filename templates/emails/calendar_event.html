@@ -1,0 +1,108 @@
+{% extends 'emails/base_email.html' %}
+{% load tz %}
+
+{% block email_content %}
+  <span class="badge {% if action == 'cancelled' %}badge-rose{% elif action == 'rescheduled' or action == 'updated' %}badge-amber{% elif action == 'added' %}badge-emerald{% elif action == 'removed' %}badge-indigo{% else %}badge-blue{% endif %}">
+    Calendar &amp; Meet &bull; {{ action_label|default:"Invitation" }}
+  </span>
+  <h1>
+    {% if action == 'cancelled' %}Cancelled: {{ event.title }}
+    {% elif action == 'rescheduled' %}Schedule Updated: {{ event.title }}
+    {% elif action == 'added' %}Added to {{ event.title }}
+    {% elif action == 'removed' %}Removed from {{ event.title }}
+    {% elif action == 'updated' %}Updated: {{ event.title }}
+    {% else %}Invitation: {{ event.title }}{% endif %}
+  </h1>
+  <p>{% if user %}Hello <strong>{{ user.full_name|default:user.email }}</strong>,{% else %}Hello,{% endif %}</p>
+  <p>
+    {% if actor %}<strong>{{ actor.full_name|default:actor.email }}</strong>{% else %}An organizer{% endif %}
+    {% if action == 'cancelled' %}cancelled this event and removed it from the active schedule.
+    {% elif action == 'rescheduled' %}rescheduled this event in <strong>{{ event.workspace.name }}</strong>.
+    {% elif action == 'added' %}added you as a participant to this event in <strong>{{ event.workspace.name }}</strong>.
+    {% elif action == 'removed' %}removed you from the participant list for this event.
+    {% elif action == 'updated' %}updated details for this event in <strong>{{ event.workspace.name }}</strong>.
+    {% else %}invited you to an event in <strong>{{ event.workspace.name }}</strong>.{% endif %}
+  </p>
+
+  <table border="0" cellpadding="0" cellspacing="0" width="100%" role="presentation" class="metadata-card" style="margin: 20px 0; background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px;">
+    <tr>
+      <td class="metadata-label" style="font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: #64748b; padding: 10px 16px; width: 35%; border-bottom: 1px solid #e2e8f0;">
+        When
+      </td>
+      <td class="metadata-value" style="font-size: 13px; font-weight: 600; color: #0f172a; padding: 10px 16px; width: 65%; border-bottom: 1px solid #e2e8f0;">
+        {% if old_local_start %}
+          <span style="text-decoration: line-through; color: #dc2626; font-weight: 500; display: block; font-size: 12px;">
+            {{ old_local_start|date:"D, M d, Y • g:i A" }}{% if old_local_end %} – {{ old_local_end|date:"g:i A T" }}{% endif %}
+          </span>
+        {% endif %}
+        {% if local_start %}
+          <span style="{% if old_local_start %}color: #059669; font-weight: 700;{% endif %}">
+            {{ local_start|date:"D, M d, Y • g:i A" }}{% if local_end %} – {{ local_end|date:"g:i A T" }}{% endif %}
+          </span>
+          <span style="display: block; font-size: 11px; font-weight: 500; color: #64748b; margin-top: 2px;">
+            {{ event.start_at|utc|date:"M d, Y H:i" }} UTC ({{ tz_name|default:"UTC" }})
+          </span>
+        {% endif %}
+      </td>
+    </tr>
+    <tr>
+      <td class="metadata-label" style="font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: #64748b; padding: 10px 16px; width: 35%; border-bottom: 1px solid #e2e8f0;">
+        Workspace
+      </td>
+      <td class="metadata-value" style="font-size: 13px; font-weight: 500; color: #334155; padding: 10px 16px; width: 65%; border-bottom: 1px solid #e2e8f0;">
+        {{ event.workspace.name }}
+      </td>
+    </tr>
+    {% if meeting %}
+    <tr>
+      <td class="metadata-label" style="font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: #64748b; padding: 10px 16px; width: 35%; border-bottom: 1px solid #e2e8f0;">
+        Meet Code
+      </td>
+      <td class="metadata-value" style="font-size: 13px; font-weight: 700; font-family: monospace; color: #4f46e5; padding: 10px 16px; width: 65%; border-bottom: 1px solid #e2e8f0;">
+        {{ meeting.meeting_code }}
+      </td>
+    </tr>
+    {% endif %}
+    <tr>
+      <td class="metadata-label" style="font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: #64748b; padding: 10px 16px; width: 35%; border-bottom: none;">
+        Organizer
+      </td>
+      <td class="metadata-value" style="font-size: 13px; font-weight: 500; color: #334155; padding: 10px 16px; width: 65%; border-bottom: none;">
+        {% if actor %}{{ actor.full_name|default:actor.email }}{% elif event.created_by %}{{ event.created_by.full_name|default:event.created_by.email }}{% else %}Workspace{% endif %}
+      </td>
+    </tr>
+  </table>
+
+  {% if event.agenda %}
+    <div class="quote-box">{{ event.agenda|truncatechars:260 }}</div>
+  {% elif event.description %}
+    <div class="quote-box">{{ event.description|truncatechars:260 }}</div>
+  {% endif %}
+
+  {% if rsvp_links %}
+    <div style="margin: 22px 0; padding-top: 16px; border-top: 1px solid #e2e8f0;">
+      <p style="font-size: 12px; font-weight: 700; color: #475569; margin: 0 0 10px 0;">
+        Respond to this invitation (confirms securely in AetherSpace):
+      </p>
+      <table border="0" cellpadding="0" cellspacing="0" role="presentation">
+        <tr>
+          <td style="padding-right: 8px; padding-bottom: 8px;">
+            <a href="{{ rsvp_links.yes_url }}" style="display: inline-block; padding: 10px 16px; border-radius: 8px; background-color: #059669; color: #ffffff; font-size: 13px; font-weight: 700; text-decoration: none;">Yes, I'll attend</a>
+          </td>
+          <td style="padding-right: 8px; padding-bottom: 8px;">
+            <a href="{{ rsvp_links.maybe_url }}" style="display: inline-block; padding: 10px 16px; border-radius: 8px; background-color: #fef3c7; color: #92400e; border: 1px solid #f59e0b; font-size: 13px; font-weight: 700; text-decoration: none;">Maybe</a>
+          </td>
+          <td style="padding-bottom: 8px;">
+            <a href="{{ rsvp_links.no_url }}" style="display: inline-block; padding: 10px 16px; border-radius: 8px; background-color: #fee2e2; color: #991b1b; border: 1px solid #ef4444; font-size: 13px; font-weight: 700; text-decoration: none;">No, decline</a>
+          </td>
+        </tr>
+      </table>
+    </div>
+  {% endif %}
+
+  {% if action == 'cancelled' or action == 'removed' %}
+    {% include 'emails/base/button.html' with action_url=action_url cta_label="Open Workspace Calendar" btn_color="#475569" %}
+  {% else %}
+    {% include 'emails/base/button.html' with action_url=action_url cta_label="View Event in Calendar" btn_color="#2563eb" %}
+  {% endif %}
+{% endblock %}

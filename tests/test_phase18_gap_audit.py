@@ -131,7 +131,7 @@ class Phase18GapAuditTests(TestCase):
         self.assertTrue(len(msg.alternatives) > 0)
         html_body = msg.alternatives[0][0]
         self.assertIn('#619347', html_body)
-        self.assertIn(f"/tasks/w/{self.ws_a.slug}/t/619347/", html_body)
+        self.assertIn(f"/tasks/w/{self.ws_a.slug}/619347/", html_body)
 
         # Verify delivery log recorded
         log = EmailDeliveryLog.objects.filter(recipient_email=self.contributor_a.email, event_type='TASK_ASSIGNED').first()
@@ -160,7 +160,7 @@ class Phase18GapAuditTests(TestCase):
         self.assertIn('Data bleed in workspace query', msg.subject)
         html_body = msg.alternatives[0][0]
         self.assertIn('B-882316', html_body)
-        self.assertIn(f"/bugs/w/{self.ws_a.slug}/b/B-882316/", html_body)
+        self.assertIn(f"/bugs/w/{self.ws_a.slug}/B-882316/", html_body)
 
     def test_email_meeting_notifications(self):
         """Verify Meeting scheduled and status change emails generate correctly."""
@@ -362,6 +362,8 @@ class Phase18GapAuditTests(TestCase):
 
     def test_direct_unauthorized_access_to_meetings_blocked(self):
         """Verify Contributor Beta cannot join or view Meeting belonging to Workspace Alpha."""
+        from core.models import ModuleStatus
+        ModuleStatus.objects.update_or_create(module_key='meetings', defaults={'status': 'AVAILABLE'})
         meeting = Meeting.objects.create(
             workspace=self.ws_a,
             title='Confidential Strategy',

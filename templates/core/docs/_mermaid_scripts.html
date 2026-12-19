@@ -1,0 +1,279 @@
+{% load static static_assets %}
+<div id="mermaid-lightbox"
+     class="hidden fixed inset-0 z-50 bg-slate-950/90 backdrop-blur-md p-4 sm:p-8 flex flex-col"
+     role="dialog"
+     aria-modal="true"
+     aria-label="Expanded architecture diagram">
+    <div class="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-zinc-800 text-white">
+        <span class="text-sm sm:text-base font-bold">Expanded Diagram View</span>
+        <div class="flex items-center space-x-2">
+            <button type="button" id="mermaid-modal-zoom-out" class="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 font-mono text-xs">&minus;</button>
+            <span id="mermaid-modal-scale" class="px-1.5 font-mono text-xs">100%</span>
+            <button type="button" id="mermaid-modal-zoom-in" class="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 font-mono text-xs">+</button>
+            <button type="button" id="mermaid-modal-zoom-reset" class="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs font-semibold">Reset</button>
+            <button type="button" id="mermaid-lightbox-close"
+                    class="px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-xs font-bold">
+                Close (Esc)
+            </button>
+        </div>
+    </div>
+    <div id="mermaid-lightbox-body" class="flex-1 overflow-auto p-6 bg-slate-50 dark:bg-[#0b1120] rounded-2xl mt-4 border border-slate-200 dark:border-zinc-800"></div>
+</div>
+
+<script src="{% static 'js/vendor/purify.min.js' %}?v={% asset_version 'js/vendor/purify.min.js' %}"></script>
+<script src="https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.min.js"></script>
+<script>
+(function () {
+    // Wrap any raw Mermaid code fences defensively when rendered outside pre-wrapped cards.
+    document.querySelectorAll('.aether-doc-prose pre > code').forEach((code) => {
+        if (!Array.from(code.classList).some((className) => /^language-mermaid$/i.test(className))) return;
+
+        const card = document.createElement('div');
+        card.className = 'mermaid-card my-6 rounded-2xl border border-slate-200 dark:border-zinc-700/80 bg-slate-50 dark:bg-[#0f172a] overflow-hidden shadow-sm';
+        card.innerHTML = `
+            <div class="mermaid-toolbar flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 border-b border-slate-200 dark:border-zinc-700/80 bg-white/80 dark:bg-[#090f1d] text-xs">
+                <span class="font-bold text-slate-700 dark:text-zinc-200">Architecture &amp; Flow Diagram</span>
+                <div class="flex items-center space-x-1.5">
+                    <button type="button" data-mermaid-zoom="out" class="px-2 py-1 rounded-lg border border-slate-200 dark:border-zinc-700 font-mono" title="Zoom Out">&minus;</button>
+                    <span data-mermaid-scale class="px-1.5 font-mono text-[11px]">100%</span>
+                    <button type="button" data-mermaid-zoom="in" class="px-2 py-1 rounded-lg border border-slate-200 dark:border-zinc-700 font-mono" title="Zoom In">+</button>
+                    <button type="button" data-mermaid-zoom="reset" class="px-2 py-1 rounded-lg border border-slate-200 dark:border-zinc-700 text-[11px] font-semibold">Reset</button>
+                    <button type="button" data-mermaid-expand class="px-2.5 py-1 rounded-lg bg-indigo-600 text-white text-[11px] font-bold">Expand</button>
+                </div>
+            </div>
+            <div class="mermaid-viewport overflow-auto p-5 sm:p-6 min-h-[220px] flex items-start justify-start">
+                <div class="mermaid-stage origin-top-left transition-transform duration-150"></div>
+            </div>
+            <pre class="mermaid-source hidden" style="display:none" aria-hidden="true"></pre>`;
+        card.querySelector('.mermaid-source').textContent = code.textContent || '';
+        code.parentElement.replaceWith(card);
+    });
+
+    const cards = Array.from(document.querySelectorAll('.mermaid-card'));
+    if (!cards.length) return;
+
+    const lightbox = document.getElementById('mermaid-lightbox');
+    const lightboxBody = document.getElementById('mermaid-lightbox-body');
+    const lightboxClose = document.getElementById('mermaid-lightbox-close');
+    const modalZoomOut = document.getElementById('mermaid-modal-zoom-out');
+    const modalZoomIn = document.getElementById('mermaid-modal-zoom-in');
+    const modalZoomReset = document.getElementById('mermaid-modal-zoom-reset');
+    const modalScaleLabel = document.getElementById('mermaid-modal-scale');
+    let modalScale = 1;
+
+    function applyModalScale() {
+        const svg = lightboxBody ? lightboxBody.querySelector('svg') : null;
+        if (svg) {
+            svg.style.transformOrigin = 'top left';
+            svg.style.transform = `scale(${modalScale})`;
+        }
+        if (modalScaleLabel) modalScaleLabel.textContent = `${Math.round(modalScale * 100)}%`;
+    }
+
+    function getMermaidConfig(isDark) {
+        return {
+            startOnLoad: false,
+            suppressErrors: true,
+            securityLevel: 'strict',
+            theme: 'base',
+            fontFamily: 'Inter, system-ui, -apple-system, sans-serif',
+            fontSize: 15,
+            flowchart: { useMaxWidth: false, htmlLabels: false, curve: 'basis', padding: 18 },
+            er: { useMaxWidth: false, fontSize: 14 },
+            sequence: { useMaxWidth: false, actorFontSize: 14, noteFontSize: 14, messageFontSize: 14 },
+            themeVariables: isDark ? {
+                background: '#0f172a',
+                primaryColor: '#1e293b',
+                primaryTextColor: '#f8fafc',
+                primaryBorderColor: '#38bdf8',
+                secondaryColor: '#172554',
+                secondaryTextColor: '#e2e8f0',
+                secondaryBorderColor: '#6366f1',
+                tertiaryColor: '#0b1120',
+                tertiaryTextColor: '#e2e8f0',
+                tertiaryBorderColor: '#475569',
+                lineColor: '#38bdf8',
+                textColor: '#f1f5f9',
+                mainBkg: '#1e293b',
+                nodeBorder: '#38bdf8',
+                clusterBkg: '#0b1120',
+                clusterBorder: '#475569',
+                edgeLabelBackground: '#0f172a',
+                actorBkg: '#1e293b',
+                actorBorder: '#38bdf8',
+                actorTextColor: '#f8fafc',
+                signalColor: '#38bdf8',
+                signalTextColor: '#f8fafc',
+                attributeBackgroundColorOdd: '#1e293b',
+                attributeBackgroundColorEven: '#0f172a',
+                entityBkg: '#1e293b',
+                entityBorder: '#38bdf8',
+            } : {
+                background: '#f8fafc',
+                primaryColor: '#ffffff',
+                primaryTextColor: '#0f172a',
+                primaryBorderColor: '#2563eb',
+                secondaryColor: '#eff6ff',
+                secondaryTextColor: '#1e293b',
+                secondaryBorderColor: '#4f46e5',
+                tertiaryColor: '#f1f5f9',
+                tertiaryTextColor: '#0f172a',
+                tertiaryBorderColor: '#cbd5e1',
+                lineColor: '#2563eb',
+                textColor: '#0f172a',
+                mainBkg: '#ffffff',
+                nodeBorder: '#2563eb',
+                clusterBkg: '#f1f5f9',
+                clusterBorder: '#cbd5e1',
+                edgeLabelBackground: '#ffffff',
+                actorBkg: '#ffffff',
+                actorBorder: '#2563eb',
+                actorTextColor: '#0f172a',
+                signalColor: '#2563eb',
+                signalTextColor: '#0f172a',
+            }
+        };
+    }
+
+    let renderCounter = 0;
+    let isRendering = false;
+
+    function sanitizeAndImportMermaidSvg(svgMarkup) {
+        if (!window.DOMPurify || typeof window.DOMPurify.sanitize !== 'function') {
+            return null;
+        }
+        const cleanContainer = window.DOMPurify.sanitize(String(svgMarkup || ''), {
+            USE_PROFILES: { svg: true, svgFilters: true },
+            ADD_TAGS: ['style'],
+            FORBID_TAGS: ['foreignobject', 'script', 'iframe', 'object', 'embed', 'meta', 'base', 'link', 'applet', 'animate', 'set'],
+            RETURN_DOM: true
+        });
+        const svgRoot = cleanContainer && cleanContainer.firstElementChild;
+        if (!svgRoot || !svgRoot.tagName || svgRoot.tagName.toLowerCase() !== 'svg') {
+            return null;
+        }
+        svgRoot.querySelectorAll('style').forEach((styleEl) => {
+            const cssLower = String(styleEl.textContent || '').toLowerCase();
+            if (
+                cssLower.includes('javascript:') ||
+                cssLower.includes('expression(') ||
+                cssLower.includes('@import') ||
+                cssLower.includes('-moz-binding') ||
+                cssLower.includes('behavior:')
+            ) {
+                styleEl.remove();
+            }
+        });
+        svgRoot.querySelectorAll('[href], [src], *').forEach((el) => {
+            for (const attr of Array.from(el.attributes || [])) {
+                const attrName = attr.name.toLowerCase();
+                if (attrName === 'href' || attrName === 'xlink:href' || attrName === 'src' || attrName.endsWith(':href')) {
+                    const compactVal = String(attr.value || '').replace(/[\x00-\x20]+/g, '').toLowerCase();
+                    if (!compactVal.startsWith('#') || compactVal.includes('//') || compactVal.includes('/\\')) {
+                        el.removeAttribute(attr.name);
+                    }
+                }
+            }
+        });
+        return document.importNode(svgRoot, true);
+    }
+
+    async function renderAllMermaid() {
+        if (!window.mermaid || isRendering) return;
+        isRendering = true;
+        try {
+            const isDark = document.documentElement.classList.contains('dark');
+            window.mermaid.initialize(getMermaidConfig(isDark));
+
+            for (let i = 0; i < cards.length; i++) {
+                const card = cards[i];
+                const sourceEl = card.querySelector('.mermaid-source');
+                const stageEl = card.querySelector('.mermaid-stage');
+                if (!sourceEl || !stageEl) continue;
+
+                const definition = sourceEl.textContent.trim();
+                const renderId = `aether-mermaid-${i}-${++renderCounter}`;
+                try {
+                    const { svg } = await window.mermaid.render(renderId, definition);
+                    const safeSvgNode = sanitizeAndImportMermaidSvg(svg);
+                    if (!safeSvgNode) {
+                        throw new Error('Rendered SVG failed security validation');
+                    }
+                    stageEl.replaceChildren(safeSvgNode);
+                } catch (err) {
+                    const orphan = document.getElementById('d' + renderId) || document.getElementById(renderId);
+                    if (orphan) orphan.remove();
+                    const errMsg = (err && err.message) ? err.message : String(err || 'Diagram render failed');
+                    const banner = document.createElement('div');
+                    banner.className = 'mb-2 px-3 py-1.5 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-800 dark:text-amber-300 text-xs font-mono';
+                    banner.textContent = 'Diagram fallback: ' + errMsg;
+                    const pre = document.createElement('pre');
+                    pre.className = 'text-xs font-mono text-slate-700 dark:text-zinc-300 whitespace-pre-wrap';
+                    pre.textContent = definition;
+                    stageEl.replaceChildren(banner, pre);
+                }
+            }
+        } finally {
+            isRendering = false;
+        }
+    }
+
+    cards.forEach((card) => {
+        let scale = 1;
+        const stage = card.querySelector('.mermaid-stage');
+        const scaleLabel = card.querySelector('[data-mermaid-scale]');
+
+        const applyScale = () => {
+            if (stage) stage.style.transform = `scale(${scale})`;
+            if (scaleLabel) scaleLabel.textContent = `${Math.round(scale * 100)}%`;
+        };
+
+        card.querySelectorAll('[data-mermaid-zoom]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                const mode = btn.getAttribute('data-mermaid-zoom');
+                if (mode === 'in') scale = Math.min(2.2, +(scale + 0.2).toFixed(2));
+                else if (mode === 'out') scale = Math.max(0.6, +(scale - 0.2).toFixed(2));
+                else scale = 1;
+                applyScale();
+            });
+        });
+
+        const expandBtn = card.querySelector('[data-mermaid-expand]');
+        if (expandBtn && lightbox && lightboxBody) {
+            expandBtn.addEventListener('click', () => {
+                const svgEl = stage ? stage.querySelector('svg') : null;
+                if (!svgEl) return;
+                lightboxBody.innerHTML = '';
+                const clone = svgEl.cloneNode(true);
+                clone.style.maxWidth = 'none';
+                clone.style.minWidth = '65%';
+                clone.style.height = 'auto';
+                lightboxBody.appendChild(clone);
+                modalScale = 1;
+                applyModalScale();
+                lightbox.classList.remove('hidden');
+            });
+        }
+    });
+
+    if (modalZoomOut) modalZoomOut.addEventListener('click', () => { modalScale = Math.max(0.7, +(modalScale - 0.15).toFixed(2)); applyModalScale(); });
+    if (modalZoomIn) modalZoomIn.addEventListener('click', () => { modalScale = Math.min(2.0, +(modalScale + 0.15).toFixed(2)); applyModalScale(); });
+    if (modalZoomReset) modalZoomReset.addEventListener('click', () => { modalScale = 1; applyModalScale(); });
+
+    if (lightbox && lightboxClose) {
+        const closeLightbox = () => lightbox.classList.add('hidden');
+        lightboxClose.addEventListener('click', closeLightbox);
+        lightbox.addEventListener('click', (e) => {
+            if (e.target === lightbox) closeLightbox();
+        });
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape' && !lightbox.classList.contains('hidden')) closeLightbox();
+        });
+    }
+
+    renderAllMermaid();
+
+    const observer = new MutationObserver(() => renderAllMermaid());
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+})();
+</script>

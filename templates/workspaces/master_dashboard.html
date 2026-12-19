@@ -1,182 +1,744 @@
 {% extends 'base.html' %}
+{% load static %}
 
 {% block title %}Master Dashboard — Cross-Workspace Overview — AetherSpace{% endblock %}
 
+{% block extra_head %}
+<style>
+    .donut-segment {
+        transition: stroke-width 0.2s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.2s ease;
+        transform-origin: center;
+    }
+    .donut-segment:hover {
+        stroke-width: 13;
+        cursor: pointer;
+    }
+</style>
+{% endblock %}
+
 {% block content %}
-<div class="space-y-8 max-w-7xl mx-auto py-4 sm:py-6 px-4 sm:px-6">
-    
-    <!-- Top Header & Actions -->
-    <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-slate-200 dark:border-zinc-800 pb-5">
-        <div>
-            <div class="flex items-center space-x-2">
-                <h1 class="text-2xl font-bold tracking-tight text-slate-900 dark:text-zinc-50">
-                    Master Dashboard
-                </h1>
-                <span class="text-xs px-2.5 py-0.5 rounded-full bg-blue-50 dark:bg-blue-950/60 text-aether-blue border border-blue-200 dark:border-blue-900/50 font-semibold">
-                    Multi-Project
-                </span>
-            </div>
-            <p class="text-xs sm:text-sm text-slate-500 dark:text-zinc-400 mt-1">
-                Cross-workspace command center. Manage your active workspaces, team assignments, and agile projects.
-            </p>
-        </div>
+<div x-data="masterDashboardView()"
+     class="space-y-6 max-w-7xl mx-auto py-4 sm:py-6 px-4 sm:px-6 transition-colors duration-150">
 
-        <div class="flex items-center space-x-3">
-            {% if user.role == 'ADMIN' or user.role == 'MANAGER' or user.is_superuser or user.is_admin_role or user.is_manager_role %}
-                <a href="{% url 'workspaces:create' %}" class="aether-button-primary text-xs px-4 py-2 flex items-center space-x-1.5 shadow-md shadow-blue-500/20">
-                    <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/>
-                    </svg>
-                    <span>New Workspace</span>
-                </a>
-            {% else %}
-                <button type="button" disabled class="px-4 py-2 rounded-lg bg-slate-100 dark:bg-zinc-800/60 text-slate-400 dark:text-zinc-500 text-xs font-semibold flex items-center space-x-1.5 cursor-not-allowed border border-slate-200 dark:border-zinc-800" title="Only Administrators and Managers can create workspaces">
-                    <svg class="w-4 h-4 text-slate-400 dark:text-zinc-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/>
-                    </svg>
-                    <span>New Workspace (Managers Only)</span>
-                </button>
-            {% endif %}
-        </div>
-    </div>
+    <!-- 1. EXECUTIVE COMMAND HEADER (No boxy initials, clean wrapping & quick actions) -->
+    <div class="bg-white dark:bg-obsidian-800 rounded-2xl border border-slate-200 dark:border-obsidian-border p-5 sm:p-6 shadow-sm">
+        <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-5">
 
-    <!-- Summary Metrics (4 Cards) -->
-    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <!-- Workspaces -->
-        <div class="aether-card p-5 space-y-2">
-            <div class="flex items-center justify-between text-xs text-slate-500 dark:text-zinc-400">
-                <span>Active Workspaces</span>
-                <div class="w-8 h-8 rounded-lg bg-blue-50 dark:bg-blue-950/50 text-aether-blue flex items-center justify-center">
-                    <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <div class="flex items-start sm:items-center space-x-3.5 min-w-0">
+                <!-- Executive Multi-Workspace Layer Icon -->
+                <div class="w-12 h-12 rounded-2xl bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/25 flex items-center justify-center shadow-sm shrink-0">
+                    <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"/>
                     </svg>
                 </div>
-            </div>
-            <div class="flex items-baseline space-x-2">
-                <span class="text-2xl sm:text-3xl font-bold text-slate-900 dark:text-zinc-50">{{ total_workspaces }}</span>
-                <span class="text-[11px] font-medium text-emerald-600 dark:text-emerald-400">Accessible</span>
-            </div>
-        </div>
 
-        <!-- Team Members -->
-        <div class="aether-card p-5 space-y-2">
-            <div class="flex items-center justify-between text-xs text-slate-500 dark:text-zinc-400">
-                <span>Total Team Members</span>
-                <div class="w-8 h-8 rounded-lg bg-indigo-50 dark:bg-indigo-950/50 text-indigo-500 flex items-center justify-center">
-                    <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z"/>
-                    </svg>
+                <div class="space-y-1.5 min-w-0">
+                    <div class="flex flex-wrap items-center gap-2">
+                        <h1 class="text-xl sm:text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">
+                            Master Dashboard
+                        </h1>
+                        <span class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-bold bg-purple-500/10 text-purple-600 dark:text-purple-400 border border-purple-500/20 font-mono whitespace-nowrap">
+                            Multi-Workspace Portfolio
+                        </span>
+                        <span class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-bold bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20 font-mono whitespace-nowrap">
+                            {{ total_workspaces }} Active Workspace{{ total_workspaces|pluralize }}
+                        </span>
+                    </div>
+                    <p class="text-xs text-slate-500 dark:text-zinc-400 flex flex-wrap items-center gap-x-2.5 gap-y-1 leading-relaxed">
+                        <span>Cross-workspace agile command center</span>
+                        <span class="text-slate-300 dark:text-zinc-600">&bull;</span>
+                        <span class="text-slate-700 dark:text-zinc-300 font-semibold">{{ total_members }} distinct colleague{{ total_members|pluralize }} across {{ total_workspaces }} project{{ total_workspaces|pluralize }}</span>
+                        <span class="text-slate-300 dark:text-zinc-600">&bull;</span>
+                        <span>PostgreSQL + Supabase Cloud Isolation</span>
+                    </p>
                 </div>
             </div>
-            <div class="flex items-baseline space-x-2">
-                <span class="text-2xl sm:text-3xl font-bold text-slate-900 dark:text-zinc-50">{{ total_members }}</span>
-                <span class="text-[11px] font-medium text-slate-500 dark:text-zinc-400">Active colleagues</span>
-            </div>
-        </div>
 
-        <!-- Active Tasks -->
-        <div class="aether-card p-5 space-y-2">
-            <div class="flex items-center justify-between text-xs text-slate-500 dark:text-zinc-400">
-                <span>Active Tasks</span>
-                <div class="w-8 h-8 rounded-lg bg-emerald-50 dark:bg-emerald-950/50 text-emerald-500 flex items-center justify-center">
-                    <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4"/>
-                    </svg>
-                </div>
-            </div>
-            <div class="flex items-baseline space-x-2">
-                <span class="text-2xl sm:text-3xl font-bold text-slate-900 dark:text-zinc-50">{{ total_tasks }}</span>
-                <span class="text-[11px] font-medium text-emerald-600 dark:text-emerald-400">In sprint</span>
-            </div>
-        </div>
+            <!-- Right: Executive Quick Actions -->
+            <div class="flex flex-wrap items-center gap-2 shrink-0">
+                {% if user.role == 'ADMIN' or user.role == 'MANAGER' or user.is_superuser or user.is_admin_role or user.is_manager_role %}
+                    <a href="{% url 'workspaces:create' %}"
+                       class="inline-flex items-center space-x-1.5 px-4 py-2 text-xs font-bold rounded-xl bg-blue-600 hover:bg-blue-700 text-white shadow-sm shadow-blue-500/30 transition">
+                        <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M12 4v16m8-8H4"/>
+                        </svg>
+                        <span>New Workspace</span>
+                    </a>
+                {% else %}
+                    <button type="button" disabled
+                            class="inline-flex items-center space-x-1.5 px-4 py-2 rounded-xl bg-slate-100 dark:bg-zinc-800/60 text-slate-400 dark:text-zinc-500 text-xs font-semibold cursor-not-allowed border border-slate-200 dark:border-zinc-800"
+                            title="Only Administrators and Managers can create workspaces">
+                        <svg class="w-4 h-4 text-slate-400 dark:text-zinc-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/>
+                        </svg>
+                        <span>New Workspace (Managers Only)</span>
+                    </button>
+                {% endif %}
 
-        <!-- Open Bugs -->
-        <div class="aether-card p-5 space-y-2">
-            <div class="flex items-center justify-between text-xs text-slate-500 dark:text-zinc-400">
-                <span>Open Bugs</span>
-                <div class="w-8 h-8 rounded-lg bg-rose-50 dark:bg-rose-950/50 text-rose-500 flex items-center justify-center">
-                    <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/>
+                <a href="{% url 'meetings:meet_router' %}"
+                   class="inline-flex items-center space-x-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl border border-slate-200 dark:border-obsidian-border bg-white dark:bg-obsidian-900 text-slate-700 dark:text-zinc-300 hover:bg-slate-50 dark:hover:bg-obsidian-750 transition">
+                    <svg class="w-4 h-4 text-purple-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z"/>
                     </svg>
-                </div>
+                    <span>Meet Hub</span>
+                </a>
+
+                <button type="button"
+                        @click="actionTab = 'defects'; document.getElementById('action-radar')?.scrollIntoView({ behavior: 'smooth', block: 'start' })"
+                        class="inline-flex items-center space-x-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl border border-slate-200 dark:border-obsidian-border bg-white dark:bg-obsidian-900 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition cursor-pointer">
+                    <span class="w-2 h-2 rounded-full bg-rose-500"></span>
+                    <span>Global Bug Radar</span>
+                </button>
             </div>
-            <div class="flex items-baseline space-x-2">
-                <span class="text-2xl sm:text-3xl font-bold text-slate-900 dark:text-zinc-50">{{ total_bugs }}</span>
-                <span class="text-[11px] font-medium text-rose-600 dark:text-rose-400">Triaged</span>
-            </div>
+
         </div>
     </div>
 
-    <!-- Workspaces Grid Section -->
+    <!-- 2. SYNCHRONIZED 5-CARD GLOBAL KPI MATRIX (Zero card or badge overlap) -->
+    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4">
+
+        <!-- Card 1: Active Workspaces -->
+        <div class="bg-white dark:bg-obsidian-800 rounded-2xl border border-slate-200 dark:border-obsidian-border p-4 sm:p-5 space-y-2.5 shadow-sm hover:border-blue-400 dark:hover:border-blue-500/50 transition min-w-0">
+            <div class="flex items-center justify-between gap-2 text-xs">
+                <span class="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400 flex items-center space-x-1.5 truncate">
+                    <span class="w-2 h-2 rounded-full bg-blue-500 shrink-0"></span>
+                    <span>Workspaces</span>
+                </span>
+                <span class="text-[10px] font-mono font-bold text-blue-600 dark:text-blue-400 shrink-0">Portfolio</span>
+            </div>
+            <div class="flex flex-wrap items-baseline justify-between gap-2">
+                <span class="text-2xl sm:text-3xl font-black font-mono text-slate-900 dark:text-white shrink-0">{{ total_workspaces }}</span>
+                <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20 font-mono whitespace-nowrap">
+                    {{ admin_ws_count }} Adm &bull; {{ manager_ws_count }} Mgr
+                </span>
+            </div>
+            <div class="w-full bg-slate-100 dark:bg-obsidian-750 rounded-full h-1 overflow-hidden">
+                <div class="bg-blue-600 h-1 rounded-full" style="width: {% if total_workspaces > 0 %}100{% else %}0{% endif %}%;"></div>
+            </div>
+        </div>
+
+        <!-- Card 2: Active Tasks -->
+        <div class="bg-white dark:bg-obsidian-800 rounded-2xl border border-slate-200 dark:border-obsidian-border p-4 sm:p-5 space-y-2.5 shadow-sm hover:border-emerald-400 dark:hover:border-emerald-500/50 transition min-w-0">
+            <div class="flex items-center justify-between gap-2 text-xs">
+                <span class="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400 flex items-center space-x-1.5 truncate">
+                    <span class="w-2 h-2 rounded-full bg-emerald-500 shrink-0"></span>
+                    <span>Active Tasks</span>
+                </span>
+                <span class="text-[10px] font-mono font-bold text-emerald-600 dark:text-emerald-400 shrink-0">All Projects</span>
+            </div>
+            <div class="flex flex-wrap items-baseline justify-between gap-2">
+                <span class="text-2xl sm:text-3xl font-black font-mono text-slate-900 dark:text-white shrink-0">{{ total_tasks }}</span>
+                <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 font-mono whitespace-nowrap">
+                    {{ in_sprint_pct }}% In Sprint
+                </span>
+            </div>
+            <div class="w-full bg-slate-100 dark:bg-obsidian-750 rounded-full h-1 overflow-hidden">
+                <div class="bg-emerald-500 h-1 rounded-full transition-all duration-500" style="width: {{ in_sprint_pct }}%;"></div>
+            </div>
+        </div>
+
+        <!-- Card 3: Open Bugs -->
+        <div class="bg-white dark:bg-obsidian-800 rounded-2xl border border-slate-200 dark:border-obsidian-border p-4 sm:p-5 space-y-2.5 shadow-sm hover:border-rose-400 dark:hover:border-rose-500/50 transition min-w-0">
+            <div class="flex items-center justify-between gap-2 text-xs">
+                <span class="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400 flex items-center space-x-1.5 truncate">
+                    <span class="w-2 h-2 rounded-full bg-rose-500 shrink-0"></span>
+                    <span>Open Bugs</span>
+                </span>
+                <span class="text-[10px] font-mono font-bold text-rose-600 dark:text-rose-400 shrink-0">Triage Radar</span>
+            </div>
+            <div class="flex flex-wrap items-baseline justify-between gap-2">
+                <span class="text-2xl sm:text-3xl font-black font-mono text-slate-900 dark:text-white shrink-0">{{ total_bugs }}</span>
+                {% if sev1_bugs_count > 0 or sev2_bugs_count > 0 %}
+                    <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20 font-mono whitespace-nowrap">
+                        {{ sev1_bugs_count }} Sev 1 &bull; {{ sev2_bugs_count }} Sev 2
+                    </span>
+                {% else %}
+                    <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 font-mono whitespace-nowrap">
+                        0 Sev 1/2
+                    </span>
+                {% endif %}
+            </div>
+            <div class="w-full bg-slate-100 dark:bg-obsidian-750 rounded-full h-1 overflow-hidden"
+                 title="Resolved defects: {{ resolved_bugs_count }}/{{ total_all_bugs_count }} ({{ bug_resolution_pct }}%)">
+                <div class="bg-rose-500 h-1 rounded-full transition-all duration-500"
+                     style="width: {{ bug_resolution_pct }}%;"></div>
+            </div>
+        </div>
+
+        <!-- Card 4: Code Reviews -->
+        <div class="bg-white dark:bg-obsidian-800 rounded-2xl border border-slate-200 dark:border-obsidian-border p-4 sm:p-5 space-y-2.5 shadow-sm hover:border-purple-400 dark:hover:border-purple-500/50 transition min-w-0">
+            <div class="flex items-center justify-between gap-2 text-xs">
+                <span class="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400 flex items-center space-x-1.5 truncate">
+                    <span class="w-2 h-2 rounded-full bg-purple-500 shrink-0"></span>
+                    <span>Code Reviews</span>
+                </span>
+                <span class="text-[10px] font-mono font-bold text-purple-600 dark:text-purple-400 shrink-0">PR Queue</span>
+            </div>
+            <div class="flex flex-wrap items-baseline justify-between gap-2">
+                <span class="text-2xl sm:text-3xl font-black font-mono text-slate-900 dark:text-white shrink-0">{{ total_reviews }}</span>
+                <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-purple-500/10 text-purple-600 dark:text-purple-400 border border-purple-500/20 font-mono whitespace-nowrap">
+                    {% if total_all_reviews_count > 0 %}{{ merged_reviews_count }} Merged{% else %}Queue Clear{% endif %}
+                </span>
+            </div>
+            <div class="w-full bg-slate-100 dark:bg-obsidian-750 rounded-full h-1 overflow-hidden"
+                 title="Merged reviews: {{ merged_reviews_count }}/{{ total_all_reviews_count }} ({{ review_merge_pct }}%)">
+                <div class="bg-purple-600 h-1 rounded-full transition-all duration-500" style="width: {{ review_merge_pct }}%;"></div>
+            </div>
+        </div>
+
+        <!-- Card 5: Meetings & Team -->
+        <div class="bg-white dark:bg-obsidian-800 rounded-2xl border border-slate-200 dark:border-obsidian-border p-4 sm:p-5 space-y-2.5 shadow-sm hover:border-indigo-400 dark:hover:border-indigo-500/50 transition min-w-0 sm:col-span-2 lg:col-span-1 xl:col-span-1">
+            <div class="flex items-center justify-between gap-2 text-xs">
+                <span class="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400 flex items-center space-x-1.5 truncate">
+                    <span class="w-2 h-2 rounded-full bg-indigo-500 shrink-0"></span>
+                    <span>Meetings</span>
+                </span>
+                <span class="text-[10px] font-mono font-bold text-indigo-600 dark:text-indigo-400 shrink-0">{{ total_members }} Team</span>
+            </div>
+            <div class="flex flex-wrap items-baseline justify-between gap-2">
+                <span class="text-2xl sm:text-3xl font-black font-mono text-slate-900 dark:text-white shrink-0">{{ total_meetings }}</span>
+                <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/20 font-mono whitespace-nowrap">
+                    {% if next_meeting %}Next {{ next_meeting.scheduled_start|date:"g:i A" }}{% else %}{{ meetings_today_count }} Today{% endif %}
+                </span>
+            </div>
+            <div class="w-full bg-slate-100 dark:bg-obsidian-750 rounded-full h-1 overflow-hidden">
+                <div class="bg-indigo-600 h-1 rounded-full transition-all duration-500" style="width: {% if total_meetings > 0 %}100{% else %}0{% endif %}%;"></div>
+            </div>
+        </div>
+
+    </div>
+
+    <!-- 3. CROSS-PROJECT INTELLIGENCE & TELEMETRY (Dynamic Power BI tooltips, Right-Aligned Y-Axis) -->
+    <div class="space-y-5">
+
+        <!-- ROW 1: CROSS-WORKSPACE WORKLOAD BENCHMARK (8 COLS) + PORTFOLIO STREAM RATIO (4 COLS) -->
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
+
+            <!-- CARD 1: CROSS-WORKSPACE WORKLOAD BENCHMARK -->
+            <div class="lg:col-span-8 bg-white dark:bg-obsidian-800 rounded-2xl border border-slate-200/90 dark:border-obsidian-border p-5 sm:p-6 shadow-sm space-y-3.5 flex flex-col justify-between min-w-0">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div class="flex items-center space-x-2.5 min-w-0">
+                        <span class="w-7 h-7 rounded-lg bg-blue-500/10 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
+                            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/>
+                            </svg>
+                        </span>
+                        <div class="min-w-0">
+                            <h3 class="text-sm sm:text-base font-bold text-slate-900 dark:text-zinc-100 truncate">Cross-Workspace Workload Benchmark</h3>
+                            <p class="text-[11px] text-slate-500 dark:text-zinc-400 truncate">Comparing active tasks, open bugs, and pending code reviews across projects</p>
+                        </div>
+                    </div>
+                    <span class="px-2.5 py-1 rounded-md text-[11px] font-mono font-bold bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20 whitespace-nowrap shrink-0">
+                        {% if total_workspaces > 6 %}Top 6 of {{ total_workspaces }}{% else %}{{ total_workspaces }} Monitored{% endif %}
+                    </span>
+                </div>
+
+                <!-- Sub-strip -->
+                <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 dark:text-zinc-400 font-mono py-1.5 px-3 bg-slate-50 dark:bg-obsidian-900/40 rounded-xl border border-slate-200/60 dark:border-obsidian-border/60">
+                    <div class="flex items-center space-x-3">
+                        <span class="flex items-center space-x-1.5"><span class="w-2.5 h-2.5 rounded-sm bg-blue-600"></span><span class="font-bold text-slate-800 dark:text-zinc-200">Tasks</span></span>
+                        <span>&bull;</span>
+                        <span class="flex items-center space-x-1.5"><span class="w-2.5 h-2.5 rounded-sm bg-rose-500"></span><span class="font-bold text-slate-800 dark:text-zinc-200">Bugs</span></span>
+                        <span>&bull;</span>
+                        <span class="flex items-center space-x-1.5"><span class="w-2.5 h-2.5 rounded-sm bg-purple-600"></span><span class="font-bold text-slate-800 dark:text-zinc-200">Reviews</span></span>
+                    </div>
+                    <span class="text-slate-500 dark:text-zinc-400 font-bold whitespace-nowrap">Portfolio Snapshot</span>
+                </div>
+
+                <!-- Benchmark SVG Canvas -->
+                <div class="relative w-full h-[235px] sm:h-[245px] bg-slate-50/70 dark:bg-obsidian-950/40 rounded-xl border border-slate-200/70 dark:border-obsidian-border/80 px-2 py-1 overflow-hidden"
+                     @mouseleave="hoveredBenchmark = null">
+
+                    <div x-show="benchmarkItems.length === 0" class="h-full flex flex-col items-center justify-center text-center p-4 space-y-1">
+                        <span class="text-sm font-bold text-slate-800 dark:text-zinc-200">No Active Workspaces to Benchmark</span>
+                        <p class="text-xs text-slate-400 dark:text-zinc-500">Create or join a workspace to compare cross-project engineering workload.</p>
+                    </div>
+
+                    <svg x-show="benchmarkItems.length > 0" class="w-full h-full overflow-visible" viewBox="0 0 760 200" preserveAspectRatio="none">
+                        <!-- Grid Lines (start cleanly at x1=62 after right-aligned labels at x=50) -->
+                        <line x1="62" y1="25" x2="735" y2="25" stroke="currentColor" class="text-slate-200/80 dark:text-obsidian-border/80" stroke-width="1"/>
+                        <line x1="62" y1="56" x2="735" y2="56" stroke="currentColor" class="text-slate-200/80 dark:text-obsidian-border/80" stroke-width="1"/>
+                        <line x1="62" y1="88" x2="735" y2="88" stroke="currentColor" class="text-slate-200/80 dark:text-obsidian-border/80" stroke-width="1"/>
+                        <line x1="62" y1="119" x2="735" y2="119" stroke="currentColor" class="text-slate-200/80 dark:text-obsidian-border/80" stroke-width="1"/>
+                        <line x1="62" y1="150" x2="735" y2="150" stroke="currentColor" class="text-slate-300 dark:text-zinc-700" stroke-width="1.5"/>
+
+                        <!-- Right-Aligned Dynamic Y-Axis Labels -->
+                        <text x="50" y="29" text-anchor="end" class="text-[10px] font-mono fill-slate-500 dark:fill-zinc-400" x-text="benchmarkMaxVal"></text>
+                        <text x="50" y="60" text-anchor="end" class="text-[10px] font-mono fill-slate-500 dark:fill-zinc-400" x-text="Math.round(benchmarkMaxVal * 0.75)"></text>
+                        <text x="50" y="92" text-anchor="end" class="text-[10px] font-mono fill-slate-500 dark:fill-zinc-400" x-text="Math.round(benchmarkMaxVal * 0.5)"></text>
+                        <text x="50" y="123" text-anchor="end" class="text-[10px] font-mono fill-slate-500 dark:fill-zinc-400" x-text="Math.round(benchmarkMaxVal * 0.25)"></text>
+                        <text x="50" y="154" text-anchor="end" class="text-[10px] font-mono fill-slate-500 dark:fill-zinc-400">0</text>
+
+                        <!-- Grouped Bars per Workspace (Server-rendered <g> nodes so SVG renders natively) -->
+                        {% for ws in benchmark_items %}
+                            <g class="cursor-pointer"
+                               @mouseenter="hoveredBenchmark = benchmarkItems[{{ forloop.counter0 }}]"
+                               @mouseover="hoveredBenchmark = benchmarkItems[{{ forloop.counter0 }}]">
+                                <rect x="{{ ws.x|add:'-55' }}" y="12" width="110" height="178" fill="transparent"/>
+
+                                <rect x-show="hoveredBenchmark && hoveredBenchmark.name === '{{ ws.name|escapejs }}'"
+                                      x="{{ ws.x|add:'-48' }}" y="15" width="96" height="135" rx="8"
+                                      fill="currentColor" class="text-slate-200/60 dark:text-obsidian-750/70 transition-all"/>
+
+                                <!-- Tasks Bar -->
+                                <rect x="{{ ws.x|add:'-24' }}"
+                                      :y="benchmarkBarY(benchmarkItems[{{ forloop.counter0 }}]?.tasks || 0)"
+                                      width="14"
+                                      :height="benchmarkBarHeight(benchmarkItems[{{ forloop.counter0 }}]?.tasks || 0)"
+                                      rx="3" fill="#2563eb" class="transition-all hover:fill-blue-500"/>
+                                <!-- Bugs Bar -->
+                                <rect x="{{ ws.x|add:'-7' }}"
+                                      :y="benchmarkBarY(benchmarkItems[{{ forloop.counter0 }}]?.bugs || 0)"
+                                      width="14"
+                                      :height="benchmarkBarHeight(benchmarkItems[{{ forloop.counter0 }}]?.bugs || 0)"
+                                      rx="3" fill="#e11d48" class="transition-all hover:fill-rose-400"/>
+                                <!-- Reviews Bar -->
+                                <rect x="{{ ws.x|add:'10' }}"
+                                      :y="benchmarkBarY(benchmarkItems[{{ forloop.counter0 }}]?.reviews || 0)"
+                                      width="14"
+                                      :height="benchmarkBarHeight(benchmarkItems[{{ forloop.counter0 }}]?.reviews || 0)"
+                                      rx="3" fill="#9333ea" class="transition-all hover:fill-purple-400"/>
+
+                                <!-- Tick line -->
+                                <line x1="{{ ws.x }}" y1="150" x2="{{ ws.x }}" y2="158" stroke="currentColor" class="text-slate-400 dark:text-zinc-600" stroke-width="1.5"/>
+
+                                <!-- Workspace Label -->
+                                <text x="{{ ws.x }}" y="178" text-anchor="middle"
+                                      :class="hoveredBenchmark && hoveredBenchmark.name === '{{ ws.name|escapejs }}' ? '!fill-blue-500 !font-extrabold' : 'fill-slate-700 dark:fill-zinc-300 font-bold'"
+                                      class="text-[11px] font-mono">{{ ws.shortName }}</text>
+                            </g>
+                        {% endfor %}
+                    </svg>
+
+                    <!-- Power BI Hover Tooltip Card -->
+                    <div x-show="hoveredBenchmark"
+                         :class="hoveredBenchmark && hoveredBenchmark.x > 380 ? 'left-4' : 'right-4'"
+                         class="absolute z-30 top-3 bg-slate-900 dark:bg-zinc-900 text-white px-4 py-3 rounded-xl shadow-2xl border border-slate-700 dark:border-zinc-700 text-xs pointer-events-none w-72 space-y-2"
+                         style="display: none;">
+                        <div class="flex items-center justify-between gap-2 border-b border-slate-700 pb-2">
+                            <span class="font-extrabold text-blue-400 text-xs truncate" x-text="hoveredBenchmark?.name"></span>
+                            <span class="text-[10px] font-mono bg-emerald-500/20 text-emerald-300 px-2 py-0.5 rounded font-bold shrink-0 whitespace-nowrap" x-text="(hoveredBenchmark?.members || 0) + ' members'"></span>
+                        </div>
+                        <div class="space-y-1.5 text-[11px]">
+                            <div class="flex justify-between items-center gap-3"><span class="text-blue-400 font-medium">Active Tasks:</span><strong class="font-mono text-white" x-text="(hoveredBenchmark?.tasks || 0) + ' tasks'"></strong></div>
+                            <div class="flex justify-between items-center gap-3"><span class="text-rose-400 font-medium">Open Bugs:</span><strong class="font-mono text-white" x-text="(hoveredBenchmark?.bugs || 0) + ' bugs'"></strong></div>
+                            <div class="flex justify-between items-center gap-3"><span class="text-purple-400 font-medium">Pending Reviews:</span><strong class="font-mono text-white" x-text="(hoveredBenchmark?.reviews || 0) + ' reviews'"></strong></div>
+                        </div>
+                        <div class="pt-2 border-t border-slate-700 text-[10px] text-slate-300 flex justify-between items-center gap-3">
+                            <span class="shrink-0">Sprint:</span>
+                            <span class="text-emerald-400 font-mono font-bold truncate" x-text="hoveredBenchmark?.sprintStatus"></span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Legend Strip -->
+                <div class="flex flex-wrap items-center justify-between gap-2 text-xs pt-2 border-t border-slate-100 dark:border-obsidian-border text-slate-600 dark:text-zinc-400">
+                    <div class="flex flex-wrap items-center gap-4">
+                        <span class="flex items-center space-x-1.5"><span class="w-3 h-3 rounded-sm bg-blue-600"></span><span class="font-semibold text-slate-800 dark:text-zinc-200">Tasks</span></span>
+                        <span class="flex items-center space-x-1.5"><span class="w-3 h-3 rounded-sm bg-rose-500"></span><span class="font-semibold text-slate-800 dark:text-zinc-200">Bugs</span></span>
+                        <span class="flex items-center space-x-1.5"><span class="w-3 h-3 rounded-sm bg-purple-600"></span><span class="font-semibold text-slate-800 dark:text-zinc-200">Reviews</span></span>
+                    </div>
+                    <span class="font-mono text-[11px] text-emerald-600 dark:text-emerald-400 font-bold whitespace-nowrap">
+                        Avg Active Sprint Completion: {{ avg_sprint_completion }}%
+                    </span>
+                </div>
+            </div>
+
+            <!-- CARD 2: PORTFOLIO STREAM RATIO (DONUT) -->
+            <div class="lg:col-span-4 bg-white dark:bg-obsidian-800 rounded-2xl border border-slate-200/90 dark:border-obsidian-border p-5 sm:p-6 shadow-sm space-y-3.5 flex flex-col justify-between min-w-0">
+                <div class="flex items-center justify-between gap-2">
+                    <div class="flex items-center space-x-2.5 min-w-0">
+                        <span class="w-7 h-7 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 3.055A9.001 9.001 0 1020.945 13H11V3.055z"/>
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20.488 9H15V3.512A9.025 9.025 0 0120.488 9z"/>
+                            </svg>
+                        </span>
+                        <div class="min-w-0">
+                            <h3 class="text-sm sm:text-base font-bold text-slate-900 dark:text-zinc-100 truncate">Portfolio Stream Ratio</h3>
+                            <p class="text-[11px] text-slate-500 dark:text-zinc-400 truncate">Active item split across {{ total_workspaces }} project{{ total_workspaces|pluralize }}</p>
+                        </div>
+                    </div>
+                    <span class="px-2.5 py-1 rounded-md text-[11px] font-mono font-bold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 whitespace-nowrap shrink-0">
+                        {{ total_active_work_items }} Active
+                    </span>
+                </div>
+
+                <!-- Sub-strip -->
+                <div class="flex items-center justify-between gap-2 text-xs text-slate-600 dark:text-zinc-400 font-mono py-1.5 px-3 bg-slate-50 dark:bg-obsidian-900/40 rounded-xl border border-slate-200/60 dark:border-obsidian-border/60">
+                    <span>Active Streams</span>
+                    <span class="font-bold text-blue-600 dark:text-blue-400">Click row to inspect</span>
+                </div>
+
+                <!-- Donut & Progress Bars (Unrestricted height so nothing is clipped) -->
+                <div class="relative w-full bg-slate-50/70 dark:bg-obsidian-950/40 rounded-xl border border-slate-200/70 dark:border-obsidian-border/80 p-4 flex flex-col justify-between gap-3.5">
+                    <div class="flex items-center justify-around gap-3">
+                        <div class="relative w-24 h-24 shrink-0 flex items-center justify-center">
+                            <svg class="w-full h-full transform -rotate-90 overflow-visible" viewBox="0 0 100 100">
+                                <circle cx="50" cy="50" r="42" fill="none" stroke="currentColor" stroke-width="11" class="text-slate-200 dark:text-obsidian-750"/>
+                                <circle cx="50" cy="50" r="42" fill="none" stroke="#2563eb" stroke-width="11"
+                                        stroke-dasharray="{{ donut_tasks_dash }} 263.9" stroke-dashoffset="0"
+                                        class="donut-segment hover:stroke-blue-400"
+                                        @mouseenter="hoveredStream = 'tasks'" @mouseleave="hoveredStream = null"/>
+                                <circle cx="50" cy="50" r="42" fill="none" stroke="#e11d48" stroke-width="11"
+                                        stroke-dasharray="{{ donut_bugs_dash }} 263.9" stroke-dashoffset="{{ donut_bugs_offset }}"
+                                        class="donut-segment hover:stroke-rose-400"
+                                        @mouseenter="hoveredStream = 'bugs'" @mouseleave="hoveredStream = null"
+                                        @click="actionTab = 'defects'"/>
+                                <circle cx="50" cy="50" r="42" fill="none" stroke="#9333ea" stroke-width="11"
+                                        stroke-dasharray="{{ donut_reviews_dash }} 263.9" stroke-dashoffset="{{ donut_reviews_offset }}"
+                                        class="donut-segment hover:stroke-purple-400"
+                                        @mouseenter="hoveredStream = 'reviews'" @mouseleave="hoveredStream = null"
+                                        @click="actionTab = 'reviews'"/>
+                            </svg>
+                            <div class="absolute inset-0 flex flex-col items-center justify-center text-center pointer-events-none space-y-0.5">
+                                <span class="text-xl font-black font-mono text-slate-900 dark:text-white leading-none">{{ total_active_work_items }}</span>
+                                <span class="text-[9px] font-mono font-bold text-emerald-500 leading-none">{{ avg_sprint_completion }}% PACE</span>
+                            </div>
+                        </div>
+
+                        <div class="text-xs space-y-1 min-w-[115px] text-right">
+                            <span class="text-[10px] uppercase font-bold text-slate-400 block tracking-wider">Focus Stream</span>
+                            <span class="text-sm font-extrabold font-mono text-slate-900 dark:text-white block"
+                                  x-text="hoveredStream === 'tasks' ? 'Tasks ({{ tasks_ratio_pct }}%)' : (hoveredStream === 'bugs' ? 'Bugs ({{ bugs_ratio_pct }}%)' : (hoveredStream === 'reviews' ? 'Reviews ({{ reviews_ratio_pct }}%)' : 'All Streams'))">
+                                All Streams
+                            </span>
+                            <span class="text-[10px] text-slate-500 dark:text-zinc-400 block font-mono">
+                                {{ total_tasks }} Tasks &bull; {{ total_bugs }} Bugs
+                            </span>
+                        </div>
+                    </div>
+
+                    <!-- Progress Bars -->
+                    <div class="space-y-2 text-xs min-w-0 pt-1">
+                        <div @mouseenter="hoveredStream = 'tasks'" @mouseleave="hoveredStream = null" class="p-1 rounded-lg transition">
+                            <div class="flex justify-between text-[11px] font-semibold text-slate-700 dark:text-zinc-300">
+                                <span class="flex items-center space-x-1.5"><span class="w-2.5 h-2.5 rounded-full bg-blue-600"></span><span>Active Tasks</span></span>
+                                <span class="font-mono text-blue-600 dark:text-blue-400 font-bold">{{ total_tasks }} ({{ tasks_ratio_pct }}%)</span>
+                            </div>
+                            <div class="w-full bg-slate-200/80 dark:bg-obsidian-750 rounded-full h-1.5 mt-1 overflow-hidden">
+                                <div class="bg-blue-600 h-1.5 rounded-full" style="width: {{ tasks_ratio_pct }}%;"></div>
+                            </div>
+                        </div>
+
+                        <div @click="actionTab = 'defects'; document.getElementById('action-radar')?.scrollIntoView({ behavior: 'smooth', block: 'start' })"
+                             @mouseenter="hoveredStream = 'bugs'" @mouseleave="hoveredStream = null"
+                             class="p-1 rounded-lg cursor-pointer hover:bg-rose-500/5 transition">
+                            <div class="flex justify-between text-[11px] font-semibold text-slate-700 dark:text-zinc-300">
+                                <span class="flex items-center space-x-1.5"><span class="w-2.5 h-2.5 rounded-full bg-rose-500"></span><span>Open Bugs</span></span>
+                                <span class="font-mono text-rose-600 dark:text-rose-400 font-bold">{{ total_bugs }} ({{ bugs_ratio_pct }}%)</span>
+                            </div>
+                            <div class="w-full bg-slate-200/80 dark:bg-obsidian-750 rounded-full h-1.5 mt-1 overflow-hidden">
+                                <div class="bg-rose-500 h-1.5 rounded-full" style="width: {{ bugs_ratio_pct }}%;"></div>
+                            </div>
+                        </div>
+
+                        <div @click="actionTab = 'reviews'; document.getElementById('action-radar')?.scrollIntoView({ behavior: 'smooth', block: 'start' })"
+                             @mouseenter="hoveredStream = 'reviews'" @mouseleave="hoveredStream = null"
+                             class="p-1 rounded-lg cursor-pointer hover:bg-purple-500/5 transition">
+                            <div class="flex justify-between text-[11px] font-semibold text-slate-700 dark:text-zinc-300">
+                                <span class="flex items-center space-x-1.5"><span class="w-2.5 h-2.5 rounded-full bg-purple-600"></span><span>Code Reviews</span></span>
+                                <span class="font-mono text-purple-600 dark:text-purple-400 font-bold">{{ total_reviews }} ({{ reviews_ratio_pct }}%)</span>
+                            </div>
+                            <div class="w-full bg-slate-200/80 dark:bg-obsidian-750 rounded-full h-1.5 mt-1 overflow-hidden">
+                                <div class="bg-purple-600 h-1.5 rounded-full" style="width: {{ reviews_ratio_pct }}%;"></div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Footer Strip -->
+                <div class="flex items-center justify-between text-xs pt-2 border-t border-slate-100 dark:border-obsidian-border text-slate-600 dark:text-zinc-400">
+                    <span class="flex items-center space-x-1.5">
+                        <span class="w-2 h-2 rounded-full {% if sev1_bugs_count > 0 %}bg-rose-500{% else %}bg-emerald-500{% endif %}"></span>
+                        <strong class="text-slate-800 dark:text-zinc-200">
+                            {% if sev1_bugs_count > 0 %}{{ sev1_bugs_count }} Critical Blocker{{ sev1_bugs_count|pluralize }}{% else %}0 Critical Blockers{% endif %}
+                        </strong>
+                    </span>
+                    <span class="font-mono text-[11px]">{{ total_reviews }} Pending PR{{ total_reviews|pluralize }}</span>
+                </div>
+            </div>
+
+        </div>
+
+        <!-- ROW 2: GLOBAL 7-WEEK ENGINEERING DELIVERABLES THROUGHPUT -->
+        <div class="bg-white dark:bg-obsidian-800 rounded-2xl border border-slate-200/90 dark:border-obsidian-border p-5 sm:p-6 shadow-sm space-y-3.5 flex flex-col justify-between">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div class="flex items-center space-x-2.5 min-w-0">
+                    <span class="w-7 h-7 rounded-lg bg-purple-500/10 text-purple-600 dark:text-purple-400 flex items-center justify-center shrink-0">
+                        <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/>
+                        </svg>
+                    </span>
+                    <div class="min-w-0">
+                        <h3 class="text-sm sm:text-base font-bold text-slate-900 dark:text-zinc-100 truncate">Global Engineering Deliverables Throughput</h3>
+                        <p class="text-[11px] text-slate-500 dark:text-zinc-400 truncate">Combined 7-week rolling output across completed tasks, resolved bugs, and merged code reviews across all workspaces</p>
+                    </div>
+                </div>
+                <span class="px-2.5 py-1 rounded-md text-[11px] font-mono font-bold bg-purple-500/10 text-purple-600 dark:text-purple-400 border border-purple-500/20 whitespace-nowrap shrink-0">
+                    {{ throughput_total_output }} Total Deliverable{{ throughput_total_output|pluralize }}
+                </span>
+            </div>
+
+            <!-- Sub-strip -->
+            <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 dark:text-zinc-400 font-mono py-1.5 px-3 bg-slate-50 dark:bg-obsidian-900/40 rounded-xl border border-slate-200/60 dark:border-obsidian-border/60">
+                <div class="flex items-center space-x-3">
+                    <span class="flex items-center space-x-1.5"><span class="w-2.5 h-2.5 rounded-sm bg-blue-600"></span><span class="font-bold text-slate-800 dark:text-zinc-200">Tasks</span></span>
+                    <span>&bull;</span>
+                    <span class="flex items-center space-x-1.5"><span class="w-2.5 h-2.5 rounded-sm bg-rose-500"></span><span class="font-bold text-slate-800 dark:text-zinc-200">Bugs</span></span>
+                    <span>&bull;</span>
+                    <span class="flex items-center space-x-1.5"><span class="w-2.5 h-2.5 rounded-sm bg-purple-600"></span><span class="font-bold text-slate-800 dark:text-zinc-200">Reviews</span></span>
+                </div>
+                <span class="text-slate-500 dark:text-zinc-400 font-bold">7-Week Rolling Window (Mon &ndash; Sun)</span>
+            </div>
+
+            <!-- Full-Width Bar Chart SVG (Right-Aligned Y-Axis) -->
+            <div class="relative w-full h-[235px] sm:h-[245px] bg-slate-50/70 dark:bg-obsidian-950/40 rounded-xl border border-slate-200/70 dark:border-obsidian-border/80 px-2 py-1 overflow-hidden"
+                 @mouseleave="hoveredWeekly = null">
+
+                <div x-show="totalThroughputOutput === 0" class="h-full flex flex-col items-center justify-center text-center p-4 space-y-1.5">
+                    <span class="text-sm font-bold text-slate-800 dark:text-zinc-200">No Weekly Deliverables Recorded Yet</span>
+                    <p class="text-xs text-slate-400 dark:text-zinc-500 max-w-md">Completed tasks, closed bugs, and merged code reviews across your workspaces will populate these rolling 7-week throughput bars.</p>
+                </div>
+
+                <svg x-show="totalThroughputOutput > 0" class="w-full h-full overflow-visible" viewBox="0 0 1030 195" preserveAspectRatio="none">
+                    <line x1="60" y1="25" x2="1010" y2="25" stroke="currentColor" class="text-slate-200/80 dark:text-obsidian-border/80" stroke-width="1"/>
+                    <line x1="60" y1="56" x2="1010" y2="56" stroke="currentColor" class="text-slate-200/80 dark:text-obsidian-border/80" stroke-width="1"/>
+                    <line x1="60" y1="88" x2="1010" y2="88" stroke="currentColor" class="text-slate-200/80 dark:text-obsidian-border/80" stroke-width="1"/>
+                    <line x1="60" y1="119" x2="1010" y2="119" stroke="currentColor" class="text-slate-200/80 dark:text-obsidian-border/80" stroke-width="1"/>
+                    <line x1="60" y1="150" x2="1010" y2="150" stroke="currentColor" class="text-slate-300 dark:text-zinc-700" stroke-width="1.5"/>
+
+                    <text x="50" y="29" text-anchor="end" class="text-[10px] font-mono fill-slate-500 dark:fill-zinc-400" x-text="throughputMaxVal"></text>
+                    <text x="50" y="60" text-anchor="end" class="text-[10px] font-mono fill-slate-500 dark:fill-zinc-400" x-text="Math.round(throughputMaxVal * 0.75)"></text>
+                    <text x="50" y="92" text-anchor="end" class="text-[10px] font-mono fill-slate-500 dark:fill-zinc-400" x-text="Math.round(throughputMaxVal * 0.5)"></text>
+                    <text x="50" y="123" text-anchor="end" class="text-[10px] font-mono fill-slate-500 dark:fill-zinc-400" x-text="Math.round(throughputMaxVal * 0.25)"></text>
+                    <text x="50" y="154" text-anchor="end" class="text-[10px] font-mono fill-slate-500 dark:fill-zinc-400">0</text>
+
+                    {% for w in throughput_weeks %}
+                        <g class="cursor-pointer"
+                           @mouseenter="hoveredWeekly = weeklyThroughput[{{ forloop.counter0 }}]"
+                           @mouseover="hoveredWeekly = weeklyThroughput[{{ forloop.counter0 }}]">
+                            <rect x="{{ w.x|add:'-65' }}" y="10" width="130" height="165" fill="transparent"/>
+
+                            <rect x-show="hoveredWeekly && hoveredWeekly.range === '{{ w.range|escapejs }}'"
+                                  x="{{ w.x|add:'-60' }}" y="15" width="120" height="135" rx="8"
+                                  fill="currentColor" class="text-slate-200/60 dark:text-obsidian-750/70 transition-all"/>
+
+                            <rect x="{{ w.x|add:'-24' }}"
+                                  :y="throughputBarY(weeklyThroughput[{{ forloop.counter0 }}]?.tasks || 0)"
+                                  width="14"
+                                  :height="throughputBarHeight(weeklyThroughput[{{ forloop.counter0 }}]?.tasks || 0)"
+                                  rx="3" fill="#2563eb" class="transition-all hover:fill-blue-500"/>
+                            <rect x="{{ w.x|add:'-7' }}"
+                                  :y="throughputBarY(weeklyThroughput[{{ forloop.counter0 }}]?.bugs || 0)"
+                                  width="14"
+                                  :height="throughputBarHeight(weeklyThroughput[{{ forloop.counter0 }}]?.bugs || 0)"
+                                  rx="3" fill="#e11d48" class="transition-all hover:fill-rose-400"/>
+                            <rect x="{{ w.x|add:'10' }}"
+                                  :y="throughputBarY(weeklyThroughput[{{ forloop.counter0 }}]?.reviews || 0)"
+                                  width="14"
+                                  :height="throughputBarHeight(weeklyThroughput[{{ forloop.counter0 }}]?.reviews || 0)"
+                                  rx="3" fill="#9333ea" class="transition-all hover:fill-purple-400"/>
+
+                            <line x1="{{ w.x }}" y1="150" x2="{{ w.x }}" y2="157" stroke="currentColor" class="text-slate-400 dark:text-zinc-600" stroke-width="1.5"/>
+
+                            <text x="{{ w.x }}" y="174" text-anchor="middle"
+                                  :class="hoveredWeekly && hoveredWeekly.range === '{{ w.range|escapejs }}' ? '!fill-purple-600 dark:!fill-purple-400 !font-bold' : 'fill-slate-500 dark:fill-zinc-400 font-normal'"
+                                  class="text-[10px] font-mono">{{ w.label }}</text>
+                        </g>
+                    {% endfor %}
+                </svg>
+
+                <!-- Dynamic Tooltip Card -->
+                <div x-show="hoveredWeekly"
+                     :class="hoveredWeekly && hoveredWeekly.x > 500 ? 'left-4' : 'right-4'"
+                     class="absolute z-30 top-3 bg-slate-900 dark:bg-zinc-900 text-white px-4 py-3 rounded-xl shadow-2xl border border-slate-700 dark:border-zinc-700 text-xs pointer-events-none w-72 space-y-2"
+                     style="display: none;">
+                    <div class="flex items-center justify-between gap-2 border-b border-slate-700 pb-2">
+                        <span class="font-extrabold text-purple-400 text-xs truncate" x-text="hoveredWeekly?.range"></span>
+                        <span class="font-mono text-emerald-400 font-bold text-[11px] shrink-0 whitespace-nowrap" x-text="(hoveredWeekly?.total || 0) + ' total'"></span>
+                    </div>
+                    <div class="space-y-1.5 text-[11px]">
+                        <div class="flex justify-between items-center gap-3"><span class="text-blue-400 font-medium">Completed Tasks:</span><strong class="font-mono text-white" x-text="hoveredWeekly?.tasks || 0"></strong></div>
+                        <div class="flex justify-between items-center gap-3"><span class="text-rose-400 font-medium">Resolved Bugs:</span><strong class="font-mono text-white" x-text="hoveredWeekly?.bugs || 0"></strong></div>
+                        <div class="flex justify-between items-center gap-3"><span class="text-purple-400 font-medium">Merged Reviews:</span><strong class="font-mono text-white" x-text="hoveredWeekly?.reviews || 0"></strong></div>
+                    </div>
+                    <div class="pt-2 border-t border-slate-700 text-[10px] text-slate-300 flex justify-between items-center gap-3">
+                        <span>Timestamp Source:</span>
+                        <span class="text-emerald-400 font-mono font-bold whitespace-nowrap">Verified Status Events</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Legend Strip -->
+            <div class="flex flex-wrap items-center justify-between gap-2 text-xs pt-2 border-t border-slate-100 dark:border-obsidian-border text-slate-600 dark:text-zinc-400">
+                <div class="flex flex-wrap items-center gap-4">
+                    <span class="flex items-center space-x-1.5"><span class="w-3 h-3 rounded-sm bg-blue-600"></span><span class="font-semibold text-slate-800 dark:text-zinc-200">Tasks (Completed)</span></span>
+                    <span class="flex items-center space-x-1.5"><span class="w-3 h-3 rounded-sm bg-rose-500"></span><span class="font-semibold text-slate-800 dark:text-zinc-200">Bugs (Resolved)</span></span>
+                    <span class="flex items-center space-x-1.5"><span class="w-3 h-3 rounded-sm bg-purple-600"></span><span class="font-semibold text-slate-800 dark:text-zinc-200">Code Reviews (Merged)</span></span>
+                </div>
+                <span class="font-mono text-[11px] text-slate-500 dark:text-zinc-400 whitespace-nowrap">Total Output: <strong class="text-slate-900 dark:text-white">{{ throughput_total_output }} Deliverable{{ throughput_total_output|pluralize }}</strong> &bull; 7-Week Rolling</span>
+            </div>
+        </div>
+
+    </div>
+
+    <!-- 4. INTERACTIVE WORKSPACE PORTFOLIO GRID (Real Workspace Badges + 4-Pillar Metric Strip) -->
     <div class="space-y-4">
-        <div class="flex items-center justify-between">
-            <h2 class="text-base font-bold text-slate-900 dark:text-zinc-100 tracking-tight">
-                Your Workspaces
-            </h2>
-            <span class="text-xs text-slate-500 dark:text-zinc-400">
-                {{ workspaces|length }} total
-            </span>
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-200 dark:border-obsidian-border pb-3">
+            <div class="flex items-center space-x-2">
+                <h2 class="text-base font-extrabold text-slate-900 dark:text-zinc-100 tracking-tight">
+                    Your Workspaces Portfolio
+                </h2>
+                <span class="px-2 py-0.5 rounded-full text-[11px] font-mono font-bold bg-slate-100 dark:bg-obsidian-750 text-slate-700 dark:text-zinc-300">
+                    {{ total_workspaces }} total
+                </span>
+            </div>
+
+            {% if workspaces %}
+                <div class="flex flex-wrap items-center gap-2">
+                    <div class="flex flex-wrap items-center gap-1 bg-slate-100 dark:bg-obsidian-900 p-1 rounded-xl text-xs font-semibold">
+                        <button type="button" @click="workspaceFilter = 'all'"
+                                :class="workspaceFilter === 'all' ? 'bg-white dark:bg-obsidian-750 text-blue-600 dark:text-blue-400 font-bold shadow-sm' : 'text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-200'"
+                                class="px-3 py-1 rounded-lg transition cursor-pointer whitespace-nowrap">
+                            All ({{ total_workspaces }})
+                        </button>
+                        {% if admin_ws_count > 0 %}
+                            <button type="button" @click="workspaceFilter = 'admin'"
+                                    :class="workspaceFilter === 'admin' ? 'bg-white dark:bg-obsidian-750 text-purple-600 dark:text-purple-400 font-bold shadow-sm' : 'text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-200'"
+                                    class="px-3 py-1 rounded-lg transition cursor-pointer whitespace-nowrap">
+                                Admin ({{ admin_ws_count }})
+                            </button>
+                        {% endif %}
+                        {% if manager_ws_count > 0 %}
+                            <button type="button" @click="workspaceFilter = 'manager'"
+                                    :class="workspaceFilter === 'manager' ? 'bg-white dark:bg-obsidian-750 text-blue-600 dark:text-blue-400 font-bold shadow-sm' : 'text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-200'"
+                                    class="px-3 py-1 rounded-lg transition cursor-pointer whitespace-nowrap">
+                                Manager ({{ manager_ws_count }})
+                            </button>
+                        {% endif %}
+                        {% if contributor_ws_count > 0 %}
+                            <button type="button" @click="workspaceFilter = 'contributor'"
+                                    :class="workspaceFilter === 'contributor' ? 'bg-white dark:bg-obsidian-750 text-slate-800 dark:text-zinc-200 font-bold shadow-sm' : 'text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-200'"
+                                    class="px-3 py-1 rounded-lg transition cursor-pointer whitespace-nowrap">
+                                Contributor ({{ contributor_ws_count }})
+                            </button>
+                        {% endif %}
+                    </div>
+
+                    <input type="text" x-model="workspaceSearch" placeholder="Filter by name..."
+                           aria-label="Filter workspaces by name"
+                           class="bg-white dark:bg-obsidian-900 border border-slate-200 dark:border-obsidian-border text-slate-700 dark:text-zinc-300 rounded-xl px-3 py-1.5 text-xs focus:outline-none focus:border-blue-500">
+                </div>
+            {% endif %}
         </div>
 
         {% if workspaces %}
             <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
                 {% for ws in workspaces %}
-                    <div class="aether-card p-5 flex flex-col justify-between hover:border-blue-500/40 hover:shadow-lg transition-all group">
-                        <div class="space-y-3">
-                            <!-- Workspace Card Header -->
-                            <div class="flex items-start justify-between">
-                                <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-blue-600 to-indigo-700 text-white font-bold flex items-center justify-center text-sm shadow-md">
-                                    {{ ws.name|slice:":2"|upper }}
-                                </div>
+                    <div x-show="matchesWorkspace('{{ ws.user_role_key }}', '{{ ws.name|escapejs }}')"
+                         class="bg-white dark:bg-obsidian-800 rounded-2xl border border-slate-200/90 dark:border-obsidian-border p-5 flex flex-col justify-between shadow-sm hover:border-blue-500/50 hover:shadow-md transition-all group h-full min-w-0">
 
-                                <!-- User Role Badge in this Workspace -->
-                                <div>
-                                    {% if ws.current_user_membership.role == 'ADMIN' or user.is_superuser %}
-                                        <span class="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold bg-purple-50 dark:bg-purple-950/60 text-purple-600 dark:text-purple-300 border border-purple-200 dark:border-purple-900/50">
-                                            Admin
+                        <div class="space-y-3.5">
+                            <!-- Card Header: Identity Badge + Role Pill -->
+                            <div class="flex items-start justify-between gap-2">
+                                {% include 'components/identity_badge.html' with entity=ws size='w-11 h-11' radius='rounded-xl' text_size='text-sm' extra_class='shadow-sm' %}
+
+                                {% if ws.user_role_key == 'admin' %}
+                                    <span class="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold font-mono uppercase bg-purple-500/10 text-purple-600 dark:text-purple-300 border border-purple-500/20 shrink-0 whitespace-nowrap">
+                                        Admin
+                                    </span>
+                                {% elif ws.user_role_key == 'manager' %}
+                                    <span class="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold font-mono uppercase bg-blue-500/10 text-blue-600 dark:text-blue-300 border border-blue-500/20 shrink-0 whitespace-nowrap">
+                                        Manager
+                                    </span>
+                                {% else %}
+                                    <span class="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold font-mono uppercase bg-slate-100 dark:bg-zinc-800 text-slate-600 dark:text-zinc-400 border border-slate-200 dark:border-zinc-700 shrink-0 whitespace-nowrap">
+                                        Contributor
+                                    </span>
+                                {% endif %}
+                            </div>
+
+                            <!-- Title & Description -->
+                            <div class="min-w-0">
+                                <h3 class="font-extrabold text-sm text-slate-900 dark:text-zinc-100 group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors truncate">
+                                    <a href="{{ ws.get_absolute_url }}">{{ ws.name }}</a>
+                                </h3>
+                                <p class="text-xs text-slate-500 dark:text-zinc-400 line-clamp-2 mt-1 min-h-[34px] leading-relaxed">
+                                    {{ ws.description|default:"No description provided." }}
+                                </p>
+                            </div>
+
+                            <!-- Active Sprint Strip -->
+                            <div class="p-2.5 rounded-xl bg-slate-50 dark:bg-obsidian-900/60 border border-slate-200/60 dark:border-obsidian-border/60 space-y-1.5">
+                                <div class="flex items-center justify-between gap-2 text-[11px]">
+                                    <span class="font-bold flex items-center space-x-1.5 truncate text-slate-800 dark:text-zinc-200">
+                                        <span class="w-1.5 h-1.5 rounded-full shrink-0 {% if ws.active_sprint_obj %}bg-emerald-500 animate-pulse{% else %}bg-slate-400 dark:bg-zinc-600{% endif %}"></span>
+                                        <span class="truncate">
+                                            {% if ws.active_sprint_obj %}{{ ws.active_sprint_obj.name }}{% else %}No Active Sprint{% endif %}
                                         </span>
-                                    {% elif ws.current_user_membership.role == 'MANAGER' %}
-                                        <span class="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-300 border border-blue-200 dark:border-blue-900/50">
-                                            Manager
-                                        </span>
-                                    {% else %}
-                                        <span class="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 dark:bg-zinc-800 text-slate-600 dark:text-zinc-400 border border-slate-200 dark:border-zinc-700">
-                                            Contributor
-                                        </span>
-                                    {% endif %}
+                                    </span>
+                                    <span class="font-mono text-[10px] text-slate-500 dark:text-zinc-400 shrink-0 whitespace-nowrap">
+                                        {% if ws.active_sprint_obj %}
+                                            {% if ws.active_sprint_obj.days_remaining is not None %}{{ ws.active_sprint_obj.days_remaining }}d left &bull; {% endif %}{{ ws.sprint_progress_pct }}%
+                                        {% else %}
+                                            Backlog
+                                        {% endif %}
+                                    </span>
+                                </div>
+                                <div class="w-full bg-slate-200/80 dark:bg-obsidian-750 rounded-full h-1 overflow-hidden">
+                                    <div class="h-1 rounded-full transition-all duration-500 {% if ws.active_sprint_obj %}bg-emerald-500{% else %}bg-slate-300 dark:bg-zinc-700{% endif %}"
+                                         style="width: {{ ws.sprint_progress_pct }}%;"></div>
                                 </div>
                             </div>
 
-                            <!-- Workspace Info -->
-                            <div>
-                                <h3 class="font-bold text-sm text-slate-900 dark:text-zinc-100 group-hover:text-aether-blue transition-colors">
-                                    <a href="{{ ws.get_absolute_url }}">{{ ws.name }}</a>
-                                </h3>
-                                <p class="text-xs text-slate-500 dark:text-zinc-400 line-clamp-2 mt-1 min-h-[32px]">
-                                    {{ ws.description|default:"No description provided." }}
-                                </p>
+                            <!-- Symmetrical 4-Pillar Metric Strip -->
+                            <div class="grid grid-cols-4 gap-1.5 text-center pt-1 font-mono">
+                                <div class="px-1 py-1.5 rounded-lg bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20">
+                                    <div class="text-xs font-black leading-none">{{ ws.active_tasks_count }}</div>
+                                    <div class="text-[9px] text-slate-500 dark:text-zinc-400 font-sans mt-1">Tasks</div>
+                                </div>
+                                <div class="px-1 py-1.5 rounded-lg bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20">
+                                    <div class="text-xs font-black leading-none">{{ ws.open_bugs_count }}</div>
+                                    <div class="text-[9px] text-slate-500 dark:text-zinc-400 font-sans mt-1">Bugs</div>
+                                </div>
+                                <div class="px-1 py-1.5 rounded-lg bg-purple-500/10 text-purple-600 dark:text-purple-400 border border-purple-500/20">
+                                    <div class="text-xs font-black leading-none">{{ ws.pending_reviews_count }}</div>
+                                    <div class="text-[9px] text-slate-500 dark:text-zinc-400 font-sans mt-1">Reviews</div>
+                                </div>
+                                <div class="px-1 py-1.5 rounded-lg bg-slate-100 dark:bg-obsidian-750 text-slate-700 dark:text-zinc-300 border border-slate-200/60 dark:border-obsidian-border/60">
+                                    <div class="text-xs font-black leading-none">{{ ws.active_member_count }}</div>
+                                    <div class="text-[9px] text-slate-500 dark:text-zinc-400 font-sans mt-1">Team</div>
+                                </div>
                             </div>
                         </div>
 
                         <!-- Card Footer -->
-                        <div class="pt-4 mt-4 border-t border-slate-100 dark:border-zinc-800/80 flex items-center justify-between text-xs text-slate-500 dark:text-zinc-400">
-                            <div class="flex items-center space-x-1.5">
-                                <svg class="w-4 h-4 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z"/>
-                                </svg>
-                                <span>{{ ws.active_member_count }} members</span>
-                            </div>
-
-                            <a href="{{ ws.get_absolute_url }}" class="aether-button-secondary !py-1.5 !px-3 !text-xs font-semibold group-hover:border-aether-blue">
+                        <div class="pt-3.5 mt-3.5 border-t border-slate-100 dark:border-obsidian-border/80 flex items-center justify-between gap-2 text-xs">
+                            <span class="text-[10px] font-mono text-slate-400 dark:text-zinc-500 truncate">
+                                {{ ws.storage_used_display }} / {{ ws.storage_quota_formatted }} ({{ ws.storage_percent }}%)
+                            </span>
+                            <a href="{{ ws.get_absolute_url }}"
+                               class="px-2.5 py-1.5 rounded-xl font-bold text-xs bg-slate-100 dark:bg-obsidian-900 text-slate-800 dark:text-zinc-200 border border-slate-200 dark:border-obsidian-border hover:bg-blue-600 hover:text-white dark:hover:bg-blue-600 dark:hover:text-white transition group-hover:border-blue-500/40 shrink-0 whitespace-nowrap">
                                 Open &rarr;
                             </a>
                         </div>
+
                     </div>
                 {% endfor %}
             </div>
+            <div x-show="visibleWorkspacesCount === 0" style="display: none;"
+                 class="bg-white dark:bg-obsidian-800 rounded-2xl border border-slate-200 dark:border-obsidian-border p-8 text-center space-y-2 shadow-sm">
+                <p class="text-xs font-bold text-slate-700 dark:text-zinc-300">No Workspaces Match Your Filter</p>
+                <p class="text-[11px] text-slate-400 dark:text-zinc-500">Try clearing the role filter or search query.</p>
+                <button type="button" @click="workspaceFilter = 'all'; workspaceSearch = ''"
+                        class="text-xs font-bold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer">
+                    Reset Portfolio Filter
+                </button>
+            </div>
         {% else %}
             <!-- Empty State -->
-            <div class="aether-card p-12 text-center space-y-4 max-w-md mx-auto">
+            <div class="bg-white dark:bg-obsidian-800 rounded-2xl border border-slate-200 dark:border-obsidian-border p-12 text-center space-y-4 max-w-md mx-auto shadow-sm">
                 <div class="w-12 h-12 rounded-2xl bg-blue-50 dark:bg-blue-950/50 text-aether-blue flex items-center justify-center mx-auto">
                     <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"/>
@@ -186,14 +748,309 @@
                 <p class="text-xs text-slate-500 dark:text-zinc-400 leading-relaxed">
                     You do not belong to any active workspace yet. Create your first workspace or ask an administrator for an invitation.
                 </p>
-                <div class="pt-2">
-                    <a href="{% url 'workspaces:create' %}" class="aether-button-primary text-xs px-4 py-2">
-                        Create Workspace
-                    </a>
-                </div>
+                {% if user.role == 'ADMIN' or user.role == 'MANAGER' or user.is_superuser or user.is_admin_role or user.is_manager_role %}
+                    <div class="pt-2">
+                        <a href="{% url 'workspaces:create' %}" class="aether-button-primary text-xs px-4 py-2">
+                            Create Workspace
+                        </a>
+                    </div>
+                {% endif %}
             </div>
         {% endif %}
     </div>
 
+    <!-- 5. CROSS-WORKSPACE EXECUTIVE ACTION RADAR (8-COL QUEUES / 4-COL OPERATIONS) -->
+    <div id="action-radar" class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+
+        <!-- Left 8 Columns: Cross-Workspace Queues -->
+        <div class="lg:col-span-8 bg-white dark:bg-obsidian-800 rounded-2xl border border-slate-200/90 dark:border-obsidian-border p-5 sm:p-6 shadow-sm space-y-4 min-w-0">
+            <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 dark:border-obsidian-border pb-3">
+                <div class="flex flex-wrap items-center gap-1.5 bg-slate-100 dark:bg-obsidian-900 p-1 rounded-xl text-xs font-semibold">
+                    <button type="button" @click="actionTab = 'defects'"
+                            :class="actionTab === 'defects' ? 'bg-white dark:bg-obsidian-750 text-rose-600 dark:text-rose-400 font-bold shadow-sm' : 'text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-200'"
+                            class="px-3 py-1.5 rounded-lg transition cursor-pointer flex items-center space-x-1.5 whitespace-nowrap">
+                        <span>Defect Queue</span>
+                        <span class="px-1.5 py-0.5 rounded-full text-[10px] font-mono bg-rose-500/10 text-rose-600 dark:text-rose-400">{{ total_bugs }}</span>
+                    </button>
+                    <button type="button" @click="actionTab = 'reviews'"
+                            :class="actionTab === 'reviews' ? 'bg-white dark:bg-obsidian-750 text-purple-600 dark:text-purple-400 font-bold shadow-sm' : 'text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-200'"
+                            class="px-3 py-1.5 rounded-lg transition cursor-pointer flex items-center space-x-1.5 whitespace-nowrap">
+                        <span>Code Reviews</span>
+                        <span class="px-1.5 py-0.5 rounded-full text-[10px] font-mono bg-purple-500/10 text-purple-600 dark:text-purple-400">{{ total_reviews }}</span>
+                    </button>
+                    <button type="button" @click="actionTab = 'activity'"
+                            :class="actionTab === 'activity' ? 'bg-white dark:bg-obsidian-750 text-blue-600 dark:text-blue-400 font-bold shadow-sm' : 'text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-200'"
+                            class="px-3 py-1.5 rounded-lg transition cursor-pointer flex items-center space-x-1.5 whitespace-nowrap">
+                        <span>Multi-Project Pulse</span>
+                        <span class="px-1.5 py-0.5 rounded-full text-[10px] font-mono bg-blue-500/10 text-blue-600 dark:text-blue-400">{{ recent_activities|length }}</span>
+                    </button>
+                </div>
+                <span class="text-xs text-slate-400 dark:text-zinc-500 font-mono whitespace-nowrap">Cross-Workspace Triage</span>
+            </div>
+
+            <!-- Tab 1: Critical & Open Defects Queue -->
+            <div x-show="actionTab === 'defects'" class="space-y-2.5">
+                {% if triage_bugs %}
+                    {% for b in triage_bugs %}
+                        <div class="p-3.5 rounded-xl bg-slate-50 dark:bg-obsidian-900/60 border border-slate-200/60 dark:border-obsidian-border/80 flex items-center justify-between gap-3">
+                            <div class="space-y-1.5 min-w-0">
+                                <div class="flex flex-wrap items-center gap-1.5">
+                                    <span class="px-1.5 py-0.5 rounded text-[10px] font-mono font-bold bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20 whitespace-nowrap">{{ b.bug_code }}</span>
+                                    <span class="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-blue-500/10 text-blue-600 dark:text-blue-400 whitespace-nowrap">{{ b.workspace.name }}</span>
+                                    <span class="px-1.5 py-0.5 rounded text-[10px] font-bold whitespace-nowrap {% if b.severity == 'SEV1' %}bg-rose-600 text-white{% elif b.severity == 'SEV2' %}bg-amber-500 text-white{% else %}bg-slate-200 dark:bg-obsidian-750 text-slate-700 dark:text-zinc-300{% endif %}">
+                                        {{ b.get_severity_display }}
+                                    </span>
+                                </div>
+                                <a href="{% url 'bugs:bug_detail' slug=b.workspace.slug bug_code=b.bug_code %}"
+                                   class="text-xs font-bold text-slate-900 dark:text-white hover:text-rose-600 dark:hover:text-rose-400 block truncate">
+                                    {{ b.title }}
+                                </a>
+                            </div>
+                            <a href="{% url 'bugs:bug_detail' slug=b.workspace.slug bug_code=b.bug_code %}"
+                               class="px-2.5 py-1 text-xs font-bold text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 rounded-lg transition shrink-0 whitespace-nowrap">
+                                Triage &rarr;
+                            </a>
+                        </div>
+                    {% endfor %}
+                {% else %}
+                    <div class="py-8 text-center space-y-1">
+                        <p class="text-xs font-bold text-slate-700 dark:text-zinc-300">Zero Open Bugs Across Portfolio</p>
+                        <p class="text-[11px] text-slate-400 dark:text-zinc-500">All reported defects across your accessible workspaces are resolved or closed.</p>
+                    </div>
+                {% endif %}
+            </div>
+
+            <!-- Tab 2: Pending Code Reviews Queue -->
+            <div x-show="actionTab === 'reviews'" style="display: none;" class="space-y-2.5">
+                {% if recent_reviews %}
+                    {% for r in recent_reviews %}
+                        <div class="p-3.5 rounded-xl bg-slate-50 dark:bg-obsidian-900/60 border border-slate-200/60 dark:border-obsidian-border/80 flex items-center justify-between gap-3">
+                            <div class="space-y-1.5 min-w-0">
+                                <div class="flex flex-wrap items-center gap-1.5">
+                                    <span class="px-1.5 py-0.5 rounded text-[10px] font-mono font-bold bg-purple-500/10 text-purple-600 dark:text-purple-400 border border-purple-500/20 whitespace-nowrap">{{ r.review_code }}</span>
+                                    <span class="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-blue-500/10 text-blue-600 dark:text-blue-400 whitespace-nowrap">{{ r.task.workspace.name }}</span>
+                                    <span class="px-1.5 py-0.5 rounded text-[10px] font-mono bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-bold whitespace-nowrap">{{ r.get_status_display }}</span>
+                                </div>
+                                <a href="{% url 'tasks:code_review_detail' slug=r.task.workspace.slug review_code=r.review_code %}"
+                                   class="text-xs font-bold text-slate-900 dark:text-white hover:text-purple-600 dark:hover:text-purple-400 block truncate">
+                                    {{ r.title }}
+                                </a>
+                            </div>
+                            <a href="{% url 'tasks:code_review_detail' slug=r.task.workspace.slug review_code=r.review_code %}"
+                               class="px-2.5 py-1 text-xs font-bold text-purple-600 dark:text-purple-400 hover:bg-purple-500/10 rounded-lg transition shrink-0 whitespace-nowrap">
+                                Review &rarr;
+                            </a>
+                        </div>
+                    {% endfor %}
+                {% else %}
+                    <div class="py-8 text-center space-y-1">
+                        <p class="text-xs font-bold text-slate-700 dark:text-zinc-300">No Pending Code Reviews</p>
+                        <p class="text-[11px] text-slate-400 dark:text-zinc-500">All pull request reviews across your workspaces are merged or closed.</p>
+                    </div>
+                {% endif %}
+            </div>
+
+            <!-- Tab 3: Multi-Project Activity Pulse (Unified Across Tasks, Bugs, Files & Meet) -->
+            <div x-show="actionTab === 'activity'" style="display: none;" class="space-y-3">
+                {% if recent_activities %}
+                    {% for act in recent_activities %}
+                        <div class="flex items-start justify-between gap-3 py-1.5 border-b border-slate-100 dark:border-obsidian-border/60 last:border-b-0 text-xs">
+                            <div class="min-w-0 flex-1 leading-relaxed text-slate-800 dark:text-zinc-200 break-words">
+                                <span class="inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-bold font-mono uppercase border align-middle mr-1.5 {{ act.badge_cls }}">{{ act.module }}</span>
+                                {% if act.workspace_name %}
+                                    <span class="inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-mono font-bold bg-slate-100 dark:bg-obsidian-750 text-slate-700 dark:text-zinc-300 border border-slate-200/80 dark:border-obsidian-border align-middle mr-1.5">{{ act.workspace_name }}</span>
+                                {% endif %}
+                                <strong class="font-bold text-slate-900 dark:text-white mr-1">
+                                    {% if act.actor %}{{ act.actor.full_name|default:act.actor.get_full_name|default:act.actor.email }}{% else %}System{% endif %}
+                                </strong>
+                                <span class="text-slate-600 dark:text-zinc-300 mr-1">{{ act.action_text }}</span>
+                                {% if act.target_label %}
+                                    {% if act.target_url %}
+                                        <a href="{{ act.target_url }}" class="font-mono font-semibold text-blue-600 dark:text-blue-400 hover:underline break-all">
+                                            {{ act.target_label }}
+                                        </a>
+                                    {% else %}
+                                        <span class="font-mono font-semibold text-slate-600 dark:text-zinc-300 break-all">{{ act.target_label }}</span>
+                                    {% endif %}
+                                {% endif %}
+                            </div>
+                            <span class="text-[10px] font-mono text-slate-400 dark:text-zinc-500 shrink-0 whitespace-nowrap pt-0.5">
+                                {{ act.created_at|timesince }} ago
+                            </span>
+                        </div>
+                    {% endfor %}
+                {% else %}
+                    <div class="py-8 text-center space-y-1">
+                        <p class="text-xs font-bold text-slate-700 dark:text-zinc-300">No Recent Portfolio Activity</p>
+                        <p class="text-[11px] text-slate-400 dark:text-zinc-500">Task, bug, file, and meeting activity across your workspaces will stream here.</p>
+                    </div>
+                {% endif %}
+            </div>
+        </div>
+
+        <!-- Right 4 Columns: Cross-Workspace Operations -->
+        <div class="lg:col-span-4 space-y-5 min-w-0">
+
+            <!-- Today's Cross-Workspace Calls -->
+            <div class="rounded-2xl border border-slate-200/90 dark:border-obsidian-border bg-white dark:bg-obsidian-800 shadow-sm p-5 space-y-3.5">
+                <div class="flex items-center justify-between border-b border-slate-100 dark:border-obsidian-border pb-2.5 gap-2">
+                    <h3 class="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400 flex items-center space-x-1.5 truncate">
+                        <svg class="w-4 h-4 text-purple-600 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z"/>
+                        </svg>
+                        <span class="truncate">Today's Calls</span>
+                    </h3>
+                    <span class="text-xs font-bold font-mono text-purple-600 dark:text-purple-400 shrink-0 whitespace-nowrap">
+                        {{ meetings_today_count }} Call{{ meetings_today_count|pluralize }}
+                    </span>
+                </div>
+
+                {% if todays_meetings %}
+                    <div class="space-y-2.5 text-xs">
+                        {% for mtg in todays_meetings %}
+                            <a href="{% url 'meetings:meeting_detail' slug=mtg.workspace.slug meeting_code=mtg.meeting_code %}"
+                               class="block p-3 rounded-xl bg-slate-50 dark:bg-obsidian-900/60 border border-slate-200/60 dark:border-obsidian-border hover:border-purple-500/40 transition space-y-1">
+                                <div class="flex items-center justify-between gap-2 font-bold text-slate-900 dark:text-white">
+                                    <span class="truncate">{{ mtg.title }}</span>
+                                    <span class="px-1.5 py-0.5 rounded text-[10px] font-mono uppercase shrink-0 whitespace-nowrap {% if mtg.is_live %}bg-emerald-500/15 text-emerald-600 dark:text-emerald-400{% else %}bg-purple-500/10 text-purple-600 dark:text-purple-400{% endif %}">
+                                        {% if mtg.is_live %}LIVE{% elif mtg.scheduled_start %}{{ mtg.scheduled_start|date:"g:i A" }}{% else %}Scheduled{% endif %}
+                                    </span>
+                                </div>
+                                <div class="text-[11px] text-slate-500 dark:text-zinc-400 font-mono truncate">
+                                    {{ mtg.workspace.name }} &bull; {{ mtg.get_meeting_type_display }}
+                                </div>
+                            </a>
+                        {% endfor %}
+                    </div>
+                {% else %}
+                    <p class="text-xs text-slate-400 dark:text-zinc-500 italic py-3 text-center">
+                        No live or scheduled calls today across workspaces.
+                    </p>
+                {% endif %}
+
+                <a href="{% url 'meetings:meet_router' %}"
+                   class="inline-flex items-center justify-center w-full py-1.5 rounded-xl text-xs font-semibold bg-slate-100 dark:bg-obsidian-900 hover:bg-slate-200 dark:hover:bg-obsidian-750 text-slate-700 dark:text-zinc-300 border border-slate-200/80 dark:border-obsidian-border transition">
+                    Open Meet Hub &rarr;
+                </a>
+            </div>
+
+            <!-- Global Storage Portfolio -->
+            <div class="rounded-2xl border border-slate-200/90 dark:border-obsidian-border bg-white dark:bg-obsidian-800 shadow-sm p-5 space-y-3.5">
+                <div class="flex items-center justify-between border-b border-slate-100 dark:border-obsidian-border pb-2.5 gap-2">
+                    <h3 class="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400 truncate">
+                        Global Storage Portfolio
+                    </h3>
+                    <span class="text-xs text-blue-600 dark:text-blue-400 font-bold font-mono shrink-0 whitespace-nowrap">Supabase S3</span>
+                </div>
+                <div class="space-y-2">
+                    <div class="flex flex-wrap items-center justify-between gap-1 text-xs">
+                        <span class="text-slate-500 dark:text-zinc-400">Total Utilized:</span>
+                        <span class="font-mono font-bold text-slate-900 dark:text-white whitespace-nowrap">
+                            {{ total_storage_used_display }} / {{ total_storage_quota_display }} ({{ total_storage_percent }}%)
+                        </span>
+                    </div>
+                    <div class="w-full bg-slate-100 dark:bg-obsidian-750 rounded-full h-1.5 overflow-hidden">
+                        <div class="bg-blue-600 h-1.5 rounded-full transition-all duration-500" style="width: {{ total_storage_percent }}%;"></div>
+                    </div>
+                    <div class="pt-1 text-[10px] text-slate-400 dark:text-zinc-500 flex justify-between font-mono">
+                        <span>PostgreSQL Metadata</span>
+                        <span class="text-emerald-600 dark:text-emerald-400 font-bold">{{ total_workspaces }} Tenant{{ total_workspaces|pluralize }} Isolated</span>
+                    </div>
+                </div>
+            </div>
+
+        </div>
+
+    </div>
+
 </div>
+
+{{ benchmark_items|json_script:"master-benchmark-data" }}
+{{ throughput_weeks|json_script:"master-throughput-data" }}
+<script id="master-workspace-meta" type="application/json">[{% for ws in workspaces %}{"role":"{{ ws.user_role_key|escapejs }}","name":"{{ ws.name|escapejs }}"}{% if not forloop.last %},{% endif %}{% endfor %}]</script>
+
+<script>
+    function masterDashboardView() {
+        let benchmarkData = [];
+        let throughputData = [];
+        let workspaceMeta = [];
+        try {
+            const bEl = document.getElementById('master-benchmark-data');
+            if (bEl) benchmarkData = JSON.parse(bEl.textContent || '[]');
+            const tEl = document.getElementById('master-throughput-data');
+            if (tEl) throughputData = JSON.parse(tEl.textContent || '[]');
+            const wEl = document.getElementById('master-workspace-meta');
+            if (wEl) workspaceMeta = JSON.parse(wEl.textContent || '[]');
+        } catch (e) {
+            benchmarkData = [];
+            throughputData = [];
+            workspaceMeta = [];
+        }
+
+        return {
+            workspaceFilter: 'all',
+            workspaceSearch: '',
+            actionTab: 'defects',
+            hoveredBenchmark: null,
+            hoveredWeekly: null,
+            hoveredStream: null,
+            benchmarkItems: benchmarkData,
+            weeklyThroughput: throughputData,
+            workspaceMeta: workspaceMeta,
+
+            matchesWorkspace(roleKey, wsName) {
+                const roleMatch = this.workspaceFilter === 'all' || roleKey === this.workspaceFilter;
+                const q = (this.workspaceSearch || '').trim().toLowerCase();
+                const nameMatch = !q || (wsName || '').toLowerCase().includes(q);
+                return roleMatch && nameMatch;
+            },
+
+            get visibleWorkspacesCount() {
+                return this.workspaceMeta.filter(w => this.matchesWorkspace(w.role, w.name)).length;
+            },
+
+            get benchmarkMaxVal() {
+                if (!this.benchmarkItems.length) return 4;
+                const maxVal = Math.max(
+                    0,
+                    ...this.benchmarkItems.map(w => Math.max(w.tasks || 0, w.bugs || 0, w.reviews || 0))
+                );
+                return Math.max(4, Math.ceil((maxVal + 1) / 4) * 4);
+            },
+
+            benchmarkBarHeight(count) {
+                if (!count || count <= 0) return 0;
+                const maxH = 120;
+                return Math.max(4, Math.round((count / this.benchmarkMaxVal) * maxH));
+            },
+
+            benchmarkBarY(count) {
+                return 150 - this.benchmarkBarHeight(count);
+            },
+
+            get totalThroughputOutput() {
+                return this.weeklyThroughput.reduce((sum, w) => sum + (w.total || 0), 0);
+            },
+
+            get throughputMaxVal() {
+                if (!this.weeklyThroughput.length) return 4;
+                const maxVal = Math.max(
+                    0,
+                    ...this.weeklyThroughput.map(w => Math.max(w.tasks || 0, w.bugs || 0, w.reviews || 0))
+                );
+                return Math.max(4, Math.ceil((maxVal + 1) / 4) * 4);
+            },
+
+            throughputBarHeight(count) {
+                if (!count || count <= 0) return 0;
+                const maxH = 120;
+                return Math.max(4, Math.round((count / this.throughputMaxVal) * maxH));
+            },
+
+            throughputBarY(count) {
+                return 150 - this.throughputBarHeight(count);
+            }
+        };
+    }
+</script>
 {% endblock %}

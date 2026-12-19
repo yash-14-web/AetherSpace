@@ -1,4 +1,8 @@
-from django.test import TestCase, Client
+from datetime import datetime, timedelta
+from unittest.mock import patch
+from django.conf import settings
+from django.core import mail
+from django.test import TestCase, Client, override_settings
 from django.urls import reverse
 from django.contrib.auth.tokens import default_token_generator
 from django.utils.http import urlsafe_base64_encode
@@ -542,4 +546,103 @@ class Phase12ProfileModuleTest(TestCase):
         resp = self.client.get(url)
         # Should be blocked with HTTP 403 Forbidden
         self.assertEqual(resp.status_code, 403)
+
+
+class EmailTokenExpirationAndSecurityTests(TestCase):
+    def setUp(self):
+        self.client = Client()
+        self.user = User.objects.create_user(
+            email="security.test@aetherspace.dev",
+            password="SecurePassword123!",
+            full_name="Security Tester",
+            approval_status=ApprovalStatus.APPROVED,
+            is_verified=False,
+        )
+        UserProfile.objects.create(user=self.user)
+
+    def test_password_reset_timeout_is_24_hours(self):
+        self.assertEqual(settings.PASSWORD_RESET_TIMEOUT, 86400)
+
+    def test_password_reset_token_expires_after_24_hours(self):
+        base_now = datetime(2026, 11, 29, 12, 0, 0)
+        with patch.object(default_token_generator, '_now', return_value=base_now):
+            token = default_token_generator.make_token(self.user)
+
+        uidb64 = urlsafe_base64_encode(force_bytes(self.user.pk))
+        reset_url = reverse('accounts:reset_password_confirm', kwargs={'uidb64': uidb64, 'token': token})
+
+        with patch.object(default_token_generator, '_now', return_value=base_now + timedelta(hours=23)):
+            self.assertTrue(default_token_generator.check_token(self.user, token))
+            resp_ok = self.client.get(reset_url)
+            self.assertContains(resp_ok, "Reset your password")
+
+        with patch.object(default_token_generator, '_now', return_value=base_now + timedelta(hours=24, seconds=10)):
+            self.assertFalse(default_token_generator.check_token(self.user, token))
+            resp_expired = self.client.get(reset_url)
+            self.assertContains(resp_expired, "Link Invalid or Expired")
+
+    def test_verification_token_expires_after_24_hours_and_on_email_change(self):
+        base_now = datetime(2026, 11, 29, 12, 0, 0)
+        with patch.object(account_verification_token, '_now', return_value=base_now):
+            token = account_verification_token.make_token(self.user)
+
+        uidb64 = urlsafe_base64_encode(force_bytes(self.user.pk))
+        verify_url = reverse('accounts:verify_email_confirm', kwargs={'uidb64': uidb64, 'token': token})
+
+        with patch.object(account_verification_token, '_now', return_value=base_now + timedelta(hours=23)):
+            self.assertTrue(account_verification_token.check_token(self.user, token))
+
+        with patch.object(account_verification_token, '_now', return_value=base_now + timedelta(hours=24, seconds=10)):
+            self.assertFalse(account_verification_token.check_token(self.user, token))
+            resp_expired = self.client.get(verify_url)
+            self.assertContains(resp_expired, "This verification link is invalid or has expired")
+
+        # Email change invalidates unexpired verification token
+        with patch.object(account_verification_token, '_now', return_value=base_now + timedelta(minutes=5)):
+            self.user.email = "changed.email@aetherspace.dev"
+            self.user.save(update_fields=['email'])
+            self.assertFalse(account_verification_token.check_token(self.user, token))
+
+    def test_register_dispatches_verification_email(self):
+        mail.outbox = []
+        resp = self.client.post(reverse('accounts:register'), {
+            'full_name': 'New Member',
+            'email': 'new.member@aetherspace.dev',
+            'password': 'StrongPassword123!',
+            'confirm_password': 'StrongPassword123!',
+            'agree_terms': True,
+        })
+        self.assertEqual(resp.status_code, 302)
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertIn('new.member@aetherspace.dev', mail.outbox[0].to)
+        self.assertIn('/auth/verify/', mail.outbox[0].body)
+        self.assertNotIn('last_verify_url', self.client.session)
+
+    def test_debug_links_hidden_when_debug_false_and_shown_when_debug_true(self):
+        with override_settings(DEBUG=False):
+            resp_reset = self.client.post(reverse('accounts:forgot_password'), {'email': self.user.email})
+            self.assertEqual(resp_reset.status_code, 200)
+            self.assertIsNone(resp_reset.context[-1]['reset_url'])
+            self.assertNotIn('last_reset_url', self.client.session)
+            self.assertNotContains(resp_reset, 'Simulated Reset Link (Local Dev)')
+            self.assertNotContains(resp_reset, '/auth/reset-password/')
+
+            resp_verify = self.client.post(reverse('accounts:verification'), {'email': self.user.email})
+            self.assertEqual(resp_verify.status_code, 200)
+            self.assertIsNone(resp_verify.context[-1]['verify_url'])
+            self.assertNotIn('last_verify_url', self.client.session)
+            self.assertNotContains(resp_verify, 'Simulated Verification Link (Local Dev)')
+            uidb64 = urlsafe_base64_encode(force_bytes(self.user.pk))
+            self.assertNotContains(resp_verify, f'/auth/verify/{uidb64}/')
+
+        with override_settings(DEBUG=True):
+            resp_reset_dev = self.client.post(reverse('accounts:forgot_password'), {'email': self.user.email})
+            self.assertEqual(resp_reset_dev.status_code, 200)
+            self.assertIsNotNone(resp_reset_dev.context[-1]['reset_url'])
+            self.assertContains(resp_reset_dev, 'Simulated Reset Link (Local Dev)')
+
+            resp_verify_dev = self.client.post(reverse('accounts:verification'), {'email': self.user.email})
+            self.assertEqual(resp_verify_dev.status_code, 200)
+            self.assertIsNotNone(resp_verify_dev.context[-1]['verify_url'])
+            self.assertContains(resp_verify_dev, 'Simulated Verification Link (Local Dev)')
 

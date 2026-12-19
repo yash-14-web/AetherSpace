@@ -26,6 +26,8 @@ urlpatterns = [
     path('w/<slug:slug>/modules/create/', views.workspace_module_create, name='module_create'),
     path('w/<slug:slug>/modules/<uuid:module_id>/edit/', views.workspace_module_edit, name='module_edit'),
     path('w/<slug:slug>/modules/<uuid:module_id>/delete/', views.workspace_module_delete, name='module_delete'),
+    path('w/<slug:slug>/support/', views.workspace_support_list, name='support_requests'),
+    path('w/<slug:slug>/support/<str:ticket_code>/', views.workspace_support_detail, name='support_request_detail'),
     path('w/<slug:slug>/request-access/', views.request_access, name='request_access'),
     path('access-request/submit/', views.submit_access_request, name='submit_access_request'),
 ]

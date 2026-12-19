@@ -1,0 +1,51 @@
+{% extends 'emails/base_email.html' %}
+
+{% block email_content %}
+  <span class="badge badge-purple">{% if is_followup %}Requester Follow-Up{% else %}Admin Triage Alert{% endif %}</span>
+  <h1>{% if is_followup %}Requester Follow-Up on {{ support_request.ticket_code }}{% else %}New Support Request: {{ support_request.ticket_code }}{% endif %}</h1>
+  <p>Hello {% if workspace_scoped %}Workspace Administrator{% else %}Platform Administrator{% endif %},</p>
+  <p>
+    {% if is_followup %}
+      The requester posted a new follow-up reply inside AetherSpace for support request <strong>{{ support_request.ticket_code }}</strong>.
+    {% else %}
+      A new support request was submitted via <strong>/contact/</strong>{% if support_request.workspace %} for <strong>{{ support_request.workspace.name }}</strong>{% endif %} and is ready for triage.
+    {% endif %}
+  </p>
+
+  <table border="0" cellpadding="0" cellspacing="0" width="100%" role="presentation" class="metadata-card">
+    <tr>
+      <td class="metadata-label">Request ID</td>
+      <td class="metadata-value" style="font-family: monospace; color: #9333ea;">{{ support_request.ticket_code }}</td>
+    </tr>
+    <tr>
+      <td class="metadata-label">Project / Workspace</td>
+      <td class="metadata-value">{% if support_request.workspace %}{{ support_request.workspace.name }}{% else %}Platform-Wide (General){% endif %}</td>
+    </tr>
+    <tr>
+      <td class="metadata-label">Category</td>
+      <td class="metadata-value">{{ support_request.get_category_display }}</td>
+    </tr>
+    <tr>
+      <td class="metadata-label">Requester</td>
+      <td class="metadata-value">
+        {{ support_request.full_name }} ({{ support_request.email }})
+        {% if support_request.contributor_id %} &middot; {{ support_request.contributor_id }}{% else %} &middot; Guest{% endif %}
+      </td>
+    </tr>
+    <tr>
+      <td class="metadata-label" style="border-bottom: none;">Subject</td>
+      <td class="metadata-value" style="border-bottom: none;">{{ support_request.subject }}</td>
+    </tr>
+  </table>
+
+  <div class="quote-box" style="font-style: normal;">
+    {% if is_followup %}
+      <strong>Follow-Up Message:</strong><br>
+      {{ followup_message|linebreaksbr }}
+    {% else %}
+      {{ support_request.description|truncatewords:45 }}
+    {% endif %}
+  </div>
+
+  {% include 'emails/base/button.html' with action_url=action_url cta_label="Review in Admin Console" btn_color="#9333ea" %}
+{% endblock %}

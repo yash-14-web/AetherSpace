@@ -1,0 +1,410 @@
+<!DOCTYPE html>
+<html lang="en" class="dark h-full">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AetherSpace — Global Workspace Sidebar Redesign Preview</title>
+  <style>
+    :root {
+      --bg-app: #f8fafc;
+      --bg-rail: #ffffff;
+      --bg-sidebar: #f8fafc;
+      --bg-header: #ffffff;
+      --bg-hover: rgba(226, 232, 240, 0.65);
+      --bg-active: rgba(37, 99, 235, 0.1);
+      --bg-sub-active: rgba(37, 99, 235, 0.12);
+      --border: #e2e8f0;
+      --text-primary: #0f172a;
+      --text-secondary: #475569;
+      --text-muted: #64748b;
+      --accent: #2563eb;
+      --accent-text: #1d4ed8;
+      --quota-track: #e2e8f0;
+    }
+    html.dark {
+      --bg-app: #090d16;
+      --bg-rail: #090d16;
+      --bg-sidebar: #0c1322;
+      --bg-header: #0c1322;
+      --bg-hover: rgba(30, 41, 59, 0.7);
+      --bg-active: rgba(37, 99, 235, 0.16);
+      --bg-sub-active: rgba(59, 130, 246, 0.18);
+      --border: #1e293b;
+      --text-primary: #f4f4f5;
+      --text-secondary: #a1a1aa;
+      --text-muted: #71717a;
+      --accent: #2563eb;
+      --accent-text: #60a5fa;
+      --quota-track: #1e293b;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { height: 100%; font-family: Inter, ui-sans-serif, system-ui, -apple-system, sans-serif; background: var(--bg-app); color: var(--text-primary); overflow: hidden; }
+    .shell { display: flex; height: 100vh; }
+
+    /* Preserved Global Icon Rail (64px) */
+    .rail {
+      width: 64px; flex-shrink: 0; background: var(--bg-rail); border-right: 1px solid var(--border);
+      display: flex; flex-direction: column; align-items: center; justify-content: space-between; padding: 14px 0;
+    }
+    .rail-top, .rail-bottom { display: flex; flex-direction: column; align-items: center; gap: 8px; width: 100%; }
+    .rail-logo {
+      width: 38px; height: 38px; border-radius: 11px; background: linear-gradient(135deg, #2563eb, #4f46e5);
+      display: flex; align-items: center; justify-content: center; color: #fff; font-weight: 800; font-size: 14px;
+    }
+    .rail-btn {
+      width: 40px; height: 40px; border-radius: 11px; border: none; background: transparent; color: var(--text-muted);
+      display: flex; align-items: center; justify-content: center; cursor: pointer; transition: 0.15s;
+    }
+    .rail-btn:hover { background: var(--bg-hover); color: var(--text-primary); }
+    .rail-btn.active { background: var(--bg-active); color: var(--accent-text); }
+    .rail-btn svg { width: 20px; height: 20px; }
+
+    /* Redesigned Global Workspace Sidebar (256px) */
+    .ws-sidebar {
+      width: 256px; flex-shrink: 0; background: var(--bg-sidebar); border-right: 1px solid var(--border);
+      display: flex; flex-direction: column; min-height: 0; transition: width 0.2s ease, opacity 0.15s ease;
+    }
+    .ws-sidebar.collapsed { width: 0; overflow: hidden; border-right: none; opacity: 0; pointer-events: none; }
+
+    /* Improved Flat Workspace Identity Header */
+    .ws-header {
+      padding: 14px 14px 12px; border-bottom: 1px solid var(--border); flex-shrink: 0;
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    }
+    .ws-id { display: flex; align-items: center; gap: 10px; min-width: 0; }
+    .ws-avatar {
+      width: 32px; height: 32px; border-radius: 10px; background: linear-gradient(135deg, #2563eb, #6366f1);
+      color: #fff; font-weight: 800; font-size: 12px; display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+    }
+    .ws-meta { min-width: 0; }
+    .ws-name { font-size: 14px; font-weight: 700; color: var(--text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.25; }
+    .ws-role { display: inline-block; margin-top: 2px; font-size: 10px; font-weight: 700; letter-spacing: 0.03em; color: var(--accent-text); }
+    .collapse-btn {
+      width: 28px; height: 28px; border-radius: 8px; border: none; background: transparent; color: var(--text-muted);
+      display: flex; align-items: center; justify-content: center; cursor: pointer; flex-shrink: 0; transition: 0.15s;
+    }
+    .collapse-btn:hover { background: var(--bg-hover); color: var(--text-primary); }
+    .collapse-btn:focus-visible, .mod-btn:focus-visible, .sub-link:focus-visible, .quota-link:focus-visible {
+      outline: 2px solid var(--accent); outline-offset: 2px;
+    }
+
+    /* Independently Scrolling Flat Navigation */
+    .ws-nav { flex: 1; min-height: 0; overflow-y: auto; padding: 10px 10px 14px; display: flex; flex-direction: column; gap: 2px; }
+    .nav-group { display: flex; flex-direction: column; }
+
+    /* Module Row: 14px name, 18px icon */
+    .mod-btn {
+      width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      padding: 8px 10px; border-radius: 10px; border: none; background: transparent;
+      color: var(--text-secondary); font-size: 14px; font-weight: 600; line-height: 1.3;
+      cursor: pointer; text-align: left; text-decoration: none; transition: background 0.15s, color 0.15s;
+    }
+    .mod-btn:hover { background: var(--bg-hover); color: var(--text-primary); }
+    .mod-btn.active { background: var(--bg-active); color: var(--accent-text); }
+    .mod-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
+    .mod-icon { width: 18px; height: 18px; flex-shrink: 0; opacity: 0.85; }
+    .mod-btn.active .mod-icon { opacity: 1; color: var(--accent-text); }
+    .mod-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .mod-right { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+    .chevron { width: 14px; height: 14px; color: var(--text-muted); transition: transform 0.18s ease; }
+    .chevron.open { transform: rotate(90deg); }
+    .badge-count {
+      padding: 1px 6px; border-radius: 999px; font-size: 10px; font-weight: 700;
+      background: var(--bg-active); color: var(--accent-text);
+    }
+    .badge-mnt {
+      padding: 1px 5px; border-radius: 5px; font-size: 9px; font-weight: 700;
+      background: rgba(245, 158, 11, 0.16); color: #f59e0b; border: 1px solid rgba(245, 158, 11, 0.3);
+    }
+
+    /* Submenu List: 13px names */
+    .submenu {
+      display: none; flex-direction: column; gap: 2px; margin: 2px 0 6px 19px; padding-left: 12px;
+      border-left: 1px solid var(--border);
+    }
+    .submenu.open { display: flex; }
+    .sub-link {
+      display: block; padding: 6px 10px; border-radius: 8px; border: none; background: transparent;
+      color: var(--text-muted); font-size: 13px; font-weight: 500; line-height: 1.3;
+      text-align: left; text-decoration: none; cursor: pointer; transition: 0.15s;
+    }
+    .sub-link:hover { background: var(--bg-hover); color: var(--text-primary); }
+    .sub-link.active { background: var(--bg-sub-active); color: var(--accent-text); font-weight: 600; }
+
+    .nav-divider { height: 1px; background: var(--border); margin: 6px 8px; }
+
+    /* Anchored Bottom Storage Quota Footer (No card bloat) */
+    .ws-footer {
+      flex-shrink: 0; padding: 12px 14px; border-top: 1px solid var(--border); background: var(--bg-sidebar);
+      display: flex; flex-direction: column; gap: 7px;
+    }
+    .quota-top { display: flex; align-items: center; justify-content: space-between; font-size: 11px; font-weight: 700; color: var(--text-muted); }
+    .quota-val { color: var(--text-primary); font-weight: 600; }
+    .quota-bar { width: 100%; height: 5px; border-radius: 999px; background: var(--quota-track); overflow: hidden; }
+    .quota-fill { height: 100%; border-radius: 999px; background: var(--accent); transition: width 0.25s ease; }
+    .quota-bottom { display: flex; align-items: center; justify-content: space-between; font-size: 11px; color: var(--text-muted); }
+    .quota-link { font-size: 11px; font-weight: 600; color: var(--accent-text); text-decoration: none; cursor: pointer; }
+    .quota-link:hover { text-decoration: underline; }
+
+    /* Preview Canvas */
+    .canvas { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: hidden; }
+    .topbar {
+      height: 56px; padding: 0 20px; border-bottom: 1px solid var(--border); background: var(--bg-header);
+      display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-shrink: 0;
+    }
+    .controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .ctrl-btn {
+      padding: 6px 11px; border-radius: 9px; border: 1px solid var(--border); background: transparent;
+      color: var(--text-secondary); font-size: 12px; font-weight: 600; cursor: pointer;
+    }
+    .ctrl-btn:hover { background: var(--bg-hover); color: var(--text-primary); }
+    .ctrl-btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+    .main-preview { flex: 1; padding: 28px; overflow-y: auto; }
+    .info-box { max-width: 680px; border: 1px solid var(--border); border-radius: 14px; padding: 20px; background: var(--bg-header); }
+    .info-box h1 { font-size: 18px; font-weight: 700; margin-bottom: 8px; }
+    .info-box p { font-size: 13px; color: var(--text-secondary); line-height: 1.6; }
+    .spec-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; margin-top: 16px; }
+    .spec-item { padding: 10px 12px; border-radius: 10px; border: 1px solid var(--border); font-size: 12px; }
+    .spec-item strong { display: block; font-size: 11px; color: var(--text-muted); text-transform: uppercase; margin-bottom: 3px; }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <!-- Preserved Global Icon Rail (64px) -->
+    <aside class="rail" aria-label="Global Rail">
+      <div class="rail-top">
+        <div class="rail-logo" title="AetherSpace">A</div>
+        <button class="rail-btn" id="railToggleBtn" onclick="toggleSidebar()" title="Collapse/Expand Workspace Sidebar (Ctrl+B)">
+          <svg fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 19l-7-7 7-7m8 14l-7-7 7-7"/></svg>
+        </button>
+        <button class="rail-btn active" title="Dashboard"><svg fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6"/></svg></button>
+        <button class="rail-btn" title="Time Tracking"><svg fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg></button>
+        <button class="rail-btn" title="Files"><svg fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z"/></svg></button>
+        <button class="rail-btn" title="Meet Hub"><svg fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z"/></svg></button>
+        <button class="rail-btn" title="Chat"><svg fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"/></svg></button>
+      </div>
+      <div class="rail-bottom">
+        <button class="rail-btn" onclick="toggleTheme()" title="Toggle Light/Dark Theme">
+          <svg fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z"/></svg>
+        </button>
+      </div>
+    </aside>
+
+    <!-- Redesigned Global Workspace Sidebar -->
+    <nav class="ws-sidebar" id="wsSidebar" aria-label="Workspace Navigation">
+      <div class="ws-header">
+        <div class="ws-id">
+          <div class="ws-avatar" id="wsBadge">W</div>
+          <div class="ws-meta">
+            <div class="ws-name" id="wsName">{{ current_workspace.name }}</div>
+            <div class="ws-role" id="wsRoleBadge">Admin</div>
+          </div>
+        </div>
+        <button type="button" class="collapse-btn" onclick="toggleSidebar()" title="Collapse Sidebar (Ctrl+B)" aria-label="Collapse Sidebar">
+          <svg width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/></svg>
+        </button>
+      </div>
+
+      <div class="ws-nav" id="wsNav"></div>
+
+      <!-- Anchored Storage Quota Footer (bound dynamically in production) -->
+      <div class="ws-footer">
+        <div class="quota-top">
+          <span>Storage</span>
+          <span class="quota-val" id="quotaSummary">{{ storage_metrics.formatted_used }} / {{ current_workspace.storage_quota_formatted }}</span>
+        </div>
+        <div class="quota-bar"><div class="quota-fill" id="quotaFill" style="width: 34%;"></div></div>
+        <div class="quota-bottom">
+          <span id="quotaPercent">{{ storage_metrics.percentage }}% used</span>
+          <a class="quota-link" onclick="selectRoute('files', 'files_home')">Storage Hub</a>
+        </div>
+      </div>
+    </nav>
+
+    <!-- Main Content Context -->
+    <div class="canvas">
+      <header class="topbar">
+        <strong style="font-size: 13px;">Global Workspace Sidebar Redesign — Interactive Preview</strong>
+        <div class="controls">
+          <button class="ctrl-btn" onclick="toggleSidebar()">Toggle Collapse (Ctrl+B)</button>
+          <button class="ctrl-btn" onclick="toggleRole()" id="roleToggleBtn">Role: Admin (Settings Visible)</button>
+          <button class="ctrl-btn primary" onclick="toggleTheme()" id="themeBtn">Switch to Light Mode</button>
+        </div>
+      </header>
+      <main class="main-preview">
+        <div class="info-box">
+          <h1 id="activeRouteTitle">Code Reviews &rsaquo; Assigned to Me</h1>
+          <p id="activeRouteDesc">Click any module group or submenu in the left sidebar. The active module expands automatically, inactive groups can collapse independently, and the Storage section remains anchored at the bottom while the navigation list scrolls.</p>
+          <div class="spec-grid">
+            <div class="spec-item"><strong>Typography</strong>Module: 14px &bull; Submenu: 13px</div>
+            <div class="spec-item"><strong>Icon Sizing</strong>Uniform 18px (&times; 18px)</div>
+            <div class="spec-item"><strong>RBAC &amp; States</strong>Dynamic role gating + keyboard focus</div>
+            <div class="spec-item"><strong>Storage Binding</strong>Anchored footer bound to workspace context</div>
+          </div>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <script>
+    let activeModule = 'code_reviews';
+    let activeSub = 'assigned_to_me';
+    let expanded = new Set(['code_reviews']);
+    let canManageWorkspace = true;
+
+    const ICONS = {
+      dashboard: '<svg class="mod-icon" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z"/></svg>',
+      tasks: '<svg class="mod-icon" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4"/></svg>',
+      code_reviews: '<svg class="mod-icon" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 9l3 3-3 3m5 0h3M5 20h14a2 2 0 002-2V6a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>',
+      bugs: '<svg class="mod-icon" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>',
+      team: '<svg class="mod-icon" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z"/></svg>',
+      project: '<svg class="mod-icon" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>',
+      chat: '<svg class="mod-icon" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"/></svg>',
+      meetings: '<svg class="mod-icon" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z"/></svg>',
+      calendar: '<svg class="mod-icon" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>',
+      files: '<svg class="mod-icon" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z"/></svg>',
+      notifications: '<svg class="mod-icon" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9"/></svg>',
+      settings: '<svg class="mod-icon" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/></svg>'
+    };
+
+    const MODULES = [
+      { id: 'dashboard', label: 'Dashboard', icon: 'dashboard' },
+      { id: 'tasks', label: 'Tasks', icon: 'tasks', items: [
+        { id: 'task_list', label: 'Task List' },
+        { id: 'task_board', label: 'Kanban Board' },
+        { id: 'sprint_planning', label: 'Sprint Planning' }
+      ]},
+      { id: 'code_reviews', label: 'Code Reviews', icon: 'code_reviews', items: [
+        { id: 'all', label: 'All Reviews' },
+        { id: 'assigned_to_me', label: 'Assigned to Me' },
+        { id: 'requested_by_me', label: 'Requested by Me' },
+        { id: 'pending', label: 'Pending Reviews' },
+        { id: 'completed', label: 'Completed Reviews' }
+      ]},
+      { id: 'bugs', label: 'Bugs', icon: 'bugs', items: [
+        { id: 'bug_dashboard', label: 'Bug Dashboard' },
+        { id: 'bug_list', label: 'Bug List' }
+      ]},
+      { id: 'team', label: 'Team Members', icon: 'team' },
+      { id: 'project', label: 'Project Details', icon: 'project' },
+      { id: 'chat', label: 'Team Chat', icon: 'chat', items: [
+        { id: 'chat_home', label: 'Chat Home' },
+        { id: 'pinned_assets', label: 'Pinned Assets' },
+        { id: 'shared_files', label: 'Shared Files' }
+      ]},
+      { id: 'meetings', label: 'Meet Hub', icon: 'meetings', badge: 'MNT', items: [
+        { id: 'meet_hub', label: 'Meet Overview' },
+        { id: 'meeting_start', label: 'Start Instant Call' },
+        { id: 'meeting_schedule', label: 'Schedule Meeting' },
+        { id: 'meeting_join', label: 'Join with Code / Link' },
+        { id: 'meeting_history', label: 'History & Logs' }
+      ]},
+      { id: 'calendar', label: 'Calendar', icon: 'calendar', items: [
+        { id: 'calendar_view', label: 'Month Calendar' },
+        { id: 'agenda_view', label: 'Agenda' },
+        { id: 'upcoming_deadlines', label: 'Upcoming Deadlines' }
+      ]},
+      { id: 'files', label: 'Files', icon: 'files', items: [
+        { id: 'files_home', label: 'Files Home' },
+        { id: 'recent_files', label: 'Recent Files' },
+        { id: 'shared_files', label: 'Shared Files' }
+      ]},
+      { id: 'notifications', label: 'Notifications', icon: 'notifications', count: '{{ unread_notifications_count }}' }
+    ];
+
+    function renderNav() {
+      const container = document.getElementById('wsNav');
+      let html = MODULES.map(mod => {
+        const isActiveMod = activeModule === mod.id;
+        const isOpen = expanded.has(mod.id);
+        const hasItems = Array.isArray(mod.items) && mod.items.length > 0;
+        const rightHtml = `
+          <span class="mod-right">
+            ${mod.badge ? `<span class="badge-mnt">${mod.badge}</span>` : ''}
+            ${mod.count ? `<span class="badge-count">3</span>` : ''}
+            ${hasItems ? `<svg class="chevron ${isOpen ? 'open' : ''}" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/></svg>` : ''}
+          </span>`;
+
+        const btn = `
+          <button type="button" class="mod-btn ${isActiveMod ? 'active' : ''}" aria-expanded="${hasItems ? isOpen : ''}"
+                  onclick="${hasItems ? `toggleGroup('${mod.id}')` : `selectRoute('${mod.id}', null)`}">
+            <span class="mod-left">${ICONS[mod.icon]}<span class="mod-label">${mod.label}</span></span>
+            ${rightHtml}
+          </button>`;
+
+        const subHtml = hasItems ? `
+          <div class="submenu ${isOpen ? 'open' : ''}">
+            ${mod.items.map(sub => `
+              <button type="button" class="sub-link ${isActiveMod && activeSub === sub.id ? 'active' : ''}"
+                      onclick="selectRoute('${mod.id}', '${sub.id}')">${sub.label}</button>
+            `).join('')}
+          </div>` : '';
+
+        return `<div class="nav-group">${btn}${subHtml}</div>`;
+      }).join('');
+
+      if (canManageWorkspace) {
+        html += `
+          <div class="nav-divider"></div>
+          <div class="nav-group">
+            <button type="button" class="mod-btn ${activeModule === 'settings' ? 'active' : ''}" onclick="selectRoute('settings', null)">
+              <span class="mod-left">${ICONS.settings}<span class="mod-label">Settings</span></span>
+            </button>
+          </div>`;
+      }
+      container.innerHTML = html;
+    }
+
+    function toggleGroup(id) {
+      if (expanded.has(id)) { expanded.delete(id); }
+      else { expanded.add(id); }
+      renderNav();
+    }
+
+    function selectRoute(modId, subId) {
+      activeModule = modId;
+      activeSub = subId;
+      const mod = MODULES.find(m => m.id === modId);
+      if (mod && mod.items) { expanded.add(modId); }
+      const titleEl = document.getElementById('activeRouteTitle');
+      if (modId === 'settings') {
+        titleEl.textContent = 'Workspace Settings';
+      } else if (mod) {
+        const sub = mod.items ? mod.items.find(s => s.id === subId) : null;
+        titleEl.textContent = sub ? `${mod.label} › ${sub.label}` : mod.label;
+      }
+      renderNav();
+    }
+
+    function toggleSidebar() {
+      document.getElementById('wsSidebar').classList.toggle('collapsed');
+    }
+
+    function toggleTheme() {
+      const isDark = document.documentElement.classList.toggle('dark');
+      document.getElementById('themeBtn').textContent = isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode';
+    }
+
+    function toggleRole() {
+      canManageWorkspace = !canManageWorkspace;
+      document.getElementById('wsRoleBadge').textContent = canManageWorkspace ? 'Admin' : 'Contributor';
+      document.getElementById('roleToggleBtn').textContent = canManageWorkspace ? 'Role: Admin (Settings Visible)' : 'Role: Contributor (Settings Hidden)';
+      if (!canManageWorkspace && activeModule === 'settings') { selectRoute('dashboard', null); }
+      else { renderNav(); }
+    }
+
+    window.addEventListener('keydown', (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'b') {
+        e.preventDefault();
+        toggleSidebar();
+      }
+    });
+
+    // Dynamic sample labels in preview without hardcoding production workspace metrics
+    document.getElementById('wsName').textContent = 'Workspace Name';
+    document.getElementById('quotaSummary').textContent = 'Used / Quota';
+    document.getElementById('quotaPercent').textContent = 'Dynamic % used';
+    renderNav();
+  </script>
+</body>
+</html>

@@ -63,6 +63,15 @@ class MockBug:
         return str(self.priority).title() if self.priority else "Medium"
 
 
+class MockCalendarEvent:
+    def __init__(self, title, workspace, start_at, end_at, description=''):
+        self.title = title
+        self.workspace = workspace
+        self.start_at = start_at
+        self.end_at = end_at
+        self.description = description
+
+
 class MockMeeting:
     def __init__(self, title, meeting_code, scheduled_start, duration_minutes, room_code, workspace, host):
         self.title = title
@@ -174,7 +183,7 @@ def get_preview_catalog():
                     workspace=MockWorkspace('AetherSpace Core', 'aetherspace-core')
                 ),
                 'actor': MockUser('Sarah Connor', 'sarah.connor@example.com'),
-                'action_url': f'{site_url}/tasks/w/aetherspace-core/t/619347/',
+                'action_url': f'{site_url}/tasks/w/aetherspace-core/619347/',
                 'site_url': site_url,
                 'app_name': 'AetherSpace',
                 'year': now.year,
@@ -198,7 +207,7 @@ def get_preview_catalog():
                     workspace=MockWorkspace('AetherSpace Core', 'aetherspace-core')
                 ),
                 'actor': MockUser('Marcus Wright', 'marcus.wright@example.com'),
-                'action_url': f'{site_url}/bugs/w/aetherspace-core/b/B-882316/',
+                'action_url': f'{site_url}/bugs/w/aetherspace-core/B-882316/',
                 'site_url': site_url,
                 'app_name': 'AetherSpace',
                 'year': now.year,
@@ -241,7 +250,7 @@ def get_preview_catalog():
                 'context_type': 'Task',
                 'context_title': 'Task #619347 — Implement dashboard filtering',
                 'snippet': '@Alex Rivera Can you please verify the responsive breakpoint table styles before we merge to main?',
-                'action_url': f'{site_url}/tasks/w/aetherspace-core/t/619347/#comment-14',
+                'action_url': f'{site_url}/tasks/w/aetherspace-core/619347/#comment-14',
                 'site_url': site_url,
                 'app_name': 'AetherSpace',
                 'year': now.year,
@@ -293,6 +302,132 @@ def get_preview_catalog():
                 'title': 'Scheduled Platform Maintenance Window',
                 'body': 'AetherSpace will undergo brief database index maintenance on Sunday between 02:00 and 02:30 UTC. Read-only mode will be active during this period.',
                 'action_url': f'{site_url}/dashboard/',
+                'site_url': site_url,
+                'app_name': 'AetherSpace',
+                'year': now.year,
+            }
+        },
+        'calendar_event_invite': {
+            'title': 'Calendar & Meet Invitation (EML-01 / RSVP)',
+            'category': 'Calendar & Meets',
+            'html_template': 'emails/calendar_event.html',
+            'txt_template': 'emails/calendar_event.txt',
+            'description': 'Sent when a participant is invited to a scheduled calendar/Meet event with Yes/Maybe/No RSVP links.',
+            'context': {
+                'user': MockUser('Alex Rivera', 'alex.rivera@example.com', 'CR-482019'),
+                'actor': MockUser('Sarah Connor', 'sarah.connor@example.com'),
+                'action': 'invited',
+                'action_label': 'Invitation',
+                'event': MockCalendarEvent(
+                    'Q4 Release Readiness Sync',
+                    MockWorkspace('AetherSpace Core', 'aetherspace-core'),
+                    now + timezone.timedelta(days=1),
+                    now + timezone.timedelta(days=1, hours=1),
+                ),
+                'meeting': MockMeeting(
+                    title='Q4 Release Readiness Sync',
+                    meeting_code='MEET-88214',
+                    scheduled_start=now + timezone.timedelta(days=1),
+                    duration_minutes=60,
+                    room_code='ROOM-REL-88',
+                    workspace=MockWorkspace('AetherSpace Core', 'aetherspace-core'),
+                    host=MockUser('Sarah Connor', 'sarah.connor@example.com'),
+                ),
+                'local_start': now + timezone.timedelta(days=1),
+                'local_end': now + timezone.timedelta(days=1, hours=1),
+                'tz_name': 'Asia/Kolkata',
+                'rsvp_urls': {
+                    'ACCEPTED': f'{site_url}/calendar/rsvp/sample-token/ACCEPTED/',
+                    'TENTATIVE': f'{site_url}/calendar/rsvp/sample-token/TENTATIVE/',
+                    'DECLINED': f'{site_url}/calendar/rsvp/sample-token/DECLINED/',
+                },
+                'action_url': f'{site_url}/calendar/w/aetherspace-core/',
+                'site_url': site_url,
+                'app_name': 'AetherSpace',
+                'year': now.year,
+            }
+        },
+        'calendar_event_rescheduled': {
+            'title': 'Calendar & Meet Rescheduled (EML-02)',
+            'category': 'Calendar & Meets',
+            'html_template': 'emails/calendar_event.html',
+            'txt_template': 'emails/calendar_event.txt',
+            'description': 'Sent when an organizer reschedules an event, showing struck-through prior time vs updated schedule.',
+            'context': {
+                'user': MockUser('Alex Rivera', 'alex.rivera@example.com', 'CR-482019'),
+                'actor': MockUser('Sarah Connor', 'sarah.connor@example.com'),
+                'action': 'rescheduled',
+                'action_label': 'Rescheduled',
+                'event': MockCalendarEvent(
+                    'Q4 Release Readiness Sync',
+                    MockWorkspace('AetherSpace Core', 'aetherspace-core'),
+                    now + timezone.timedelta(days=1, hours=2),
+                    now + timezone.timedelta(days=1, hours=3),
+                ),
+                'old_local_start': now + timezone.timedelta(days=1),
+                'old_local_end': now + timezone.timedelta(days=1, hours=1),
+                'local_start': now + timezone.timedelta(days=1, hours=2),
+                'local_end': now + timezone.timedelta(days=1, hours=3),
+                'tz_name': 'Asia/Kolkata',
+                'action_url': f'{site_url}/calendar/w/aetherspace-core/',
+                'site_url': site_url,
+                'app_name': 'AetherSpace',
+                'year': now.year,
+            }
+        },
+        'calendar_event_cancelled': {
+            'title': 'Calendar & Meet Cancelled (EML-03)',
+            'category': 'Calendar & Meets',
+            'html_template': 'emails/calendar_event.html',
+            'txt_template': 'emails/calendar_event.txt',
+            'description': 'Sent when a linked calendar meeting is cancelled by the organizer.',
+            'context': {
+                'user': MockUser('Alex Rivera', 'alex.rivera@example.com', 'CR-482019'),
+                'actor': MockUser('Sarah Connor', 'sarah.connor@example.com'),
+                'action': 'cancelled',
+                'action_label': 'Cancelled',
+                'event': MockCalendarEvent(
+                    'Q4 Release Readiness Sync',
+                    MockWorkspace('AetherSpace Core', 'aetherspace-core'),
+                    now + timezone.timedelta(days=1),
+                    now + timezone.timedelta(days=1, hours=1),
+                ),
+                'local_start': now + timezone.timedelta(days=1),
+                'local_end': now + timezone.timedelta(days=1, hours=1),
+                'tz_name': 'Asia/Kolkata',
+                'action_url': f'{site_url}/calendar/w/aetherspace-core/',
+                'site_url': site_url,
+                'app_name': 'AetherSpace',
+                'year': now.year,
+            }
+        },
+        'meet_governance_restricted': {
+            'title': 'Meet Governance: 31-Day Restriction (GOV-01)',
+            'category': 'Meet Governance & Safety',
+            'html_template': 'emails/general_notification.html',
+            'txt_template': 'emails/general_notification.txt',
+            'description': 'Policy notice template for a manual 31-day Meet Hub & Chat calling restriction.',
+            'context': {
+                'user': MockUser('Jordan Lee', 'jordan.lee@example.com', 'CR-992102'),
+                'title': 'Meet & Calling Access Restricted (31 Days)',
+                'body': 'Your Meet Hub and Chat calling access has been restricted for 31 days following confirmed violation review. Normal Chat messaging and workspaces remain available. You may submit an appeal from Meet Hub.',
+                'action_url': f'{site_url}/meetings/',
+                'site_url': site_url,
+                'app_name': 'AetherSpace',
+                'year': now.year,
+            }
+        },
+        'meet_governance_restored': {
+            'title': 'Meet Governance: Access Restored (GOV-01)',
+            'category': 'Meet Governance & Safety',
+            'html_template': 'emails/general_notification.html',
+            'txt_template': 'emails/general_notification.txt',
+            'description': 'Policy notice template sent when a 31-day Meet restriction expires or an appeal is approved.',
+            'context': {
+                'user': MockUser('Jordan Lee', 'jordan.lee@example.com', 'CR-992102'),
+                'title': 'Meet & Calling Access Restored',
+                'body': 'Your Meet Hub and Chat audio/video calling access has been restored.',
+                'action_url': f'{site_url}/meetings/',
                 'site_url': site_url,
                 'app_name': 'AetherSpace',
                 'year': now.year,

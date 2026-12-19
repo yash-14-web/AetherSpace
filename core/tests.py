@@ -33,8 +33,14 @@ class CoreViewsTest(TestCase):
         response = self.client.get(url)
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "AetherSpace")
-        self.assertContains(response, "Your Team.")
-        self.assertContains(response, "Get Started Free")
+        self.assertContains(response, "One workspace.")
+        self.assertContains(response, "Infinite possibilities.")
+        self.assertContains(response, "three-bg-canvas")
+        self.assertContains(response, "Explore AetherSpace")
+        self.assertContains(response, reverse('accounts:login'))
+        self.assertContains(response, reverse('accounts:register'))
+        self.assertContains(response, reverse('core:about'))
+        self.assertNotContains(response, "5–15 members")
 
     def test_navigation_routes_require_authentication(self):
         destinations = [
@@ -426,6 +432,214 @@ class MarkdownCentralPipelineTests(TestCase):
         self.assertIn('Live Agenda Preview', html)
         self.assertIn('type="checkbox"', html)
         self.assertIn('<strong>Urgent</strong>', html)
+
+
+class PublicDocumentationHubTests(TestCase):
+    """Tests for the hybrid Markdown-to-HTML public documentation hub at /docs/."""
+
+    def test_landing_footer_links_to_live_docs_hub(self):
+        response = self.client.get(reverse('core:landing'))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, f'href="{reverse("core:docs")}"')
+
+    def test_public_docs_index_and_detail_render(self):
+        index_resp = self.client.get(reverse('core:docs'))
+        self.assertEqual(index_resp.status_code, 200)
+        self.assertContains(index_resp, 'Getting Started')
+        self.assertContains(index_resp, 'Contributor ID')
+
+        detail_resp = self.client.get(reverse('core:docs_detail', kwargs={'slug': 'getting-started'}))
+        self.assertEqual(detail_resp.status_code, 200)
+        self.assertContains(detail_resp, '<h2 id=', html=False)
+        self.assertContains(detail_resp, 'On this page')
+
+    def test_public_docs_search_filtering_and_empty_state(self):
+        filtered = self.client.get(reverse('core:docs'), {'q': 'B-882316'})
+        self.assertEqual(filtered.status_code, 200)
+        self.assertContains(filtered, 'Bug Management')
+
+        empty = self.client.get(reverse('core:docs'), {'q': 'zzznonexistentguide999'})
+        self.assertEqual(empty.status_code, 200)
+        self.assertContains(empty, 'No documentation guides matched')
+
+    def test_markdown_edit_auto_updates_rendered_html_and_sanitizes_xss(self):
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            tmp_path = Path(tmp_dir)
+            md_file = tmp_path / '01-live-sync.md'
+            md_file.write_text('# Initial Guide\n\nFirst revision body.', encoding='utf-8')
+
+            with patch('core.docs_engine.PUBLIC_DOCS_DIR', tmp_path):
+                resp1 = self.client.get(reverse('core:docs_detail', kwargs={'slug': 'live-sync'}))
+                self.assertEqual(resp1.status_code, 200)
+                self.assertContains(resp1, 'First revision body.')
+
+                # Update the .md file directly on disk and add unsafe <script>
+                md_file.write_text(
+                    '# Updated Guide\n\nSecond revision body.\n\n<script>alert("xss")</script>',
+                    encoding='utf-8'
+                )
+                resp2 = self.client.get(reverse('core:docs_detail', kwargs={'slug': 'live-sync'}))
+                self.assertEqual(resp2.status_code, 200)
+                self.assertContains(resp2, 'Second revision body.')
+                self.assertNotContains(resp2, '<script>alert("xss")</script>')
+
+    def test_public_docs_missing_or_traversal_returns_404(self):
+        resp = self.client.get(reverse('core:docs_detail', kwargs={'slug': 'does-not-exist'}))
+        self.assertEqual(resp.status_code, 404)
+
+
+class StandaloneInternalDocsAccessTests(TestCase):
+    """Tests for standalone /internal-docs/ portal and per-user access gating."""
+
+    def setUp(self):
+        from accounts.models import User, UserRole, ApprovalStatus
+        self.admin = User.objects.create_user(
+            username='core_internal_admin',
+            email='core_internal_admin@aetherspace.dev',
+            password='Password123!',
+            role=UserRole.ADMIN,
+            approval_status=ApprovalStatus.APPROVED,
+            is_active=True,
+            is_verified=True,
+        )
+        self.contributor = User.objects.create_user(
+            username='core_internal_contrib',
+            email='core_internal_contrib@aetherspace.dev',
+            password='Password123!',
+            role=UserRole.CONTRIBUTOR,
+            approval_status=ApprovalStatus.APPROVED,
+            can_access_internal_docs=False,
+            is_active=True,
+            is_verified=True,
+        )
+
+    def test_anonymous_redirects_to_login(self):
+        resp = self.client.get(reverse('core:internal_docs'))
+        self.assertEqual(resp.status_code, 302)
+
+    def test_unapproved_contributor_sees_public_docs_only_and_can_raise_request(self):
+        from workspaces.models import GlobalAccessRequest, AccessRequestAction, AccessRequestStatus
+
+        self.client.force_login(self.contributor)
+
+        # Public docs accessible, and nav does not show Internal Docs link
+        public_resp = self.client.get(reverse('core:docs'))
+        self.assertEqual(public_resp.status_code, 200)
+        self.assertNotContains(public_resp, f'href="{reverse("core:internal_docs")}"')
+        self.assertContains(public_resp, 'Request Internal Docs Access')
+
+        # Direct hit to standalone internal docs returns 403 gate with request form
+        blocked_resp = self.client.get(reverse('core:internal_docs'))
+        self.assertEqual(blocked_resp.status_code, 403)
+        self.assertContains(blocked_resp, 'Internal Docs Access Required', status_code=403)
+        self.assertEqual(
+            self.client.get(reverse('core:internal_docs_detail', kwargs={'doc_path': '00_DOCUMENTATION_INDEX.md'})).status_code,
+            403,
+        )
+
+        # Submit access request
+        req_resp = self.client.post(
+            reverse('core:request_internal_docs'),
+            {'reason': 'Need architecture specs for backend module work', 'urgency': 'URGENT'},
+        )
+        self.assertEqual(req_resp.status_code, 302)
+        req_obj = GlobalAccessRequest.objects.filter(
+            user=self.contributor,
+            action=AccessRequestAction.DOCS_INTERNAL,
+            status=AccessRequestStatus.PENDING,
+        ).first()
+        self.assertIsNotNone(req_obj)
+
+        # Duplicate pending submission prevented
+        self.client.post(reverse('core:request_internal_docs'), {'reason': 'Duplicate attempt'})
+        self.assertEqual(
+            GlobalAccessRequest.objects.filter(
+                user=self.contributor,
+                action=AccessRequestAction.DOCS_INTERNAL,
+                status=AccessRequestStatus.PENDING,
+            ).count(),
+            1,
+        )
+
+    def test_granted_user_sees_option_and_standalone_internal_html_docs(self):
+        self.contributor.can_access_internal_docs = True
+        self.contributor.save(update_fields=['can_access_internal_docs'])
+
+        self.client.force_login(self.contributor)
+
+        public_resp = self.client.get(reverse('core:docs'))
+        self.assertContains(public_resp, f'href="{reverse("core:internal_docs")}"')
+
+        index_resp = self.client.get(reverse('core:internal_docs'))
+        self.assertEqual(index_resp.status_code, 200)
+        self.assertContains(index_resp, '00_DOCUMENTATION_INDEX.md')
+        self.assertContains(index_resp, '05_MODULES/06_MEET_HUB.md')
+
+        detail_resp = self.client.get(
+            reverse('core:internal_docs_detail', kwargs={'doc_path': '05_MODULES/06_MEET_HUB.md'})
+        )
+        self.assertEqual(detail_resp.status_code, 200)
+        self.assertContains(detail_resp, 'docs/05_MODULES/06_MEET_HUB.md')
+        self.assertContains(detail_resp, '<h2 id=', html=False)
+        self.assertContains(detail_resp, 'On this page')
+
+    def test_admin_always_has_access_and_blocks_traversal(self):
+        self.client.force_login(self.admin)
+        index_resp = self.client.get(reverse('core:internal_docs'))
+        self.assertEqual(index_resp.status_code, 200)
+        self.assertNotContains(index_resp, 'CHAT_TRANSFER')
+        for bad_path in [
+            '../aetherspace/settings.py',
+            '../../.env',
+            'CHAT_TRANSFER/MCPT_1_26-10-2026.md',
+        ]:
+            url = reverse('core:internal_docs_detail', kwargs={'doc_path': bad_path})
+            self.assertEqual(self.client.get(url).status_code, 404)
+
+        # Standalone architecture diagrams (.mmd under docs/diagrams/) render cleanly
+        diagram_resp = self.client.get(
+            reverse('core:internal_docs_detail', kwargs={'doc_path': 'diagrams/system-architecture.mmd'})
+        )
+        self.assertEqual(diagram_resp.status_code, 200)
+        self.assertContains(diagram_resp, 'mermaid-card')
+        self.assertContains(diagram_resp, 'Architecture &amp; Flow Diagram')
+        self.assertNotContains(diagram_resp, '&lt;--&gt;|')
+        self.assertNotContains(diagram_resp, '<div class="mermaid">')
+
+    def test_internal_docs_cross_links_and_toc_entities_render_cleanly(self):
+        self.client.force_login(self.admin)
+        resp = self.client.get(
+            reverse('core:internal_docs_detail', kwargs={'doc_path': '00_DOCUMENTATION_INDEX.md'})
+        )
+        self.assertEqual(resp.status_code, 200)
+        # file:///.../docs/*.md links must resolve to live /internal-docs/*.md/ HTML routes
+        self.assertContains(
+            resp,
+            f'href="{reverse("core:internal_docs_detail", kwargs={"doc_path": "08_LOCAL_DEVELOPMENT_SETUP.md"})}"',
+        )
+        self.assertContains(
+            resp,
+            f'href="{reverse("core:internal_docs_detail", kwargs={"doc_path": "decisions/ARCHITECTURE_DECISIONS.md"})}"',
+        )
+        # TOC ampersands must not be double-escaped as &amp;amp;
+        self.assertNotContains(resp, '&amp;amp;')
+        self.assertContains(resp, 'Key System Facts &amp; Authoritative Tech Stack')
+
+        module_index_resp = self.client.get(
+            reverse('core:internal_docs_detail', kwargs={'doc_path': '05_MODULES/00_MODULE_INDEX.md'})
+        )
+        self.assertEqual(module_index_resp.status_code, 200)
+        self.assertContains(
+            module_index_resp,
+            f'href="{reverse("core:internal_docs_detail", kwargs={"doc_path": "05_MODULES/06_MEET_HUB.md"})}"',
+        )
+
+
+
 
 
 

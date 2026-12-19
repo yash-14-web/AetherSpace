@@ -117,10 +117,18 @@
                                 {{ m.get_status_display }}
                             </span>
                         </td>
-                        <td class="px-6 py-3.5 text-right">
+                        <td class="px-6 py-3.5 text-right space-x-3 whitespace-nowrap">
                             <a href="{% url 'admin_panel:user_details' user_id=m.user.id %}" class="text-purple-600 dark:text-purple-400 hover:underline font-semibold">
                                 Inspect User
                             </a>
+                            <form method="POST" action="{% url 'admin_panel:revoke_workspace_membership' membership_id=m.id %}" class="inline"
+                                  onsubmit="return confirm('Revoke {{ m.user.email|escapejs }} from {{ m.workspace.name|escapejs }}? Historical contributions will be preserved.');">
+                                {% csrf_token %}
+                                <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                                <button type="submit" class="text-rose-600 dark:text-rose-400 hover:underline font-semibold">
+                                    Revoke Access
+                                </button>
+                            </form>
                         </td>
                     </tr>
                     {% empty %}
@@ -140,10 +148,10 @@
             <span>Showing {{ memberships_page.start_index }} to {{ memberships_page.end_index }} of {{ memberships_page.paginator.count }} memberships</span>
             <div class="flex items-center space-x-1">
                 {% if memberships_page.has_previous %}
-                <a href="?page={{ memberships_page.previous_page_number }}&q={{ user_query }}&workspace={{ workspace_slug }}" class="px-2.5 py-1 rounded bg-white dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 hover:bg-slate-50 dark:hover:bg-zinc-700 font-semibold">Previous</a>
+                <a href="?page={{ memberships_page.previous_page_number }}&q={{ user_query|urlencode }}&workspace={{ workspace_slug|urlencode }}" class="px-2.5 py-1 rounded bg-white dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 hover:bg-slate-50 dark:hover:bg-zinc-700 font-semibold">Previous</a>
                 {% endif %}
                 {% if memberships_page.has_next %}
-                <a href="?page={{ memberships_page.next_page_number }}&q={{ user_query }}&workspace={{ workspace_slug }}" class="px-2.5 py-1 rounded bg-white dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 hover:bg-slate-50 dark:hover:bg-zinc-700 font-semibold">Next</a>
+                <a href="?page={{ memberships_page.next_page_number }}&q={{ user_query|urlencode }}&workspace={{ workspace_slug|urlencode }}" class="px-2.5 py-1 rounded bg-white dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 hover:bg-slate-50 dark:hover:bg-zinc-700 font-semibold">Next</a>
                 {% endif %}
             </div>
         </div>

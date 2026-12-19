@@ -15,6 +15,7 @@ from .models import (
     BugSeverity, BugEnvironment
 )
 from .services import generate_unique_bug_code, create_bug, update_bug, change_bug_status
+from .forms import BugForm
 
 User = get_user_model()
 
@@ -707,3 +708,732 @@ class BugMentionReDoSSecurityTests(TestCase):
         self.assertEqual(resp.status_code, 302)
         # Must execute in under 500ms
         self.assertLess(elapsed, 0.5, f"Bug comment parsing took too long: {elapsed:.3f}s")
+
+
+class BugDashboardAndUIRemediationPhase3Tests(TestCase):
+    """
+    Phase 3 Remediation Regression Tests:
+    1. Bug Dashboard donut chart: accurate server-side calculation for all 4 statuses
+       and zero-data safety.
+    2. Kanban board: non-misleading subtitle reflecting card-menu status changes.
+    3. Bug Severity vs Priority: distinct visual badge styling for SEV1-SEV4.
+    """
+
+    def setUp(self):
+        self.client = Client()
+        self.user = User.objects.create_user(
+            email='remediation@aetherspace.dev',
+            password='Password123!',
+            full_name='Remediation Engineer'
+        )
+        self.workspace = Workspace.objects.create(
+            name='Remediation Workspace',
+            slug='remediation-ws',
+            owner=self.user
+        )
+        WorkspaceMembership.objects.create(
+            workspace=self.workspace,
+            user=self.user,
+            role=WorkspaceRole.ADMIN,
+            status=MembershipStatus.ACTIVE
+        )
+        self.client.force_login(self.user)
+
+    def test_bug_dashboard_zero_bugs_safe_handling(self):
+        url = reverse('bugs:bug_dashboard', kwargs={'slug': self.workspace.slug})
+        response = self.client.get(url)
+        self.assertEqual(response.status_code, 200)
+
+        # Context asserts
+        self.assertEqual(response.context['total_bugs'], 0)
+        self.assertEqual(response.context['chart_segments'], [])
+        for key in ['open', 'in_progress', 'resolved', 'closed']:
+            self.assertEqual(response.context['status_breakdown'][key]['count'], 0)
+            self.assertEqual(response.context['status_breakdown'][key]['pct'], 0.0)
+
+        # HTML asserts: neutral circle rendered, no NaN or template syntax error
+        content = response.content.decode('utf-8')
+        self.assertIn('<span class="text-2xl font-black text-slate-900 dark:text-zinc-100">0</span>', content)
+        self.assertNotIn('NaN', content)
+
+    def test_bug_dashboard_all_four_statuses_donut_segments(self):
+        # Create 1 Open, 1 In Progress, 1 Resolved, 1 Closed (25% each)
+        create_bug(
+            workspace=self.workspace,
+            reporter=self.user,
+            title="Open bug",
+            priority=BugPriority.HIGH,
+            severity=BugSeverity.SEV1,
+            status=BugStatus.OPEN
+        )
+        create_bug(
+            workspace=self.workspace,
+            reporter=self.user,
+            title="In progress bug",
+            priority=BugPriority.MEDIUM,
+            severity=BugSeverity.SEV2,
+            status=BugStatus.IN_PROGRESS
+        )
+        create_bug(
+            workspace=self.workspace,
+            reporter=self.user,
+            title="Resolved bug",
+            priority=BugPriority.LOW,
+            severity=BugSeverity.SEV3,
+            status=BugStatus.RESOLVED
+        )
+        create_bug(
+            workspace=self.workspace,
+            reporter=self.user,
+            title="Closed bug",
+            priority=BugPriority.LOW,
+            severity=BugSeverity.SEV4,
+            status=BugStatus.CLOSED
+        )
+
+        url = reverse('bugs:bug_dashboard', kwargs={'slug': self.workspace.slug})
+        response = self.client.get(url)
+        self.assertEqual(response.status_code, 200)
+
+        self.assertEqual(response.context['total_bugs'], 4)
+        chart_segments = response.context['chart_segments']
+        self.assertEqual(len(chart_segments), 4)
+
+        expected_segments = [
+            {'key': 'open', 'color': '#ef4444', 'dasharray': '25.00 100', 'dashoffset': '-0.00'},
+            {'key': 'in_progress', 'color': '#3b82f6', 'dasharray': '25.00 100', 'dashoffset': '-25.00'},
+            {'key': 'resolved', 'color': '#10b981', 'dasharray': '25.00 100', 'dashoffset': '-50.00'},
+            {'key': 'closed', 'color': '#a855f7', 'dasharray': '25.00 100', 'dashoffset': '-75.00'},
+        ]
+
+        for actual, expected in zip(chart_segments, expected_segments):
+            self.assertEqual(actual['key'], expected['key'])
+            self.assertEqual(actual['color'], expected['color'])
+            self.assertEqual(actual['dasharray'], expected['dasharray'])
+            self.assertEqual(actual['dashoffset'], expected['dashoffset'])
+
+        content = response.content.decode('utf-8')
+        # Check rendered SVG circles
+        self.assertIn('stroke="#ef4444"', content)
+        self.assertIn('stroke="#3b82f6"', content)
+        self.assertIn('stroke="#10b981"', content)
+        self.assertIn('stroke="#a855f7"', content)
+        self.assertIn('stroke-dasharray="25.00 100"', content)
+        self.assertIn('stroke-dashoffset="-75.00"', content)
+        # Verify no stroke-linecap="round" on chart circle segments causing overlap distortion
+        circle_lines = [line for line in content.splitlines() if 'cx="18"' in line and 'r="15.915"' in line]
+        for circle_line in circle_lines:
+            self.assertNotIn('stroke-linecap="round"', circle_line)
+
+    def test_kanban_board_subtitle_is_accurate(self):
+        url = reverse('tasks:task_board', kwargs={'slug': self.workspace.slug})
+        response = self.client.get(url)
+        self.assertEqual(response.status_code, 200)
+        content = response.content.decode('utf-8')
+        self.assertIn("Track workflow stages and update task status via the card menu.", content)
+        self.assertNotIn("Drag and drop tasks to update status.", content)
+
+    def test_bug_list_and_detail_severity_badges_distinction(self):
+        bug1 = create_bug(
+            workspace=self.workspace,
+            reporter=self.user,
+            title="Critical Sev1 Bug",
+            priority=BugPriority.HIGH,
+            severity=BugSeverity.SEV1,
+            status=BugStatus.OPEN
+        )
+        bug4 = create_bug(
+            workspace=self.workspace,
+            reporter=self.user,
+            title="Minor Sev4 Bug",
+            priority=BugPriority.LOW,
+            severity=BugSeverity.SEV4,
+            status=BugStatus.OPEN
+        )
+
+        # 1. Bug list view
+        list_url = reverse('bugs:bug_list', kwargs={'slug': self.workspace.slug})
+        list_resp = self.client.get(list_url)
+        self.assertEqual(list_resp.status_code, 200)
+        list_content = list_resp.content.decode('utf-8')
+
+        # Severity badges rendered with angular monospace styling
+        self.assertIn("SEV-1", list_content)
+        self.assertIn("border-red-500/30", list_content)
+        self.assertIn("SEV-4", list_content)
+        self.assertIn("border-slate-500/30", list_content)
+
+        # 2. Bug detail view
+        detail_url = reverse('bugs:bug_detail', kwargs={
+            'slug': self.workspace.slug,
+            'bug_code': bug1.bug_code
+        })
+        detail_resp = self.client.get(detail_url)
+        self.assertEqual(detail_resp.status_code, 200)
+        detail_content = detail_resp.content.decode('utf-8')
+
+        # Distinct severity badge on detail page
+        self.assertIn("border border-red-500/30", detail_content)
+        self.assertIn("text-red-600 dark:text-red-400", detail_content)
+
+
+class BugFormAndUIRefinementTests(TestCase):
+    """
+    Test suite for Phase 2 Bug Management refinements:
+    - Underline widget styling and expected classes/attributes
+    - Required field validation (severity, environment, title)
+    - Rejection of whitespace-only reproduction steps
+    - Successful valid bug submission
+    - Selected-assignee preservation on invalid create and edit submissions
+    - Server-side active workspace membership validation for submitted assignees
+    - Inline field-error rendering in the template
+    - Linked-task preselection and cross-workspace rejection
+    - Task Hub defect attachment integration
+    """
+
+    def setUp(self):
+        self.client = Client()
+        self.admin_user = User.objects.create_user(
+            email='admin_refine@aetherspace.dev',
+            password='AdminPassword123!',
+            full_name='Admin Refine User'
+        )
+        self.assignee_user = User.objects.create_user(
+            email='assignee_refine@aetherspace.dev',
+            password='AssigneePassword123!',
+            full_name='Assignee Refine User'
+        )
+        self.outsider_user = User.objects.create_user(
+            email='outsider_refine@aetherspace.dev',
+            password='OutsiderPassword123!',
+            full_name='Outsider User'
+        )
+
+        self.workspace = Workspace.objects.create(
+            name='Refined Project',
+            slug='refined-project',
+            owner=self.admin_user
+        )
+        WorkspaceMembership.objects.create(
+            workspace=self.workspace,
+            user=self.admin_user,
+            role=WorkspaceRole.ADMIN,
+            status=MembershipStatus.ACTIVE
+        )
+        WorkspaceMembership.objects.create(
+            workspace=self.workspace,
+            user=self.assignee_user,
+            role=WorkspaceRole.CONTRIBUTOR,
+            status=MembershipStatus.ACTIVE
+        )
+
+        # Second workspace for tenant isolation
+        self.workspace_other = Workspace.objects.create(
+            name='Other Project',
+            slug='other-project',
+            owner=self.admin_user
+        )
+        WorkspaceMembership.objects.create(
+            workspace=self.workspace_other,
+            user=self.admin_user,
+            role=WorkspaceRole.ADMIN,
+            status=MembershipStatus.ACTIVE
+        )
+
+        self.module = WorkspaceModule.objects.create(
+            workspace=self.workspace,
+            name='Core Engine'
+        )
+        self.task = Task.objects.create(
+            workspace=self.workspace,
+            task_code='849201',
+            title='Core Engine Optimization'
+        )
+        self.task_other = Task.objects.create(
+            workspace=self.workspace_other,
+            task_code='999111',
+            title='Other Workspace Task'
+        )
+
+    def test_bug_form_underline_widget_styling(self):
+        """Verify BugForm widgets output the approved borderless underline styling."""
+        form = BugForm(workspace=self.workspace)
+        title_classes = form.fields['title'].widget.attrs.get('class', '')
+        self.assertIn('border-0', title_classes)
+        self.assertIn('border-b', title_classes)
+        self.assertIn('bg-transparent', title_classes)
+        self.assertIn('focus:border-blue-600', title_classes)
+
+        severity_classes = form.fields['severity'].widget.attrs.get('class', '')
+        self.assertIn('border-0', severity_classes)
+        self.assertIn('border-b', severity_classes)
+        self.assertIn('bg-transparent', severity_classes)
+        self.assertIn('cursor-pointer', severity_classes)
+
+        env_classes = form.fields['environment'].widget.attrs.get('class', '')
+        self.assertIn('border-0', env_classes)
+        self.assertIn('border-b', env_classes)
+        self.assertIn('bg-transparent', env_classes)
+
+    def test_bug_form_missing_or_invalid_severity(self):
+        """Severity is required and must be a valid supported choice."""
+        # Missing severity
+        form_missing = BugForm(data={
+            'title': 'Memory Leak',
+            'severity': '',
+            'environment': BugEnvironment.STAGING,
+            'priority': BugPriority.MEDIUM,
+            'status': BugStatus.OPEN,
+        }, workspace=self.workspace)
+        self.assertFalse(form_missing.is_valid())
+        self.assertIn('severity', form_missing.errors)
+
+        # Invalid choice
+        form_invalid = BugForm(data={
+            'title': 'Memory Leak',
+            'severity': 'SEV999',
+            'environment': BugEnvironment.STAGING,
+            'priority': BugPriority.MEDIUM,
+            'status': BugStatus.OPEN,
+        }, workspace=self.workspace)
+        self.assertFalse(form_invalid.is_valid())
+        self.assertIn('severity', form_invalid.errors)
+
+    def test_bug_form_missing_or_whitespace_environment(self):
+        """Environment is required and cannot be empty or whitespace only."""
+        form_empty = BugForm(data={
+            'title': 'Memory Leak',
+            'severity': BugSeverity.SEV2,
+            'environment': '',
+            'priority': BugPriority.MEDIUM,
+            'status': BugStatus.OPEN,
+        }, workspace=self.workspace)
+        self.assertFalse(form_empty.is_valid())
+        self.assertIn('environment', form_empty.errors)
+
+        form_ws = BugForm(data={
+            'title': 'Memory Leak',
+            'severity': BugSeverity.SEV2,
+            'environment': '   ',
+            'priority': BugPriority.MEDIUM,
+            'status': BugStatus.OPEN,
+        }, workspace=self.workspace)
+        self.assertFalse(form_ws.is_valid())
+        self.assertIn('environment', form_ws.errors)
+
+    def test_bug_form_missing_or_whitespace_title(self):
+        """Title is required and cannot be whitespace only or shorter than 3 chars."""
+        form_empty = BugForm(data={
+            'title': '   ',
+            'severity': BugSeverity.SEV2,
+            'environment': BugEnvironment.STAGING,
+            'priority': BugPriority.MEDIUM,
+            'status': BugStatus.OPEN,
+        }, workspace=self.workspace)
+        self.assertFalse(form_empty.is_valid())
+        self.assertIn('title', form_empty.errors)
+
+    def test_bug_form_whitespace_only_reproduction_steps(self):
+        """Reproduction steps cannot be whitespace-only when submitted."""
+        form = BugForm(data={
+            'title': 'Memory Leak',
+            'severity': BugSeverity.SEV2,
+            'environment': BugEnvironment.STAGING,
+            'priority': BugPriority.MEDIUM,
+            'status': BugStatus.OPEN,
+            'steps_to_reproduce': '   \n\t   '
+        }, workspace=self.workspace)
+        self.assertFalse(form.is_valid())
+        self.assertIn('steps_to_reproduce', form.errors)
+
+    def test_bug_form_successful_valid_submission(self):
+        """Valid form with all required and optional attributes passes validation."""
+        form = BugForm(data={
+            'title': 'WebSocket disconnect on network drop',
+            'severity': BugSeverity.SEV2,
+            'priority': BugPriority.HIGH,
+            'environment': BugEnvironment.PRODUCTION,
+            'status': BugStatus.OPEN,
+            'steps_to_reproduce': '1. Kill network\n2. Reconnect',
+            'expected_result': 'Reconnection successful',
+            'actual_result': 'Socket hung',
+            'module': str(self.module.id),
+            'linked_task': str(self.task.id),
+            'assignee': str(self.assignee_user.id),
+            'sprint': 'Sprint 02',
+            'labels': 'backend, network'
+        }, workspace=self.workspace)
+        self.assertTrue(form.is_valid(), form.errors)
+
+    def test_bug_create_view_preserves_assignee_on_invalid_submission(self):
+        """When form validation fails on create, selected assignee is preserved in context and output."""
+        self.client.force_login(self.admin_user)
+        create_url = reverse('bugs:bug_create', kwargs={'slug': self.workspace.slug})
+
+        # Submit invalid payload with missing title but valid assignee
+        resp = self.client.post(create_url, data={
+            'title': '',  # Invalid: empty
+            'severity': BugSeverity.SEV2,
+            'environment': BugEnvironment.STAGING,
+            'assignee': str(self.assignee_user.id)
+        })
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.context['assignee_user'], self.assignee_user)
+        self.assertEqual(resp.context['selected_assignee_id'], str(self.assignee_user.id))
+        content = resp.content.decode('utf-8')
+        self.assertIn(self.assignee_user.full_name, content)
+
+    def test_bug_create_view_rejects_cross_workspace_assignee(self):
+        """Assignee outside the active workspace is rejected server-side."""
+        self.client.force_login(self.admin_user)
+        create_url = reverse('bugs:bug_create', kwargs={'slug': self.workspace.slug})
+
+        resp = self.client.post(create_url, data={
+            'title': '',
+            'severity': BugSeverity.SEV2,
+            'environment': BugEnvironment.STAGING,
+            'assignee': str(self.outsider_user.id)
+        })
+        self.assertEqual(resp.status_code, 200)
+        # Server-side validation must not bind outsider
+        self.assertIsNone(resp.context['assignee_user'])
+        self.assertEqual(resp.context['selected_assignee_id'], '')
+
+    def test_bug_edit_view_preserves_reassigned_user_on_error(self):
+        """When editing a bug and validation fails, the newly chosen assignee is preserved."""
+        bug = create_bug(
+            workspace=self.workspace,
+            reporter=self.admin_user,
+            title='Initial Bug',
+            severity=BugSeverity.SEV3,
+            environment=BugEnvironment.STAGING,
+            assignee=None
+        )
+        self.client.force_login(self.admin_user)
+        edit_url = reverse('bugs:bug_edit', kwargs={'slug': self.workspace.slug, 'bug_code': bug.bug_code})
+
+        resp = self.client.post(edit_url, data={
+            'title': '',  # invalid
+            'severity': BugSeverity.SEV2,
+            'environment': BugEnvironment.PRODUCTION,
+            'assignee': str(self.assignee_user.id)
+        })
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.context['assignee_user'], self.assignee_user)
+
+    def test_bug_form_inline_error_rendering(self):
+        """Form validation failures render inline red error messages beneath underline inputs without cards."""
+        self.client.force_login(self.admin_user)
+        create_url = reverse('bugs:bug_create', kwargs={'slug': self.workspace.slug})
+
+        resp = self.client.post(create_url, data={
+            'title': '   ',
+            'severity': BugSeverity.SEV2,
+            'environment': BugEnvironment.STAGING,
+            'priority': BugPriority.MEDIUM,
+            'status': BugStatus.OPEN,
+        })
+        self.assertEqual(resp.status_code, 200)
+        content = resp.content.decode('utf-8')
+
+        # No legacy aether-card enclosure
+        self.assertNotIn('aether-card p-6', content)
+        # Inline error message
+        self.assertIn('text-rose-500 font-medium', content)
+        self.assertIn('Bug title is required and cannot be whitespace only.', content)
+
+    def test_bug_create_rejects_cross_workspace_linked_task(self):
+        """Linking a task belonging to another workspace raises validation error."""
+        form = BugForm(data={
+            'title': 'Cross workspace defect',
+            'severity': BugSeverity.SEV3,
+            'environment': BugEnvironment.STAGING,
+            'linked_task': str(self.task_other.id)
+        }, workspace=self.workspace)
+        self.assertFalse(form.is_valid())
+        self.assertIn('linked_task', form.errors)
+
+    def test_task_hub_bug_attachment_and_detachment(self):
+        """Task Hub Defect linkage attaches and detaches defects via Task views."""
+        bug = create_bug(
+            workspace=self.workspace,
+            reporter=self.admin_user,
+            title='Defect on task hub',
+            severity=BugSeverity.SEV2,
+            environment=BugEnvironment.STAGING
+        )
+        self.client.force_login(self.admin_user)
+
+        # 1. Attach bug to task
+        attach_url = reverse('tasks:task_bug_attach', kwargs={
+            'slug': self.workspace.slug,
+            'task_code': self.task.task_code
+        })
+        resp = self.client.post(attach_url, data={'bug_id': str(bug.id)})
+        self.assertEqual(resp.status_code, 302)
+        bug.refresh_from_db()
+        self.assertEqual(bug.linked_task, self.task)
+
+        # 2. Detach bug from task
+        detach_url = reverse('tasks:task_bug_detach', kwargs={
+            'slug': self.workspace.slug,
+            'task_code': self.task.task_code,
+            'bug_code': bug.bug_code
+        })
+        resp_detach = self.client.post(detach_url)
+        self.assertEqual(resp_detach.status_code, 302)
+        bug.refresh_from_db()
+        self.assertIsNone(bug.linked_task)
+
+    def test_reporter_selector_renders_as_searchable_selector(self):
+        """Reporter field renders via people_search_select.html, not as a native select dropdown."""
+        self.client.force_login(self.admin_user)
+        create_url = reverse('bugs:bug_create', kwargs={'slug': self.workspace.slug})
+        resp = self.client.get(create_url)
+        self.assertEqual(resp.status_code, 200)
+        content = resp.content.decode('utf-8')
+
+        # Hidden input for form submission
+        self.assertIn('name="reporter"', content)
+        # Search input placeholder from people_search_select
+        self.assertIn('Search by Contributor ID, name, or email...', content)
+        # Verify no native select element for reporter
+        self.assertNotIn('<select name="reporter"', content)
+        self.assertNotIn('<select id="id_reporter"', content)
+
+        # Also test on edit view
+        bug = create_bug(
+            workspace=self.workspace,
+            reporter=self.assignee_user,
+            title='Test Bug for Edit Reporter',
+            severity=BugSeverity.SEV3,
+            environment=BugEnvironment.STAGING
+        )
+        edit_url = reverse('bugs:bug_edit', kwargs={'slug': self.workspace.slug, 'bug_code': bug.bug_code})
+        resp_edit = self.client.get(edit_url)
+        self.assertEqual(resp_edit.status_code, 200)
+        content_edit = resp_edit.content.decode('utf-8')
+        self.assertIn('name="reporter"', content_edit)
+        self.assertNotIn('<select name="reporter"', content_edit)
+        self.assertIn(self.assignee_user.full_name, content_edit)
+
+    def test_reporter_default_behavior_on_create(self):
+        """On bug creation GET, request.user defaults as reporter; submitting without change saves request.user."""
+        self.client.force_login(self.admin_user)
+        create_url = reverse('bugs:bug_create', kwargs={'slug': self.workspace.slug})
+        resp = self.client.get(create_url)
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.context['reporter_user'], self.admin_user)
+        self.assertEqual(resp.context['selected_reporter_id'], str(self.admin_user.id))
+        content = resp.content.decode('utf-8')
+        self.assertIn(self.admin_user.full_name, content)
+
+        # Submit valid bug with default reporter
+        post_resp = self.client.post(create_url, data={
+            'title': 'Default Reporter Bug',
+            'severity': BugSeverity.SEV2,
+            'environment': BugEnvironment.STAGING,
+            'priority': BugPriority.MEDIUM,
+            'status': BugStatus.OPEN,
+            'reporter': str(self.admin_user.id)
+        })
+        self.assertEqual(post_resp.status_code, 302)
+        created_bug = Bug.objects.filter(workspace=self.workspace, title='Default Reporter Bug').first()
+        self.assertIsNotNone(created_bug)
+        self.assertEqual(created_bug.reporter, self.admin_user)
+
+    def test_valid_active_workspace_member_selected_as_reporter(self):
+        """A valid active workspace member can be selected as reporter on creation and edit."""
+        self.client.force_login(self.admin_user)
+        create_url = reverse('bugs:bug_create', kwargs={'slug': self.workspace.slug})
+
+        # Submit with assignee_user as the reporter
+        resp = self.client.post(create_url, data={
+            'title': 'Defect Reported By Colleague',
+            'severity': BugSeverity.SEV1,
+            'environment': BugEnvironment.PRODUCTION,
+            'priority': BugPriority.CRITICAL,
+            'status': BugStatus.OPEN,
+            'reporter': str(self.assignee_user.id)
+        })
+        self.assertEqual(resp.status_code, 302)
+        created_bug = Bug.objects.filter(workspace=self.workspace, title='Defect Reported By Colleague').first()
+        self.assertIsNotNone(created_bug)
+        self.assertEqual(created_bug.reporter, self.assignee_user)
+
+        # Now edit the bug to change reporter back to admin_user
+        edit_url = reverse('bugs:bug_edit', kwargs={'slug': self.workspace.slug, 'bug_code': created_bug.bug_code})
+        edit_resp = self.client.post(edit_url, data={
+            'title': 'Defect Reported By Colleague (Updated)',
+            'severity': BugSeverity.SEV1,
+            'environment': BugEnvironment.PRODUCTION,
+            'priority': BugPriority.CRITICAL,
+            'status': BugStatus.OPEN,
+            'reporter': str(self.admin_user.id)
+        })
+        self.assertEqual(edit_resp.status_code, 302)
+        created_bug.refresh_from_db()
+        self.assertEqual(created_bug.reporter, self.admin_user)
+
+    def test_invalid_or_cross_workspace_reporter_rejected(self):
+        """Cross-workspace or non-member reporter submission is rejected server-side."""
+        self.client.force_login(self.admin_user)
+        create_url = reverse('bugs:bug_create', kwargs={'slug': self.workspace.slug})
+
+        resp = self.client.post(create_url, data={
+            'title': 'Defect With Rogue Reporter',
+            'severity': BugSeverity.SEV3,
+            'environment': BugEnvironment.DEVELOPMENT,
+            'priority': BugPriority.LOW,
+            'status': BugStatus.OPEN,
+            'reporter': str(self.outsider_user.id)
+        })
+        self.assertEqual(resp.status_code, 200)
+        self.assertIn('reporter', resp.context['form'].errors)
+        self.assertIsNone(resp.context['reporter_user'])
+        self.assertEqual(resp.context['selected_reporter_id'], '')
+        self.assertFalse(Bug.objects.filter(workspace=self.workspace, title='Defect With Rogue Reporter').exists())
+
+    def test_selected_valid_reporter_retained_on_validation_failure(self):
+        """When form validation fails, selected valid reporter is preserved in context and UI."""
+        self.client.force_login(self.admin_user)
+        create_url = reverse('bugs:bug_create', kwargs={'slug': self.workspace.slug})
+
+        # Submit invalid payload with missing title but valid reporter
+        resp = self.client.post(create_url, data={
+            'title': '',  # invalid
+            'severity': BugSeverity.SEV2,
+            'environment': BugEnvironment.STAGING,
+            'priority': BugPriority.MEDIUM,
+            'status': BugStatus.OPEN,
+            'reporter': str(self.assignee_user.id)
+        })
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.context['reporter_user'], self.assignee_user)
+        self.assertEqual(resp.context['selected_reporter_id'], str(self.assignee_user.id))
+        content = resp.content.decode('utf-8')
+        self.assertIn(self.assignee_user.full_name, content)
+
+        # Also test on edit view
+        bug = create_bug(
+            workspace=self.workspace,
+            reporter=self.admin_user,
+            title='Existing Bug for Reporter Retain',
+            severity=BugSeverity.SEV2,
+            environment=BugEnvironment.STAGING
+        )
+        edit_url = reverse('bugs:bug_edit', kwargs={'slug': self.workspace.slug, 'bug_code': bug.bug_code})
+        edit_resp = self.client.post(edit_url, data={
+            'title': '',  # invalid
+            'severity': BugSeverity.SEV2,
+            'environment': BugEnvironment.STAGING,
+            'priority': BugPriority.MEDIUM,
+            'status': BugStatus.OPEN,
+            'reporter': str(self.assignee_user.id)
+        })
+        self.assertEqual(edit_resp.status_code, 200)
+        self.assertEqual(edit_resp.context['reporter_user'], self.assignee_user)
+        edit_content = edit_resp.content.decode('utf-8')
+        self.assertIn(self.assignee_user.full_name, edit_content)
+
+    def test_reporter_and_assignee_selectors_coexist_independently(self):
+        """Both assignee and reporter people selectors function concurrently without interference."""
+        self.client.force_login(self.admin_user)
+        create_url = reverse('bugs:bug_create', kwargs={'slug': self.workspace.slug})
+
+        resp = self.client.post(create_url, data={
+            'title': 'Dual People Picker Bug',
+            'severity': BugSeverity.SEV2,
+            'environment': BugEnvironment.STAGING,
+            'priority': BugPriority.HIGH,
+            'status': BugStatus.OPEN,
+            'assignee': str(self.assignee_user.id),
+            'reporter': str(self.admin_user.id)
+        })
+        self.assertEqual(resp.status_code, 302)
+        bug = Bug.objects.filter(workspace=self.workspace, title='Dual People Picker Bug').first()
+        self.assertIsNotNone(bug)
+        self.assertEqual(bug.assignee, self.assignee_user)
+        self.assertEqual(bug.reporter, self.admin_user)
+
+    def test_contributor_edit_rbac_restrictions(self):
+        """BUG-01: Contributors can edit only bugs they reported or are assigned to."""
+        # Other user's bug
+        other_user = User.objects.create_user(
+            email='other@aetherspace.dev',
+            password='OtherPassword123!',
+            full_name='Other Member'
+        )
+        WorkspaceMembership.objects.create(
+            workspace=self.workspace,
+            user=other_user,
+            role=WorkspaceRole.CONTRIBUTOR,
+            status=MembershipStatus.ACTIVE
+        )
+
+        unrelated_bug = create_bug(
+            workspace=self.workspace,
+            reporter=other_user,
+            assignee=other_user,
+            title='Unrelated Defect',
+            severity=BugSeverity.SEV3,
+            environment=BugEnvironment.STAGING
+        )
+
+        # Login as contributor (self.assignee_user is CONTRIBUTOR)
+        self.client.force_login(self.assignee_user)
+        edit_url = reverse('bugs:bug_edit', kwargs={'slug': self.workspace.slug, 'bug_code': unrelated_bug.bug_code})
+
+        # Contributor should be denied GET and POST
+        get_resp = self.client.get(edit_url)
+        self.assertEqual(get_resp.status_code, 403)
+
+        post_resp = self.client.post(edit_url, data={'title': 'Hacked Title'})
+        self.assertEqual(post_resp.status_code, 403)
+
+        # But contributor CAN edit bugs they reported
+        reported_bug = create_bug(
+            workspace=self.workspace,
+            reporter=self.assignee_user,
+            title='My Reported Defect',
+            severity=BugSeverity.SEV3,
+            environment=BugEnvironment.STAGING
+        )
+        reported_url = reverse('bugs:bug_edit', kwargs={'slug': self.workspace.slug, 'bug_code': reported_bug.bug_code})
+        reported_resp = self.client.get(reported_url)
+        self.assertEqual(reported_resp.status_code, 200)
+
+        # Admin CAN edit any bug
+        self.client.force_login(self.admin_user)
+        admin_resp = self.client.get(edit_url)
+        self.assertEqual(admin_resp.status_code, 200)
+
+    def test_bug_default_sprint_is_backlog_empty_string(self):
+        """BUG-03: Newly raised bugs default to empty sprint string for Sprint Backlog visibility."""
+        bug = create_bug(
+            workspace=self.workspace,
+            reporter=self.admin_user,
+            title='Backlog Visibility Defect',
+            severity=BugSeverity.SEV3,
+            environment=BugEnvironment.STAGING
+        )
+        self.assertEqual(bug.sprint, '')
+
+    def test_attachment_upload_dangerous_extension_rejected(self):
+        """BUG-04: Malicious/executable extensions are safely rejected."""
+        self.client.force_login(self.admin_user)
+        bug = create_bug(
+            workspace=self.workspace,
+            reporter=self.admin_user,
+            title='Attachment Test Bug',
+            severity=BugSeverity.SEV3,
+            environment=BugEnvironment.STAGING
+        )
+        upload_url = reverse('bugs:bug_attachment_upload', kwargs={'slug': self.workspace.slug, 'bug_code': bug.bug_code})
+
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        fake_exe = SimpleUploadedFile("malware.exe", b"MZexecutabledata", content_type="application/octet-stream")
+
+        resp = self.client.post(upload_url, {'file': fake_exe}, follow=True)
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(bug.attachments.count(), 0)

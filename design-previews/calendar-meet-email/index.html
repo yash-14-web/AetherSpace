@@ -1,0 +1,1126 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AetherSpace — Calendar &amp; Meet Hub Email &amp; RSVP Mockup (EML-01–04)</title>
+  <style>
+    :root {
+      --ui-bg: #f1f5f9;
+      --ui-surface: #ffffff;
+      --ui-surface-2: #f8fafc;
+      --ui-border: #cbd5e1;
+      --ui-text: #0f172a;
+      --ui-muted: #475569;
+      --ui-accent: #2563eb;
+      --ui-accent-hover: #1d4ed8;
+      --ui-emerald: #059669;
+      --ui-amber: #d97706;
+      --ui-rose: #dc2626;
+      --ui-indigo: #4f46e5;
+    }
+
+    body.ui-dark {
+      --ui-bg: #09090b;
+      --ui-surface: #18181b;
+      --ui-surface-2: #111114;
+      --ui-border: #27272a;
+      --ui-text: #f4f4f5;
+      --ui-muted: #a1a1aa;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background: var(--ui-bg);
+      color: var(--ui-text);
+      line-height: 1.5;
+    }
+
+    /* Studio Control Bar */
+    .studio-header {
+      position: sticky;
+      top: 0;
+      z-index: 30;
+      background: var(--ui-surface);
+      border-bottom: 1px solid var(--ui-border);
+      padding: 12px 20px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .studio-title {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+      font-size: 15px;
+    }
+
+    .studio-pill {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      padding: 3px 8px;
+      border-radius: 999px;
+      background: #dbeafe;
+      color: #1e40af;
+    }
+
+    body.ui-dark .studio-pill {
+      background: rgba(37, 99, 235, 0.22);
+      color: #93c5fd;
+    }
+
+    .controls-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .seg-group {
+      display: inline-flex;
+      background: var(--ui-surface-2);
+      border: 1px solid var(--ui-border);
+      border-radius: 8px;
+      padding: 2px;
+      gap: 2px;
+    }
+
+    .seg-btn {
+      border: none;
+      background: transparent;
+      color: var(--ui-muted);
+      font-size: 12px;
+      font-weight: 600;
+      padding: 6px 10px;
+      border-radius: 6px;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+
+    .seg-btn:hover {
+      color: var(--ui-text);
+    }
+
+    .seg-btn.active {
+      background: var(--ui-accent);
+      color: #ffffff;
+    }
+
+    .studio-main {
+      max-width: 1280px;
+      margin: 0 auto;
+      padding: 20px;
+      display: grid;
+      grid-template-columns: minmax(0, 1.2fr) minmax(320px, 0.9fr);
+      gap: 20px;
+      align-items: start;
+    }
+
+    @media (max-width: 1024px) {
+      .studio-main {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .panel {
+      background: var(--ui-surface);
+      border: 1px solid var(--ui-border);
+      border-radius: 12px;
+      overflow: hidden;
+    }
+
+    .panel-head {
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--ui-border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      background: var(--ui-surface-2);
+    }
+
+    .panel-head h2 {
+      margin: 0;
+      font-size: 13px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--ui-muted);
+    }
+
+    .scenario-tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--ui-border);
+      background: var(--ui-surface);
+    }
+
+    .scenario-tab {
+      border: 1px solid var(--ui-border);
+      background: var(--ui-surface-2);
+      color: var(--ui-text);
+      font-size: 12px;
+      font-weight: 600;
+      padding: 6px 11px;
+      border-radius: 8px;
+      cursor: pointer;
+    }
+
+    .scenario-tab.active {
+      background: var(--ui-accent);
+      border-color: var(--ui-accent);
+      color: #ffffff;
+    }
+
+    /* Simulated Email Client Envelope */
+    .email-envelope {
+      padding: 14px 16px;
+      border-bottom: 1px solid var(--ui-border);
+      font-size: 12px;
+      display: grid;
+      gap: 4px;
+    }
+
+    .env-row {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .env-label {
+      color: var(--ui-muted);
+      font-weight: 600;
+      min-width: 72px;
+    }
+
+    .env-val {
+      color: var(--ui-text);
+      font-weight: 500;
+    }
+
+    .email-stage {
+      padding: 20px 14px;
+      background: #e2e8f0;
+      display: flex;
+      justify-content: center;
+      transition: background 0.2s ease;
+    }
+
+    .email-stage.email-dark {
+      background: #050507;
+    }
+
+    /* Exact AetherSpace Email CSS Tokens from templates/emails/base_email.html */
+    .email-frame {
+      width: 100%;
+      max-width: 600px;
+      transition: max-width 0.2s ease;
+    }
+
+    .email-frame.mobile {
+      max-width: 375px;
+    }
+
+    .email-wrapper {
+      background-color: #f8fafc;
+      padding: 24px 16px;
+      border-radius: 12px;
+      border: 1px solid #cbd5e1;
+      color: #0f172a;
+    }
+
+    .email-stage.email-dark .email-wrapper {
+      background-color: #09090b;
+      border-color: #27272a;
+      color: #f4f4f5;
+    }
+
+    .email-card {
+      background-color: #ffffff;
+      border: 1px solid #e2e8f0;
+      border-radius: 12px;
+      padding: 28px 26px;
+      box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05);
+    }
+
+    .email-stage.email-dark .email-card {
+      background-color: #18181b;
+      border-color: #27272a;
+      box-shadow: none;
+    }
+
+    .email-frame.mobile .email-card {
+      padding: 20px 16px;
+    }
+
+    .email-brand {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding-bottom: 18px;
+      margin-bottom: 20px;
+      border-bottom: 1px solid #e2e8f0;
+    }
+
+    .email-stage.email-dark .email-brand {
+      border-bottom-color: #27272a;
+    }
+
+    .brand-mark {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      font-weight: 800;
+      font-size: 16px;
+      letter-spacing: -0.02em;
+      color: #0f172a;
+    }
+
+    .email-stage.email-dark .brand-mark {
+      color: #f4f4f5;
+    }
+
+    .brand-logo {
+      width: 28px;
+      height: 28px;
+      border-radius: 7px;
+      background: linear-gradient(135deg, #2563eb, #4f46e5);
+      color: #ffffff;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 14px;
+      font-weight: 800;
+    }
+
+    .badge {
+      display: inline-block;
+      padding: 4px 10px;
+      border-radius: 6px;
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      margin-bottom: 12px;
+    }
+
+    .badge-blue { background-color: #dbeafe; color: #1e40af; }
+    .badge-emerald { background-color: #d1fae5; color: #065f46; }
+    .badge-amber { background-color: #fef3c7; color: #92400e; }
+    .badge-rose { background-color: #fee2e2; color: #991b1b; }
+    .badge-indigo { background-color: #e0e7ff; color: #3730a3; }
+
+    .email-stage.email-dark .badge-blue { background-color: rgba(37,99,235,0.25); color: #93c5fd; }
+    .email-stage.email-dark .badge-emerald { background-color: rgba(5,150,105,0.25); color: #6ee7b7; }
+    .email-stage.email-dark .badge-amber { background-color: rgba(217,119,6,0.25); color: #fcd34d; }
+    .email-stage.email-dark .badge-rose { background-color: rgba(220,38,38,0.25); color: #fca5a5; }
+    .email-stage.email-dark .badge-indigo { background-color: rgba(79,70,229,0.25); color: #a5b4fc; }
+
+    .email-h1 {
+      margin: 0 0 8px 0;
+      font-size: 20px;
+      font-weight: 700;
+      line-height: 1.3;
+      color: #0f172a;
+    }
+
+    .email-stage.email-dark .email-h1 {
+      color: #f4f4f5;
+    }
+
+    .email-p {
+      margin: 0 0 14px 0;
+      font-size: 14px;
+      line-height: 1.6;
+      color: #334155;
+    }
+
+    .email-stage.email-dark .email-p {
+      color: #a1a1aa;
+    }
+
+    .metadata-card {
+      background-color: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 8px;
+      padding: 14px 16px;
+      margin: 18px 0;
+    }
+
+    .email-stage.email-dark .metadata-card {
+      background-color: #111114;
+      border-color: #27272a;
+    }
+
+    .meta-table {
+      width: 100%;
+      border-collapse: collapse;
+    }
+
+    .meta-table td {
+      padding: 5px 0;
+      vertical-align: top;
+    }
+
+    .metadata-label {
+      color: #64748b;
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      font-weight: 700;
+      width: 34%;
+      padding-right: 10px;
+    }
+
+    .email-stage.email-dark .metadata-label {
+      color: #a1a1aa;
+    }
+
+    .metadata-value {
+      color: #0f172a;
+      font-size: 13px;
+      font-weight: 600;
+      width: 66%;
+    }
+
+    .email-stage.email-dark .metadata-value {
+      color: #f4f4f5;
+    }
+
+    .tz-sub {
+      display: block;
+      font-size: 11px;
+      font-weight: 500;
+      color: #64748b;
+      margin-top: 2px;
+    }
+
+    .email-stage.email-dark .tz-sub {
+      color: #a1a1aa;
+    }
+
+    .diff-old {
+      text-decoration: line-through;
+      color: #dc2626;
+      font-weight: 500;
+      font-size: 12px;
+      display: block;
+    }
+
+    .diff-new {
+      color: #059669;
+      font-weight: 700;
+    }
+
+    .email-stage.email-dark .diff-new {
+      color: #34d399;
+    }
+
+    .quote-box {
+      border-left: 3px solid #2563eb;
+      background-color: #f8fafc;
+      padding: 11px 14px;
+      border-radius: 0 8px 8px 0;
+      margin: 14px 0;
+      font-size: 13px;
+      color: #334155;
+    }
+
+    .email-stage.email-dark .quote-box {
+      background-color: #111114;
+      color: #d4d4d8;
+    }
+
+    .rsvp-box {
+      border-top: 1px solid #e2e8f0;
+      margin-top: 18px;
+      padding-top: 16px;
+    }
+
+    .email-stage.email-dark .rsvp-box {
+      border-top-color: #27272a;
+    }
+
+    .rsvp-label {
+      font-size: 12px;
+      font-weight: 700;
+      color: #475569;
+      margin-bottom: 10px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .email-stage.email-dark .rsvp-label {
+      color: #a1a1aa;
+    }
+
+    .rsvp-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .btn-rsvp {
+      display: inline-block;
+      padding: 10px 16px;
+      border-radius: 8px;
+      font-size: 13px;
+      font-weight: 700;
+      text-decoration: none;
+      cursor: pointer;
+      border: 1px solid transparent;
+      transition: transform 0.1s ease, opacity 0.15s ease;
+    }
+
+    .btn-rsvp:hover { opacity: 0.92; transform: translateY(-1px); }
+    .btn-yes { background: #059669; color: #ffffff; }
+    .btn-maybe { background: #fef3c7; color: #92400e; border-color: #f59e0b; }
+    .btn-no { background: #fee2e2; color: #991b1b; border-color: #ef4444; }
+    .btn-primary { background: #2563eb; color: #ffffff; }
+
+    .email-stage.email-dark .btn-maybe { background: rgba(217,119,6,0.22); color: #fcd34d; border-color: #d97706; }
+    .email-stage.email-dark .btn-no { background: rgba(220,38,38,0.22); color: #fca5a5; border-color: #dc2626; }
+
+    .email-footer {
+      text-align: center;
+      padding-top: 16px;
+      font-size: 11px;
+      color: #64748b;
+    }
+
+    .email-stage.email-dark .email-footer {
+      color: #71717a;
+    }
+
+    .plaintext-box {
+      width: 100%;
+      background: #0f172a;
+      color: #e2e8f0;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 12px;
+      line-height: 1.55;
+      padding: 18px;
+      border-radius: 10px;
+      white-space: pre-wrap;
+      border: 1px solid #334155;
+      margin: 0;
+    }
+
+    /* Right Column: RSVP Landing & Security Simulator */
+    .rsvp-sim-body {
+      padding: 16px;
+      display: grid;
+      gap: 14px;
+    }
+
+    .state-pills {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .state-pill {
+      border: 1px solid var(--ui-border);
+      background: var(--ui-surface-2);
+      color: var(--ui-text);
+      font-size: 11px;
+      font-weight: 700;
+      padding: 5px 9px;
+      border-radius: 6px;
+      cursor: pointer;
+    }
+
+    .state-pill.active {
+      background: var(--ui-accent);
+      border-color: var(--ui-accent);
+      color: #ffffff;
+    }
+
+    .landing-card {
+      border: 1px solid var(--ui-border);
+      border-radius: 10px;
+      padding: 16px;
+      background: var(--ui-surface-2);
+    }
+
+    .landing-title {
+      font-size: 16px;
+      font-weight: 700;
+      margin: 0 0 6px 0;
+    }
+
+    .landing-desc {
+      font-size: 13px;
+      color: var(--ui-muted);
+      margin: 0 0 12px 0;
+    }
+
+    .token-box {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 11px;
+      background: var(--ui-surface);
+      border: 1px solid var(--ui-border);
+      border-radius: 8px;
+      padding: 10px;
+      word-break: break-all;
+      color: var(--ui-muted);
+    }
+
+    .sync-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin-top: 10px;
+    }
+
+    @media (max-width: 520px) {
+      .sync-grid { grid-template-columns: 1fr; }
+    }
+
+    .sync-card {
+      background: var(--ui-surface);
+      border: 1px solid var(--ui-border);
+      border-radius: 8px;
+      padding: 10px;
+      font-size: 12px;
+    }
+
+    .sync-card strong {
+      display: block;
+      font-size: 11px;
+      text-transform: uppercase;
+      color: var(--ui-muted);
+      margin-bottom: 4px;
+    }
+
+    .status-chip {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+    }
+
+    .chip-green { background: #d1fae5; color: #065f46; }
+    .chip-amber { background: #fef3c7; color: #92400e; }
+    .chip-red { background: #fee2e2; color: #991b1b; }
+    .chip-blue { background: #dbeafe; color: #1e40af; }
+
+    .action-btn {
+      border: none;
+      border-radius: 8px;
+      padding: 9px 14px;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      background: var(--ui-accent);
+      color: #ffffff;
+    }
+
+    .action-btn:hover { background: var(--ui-accent-hover); }
+
+    .action-btn.secondary {
+      background: var(--ui-surface);
+      color: var(--ui-text);
+      border: 1px solid var(--ui-border);
+    }
+
+    .arch-list {
+      margin: 0;
+      padding-left: 18px;
+      font-size: 12px;
+      color: var(--ui-muted);
+      display: grid;
+      gap: 6px;
+    }
+
+    .arch-list code {
+      font-size: 11px;
+      background: var(--ui-surface-2);
+      border: 1px solid var(--ui-border);
+      padding: 1px 5px;
+      border-radius: 4px;
+      color: var(--ui-text);
+    }
+  </style>
+</head>
+<body>
+  <header class="studio-header">
+    <div class="studio-title">
+      <span class="brand-logo">A</span>
+      <span>AetherSpace — Calendar &amp; Meet Hub Email + RSVP Design Mockup</span>
+      <span class="studio-pill">EML-01 – EML-04</span>
+    </div>
+
+    <div class="controls-row">
+      <div class="seg-group" role="group" aria-label="Viewport">
+        <button class="seg-btn active" data-viewport="desktop" onclick="setViewport('desktop')">Desktop (600px)</button>
+        <button class="seg-btn" data-viewport="mobile" onclick="setViewport('mobile')">Mobile (375px)</button>
+      </div>
+      <div class="seg-group" role="group" aria-label="Theme">
+        <button class="seg-btn active" data-theme="light" onclick="setTheme('light')">Light</button>
+        <button class="seg-btn" data-theme="dark" onclick="setTheme('dark')">Dark</button>
+      </div>
+      <div class="seg-group" role="group" aria-label="Format">
+        <button class="seg-btn active" data-format="html" onclick="setFormat('html')">HTML Email</button>
+        <button class="seg-btn" data-format="text" onclick="setFormat('text')">Plain-Text</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="studio-main">
+    <!-- Left Column: Email Template Preview -->
+    <section class="panel" aria-label="Email Preview">
+      <div class="panel-head">
+        <h2>Brevo Email Template Preview</h2>
+        <span style="font-size:11px;color:var(--ui-muted);">Reuses <code>base_email.html</code> + <code>EmailDeliveryLog</code></span>
+      </div>
+
+      <div class="scenario-tabs" role="tablist">
+        <button class="scenario-tab active" data-scenario="invitation" onclick="setScenario('invitation')">1. Invitation</button>
+        <button class="scenario-tab" data-scenario="reschedule" onclick="setScenario('reschedule')">2. Rescheduled</button>
+        <button class="scenario-tab" data-scenario="cancelled" onclick="setScenario('cancelled')">3. Cancelled</button>
+        <button class="scenario-tab" data-scenario="added" onclick="setScenario('added')">4. Participant Added</button>
+        <button class="scenario-tab" data-scenario="removed" onclick="setScenario('removed')">5. Participant Removed</button>
+      </div>
+
+      <div class="email-envelope" id="email-envelope"></div>
+
+      <div class="email-stage" id="email-stage">
+        <div class="email-frame" id="email-frame"></div>
+      </div>
+    </section>
+
+    <!-- Right Column: Secure RSVP Flow & Engine Architecture -->
+    <section style="display:grid;gap:20px;">
+      <div class="panel" aria-label="Secure RSVP Landing Simulator">
+        <div class="panel-head">
+          <h2>Signed RSVP Landing &amp; Verification</h2>
+          <span style="font-size:11px;color:var(--ui-muted);">GET Lands • POST Mutates</span>
+        </div>
+        <div class="rsvp-sim-body">
+          <div class="state-pills">
+            <button class="state-pill active" data-rsvp-state="confirm" onclick="setRsvpState('confirm')">1. POST Confirmation</button>
+            <button class="state-pill" data-rsvp-state="success" onclick="setRsvpState('success')">2. Success (Synced)</button>
+            <button class="state-pill" data-rsvp-state="expired" onclick="setRsvpState('expired')">3. Expired Token</button>
+            <button class="state-pill" data-rsvp-state="unauthorized" onclick="setRsvpState('unauthorized')">4. Unauthorized / Restricted</button>
+          </div>
+
+          <div id="rsvp-landing-container"></div>
+        </div>
+      </div>
+
+      <div class="panel" aria-label="Security & Brevo Architecture">
+        <div class="panel-head">
+          <h2>EML-01–04 Security &amp; Brevo Safeguards</h2>
+          <span class="status-chip chip-blue">Design Gate</span>
+        </div>
+        <div class="rsvp-sim-body">
+          <ul class="arch-list">
+            <li><strong>Scanner-Safe Signed Links:</strong> Email buttons link to <code>GET /calendar/rsvp/&lt;token&gt;/</code> using Django <code>TimestampSigner</code> (HMAC-SHA256) bound to <code>uid</code>, <code>ws</code>, <code>target_type</code>, <code>target_id</code>, and <code>decision</code>. Email security scanners (Outlook SafeLinks, Gmail link prefetch) only load the confirmation page and never mutate state.</li>
+            <li><strong>Authenticated POST + CSRF:</strong> Actual RSVP mutation executes only on <code>POST</code> after verifying <code>request.user.id == token.uid</code>, active <code>WorkspaceMembership</code>, <code>user_can_access_meeting</code>, and Meet Governance restriction status.</li>
+            <li><strong>Bidirectional Sync Preservation:</strong> Updating RSVP synchronizes <code>CalendarEventAttendee.status</code> and <code>MeetingInvite.status</code> atomically while preserving <code>TENTATIVE</code> (Maybe) without downgrading to <code>INVITED</code>.</li>
+            <li><strong>Anti-Duplicate Brevo Dispatch:</strong> Uses <code>send_aether_email()</code>, <code>should_send_email_to_user()</code>, 60-second <code>is_duplicate_email()</code> suppression, and <code>EmailDeliveryLog</code>. Linked Calendar+Meet updates suppress duplicate emails via <code>_syncing_from_calendar</code> / <code>_syncing_from_meeting</code>.</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const state = {
+      scenario: 'invitation',
+      viewport: 'desktop',
+      theme: 'light',
+      format: 'html',
+      rsvpState: 'confirm',
+      selectedDecision: 'ACCEPTED',
+      unauthReason: 'wrong_user'
+    };
+
+    const SCENARIOS = {
+      invitation: {
+        subject: '[AetherSpace Core] Invitation: Sprint 14 Architecture Sync (Tue, Dec 16)',
+        to: 'ramu@gmail.com (Ramu M)',
+        from: 'AetherSpace Calendar & Meet <noreply@aetherspace.app>',
+        badgeClass: 'badge-blue',
+        badgeText: 'Calendar & Meet • Invitation',
+        title: 'You are invited to Sprint 14 Architecture Sync',
+        intro: 'Yaswanth M invited you to a linked Calendar event and Meet Hub session in AetherSpace Core.',
+        scheduleHtml: 'Tue, Dec 16, 2026 • 10:30 AM – 11:30 AM IST<span class="tz-sub">UTC: Tue, Dec 16, 2026 • 05:00 – 06:00 UTC (Asia/Kolkata)</span>',
+        scheduleText: 'Tue, Dec 16, 2026 | 10:30 AM - 11:30 AM IST (05:00 - 06:00 UTC)',
+        roomCode: 'meet-84k2-p9x1',
+        workspace: 'AetherSpace Core',
+        organizer: 'Yaswanth M (Workspace Admin)',
+        agenda: 'Review M3.4 Calendar-Meet synchronization, finalize Brevo email RSVP security gate, and confirm Dec 25 freeze checklist.',
+        showRsvp: true,
+        primaryCta: 'Open Event & Join Meet',
+        primaryColor: '#2563eb'
+      },
+      reschedule: {
+        subject: '[AetherSpace Core] Updated Time: Sprint 14 Architecture Sync (Wed, Dec 17)',
+        to: 'ramu@gmail.com (Ramu M)',
+        from: 'AetherSpace Calendar & Meet <noreply@aetherspace.app>',
+        badgeClass: 'badge-amber',
+        badgeText: 'Calendar & Meet • Rescheduled',
+        title: 'Schedule updated: Sprint 14 Architecture Sync',
+        intro: 'Yaswanth M updated the date and time for this linked Calendar event and Meet Hub room. Your previous RSVP (Tentative) is preserved—confirm below if your availability changed.',
+        scheduleHtml: '<span class="diff-old">Tue, Dec 16, 2026 • 10:30 AM – 11:30 AM IST</span><span class="diff-new">Wed, Dec 17, 2026 • 02:00 PM – 03:00 PM IST</span><span class="tz-sub">UTC: Wed, Dec 17, 2026 • 08:30 – 09:30 UTC (Asia/Kolkata)</span>',
+        scheduleText: 'NEW: Wed, Dec 17, 2026 | 02:00 PM - 03:00 PM IST (08:30 - 09:30 UTC) [Previously Tue, Dec 16 10:30 AM IST]',
+        roomCode: 'meet-84k2-p9x1',
+        workspace: 'AetherSpace Core',
+        organizer: 'Yaswanth M (Workspace Admin)',
+        agenda: 'Updated time to accommodate backend deployment window. Room code remains unchanged.',
+        showRsvp: true,
+        primaryCta: 'View Updated Schedule',
+        primaryColor: '#d97706'
+      },
+      cancelled: {
+        subject: '[AetherSpace Core] Cancelled: Sprint 14 Architecture Sync',
+        to: 'ramu@gmail.com (Ramu M)',
+        from: 'AetherSpace Calendar & Meet <noreply@aetherspace.app>',
+        badgeClass: 'badge-rose',
+        badgeText: 'Calendar & Meet • Cancelled',
+        title: 'Cancelled: Sprint 14 Architecture Sync',
+        intro: 'Yaswanth M cancelled this meeting and removed it from the active schedule. The Meet Hub room is now closed.',
+        scheduleHtml: '<span class="diff-old">Wed, Dec 17, 2026 • 02:00 PM – 03:00 PM IST</span><span class="tz-sub">Status: Cancelled by organizer</span>',
+        scheduleText: 'CANCELLED (Previously Wed, Dec 17, 2026 | 02:00 PM - 03:00 PM IST)',
+        roomCode: 'meet-84k2-p9x1 (Closed)',
+        workspace: 'AetherSpace Core',
+        organizer: 'Yaswanth M (Workspace Admin)',
+        agenda: 'Reason: Consolidated into Friday Release Readiness review.',
+        showRsvp: false,
+        primaryCta: 'Open Workspace Calendar',
+        primaryColor: '#475569'
+      },
+      added: {
+        subject: '[AetherSpace Core] Added as Participant: Sprint 14 Architecture Sync',
+        to: 'neha@aetherspace.app (Neha K)',
+        from: 'AetherSpace Calendar & Meet <noreply@aetherspace.app>',
+        badgeClass: 'badge-emerald',
+        badgeText: 'Meet Hub • Participant Added',
+        title: 'You were added to Sprint 14 Architecture Sync',
+        intro: 'Yaswanth M added you as a participant to an upcoming linked Calendar event and Meet Hub session.',
+        scheduleHtml: 'Wed, Dec 17, 2026 • 02:00 PM – 03:00 PM IST<span class="tz-sub">UTC: Wed, Dec 17, 2026 • 08:30 – 09:30 UTC (Asia/Kolkata)</span>',
+        scheduleText: 'Wed, Dec 17, 2026 | 02:00 PM - 03:00 PM IST (08:30 - 09:30 UTC)',
+        roomCode: 'meet-84k2-p9x1',
+        workspace: 'AetherSpace Core',
+        organizer: 'Yaswanth M (Workspace Admin)',
+        agenda: 'Added for QA verification sign-off and release checklist walkthrough.',
+        showRsvp: true,
+        primaryCta: 'Open Event & Confirm RSVP',
+        primaryColor: '#059669'
+      },
+      removed: {
+        subject: '[AetherSpace Core] Removed from Event: Sprint 14 Architecture Sync',
+        to: 'neha@aetherspace.app (Neha K)',
+        from: 'AetherSpace Calendar & Meet <noreply@aetherspace.app>',
+        badgeClass: 'badge-indigo',
+        badgeText: 'Calendar & Meet • Participant Removed',
+        title: 'You were removed from Sprint 14 Architecture Sync',
+        intro: 'Yaswanth M removed you from the participant list for this event. It has been removed from your schedule and your meeting invite link is no longer active.',
+        scheduleHtml: 'Wed, Dec 17, 2026 • 02:00 PM – 03:00 PM IST<span class="tz-sub">Access: Invite revoked for this session</span>',
+        scheduleText: 'Wed, Dec 17, 2026 | 02:00 PM - 03:00 PM IST (Invite revoked)',
+        roomCode: 'Revoked',
+        workspace: 'AetherSpace Core',
+        organizer: 'Yaswanth M (Workspace Admin)',
+        agenda: 'No action required. Contact the organizer if you believe this was in error.',
+        showRsvp: false,
+        primaryCta: 'Go to AetherSpace Calendar',
+        primaryColor: '#4f46e5'
+      }
+    };
+
+    const DECISION_META = {
+      ACCEPTED: { label: 'Yes (Accept)', calStatus: 'ACCEPTED', meetStatus: 'ACCEPTED', chip: 'chip-green' },
+      TENTATIVE: { label: 'Maybe (Tentative)', calStatus: 'TENTATIVE', meetStatus: 'TENTATIVE', chip: 'chip-amber' },
+      DECLINED: { label: 'No (Decline)', calStatus: 'DECLINED', meetStatus: 'DECLINED', chip: 'chip-red' }
+    };
+
+    function setScenario(s) {
+      state.scenario = s;
+      document.querySelectorAll('.scenario-tab').forEach(el => {
+        el.classList.toggle('active', el.dataset.scenario === s);
+      });
+      renderAll();
+    }
+
+    function setViewport(v) {
+      state.viewport = v;
+      document.querySelectorAll('[data-viewport]').forEach(el => {
+        el.classList.toggle('active', el.dataset.viewport === v);
+      });
+      renderEmail();
+    }
+
+    function setTheme(t) {
+      state.theme = t;
+      document.querySelectorAll('[data-theme]').forEach(el => {
+        el.classList.toggle('active', el.dataset.theme === t);
+      });
+      document.body.classList.toggle('ui-dark', t === 'dark');
+      renderEmail();
+    }
+
+    function setFormat(f) {
+      state.format = f;
+      document.querySelectorAll('[data-format]').forEach(el => {
+        el.classList.toggle('active', el.dataset.format === f);
+      });
+      renderEmail();
+    }
+
+    function setRsvpState(rs) {
+      state.rsvpState = rs;
+      document.querySelectorAll('[data-rsvp-state]').forEach(el => {
+        el.classList.toggle('active', el.dataset.rsvpState === rs);
+      });
+      renderRsvpLanding();
+    }
+
+    function triggerRsvp(decision) {
+      state.selectedDecision = decision;
+      setRsvpState('confirm');
+    }
+
+    function confirmPostRsvp() {
+      setRsvpState('success');
+    }
+
+    function setUnauthReason(reason) {
+      state.unauthReason = reason;
+      renderRsvpLanding();
+    }
+
+    function renderEmail() {
+      const s = SCENARIOS[state.scenario];
+      const env = document.getElementById('email-envelope');
+      env.innerHTML = `
+        <div class="env-row"><span class="env-label">From:</span><span class="env-val">${s.from}</span></div>
+        <div class="env-row"><span class="env-label">To:</span><span class="env-val">${s.to}</span></div>
+        <div class="env-row"><span class="env-label">Subject:</span><span class="env-val">${s.subject}</span></div>
+        <div class="env-row"><span class="env-label">Engine:</span><span class="env-val">Brevo (<code>send_aether_email</code> • 60s duplicate suppression • <code>EmailDeliveryLog</code>)</span></div>
+      `;
+
+      const stage = document.getElementById('email-stage');
+      stage.classList.toggle('email-dark', state.theme === 'dark');
+
+      const frame = document.getElementById('email-frame');
+      frame.classList.toggle('mobile', state.viewport === 'mobile');
+
+      if (state.format === 'text') {
+        const rsvpText = s.showRsvp ? `
+RSVP (Signed, expires in 72h - requires AetherSpace sign-in & POST confirmation):
+  [Yes / Accept]    https://aetherspace.app/calendar/rsvp/<signed-token-yes>/
+  [Maybe / Tent.]   https://aetherspace.app/calendar/rsvp/<signed-token-maybe>/
+  [No / Decline]    https://aetherspace.app/calendar/rsvp/<signed-token-no>/
+` : '';
+        frame.innerHTML = `<pre class="plaintext-box">${s.badgeText.toUpperCase()}
+============================================================
+${s.title}
+
+${s.intro}
+
+Workspace : ${s.workspace}
+Organizer : ${s.organizer}
+When      : ${s.scheduleText}
+Room Code : ${s.roomCode}
+
+Notes / Agenda:
+${s.agenda}
+${rsvpText}
+Open in AetherSpace: https://aetherspace.app/meet/${s.roomCode}/
+------------------------------------------------------------
+Sent by AetherSpace • Manage email preferences in Settings</pre>`;
+        return;
+      }
+
+      const rsvpBlock = s.showRsvp ? `
+        <div class="rsvp-box">
+          <div class="rsvp-label">
+            <span>Respond to this invitation</span>
+            <span style="font-weight:500;font-size:11px;">Signed link • Confirms on next step</span>
+          </div>
+          <div class="rsvp-actions">
+            <button type="button" class="btn-rsvp btn-yes" onclick="triggerRsvp('ACCEPTED')">Yes, I'll attend</button>
+            <button type="button" class="btn-rsvp btn-maybe" onclick="triggerRsvp('TENTATIVE')">Maybe</button>
+            <button type="button" class="btn-rsvp btn-no" onclick="triggerRsvp('DECLINED')">No, decline</button>
+          </div>
+        </div>
+      ` : '';
+
+      frame.innerHTML = `
+        <div class="email-wrapper">
+          <div class="email-card">
+            <div class="email-brand">
+              <div class="brand-mark">
+                <span class="brand-logo">A</span>
+                <span>AetherSpace</span>
+              </div>
+              <span style="font-size:11px;color:#64748b;font-weight:600;">${s.workspace}</span>
+            </div>
+
+            <span class="badge ${s.badgeClass}">${s.badgeText}</span>
+            <h1 class="email-h1">${s.title}</h1>
+            <p class="email-p">${s.intro}</p>
+
+            <div class="metadata-card">
+              <table class="meta-table" role="presentation">
+                <tr>
+                  <td class="metadata-label">When</td>
+                  <td class="metadata-value">${s.scheduleHtml}</td>
+                </tr>
+                <tr>
+                  <td class="metadata-label">Workspace</td>
+                  <td class="metadata-value">${s.workspace}</td>
+                </tr>
+                <tr>
+                  <td class="metadata-label">Organizer</td>
+                  <td class="metadata-value">${s.organizer}</td>
+                </tr>
+                <tr>
+                  <td class="metadata-label">Meet Code</td>
+                  <td class="metadata-value"><code>${s.roomCode}</code></td>
+                </tr>
+              </table>
+            </div>
+
+            <div class="quote-box">${s.agenda}</div>
+
+            ${rsvpBlock}
+
+            <div style="margin-top:20px;">
+              <a href="#rsvp-landing-container" class="btn-rsvp btn-primary" style="background:${s.primaryColor};" onclick="event.preventDefault();">${s.primaryCta}</a>
+            </div>
+          </div>
+
+          <div class="email-footer">
+            AetherSpace Collaboration Platform • Timezone: Asia/Kolkata (IST)<br />
+            Manage notification preferences in Settings &rarr; Notifications
+          </div>
+        </div>
+      `;
+    }
+
+    function renderRsvpLanding() {
+      const container = document.getElementById('rsvp-landing-container');
+      const d = DECISION_META[state.selectedDecision];
+      const s = SCENARIOS[state.scenario];
+
+      if (state.rsvpState === 'confirm') {
+        container.innerHTML = `
+          <div class="landing-card">
+            <span class="status-chip chip-blue" style="margin-bottom:8px;">GET Landing • No State Mutated Yet</span>
+            <h3 class="landing-title">Confirm your RSVP: ${d.label}</h3>
+            <p class="landing-desc">
+              Event: <strong>Sprint 14 Architecture Sync</strong> (${s.workspace})<br />
+              Signed in as: <strong>ramu@gmail.com</strong> (matches token recipient)
+            </p>
+            <div class="token-box" style="margin-bottom:12px;">
+              Token Payload (TimestampSigner, max_age=72h):<br />
+              {"uid": 42, "ws": "aetherspace-core", "target_type": "calendar_event", "target_id": 189, "decision": "${state.selectedDecision}", "iat": 1797402600}
+            </div>
+            <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+              <button type="button" class="action-btn" onclick="confirmPostRsvp()">Confirm RSVP (POST + CSRF)</button>
+              <button type="button" class="action-btn secondary" onclick="triggerRsvp('TENTATIVE')">Switch to Maybe</button>
+            </div>
+          </div>
+        `;
+        return;
+      }
+
+      if (state.rsvpState === 'success') {
+        container.innerHTML = `
+          <div class="landing-card">
+            <span class="status-chip ${d.chip}" style="margin-bottom:8px;">POST Confirmed • 200 OK</span>
+            <h3 class="landing-title">RSVP Recorded: ${d.label}</h3>
+            <p class="landing-desc">
+              Your response has been saved atomically and synchronized across both Calendar and Meet Hub without downgrading Tentative states.
+            </p>
+            <div class="sync-grid">
+              <div class="sync-card">
+                <strong>CalendarEventAttendee</strong>
+                Status: <span class="status-chip ${d.chip}">${d.calStatus}</span><br />
+                <span style="color:var(--ui-muted);">Responded via signed email POST</span>
+              </div>
+              <div class="sync-card">
+                <strong>MeetingInvite (Meet Hub)</strong>
+                Status: <span class="status-chip ${d.chip}">${d.meetStatus}</span><br />
+                <span style="color:var(--ui-muted);">Synced via <code>_syncing_from_calendar</code></span>
+              </div>
+            </div>
+          </div>
+        `;
+        return;
+      }
+
+      if (state.rsvpState === 'expired') {
+        container.innerHTML = `
+          <div class="landing-card">
+            <span class="status-chip chip-amber" style="margin-bottom:8px;">410 Gone • SignatureExpired</span>
+            <h3 class="landing-title">This RSVP link has expired</h3>
+            <p class="landing-desc">
+              Signed email RSVP links expire after 72 hours (or once the meeting ends) to protect your account. Sign in to AetherSpace to update your response directly on the event.
+            </p>
+            <button type="button" class="action-btn secondary" onclick="setRsvpState('confirm')">Open Event in AetherSpace</button>
+          </div>
+        `;
+        return;
+      }
+
+      // Unauthorized / Restricted
+      const reasonLabels = {
+        wrong_user: {
+          chip: '403 Forbidden • Recipient Mismatch',
+          title: 'Signed in as a different user',
+          desc: 'This RSVP link was issued for ramu@gmail.com, but your active session is yaswanth@aetherspace.app. Switch accounts or respond from your own Calendar.'
+        },
+        removed_member: {
+          chip: '403 Forbidden • Not a Workspace Member',
+          title: 'Workspace access revoked',
+          desc: 'You are no longer an active member or invitee for this event in AetherSpace Core. Bidirectional RSVP mutation is blocked server-side.'
+        },
+        meet_restricted: {
+          chip: '403 Forbidden • Meet Governance Restriction',
+          title: 'Meet Hub access restricted',
+          desc: 'An active 31-day Meet Service Governance restriction prevents joining or accepting Meet Hub invites until expiry or appeal approval.'
+        }
+      };
+      const r = reasonLabels[state.unauthReason];
+      container.innerHTML = `
+        <div class="landing-card">
+          <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;">
+            <button type="button" class="state-pill ${state.unauthReason === 'wrong_user' ? 'active' : ''}" onclick="setUnauthReason('wrong_user')">Wrong Account</button>
+            <button type="button" class="state-pill ${state.unauthReason === 'removed_member' ? 'active' : ''}" onclick="setUnauthReason('removed_member')">Removed Member</button>
+            <button type="button" class="state-pill ${state.unauthReason === 'meet_restricted' ? 'active' : ''}" onclick="setUnauthReason('meet_restricted')">Meet Restricted</button>
+          </div>
+          <span class="status-chip chip-red" style="margin-bottom:8px;">${r.chip}</span>
+          <h3 class="landing-title">${r.title}</h3>
+          <p class="landing-desc">${r.desc}</p>
+        </div>
+      `;
+    }
+
+    function renderAll() {
+      renderEmail();
+      renderRsvpLanding();
+    }
+
+    renderAll();
+  </script>
+</body>
+</html>

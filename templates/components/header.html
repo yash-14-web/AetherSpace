@@ -1,5 +1,5 @@
 {% load static %}
-<header class="h-16 bg-white dark:bg-obsidian-900 border-b border-slate-200 dark:border-zinc-800 px-4 sm:px-6 flex items-center justify-between z-20 shrink-0 select-none"
+<header class="w-full h-16 bg-white dark:bg-obsidian-900 border-b border-slate-200 dark:border-zinc-800 px-3.5 sm:px-5 flex items-center justify-between z-30 shrink-0 select-none"
         x-data="{ searchModalOpen: false, notifOpen: false, wsOpen: false, userMenuOpen: false, statusOpen: false }"
         @keydown.window.cmd.k="if (!['INPUT', 'TEXTAREA'].includes($event.target.tagName)) { $event.preventDefault(); searchModalOpen = true; }"
         @keydown.window.ctrl.k="if (!['INPUT', 'TEXTAREA'].includes($event.target.tagName)) { $event.preventDefault(); searchModalOpen = true; }">
@@ -60,9 +60,7 @@
                                 <a href="{{ ws.get_absolute_url }}" 
                                    class="flex items-center justify-between px-3.5 py-2 text-xs font-medium hover:bg-slate-50 dark:hover:bg-zinc-800/60 transition-colors {% if current_workspace and current_workspace.id == ws.id %}text-aether-blue font-bold bg-blue-50/50 dark:bg-blue-950/30{% else %}text-slate-700 dark:text-zinc-300{% endif %}">
                                     <div class="flex items-center space-x-2.5 truncate">
-                                        <div class="w-5 h-5 rounded bg-gradient-to-tr from-blue-600 to-indigo-600 text-white font-bold text-[10px] flex items-center justify-center shrink-0">
-                                            {{ ws.name|slice:":1"|upper }}
-                                        </div>
+                                        {% include 'components/identity_badge.html' with entity=ws size='w-5 h-5' radius='rounded' text_size='text-[10px]' %}
                                         <span class="truncate">{{ ws.name }}</span>
                                     </div>
                                     {% if current_workspace and current_workspace.id == ws.id %}
@@ -126,6 +124,7 @@
         <nav class="hidden md:flex items-center space-x-6 text-xs font-semibold text-slate-600 dark:text-zinc-300">
             <a href="{% url 'core:landing' %}#features" class="hover:text-aether-blue dark:hover:text-white transition-colors">Features</a>
             <a href="{% url 'core:landing' %}#solutions" class="hover:text-aether-blue dark:hover:text-white transition-colors">Solutions</a>
+            <a href="{% url 'core:docs' %}" class="hover:text-aether-blue dark:hover:text-white transition-colors">Docs</a>
             <a href="{% url 'core:about' %}" class="hover:text-aether-blue dark:hover:text-white transition-colors">About</a>
         </nav>
     {% endif %}
@@ -514,6 +513,7 @@
                      }
                  }"
                  @aetherspace:status_updated.window="currentStatus = $event.detail.status"
+                 @aether:presence-change.window="if ($event.detail && String($event.detail.user_id) === '{{ user.id }}') { currentStatus = $event.detail.status; }"
                  @click.outside="userMenuOpen = false; profilePanel = 'main'"
                  @keydown.escape.window="if (userMenuOpen) { if (profilePanel !== 'main') { profilePanel = 'main'; } else { userMenuOpen = false; } }">
 
@@ -530,6 +530,7 @@
                               'bg-red-600': currentStatus === 'dnd',
                               'bg-amber-400': currentStatus === 'away',
                               'bg-slate-400': currentStatus === 'ooo',
+                              'bg-blue-500': currentStatus === 'in_meeting',
                               'bg-zinc-500': currentStatus === 'offline'
                           }"></span>
                 </button>
@@ -596,10 +597,11 @@
                                               'bg-red-600': currentStatus === 'dnd',
                                               'bg-amber-400': currentStatus === 'away',
                                               'bg-slate-400': currentStatus === 'ooo',
+                                              'bg-blue-500': currentStatus === 'in_meeting',
                                               'bg-zinc-500': currentStatus === 'offline'
                                           }"></span>
                                     <span class="truncate capitalize text-slate-800 dark:text-zinc-200" 
-                                          x-text="currentStatus === 'dnd' ? 'Do Not Disturb' : (currentStatus === 'ooo' ? 'Out of Office' : currentStatus)"></span>
+                                          x-text="currentStatus === 'in_meeting' ? 'In a meeting' : (currentStatus === 'dnd' ? 'Do Not Disturb' : (currentStatus === 'ooo' ? 'Out of Office' : currentStatus))"></span>
                                 </div>
                                 <svg class="w-3.5 h-3.5 text-slate-400 group-hover:text-aether-blue group-hover:translate-x-0.5 transition" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/>
@@ -626,6 +628,20 @@
                             <a href="{% url 'user_settings:index' %}" class="block px-4 py-2 text-slate-700 dark:text-zinc-300 hover:bg-slate-50 dark:hover:bg-zinc-800/60 font-medium">
                                 Settings
                             </a>
+                            <a href="{% url 'core:docs' %}" class="block px-4 py-2 text-slate-700 dark:text-zinc-300 hover:bg-slate-50 dark:hover:bg-zinc-800/60 font-medium">
+                                Documentation
+                            </a>
+                            <a href="{% url 'core:my_support_requests' %}" class="block px-4 py-2 text-slate-700 dark:text-zinc-300 hover:bg-slate-50 dark:hover:bg-zinc-800/60 font-medium">
+                                My Support Requests
+                            </a>
+                            <a href="{% url 'core:contact' %}" class="block px-4 py-2 text-slate-700 dark:text-zinc-300 hover:bg-slate-50 dark:hover:bg-zinc-800/60 font-medium">
+                                Contact &amp; Support
+                            </a>
+                            {% if user.has_internal_docs_access %}
+                                <a href="{% url 'core:internal_docs' %}" class="block px-4 py-2 text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50/60 dark:hover:bg-indigo-950/30 font-semibold">
+                                    Internal Docs
+                                </a>
+                            {% endif %}
                             <a href="{% url 'workspaces:master_dashboard' %}" class="block px-4 py-2 text-slate-700 dark:text-zinc-300 hover:bg-slate-50 dark:hover:bg-zinc-800/60 font-medium">
                                 My Workspaces
                             </a>
@@ -654,9 +670,12 @@
                         </div>
 
                         <div class="py-1">
-                            <a href="{% url 'accounts:logout' %}" class="block px-4 py-2 text-xs font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30">
-                                Sign Out
-                            </a>
+                            <form method="post" action="{% url 'accounts:logout' %}">
+                                {% csrf_token %}
+                                <button type="submit" class="w-full text-left block px-4 py-2 text-xs font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30">
+                                    Sign Out
+                                </button>
+                            </form>
                         </div>
                     </div>
 
@@ -1110,6 +1129,7 @@
                                                   'bg-red-600/10 text-red-600 dark:text-red-400 border-red-600/20': activeHoverPerson.availability_status === 'dnd',
                                                   'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20': activeHoverPerson.availability_status === 'away',
                                                   'bg-slate-400/10 text-slate-600 dark:text-slate-400 border-slate-400/20': activeHoverPerson.availability_status === 'ooo',
+                                                  'bg-blue-500/10 text-blue-600 dark:text-blue-400 border-blue-500/20': activeHoverPerson.availability_status === 'in_meeting',
                                                   'bg-zinc-500/10 text-zinc-500 dark:text-zinc-400 border-zinc-500/20': activeHoverPerson.availability_status === 'offline'
                                               }">
                                             <span class="w-1.5 h-1.5 rounded-full"
@@ -1119,9 +1139,10 @@
                                                       'bg-red-600': activeHoverPerson.availability_status === 'dnd',
                                                       'bg-amber-400': activeHoverPerson.availability_status === 'away',
                                                       'bg-slate-400': activeHoverPerson.availability_status === 'ooo',
+                                                      'bg-blue-500': activeHoverPerson.availability_status === 'in_meeting',
                                                       'bg-zinc-500': activeHoverPerson.availability_status === 'offline'
                                                   }"></span>
-                                            <span x-text="activeHoverPerson.availability_status ? (activeHoverPerson.availability_status === 'dnd' ? 'Do Not Disturb' : (activeHoverPerson.availability_status === 'ooo' ? 'Out of Office' : activeHoverPerson.availability_status.charAt(0).toUpperCase() + activeHoverPerson.availability_status.slice(1))) : 'Available'"></span>
+                                            <span x-text="activeHoverPerson.availability_status ? (activeHoverPerson.availability_status === 'in_meeting' ? 'In a meeting' : (activeHoverPerson.availability_status === 'dnd' ? 'Do Not Disturb' : (activeHoverPerson.availability_status === 'ooo' ? 'Out of Office' : activeHoverPerson.availability_status.charAt(0).toUpperCase() + activeHoverPerson.availability_status.slice(1)))) : 'Available'"></span>
                                         </span>
                                     </div>
                                     <p class="text-xs text-slate-500 dark:text-zinc-400 truncate" x-text="activeHoverPerson.email"></p>

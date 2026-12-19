@@ -17,7 +17,64 @@
         <span class="text-slate-900 dark:text-zinc-100 font-semibold">Start Meeting</span>
     </div>
 
-    <!-- Screen 2: Start Meeting Card -->
+    <!-- Screen 2: Start Meeting Card / Pre-Join Sharing Panel -->
+    {% if created_meeting %}
+    <div class="meet-card shadow-xl overflow-hidden" x-data="{ copiedCode: false, copiedLink: false, copyVal(val, key) { if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(val).catch(() => {}); } this[key] = true; setTimeout(() => { this[key] = false; }, 2000); } }">
+        <div class="pt-8 pb-5 flex flex-col items-center justify-center text-center px-6">
+            <div class="w-14 h-14 rounded-full bg-emerald-600 text-white flex items-center justify-center shadow-lg shadow-emerald-500/25 mb-4">
+                <svg class="w-7 h-7" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/>
+                </svg>
+            </div>
+            <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 mb-2">
+                Room Ready • 10-minute empty-room grace active
+            </span>
+            <h1 class="text-xl font-black meet-title">{{ created_meeting.title }}</h1>
+            <p class="text-xs meet-sub mt-1 max-w-sm">
+                Share the meeting code or link with your team before entering. Authorized members can join immediately.
+            </p>
+        </div>
+
+        <div class="p-6 sm:p-8 space-y-5 border-t border-slate-100 dark:border-zinc-800/80">
+            <div class="p-4 meet-subcard space-y-3">
+                <div class="flex items-center justify-between gap-3">
+                    <div>
+                        <span class="block text-[11px] uppercase tracking-wider meet-sub font-semibold">Meeting Code</span>
+                        <span class="font-mono text-base font-bold meet-title select-all">{{ created_meeting.meeting_code }}</span>
+                    </div>
+                    <button type="button"
+                            @click="copyVal('{{ created_meeting.meeting_code|escapejs }}', 'copiedCode')"
+                            class="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-zinc-700 text-xs font-semibold meet-title hover:bg-slate-100 dark:hover:bg-zinc-800 transition">
+                        <span x-text="copiedCode ? 'Copied Code' : 'Copy Code'">Copy Code</span>
+                    </button>
+                </div>
+
+                <div class="border-t border-slate-200 dark:border-zinc-800 pt-3 flex items-center justify-between gap-3">
+                    <div class="min-w-0">
+                        <span class="block text-[11px] uppercase tracking-wider meet-sub font-semibold">Shareable Room Link</span>
+                        <div class="font-mono text-xs text-blue-600 dark:text-blue-400 truncate select-all">{{ shareable_url }}</div>
+                    </div>
+                    <button type="button"
+                            @click="copyVal('{{ shareable_url|escapejs }}', 'copiedLink')"
+                            class="shrink-0 px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition">
+                        <span x-text="copiedLink ? 'Copied Link' : 'Copy Link'">Copy Link</span>
+                    </button>
+                </div>
+            </div>
+
+            <div class="flex flex-col sm:flex-row items-center gap-3 pt-1">
+                <a href="{% url 'meetings:meeting_room' slug=workspace.slug meeting_code=created_meeting.meeting_code %}"
+                   class="w-full sm:flex-1 py-3 text-sm font-bold rounded-2xl bg-blue-600 hover:bg-blue-700 text-white shadow-lg shadow-blue-500/25 transition flex items-center justify-center space-x-2">
+                    <span>Join Meeting Now</span>
+                </a>
+                <a href="{% url 'meetings:meet_hub' slug=workspace.slug %}"
+                   class="w-full sm:w-auto py-3 px-4 text-xs font-semibold rounded-2xl border border-slate-200 dark:border-zinc-700 meet-title hover:bg-slate-100 dark:hover:bg-zinc-800 text-center transition">
+                    Back to Meet Hub
+                </a>
+            </div>
+        </div>
+    </div>
+    {% else %}
     <div class="meet-card shadow-xl overflow-hidden">
         
         <!-- Blue Camera Header Icon Banner -->
@@ -46,6 +103,14 @@
                 <p class="text-xs text-rose-500 mt-1">{{ form.title.errors.0 }}</p>
                 {% endif %}
                 <p class="text-[11px] meet-sub">Leave blank to default to "Quick Sync • {{ workspace.name }}"</p>
+            </div>
+
+            <!-- Meeting Type Selector -->
+            <div class="space-y-1.5">
+                <label for="id_meeting_type" class="block text-xs font-bold meet-title">
+                    Meeting Type
+                </label>
+                {{ form.meeting_type }}
             </div>
 
             <!-- Hardware Toggles (Screen 2: Camera & Mic) -->
@@ -136,6 +201,7 @@
         </form>
 
     </div>
+    {% endif %}
 
 </div>
 {% endblock %}

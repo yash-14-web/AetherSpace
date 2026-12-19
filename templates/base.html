@@ -1,4 +1,4 @@
-{% load static %}
+{% load static static_assets %}
 <!DOCTYPE html>
 <html lang="en" class="h-full">
 <head>
@@ -25,14 +25,77 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
     
-    <!-- Compiled Tailwind Styles with Cache-Buster -->
-    <link rel="stylesheet" href="{% static 'css/dist/styles.css' %}?v={% now 'U' %}">
+    <!-- Compiled Tailwind Styles with Content-Based Cache Versioning -->
+    <link rel="stylesheet" href="{% static 'css/dist/styles.css' %}?v={% asset_version 'css/dist/styles.css' %}">
 
     <!-- Central Markdown & Live Preview Engine -->
     <script>
         window.AETHER_MARKDOWN_PREVIEW_URL = "{% url 'core:markdown_preview' %}";
     </script>
-    <script src="{% static 'js/aether_markdown.js' %}?v={% now 'U' %}"></script>
+    <script src="{% static 'js/aether_markdown.js' %}?v={% asset_version 'js/aether_markdown.js' %}"></script>
+
+    <!-- Alpine Cloak Protection & Central Markdown List/Typography Styles -->
+    <style id="aether-markdown-critical-styles">
+        [x-cloak] { display: none !important; }
+
+        .rich-text-content, .aether-markdown-body, .prose { line-height: 1.6; }
+        .rich-text-content ul, .aether-markdown-body ul, .prose ul, .aether-chat-editor ul, .chat-bubble ul, .aether-message-content ul {
+            list-style-type: disc !important;
+            margin-top: 0.45rem !important;
+            margin-bottom: 0.45rem !important;
+            padding-left: 1.5rem !important;
+        }
+        .rich-text-content ol, .aether-markdown-body ol, .prose ol, .aether-chat-editor ol, .chat-bubble ol, .aether-message-content ol {
+            list-style-type: decimal !important;
+            margin-top: 0.45rem !important;
+            margin-bottom: 0.45rem !important;
+            padding-left: 1.5rem !important;
+        }
+        .rich-text-content li, .aether-markdown-body li, .prose li, .aether-chat-editor li, .chat-bubble li, .aether-message-content li {
+            display: list-item !important;
+            margin-top: 0.2rem !important;
+            margin-bottom: 0.2rem !important;
+            line-height: 1.5 !important;
+        }
+        .rich-text-content ul ul, .aether-markdown-body ul ul, .prose ul ul {
+            list-style-type: circle !important;
+            margin-top: 0.2rem !important;
+            margin-bottom: 0.2rem !important;
+            padding-left: 1.25rem !important;
+        }
+        .rich-text-content ol ol, .aether-markdown-body ol ol, .prose ol ol {
+            list-style-type: lower-alpha !important;
+            margin-top: 0.2rem !important;
+            margin-bottom: 0.2rem !important;
+            padding-left: 1.25rem !important;
+        }
+        .rich-text-content li.task-list-item, .aether-markdown-body li.task-list-item, .prose li.task-list-item {
+            list-style-type: none !important;
+            display: flex !important;
+            align-items: center !important;
+            padding-left: 0 !important;
+        }
+        .rich-text-content p, .aether-markdown-body p, .prose p {
+            margin-top: 0.35rem;
+            margin-bottom: 0.35rem;
+        }
+        .rich-text-content p:first-child, .aether-markdown-body p:first-child, .prose p:first-child {
+            margin-top: 0;
+        }
+        .rich-text-content p:last-child, .aether-markdown-body p:last-child, .prose p:last-child {
+            margin-bottom: 0;
+        }
+        .rich-text-content blockquote, .aether-markdown-body blockquote, .prose blockquote {
+            border-left: 3px solid #3b82f6 !important;
+            padding-left: 0.75rem !important;
+            margin: 0.45rem 0 !important;
+            font-style: italic !important;
+            color: #64748b !important;
+        }
+        .dark .rich-text-content blockquote, .dark .aether-markdown-body blockquote, .dark .prose blockquote {
+            color: #94a3b8 !important;
+        }
+    </style>
 
     <!-- Alpine.js -->
     <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.8/dist/cdn.min.js"></script>
@@ -63,19 +126,19 @@
     {% include 'components/connection_status.html' %}
 
     {% block layout %}
-        <div class="flex h-full overflow-hidden">
-            {% block sidebar %}
-                {% if user.is_authenticated %}
-                    {% include 'components/sidebar.html' %}
-                {% endif %}
+        <div class="flex flex-col h-full overflow-hidden">
+            {% block header %}
+                {% include 'components/header.html' %}
             {% endblock %}
 
-            <div class="flex flex-col flex-1 min-w-0 overflow-hidden">
-                {% block header %}
-                    {% include 'components/header.html' %}
+            <div class="flex flex-1 min-w-0 min-h-0 overflow-hidden relative">
+                {% block sidebar %}
+                    {% if user.is_authenticated %}
+                        {% include 'components/sidebar.html' %}
+                    {% endif %}
                 {% endblock %}
 
-                <main class="flex-1 relative overflow-y-auto focus:outline-none p-4 sm:p-6 lg:p-8">
+                <main class="{% block main_classes %}flex-1 relative overflow-y-auto focus:outline-none p-4 sm:p-6 lg:p-8{% endblock %}">
                     {% block content %}{% endblock %}
                 </main>
             </div>

@@ -5,6 +5,7 @@ from datetime import timedelta
 import bleach
 from bs4 import BeautifulSoup
 from django.conf import settings
+from django.core.exceptions import ImproperlyConfigured
 from django.core.mail import EmailMultiAlternatives
 from django.template.loader import render_to_string, get_template
 from django.utils.html import strip_tags
@@ -18,8 +19,18 @@ logger = logging.getLogger(__name__)
 MANDATORY_TRANSACTIONAL_EVENTS = {
     EmailEventType.PASSWORD_RESET,
     EmailEventType.EMAIL_VERIFICATION,
+    EmailEventType.SUPPORT_CONFIRMATION,
+    EmailEventType.SUPPORT_ADMIN_ALERT,
+    EmailEventType.SUPPORT_STATUS_UPDATE,
+    EmailEventType.SUPPORT_ADMIN_RESPONSE,
+    EmailEventType.SUPPORT_RESOLVED,
     'PASSWORD_RESET',
     'EMAIL_VERIFICATION',
+    'SUPPORT_CONFIRMATION',
+    'SUPPORT_ADMIN_ALERT',
+    'SUPPORT_STATUS_UPDATE',
+    'SUPPORT_ADMIN_RESPONSE',
+    'SUPPORT_RESOLVED',
 }
 
 
@@ -165,7 +176,9 @@ def send_notification_email(recipient_user, event_type, subject, template_name, 
         except Exception:
             text_content = html_to_plain_text(html_content)
 
-        from_email = getattr(settings, 'DEFAULT_FROM_EMAIL', 'AetherSpace <no-reply@aetherspace.dev>')
+        from_email = getattr(settings, 'DEFAULT_FROM_EMAIL', '')
+        if not from_email:
+            raise ImproperlyConfigured("DEFAULT_FROM_EMAIL is not configured.")
         msg = EmailMultiAlternatives(subject, text_content, from_email, [recipient_email])
         msg.attach_alternative(html_content, "text/html")
         msg.send(fail_silently=False)
@@ -218,7 +231,9 @@ def send_aether_email(recipient_email, subject, html_content, text_content=None,
         return False
 
     try:
-        from_email = getattr(settings, 'DEFAULT_FROM_EMAIL', 'AetherSpace <no-reply@aetherspace.dev>')
+        from_email = getattr(settings, 'DEFAULT_FROM_EMAIL', '')
+        if not from_email:
+            raise ImproperlyConfigured("DEFAULT_FROM_EMAIL is not configured.")
         if text_content:
             text = text_content
         else:
@@ -258,7 +273,7 @@ def send_task_assigned_email(task, assignee, actor=None):
     context = {
         'task': task,
         'actor': actor,
-        'action_url': f"/tasks/w/{task.workspace.slug}/t/{task.task_code}/",
+        'action_url': f"/tasks/w/{task.workspace.slug}/{task.task_code}/",
     }
     return send_notification_email(
         recipient_user=assignee,
@@ -269,17 +284,101 @@ def send_task_assigned_email(task, assignee, actor=None):
     )
 
 
+def _format_schedule_context(start_dt, end_dt=None, old_start=None, old_end=None):
+    """Build timezone-aware local and UTC schedule metadata for email templates."""
+    tz_name = timezone.get_current_timezone_name()
+    local_start = timezone.localtime(start_dt) if start_dt else None
+    local_end = timezone.localtime(end_dt) if end_dt else None
+    old_local_start = timezone.localtime(old_start) if old_start else None
+    old_local_end = timezone.localtime(old_end) if old_end else None
+    return {
+        'tz_name': tz_name,
+        'local_start': local_start,
+        'local_end': local_end,
+        'old_local_start': old_local_start,
+        'old_local_end': old_local_end,
+    }
+
+
+def _build_rsvp_context(recipient, workspace_slug, target_type, target_id, include_rsvp=True):
+    """Build signed, expiring, recipient-bound Yes/Maybe/No RSVP URLs."""
+    if not include_rsvp or not recipient or not workspace_slug or not target_id:
+        return {}
+    try:
+        from calendars.services import build_email_rsvp_links
+        site_url = getattr(settings, 'SITE_URL', 'http://127.0.0.1:8000').rstrip('/')
+        return {'rsvp_links': build_email_rsvp_links(recipient, workspace_slug, target_type, target_id, site_url=site_url)}
+    except Exception:
+        return {}
+
+
+def send_calendar_event_email(event, recipient, action='invited', actor=None, old_start=None, old_end=None):
+    """
+    Notify an invitee/attendee about a Calendar event (invitation, reschedule/update,
+    cancellation, participant addition, or participant removal) via the centralized Brevo engine.
+    """
+    if not event or not recipient or (actor and actor.id == recipient.id):
+        return False
+
+    action_norm = str(action or 'invited').lower()
+    action_map = {
+        'invited': ('Invitation', EmailEventType.MEETING_SCHEDULED, True),
+        'added': ('Participant Added', EmailEventType.MEETING_SCHEDULED, True),
+        'rescheduled': ('Rescheduled', EmailEventType.MEETING_UPDATED, True),
+        'updated': ('Updated', EmailEventType.MEETING_UPDATED, True),
+        'cancelled': ('Cancelled', EmailEventType.MEETING_CANCELLED, False),
+        'removed': ('Removed', EmailEventType.MEETING_UPDATED, False),
+    }
+    action_label, event_type, include_rsvp = action_map.get(
+        action_norm, ('Updated', EmailEventType.MEETING_UPDATED, True)
+    )
+    ws_name = event.workspace.name if event.workspace_id else 'AetherSpace'
+    subject = f"[{ws_name}] {action_label}: {event.title}"
+
+    if action_norm in ('cancelled', 'removed'):
+        action_url = f"/calendar/w/{event.workspace.slug}/"
+    else:
+        action_url = f"/calendar/w/{event.workspace.slug}/events/{event.id}/"
+
+    context = {
+        'event': event,
+        'meeting': event.linked_meeting,
+        'actor': actor,
+        'action': action_norm,
+        'action_label': action_label,
+        'action_url': action_url,
+        **_format_schedule_context(event.start_at, event.end_at, old_start=old_start, old_end=old_end),
+        **_build_rsvp_context(recipient, event.workspace.slug, 'calendar_event', event.id, include_rsvp=include_rsvp),
+    }
+    return send_notification_email(
+        recipient_user=recipient,
+        event_type=event_type,
+        subject=subject,
+        template_name='emails/calendar_event.html',
+        context=context,
+    )
+
+
 def send_meeting_scheduled_email(meeting, participant_user=None, recipient=None, actor=None):
-    """Notify participant of a scheduled meeting."""
+    """Notify participant of a scheduled meeting with timezone-aware details and signed RSVP links."""
     target = participant_user or recipient
     if not target or (actor and actor.id == target.id):
         return False
 
+    linked_event = getattr(meeting, 'linked_calendar_event', None)
+    rsvp_target_type = 'calendar_event' if linked_event else 'meeting'
+    rsvp_target_id = linked_event.id if linked_event else meeting.id
+    ws_slug = meeting.workspace.slug if meeting.workspace_id else ''
+
     subject = f"[AetherSpace] Meeting Scheduled: {meeting.title}"
     context = {
         'meeting': meeting,
+        'status_str': 'Scheduled',
+        'action_norm': 'scheduled',
         'actor': actor,
-        'action_url': f"/meetings/w/{meeting.workspace.slug}/room/{meeting.meeting_code}/",
+        'action_url': f"/meetings/w/{ws_slug}/room/{meeting.meeting_code}/",
+        **_format_schedule_context(meeting.scheduled_start, meeting.scheduled_end),
+        **_build_rsvp_context(target, ws_slug, rsvp_target_type, rsvp_target_id, include_rsvp=True),
     }
     return send_notification_email(
         recipient_user=target,
@@ -290,21 +389,54 @@ def send_meeting_scheduled_email(meeting, participant_user=None, recipient=None,
     )
 
 
-def send_meeting_status_email(meeting, participant_user=None, recipient=None, status_change='UPDATED', actor=None):
-    """Notify participant of a meeting update or cancellation."""
+def send_meeting_status_email(meeting, participant_user=None, recipient=None, status_change='UPDATED', actor=None, old_start=None, old_end=None):
+    """Notify participant of a meeting update, reschedule, cancellation, or participant add/remove."""
     target = participant_user or recipient
-    if not target:
+    if not target or (actor and actor.id == target.id):
         return False
 
-    status_str = "Cancelled" if str(status_change).upper() in ['CANCELLED', 'CANCEL'] else "Updated"
+    norm = str(status_change or 'UPDATED').strip().lower()
+    if norm in ('cancelled', 'cancel'):
+        status_str = "Cancelled"
+        event_type = EmailEventType.MEETING_CANCELLED
+        include_rsvp = False
+    elif norm == 'rescheduled':
+        status_str = "Rescheduled"
+        event_type = EmailEventType.MEETING_UPDATED
+        include_rsvp = True
+    elif norm == 'added':
+        status_str = "Participant Added"
+        event_type = EmailEventType.MEETING_SCHEDULED
+        include_rsvp = True
+    elif norm == 'removed':
+        status_str = "Removed"
+        event_type = EmailEventType.MEETING_UPDATED
+        include_rsvp = False
+    else:
+        status_str = "Updated"
+        event_type = EmailEventType.MEETING_UPDATED
+        include_rsvp = True
+
+    ws_slug = meeting.workspace.slug if meeting.workspace_id else ''
+    action_url = (
+        f"/meetings/w/{ws_slug}/"
+        if norm in ('cancelled', 'cancel', 'removed')
+        else f"/meetings/w/{ws_slug}/room/{meeting.meeting_code}/"
+    )
+    linked_event = getattr(meeting, 'linked_calendar_event', None)
+    rsvp_target_type = 'calendar_event' if linked_event else 'meeting'
+    rsvp_target_id = linked_event.id if linked_event else meeting.id
+
     subject = f"[AetherSpace] Meeting {status_str}: {meeting.title}"
     context = {
         'meeting': meeting,
         'status_str': status_str,
+        'action_norm': norm,
         'actor': actor,
-        'action_url': f"/meetings/w/{meeting.workspace.slug}/",
+        'action_url': action_url,
+        **_format_schedule_context(meeting.scheduled_start, meeting.scheduled_end, old_start=old_start, old_end=old_end),
+        **_build_rsvp_context(target, ws_slug, rsvp_target_type, rsvp_target_id, include_rsvp=include_rsvp),
     }
-    event_type = EmailEventType.MEETING_CANCELLED if status_str == 'Cancelled' else EmailEventType.MEETING_UPDATED
     return send_notification_email(
         recipient_user=target,
         event_type=event_type,
@@ -414,7 +546,7 @@ def send_bug_assigned_email(bug, assignee, actor=None):
     context = {
         'bug': bug,
         'actor': actor,
-        'action_url': f"/bugs/w/{bug.workspace.slug}/b/{bug.bug_code}/",
+        'action_url': f"/bugs/w/{bug.workspace.slug}/{bug.bug_code}/",
     }
     return send_notification_email(
         recipient_user=assignee,
@@ -425,6 +557,22 @@ def send_bug_assigned_email(bug, assignee, actor=None):
     )
 
 
+def _apply_configured_site_url(raw_url):
+    """Rewrite localhost URLs to configured SITE_URL when running behind a tunnel or public domain."""
+    if not raw_url:
+        return raw_url
+    site_url = getattr(settings, 'SITE_URL', 'http://127.0.0.1:8000').rstrip('/')
+    is_custom_site = site_url and not site_url.startswith(('http://127.0.0.1', 'http://localhost'))
+    if is_custom_site and raw_url.startswith(('http://127.0.0.1', 'http://localhost')):
+        from urllib.parse import urlparse
+        parsed = urlparse(raw_url)
+        rebuilt = f"{site_url}{parsed.path}"
+        if parsed.query:
+            rebuilt += f"?{parsed.query}"
+        return rebuilt
+    return raw_url
+
+
 def send_password_reset_email(user, reset_url):
     """Send secure password reset link to user."""
     if not user or not user.email:
@@ -433,7 +581,7 @@ def send_password_reset_email(user, reset_url):
     subject = "[AetherSpace] Reset Your Account Password"
     context = {
         'user': user,
-        'reset_url': reset_url,
+        'reset_url': _apply_configured_site_url(reset_url),
     }
     return send_notification_email(
         recipient_user=user,
@@ -452,7 +600,7 @@ def send_email_verification_email(user, verify_url):
     subject = "[AetherSpace] Verify Your Email Address"
     context = {
         'user': user,
-        'verify_url': verify_url,
+        'verify_url': _apply_configured_site_url(verify_url),
     }
     return send_notification_email(
         recipient_user=user,
@@ -484,5 +632,217 @@ def send_mention_email(user, actor, context_type, context_title, snippet, action
         subject=subject,
         template_name='emails/mention_notification.html',
         context=context
+    )
+
+
+class _SupportRecipient:
+    """Lightweight recipient wrapper for unauthenticated support requesters."""
+
+    def __init__(self, email, full_name='', contributor_id=''):
+        self.email = email
+        self.full_name = full_name
+        self.contributor_id = contributor_id
+        self.profile = None
+
+
+def _get_support_recipient(support_request):
+    if support_request.requester and getattr(support_request.requester, 'email', None):
+        return support_request.requester
+    return _SupportRecipient(
+        email=support_request.email,
+        full_name=support_request.full_name,
+        contributor_id=support_request.contributor_id,
+    )
+
+
+def send_support_confirmation_email(support_request):
+    """Send confirmation email with ticket ID to guest or authenticated requester."""
+    if not support_request or not support_request.email:
+        return False
+
+    recipient = _get_support_recipient(support_request)
+    subject = f"[AetherSpace] Support Request Received: {support_request.ticket_code}"
+    action_url = "/support/my-requests/" if support_request.requester_id else "/contact/"
+    context = {
+        'support_request': support_request,
+        'recipient_name': support_request.full_name,
+        'is_authenticated_requester': bool(support_request.requester_id),
+        'action_url': action_url,
+    }
+    return send_notification_email(
+        recipient_user=recipient,
+        event_type=EmailEventType.SUPPORT_CONFIRMATION,
+        subject=subject,
+        template_name='emails/support_confirmation.html',
+        context=context,
+    )
+
+
+def _resolve_support_admin_recipients(support_request):
+    """
+    Resolve alert recipients for a support request:
+    - When workspace is selected: notify ONLY active Workspace Admins of that specific
+      workspace (falling back to workspace owner if no active ADMIN membership exists,
+      and to Platform Admins only if no reachable workspace admin exists).
+    - When no workspace is selected: notify active Platform Admins.
+    """
+    from django.db.models import Q
+    from accounts.models import User, UserRole
+    from workspaces.models import MembershipStatus, WorkspaceRole
+
+    if getattr(support_request, 'workspace_id', None) and getattr(support_request, 'workspace', None):
+        ws = support_request.workspace
+        ws_admins = User.objects.filter(
+            workspace_memberships__workspace=ws,
+            workspace_memberships__role=WorkspaceRole.ADMIN,
+            workspace_memberships__status=MembershipStatus.ACTIVE,
+            is_active=True,
+        ).exclude(email='').distinct()
+        if ws_admins.exists():
+            return ws_admins, True
+
+        if ws.owner_id:
+            owner_qs = User.objects.filter(
+                id=ws.owner_id,
+                is_active=True,
+            ).exclude(email='')
+            if owner_qs.exists():
+                return owner_qs, True
+
+    platform_admins = User.objects.filter(
+        Q(role=UserRole.ADMIN) | Q(is_superuser=True),
+        is_active=True,
+    ).exclude(email='').distinct()
+    return platform_admins, False
+
+
+def send_support_admin_alert_email(support_request, followup_message=None):
+    """
+    Notify targeted administrators (specific Workspace Admins when workspace is set,
+    otherwise active Platform Administrators) of a new support request or follow-up.
+    """
+    if not support_request:
+        return False
+
+    admins, is_ws_scoped = _resolve_support_admin_recipients(support_request)
+    ws_label = support_request.workspace.name if getattr(support_request, 'workspace_id', None) and support_request.workspace else ''
+    prefix = f"[AetherSpace Admin · {ws_label}]" if ws_label else "[AetherSpace Admin]"
+
+    sent_any = False
+    is_followup = bool(followup_message)
+    subject = (
+        f"{prefix} Requester Follow-Up on {support_request.ticket_code}"
+        if is_followup
+        else f"{prefix} New Support Request {support_request.ticket_code} — {support_request.get_category_display()}"
+    )
+    for admin_user in admins:
+        is_plat_admin = bool(
+            getattr(admin_user, 'is_superuser', False) or
+            getattr(admin_user, 'is_admin_role', False)
+        )
+        if is_plat_admin:
+            target_url = f"/admin-panel/support/{support_request.ticket_code}/"
+        elif getattr(support_request, 'workspace_id', None) and support_request.workspace:
+            target_url = f"/workspaces/w/{support_request.workspace.slug}/support/{support_request.ticket_code}/"
+        else:
+            target_url = f"/admin-panel/support/{support_request.ticket_code}/"
+
+        context = {
+            'support_request': support_request,
+            'is_followup': is_followup,
+            'followup_message': followup_message,
+            'workspace_scoped': is_ws_scoped,
+            'recipient_name': admin_user.full_name or admin_user.email,
+            'action_url': target_url,
+        }
+        try:
+            ok = send_notification_email(
+                recipient_user=admin_user,
+                event_type=EmailEventType.SUPPORT_ADMIN_ALERT,
+                subject=subject,
+                template_name='emails/support_admin_alert.html',
+                context=context,
+            )
+            if ok:
+                sent_any = True
+        except Exception as exc:
+            logger.error("Failed dispatching support admin alert to %s: %s", getattr(admin_user, 'email', ''), exc)
+    return sent_any
+
+
+def send_support_status_update_email(support_request, previous_status_label):
+    """Notify requester when Administrator updates request status."""
+    if not support_request or not support_request.email:
+        return False
+
+    recipient = _get_support_recipient(support_request)
+    new_label = support_request.get_status_display()
+    subject = f"[AetherSpace] Status Update for {support_request.ticket_code}: {new_label}"
+    action_url = "/support/my-requests/" if support_request.requester_id else "/contact/"
+    context = {
+        'support_request': support_request,
+        'recipient_name': support_request.full_name,
+        'previous_status': previous_status_label,
+        'new_status': new_label,
+        'is_authenticated_requester': bool(support_request.requester_id),
+        'action_url': action_url,
+    }
+    return send_notification_email(
+        recipient_user=recipient,
+        event_type=EmailEventType.SUPPORT_STATUS_UPDATE,
+        subject=subject,
+        template_name='emails/support_status_update.html',
+        context=context,
+    )
+
+
+def send_support_admin_response_email(support_request, response_obj):
+    """
+    Notify requester of a public Administrator response.
+    Strictly includes only SupportResponse.message (never SupportInternalNote).
+    """
+    if not support_request or not support_request.email or not response_obj:
+        return False
+
+    recipient = _get_support_recipient(support_request)
+    subject = f"[AetherSpace] Administrator Response on {support_request.ticket_code}"
+    action_url = "/support/my-requests/" if support_request.requester_id else "/contact/"
+    context = {
+        'support_request': support_request,
+        'recipient_name': support_request.full_name,
+        'response_message': response_obj.message,
+        'author_label': response_obj.author_label,
+        'is_authenticated_requester': bool(support_request.requester_id),
+        'action_url': action_url,
+    }
+    return send_notification_email(
+        recipient_user=recipient,
+        event_type=EmailEventType.SUPPORT_ADMIN_RESPONSE,
+        subject=subject,
+        template_name='emails/support_admin_response.html',
+        context=context,
+    )
+
+
+def send_support_resolved_email(support_request):
+    """Notify requester when a SupportRequest is resolved with its resolution summary."""
+    if not support_request or not support_request.email:
+        return False
+
+    recipient = _get_support_recipient(support_request)
+    subject = f"[AetherSpace] Resolved: {support_request.ticket_code} — {support_request.subject}"
+    action_url = "/support/my-requests/" if support_request.requester_id else "/contact/"
+    context = {
+        'support_request': support_request,
+        'recipient_name': support_request.full_name,
+        'is_authenticated_requester': bool(support_request.requester_id),
+        'action_url': action_url,
+    }
+    return send_notification_email(
+        recipient_user=recipient,
+        event_type=EmailEventType.SUPPORT_RESOLVED,
+        subject=subject,
+        template_name='emails/support_resolved.html',
+        context=context,
     )
 

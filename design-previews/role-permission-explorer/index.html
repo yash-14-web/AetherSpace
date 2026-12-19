@@ -1,0 +1,441 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AetherSpace — Interactive Role &amp; Permission Explorer</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                        display: ['Plus Jakarta Sans', 'sans-serif'],
+                        mono: ['JetBrains Mono', 'monospace'],
+                    }
+                }
+            }
+        }
+    </script>
+</head>
+<body class="bg-slate-50 text-slate-900 dark:bg-[#09090b] dark:text-zinc-100 font-sans antialiased min-h-screen transition-colors"
+      x-data="rbacExplorer()">
+
+    <!-- Top Header + Role Switcher -->
+    <header class="sticky top-0 z-30 border-b border-slate-200 dark:border-zinc-800 bg-white/95 dark:bg-[#0c1322]/95 backdrop-blur px-4 sm:px-8 py-3">
+        <div class="max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center space-x-3">
+                <div class="w-8 h-8 rounded-lg bg-blue-600 text-white font-display font-extrabold text-sm flex items-center justify-center">A</div>
+                <div>
+                    <div class="flex items-center space-x-2">
+                        <h1 class="font-display text-sm font-bold tracking-tight">AetherSpace — Role &amp; Permission Explorer</h1>
+                        <span class="text-[10px] font-mono font-semibold px-2 py-0.5 border border-blue-500/30 bg-blue-500/10 text-blue-600 dark:text-blue-400">EDUCATIONAL PREVIEW</span>
+                    </div>
+                    <p class="text-[11px] text-slate-500 dark:text-zinc-400">Global <code class="font-mono">accounts.User.role</code> vs. Workspace-Scoped <code class="font-mono">WorkspaceMembership.role</code></p>
+                </div>
+            </div>
+            <button type="button" @click="toggleTheme()"
+                    class="px-3 py-1.5 text-xs font-semibold border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 hover:bg-slate-100 dark:hover:bg-zinc-800">
+                <span x-text="darkMode ? '☀ Light Mode' : '🌙 Dark Mode'"></span>
+            </button>
+        </div>
+
+        <!-- 4-Perspective Role Switcher -->
+        <div class="max-w-6xl mx-auto mt-3 pt-3 border-t border-slate-200 dark:border-zinc-800/80 flex flex-wrap items-center justify-between gap-3">
+            <div class="flex flex-wrap items-center gap-1.5">
+                <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-400 mr-2">Perspective:</span>
+                <template x-for="r in roles" :key="r.id">
+                    <button type="button" @click="selectRole(r.id)"
+                            :class="activeRole === r.id
+                                ? 'bg-blue-600 text-white font-semibold border-blue-600'
+                                : 'border-slate-200 dark:border-zinc-700 text-slate-700 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-800'"
+                            class="px-3 py-1.5 text-xs border transition-colors"
+                            x-text="r.label"></button>
+                </template>
+            </div>
+            <div class="flex items-center space-x-2 text-[11px] font-mono">
+                <span class="px-2 py-0.5 border border-slate-300 dark:border-zinc-700 bg-slate-100 dark:bg-zinc-900">
+                    Global User.role: <strong class="text-blue-600 dark:text-blue-400" x-text="currentRoleObj.globalRole"></strong>
+                </span>
+                <span class="px-2 py-0.5 border border-slate-300 dark:border-zinc-700 bg-slate-100 dark:bg-zinc-900">
+                    Membership.role: <strong class="text-emerald-600 dark:text-emerald-400" x-text="currentRoleObj.wsRole"></strong>
+                </span>
+            </div>
+        </div>
+
+        <!-- View Tabs -->
+        <nav class="max-w-6xl mx-auto mt-3 flex items-center space-x-1 overflow-x-auto">
+            <template x-for="t in viewTabs" :key="t.id">
+                <button type="button" @click="activeView = t.id"
+                        :class="activeView === t.id
+                            ? 'border-b-2 border-blue-600 text-blue-600 dark:text-blue-400 font-bold'
+                            : 'text-slate-500 dark:text-zinc-400 hover:text-slate-800 dark:hover:text-zinc-200'"
+                        class="px-3 py-2 text-xs whitespace-nowrap transition-colors"
+                        x-text="t.label"></button>
+            </template>
+        </nav>
+    </header>
+
+    <main class="max-w-6xl mx-auto px-4 sm:px-8 py-6 space-y-6">
+
+        <!-- Role Identity Banner -->
+        <div class="p-4 border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#0c1322] flex flex-wrap items-center justify-between gap-3">
+            <div>
+                <h2 class="font-display text-base font-bold" x-text="currentRoleObj.title"></h2>
+                <p class="text-xs text-slate-600 dark:text-zinc-300 mt-0.5" x-text="currentRoleObj.summary"></p>
+            </div>
+            <div class="text-[11px] font-mono text-slate-500 dark:text-zinc-400" x-text="currentRoleObj.codeRef"></div>
+        </div>
+
+        <!-- TAB 1: NAVIGATION, SIDEBAR & DASHBOARDS -->
+        <section x-show="activeView === 'nav'" class="space-y-6">
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+                <!-- Simulated Global Rail + Workspace Sidebar -->
+                <div class="lg:col-span-5 border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#0c1322] flex min-h-[360px]">
+                    <!-- Global Icon Rail -->
+                    <div class="w-12 border-r border-slate-200 dark:border-zinc-800 bg-slate-100 dark:bg-[#090d16] py-3 flex flex-col items-center space-y-3 text-[11px]">
+                        <span title="Dashboard" class="w-8 h-8 flex items-center justify-center rounded bg-blue-600 text-white font-bold">🏠</span>
+                        <span title="Time Tracking" class="w-8 h-8 flex items-center justify-center text-slate-500">⏱</span>
+                        <span title="Calendar" class="w-8 h-8 flex items-center justify-center text-slate-500">📅</span>
+                        <span title="Files" class="w-8 h-8 flex items-center justify-center text-slate-500">📁</span>
+                        <span title="Chat" class="w-8 h-8 flex items-center justify-center text-slate-500">💬</span>
+                        <span x-show="currentRoleObj.adminPanel" title="Platform Admin Panel (/admin-panel/)" class="w-8 h-8 flex items-center justify-center rounded border border-amber-500/40 bg-amber-500/10 text-amber-500 font-bold">🛡</span>
+                    </div>
+                    <!-- Workspace Tree Sidebar -->
+                    <div class="flex-1 p-4 flex flex-col justify-between">
+                        <div class="space-y-3">
+                            <div class="pb-2 border-b border-slate-200 dark:border-zinc-800 flex items-center justify-between">
+                                <span class="text-xs font-bold" x-text="activeWorkspaceName"></span>
+                                <span class="text-[10px] font-mono px-1.5 py-0.5 bg-blue-500/10 text-blue-600 dark:text-blue-400" x-text="currentRoleObj.wsRole"></span>
+                            </div>
+                            <ul class="space-y-1.5 text-xs">
+                                <li class="font-semibold text-blue-600 dark:text-blue-400">• Workspace Dashboard</li>
+                                <li class="text-slate-600 dark:text-zinc-300">• Tasks &amp; Sprints <span class="text-[10px] text-slate-400" x-text="currentRoleObj.canManageTasks ? '(Create/Manage)' : '(Edit/View)'"></span></li>
+                                <li class="text-slate-600 dark:text-zinc-300">• Bug Triage <span class="text-[10px] text-slate-400" x-text="currentRoleObj.canManageTasks ? '(Create/Delete)' : '(Report/Edit)'"></span></li>
+                                <li class="text-slate-600 dark:text-zinc-300">• Code Reviews</li>
+                                <li class="text-slate-600 dark:text-zinc-300">• Chat &amp; Meet Hub</li>
+                                <li class="text-slate-600 dark:text-zinc-300">• Files Hub &amp; Calendar</li>
+                                <li class="text-slate-600 dark:text-zinc-300">• Team Directory <span x-show="currentRoleObj.canDirectAdd" class="text-[10px] text-emerald-500">(+ Add)</span></li>
+                                <li x-show="currentRoleObj.canWorkspaceSettings" class="text-slate-800 dark:text-zinc-100 font-semibold">• Workspace Settings (Admin Only)</li>
+                                <li x-show="!currentRoleObj.canWorkspaceSettings" class="text-slate-400 line-through">• Workspace Settings (Hidden — 403)</li>
+                            </ul>
+                        </div>
+                        <div class="pt-3 border-t border-slate-200 dark:border-zinc-800 text-[11px] flex items-center justify-between text-slate-500 dark:text-zinc-400">
+                            <span>Storage: 28.9 MB / 50 MB</span>
+                            <span class="font-mono">57.8%</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Dashboard & Admin Panel Visibility -->
+                <div class="lg:col-span-7 space-y-4">
+                    <div class="p-4 border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#0c1322] space-y-2">
+                        <h3 class="text-xs font-bold uppercase tracking-wider text-slate-400">Dashboard Scope</h3>
+                        <p class="text-xs leading-relaxed" x-text="currentRoleObj.dashboardScope"></p>
+                    </div>
+                    <div class="p-4 border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#0c1322] space-y-2">
+                        <div class="flex items-center justify-between">
+                            <h3 class="text-xs font-bold uppercase tracking-wider text-slate-400">Platform Admin Panel (<code class="font-mono">/admin-panel/</code>)</h3>
+                            <span class="text-[11px] font-mono font-bold px-2 py-0.5"
+                                  :class="currentRoleObj.adminPanel ? 'bg-emerald-500/10 text-emerald-500 border border-emerald-500/30' : 'bg-rose-500/10 text-rose-500 border border-rose-500/30'"
+                                  x-text="currentRoleObj.adminPanel ? 'ALLOWED (200 OK)' : 'DENIED (403 Forbidden)'"></span>
+                        </div>
+                        <p class="text-xs text-slate-600 dark:text-zinc-300">
+                            Protected by <code class="font-mono">platform_admin_required</code> (<code class="font-mono">User.role == 'ADMIN'</code> or <code class="font-mono">is_superuser</code>). Workspace Admins do <strong>not</strong> gain Platform Admin access.
+                        </p>
+                    </div>
+                    <div class="p-4 border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#0c1322] space-y-2">
+                        <h3 class="text-xs font-bold uppercase tracking-wider text-slate-400">Internal Engineering Docs (<code class="font-mono">/internal-docs/</code>)</h3>
+                        <p class="text-xs text-slate-600 dark:text-zinc-300" x-text="currentRoleObj.internalDocs"></p>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- TAB 2: WORKSPACE CREATION & MULTI-WORKSPACE SWITCHING -->
+        <section x-show="activeView === 'lifecycle'" class="space-y-6">
+            <!-- Section 6: Global Manager Creates a Workspace -->
+            <div class="p-5 border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#0c1322] space-y-4">
+                <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 dark:border-zinc-800 pb-3">
+                    <div>
+                        <h3 class="font-display text-sm font-bold">Simulation A: Global Manager Creates a Workspace</h3>
+                        <p class="text-xs text-slate-500 dark:text-zinc-400">Demonstrates <code class="font-mono">workspaces/views.py:create_workspace</code> behavior.</p>
+                    </div>
+                    <button type="button" @click="simulateWorkspaceCreate()"
+                            class="px-3.5 py-1.5 text-xs font-bold bg-blue-600 text-white hover:bg-blue-700">
+                        Simulate Manager Creating "Flora AI"
+                    </button>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
+                    <div class="p-3 border border-slate-200 dark:border-zinc-800">
+                        <div class="text-[10px] uppercase text-slate-400">Global User.role</div>
+                        <div class="font-mono font-bold mt-1 text-blue-600 dark:text-blue-400">MANAGER (Unchanged)</div>
+                        <p class="text-[11px] text-slate-500 mt-1">No <code class="font-mono">is_staff</code>, <code class="font-mono">is_superuser</code>, or Admin Panel access granted.</p>
+                    </div>
+                    <div class="p-3 border border-slate-200 dark:border-zinc-800">
+                        <div class="text-[10px] uppercase text-slate-400">New Workspace Membership</div>
+                        <div class="font-mono font-bold mt-1 text-emerald-600 dark:text-emerald-400" x-text="createdWsDone ? 'WorkspaceRole.ADMIN (Flora AI)' : 'Pending simulation...'"></div>
+                        <p class="text-[11px] text-slate-500 mt-1">Creator becomes Workspace Admin of that workspace only.</p>
+                    </div>
+                    <div class="p-3 border border-slate-200 dark:border-zinc-800">
+                        <div class="text-[10px] uppercase text-slate-400">Initial Quotas (Defaults)</div>
+                        <div class="font-mono font-bold mt-1">15 seats &bull; 50 MB</div>
+                        <p class="text-[11px] text-slate-500 mt-1"><code class="font-mono">WorkspaceCreateForm</code> does not expose custom quotas.</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Section 7: Same User, Different Roles Across Workspaces -->
+            <div class="p-5 border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#0c1322] space-y-4">
+                <div>
+                    <h3 class="font-display text-sm font-bold">Simulation B: Workspace Switching (Same User, Different Scoped Roles)</h3>
+                    <p class="text-xs text-slate-500 dark:text-zinc-400">Switch workspaces for a user whose global <code class="font-mono">User.role</code> is <code class="font-mono">MANAGER</code>:</p>
+                </div>
+                <div class="flex flex-wrap gap-2">
+                    <template x-for="ws in multiWorkspaces" :key="ws.slug">
+                        <button type="button" @click="selectedMultiWs = ws.slug"
+                                :class="selectedMultiWs === ws.slug ? 'bg-blue-600 text-white border-blue-600' : 'border-slate-200 dark:border-zinc-700'"
+                                class="px-3 py-1.5 text-xs border font-semibold"
+                                x-text="`${ws.name} (${ws.role})`"></button>
+                    </template>
+                </div>
+                <div class="p-3 border border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-[#090d16] text-xs space-y-1">
+                    <div>Active Workspace: <strong x-text="activeMultiWsObj.name"></strong> &mdash; Scoped Role: <code class="font-mono font-bold text-emerald-500" x-text="activeMultiWsObj.role"></code></div>
+                    <div class="text-slate-600 dark:text-zinc-300" x-text="activeMultiWsObj.capabilities"></div>
+                </div>
+            </div>
+        </section>
+
+        <!-- TAB 3: TEAM, SETTINGS & QUOTA GOVERNANCE -->
+        <section x-show="activeView === 'team'" class="space-y-6">
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                <div class="p-5 border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#0c1322] space-y-3">
+                    <h3 class="font-display text-sm font-bold">Team Invitation, Removal &amp; Role Assignment</h3>
+                    <ul class="space-y-2 text-xs text-slate-600 dark:text-zinc-300">
+                        <li><strong>Invite via Email (<code class="font-mono">invite_member</code>):</strong> <span x-text="currentRoleObj.canWorkspaceSettings ? 'Allowed (Workspace Admin / Platform Admin)' : 'Blocked (403)'"></span></li>
+                        <li><strong>Direct Add Member (<code class="font-mono">direct_add_member</code>):</strong> <span x-text="currentRoleObj.canDirectAdd ? (currentRoleObj.canAssignAdmin ? 'Allowed — can assign ADMIN, MANAGER, or CONTRIBUTOR' : 'Allowed — can assign MANAGER or CONTRIBUTOR only (ADMIN blocked by M1.2)') : 'Blocked (403)'"></span></li>
+                        <li><strong>Update Role / Remove Member:</strong> <span x-text="currentRoleObj.canWorkspaceSettings ? 'Allowed (sole-Admin guard enforced)' : 'Blocked (403)'"></span></li>
+                    </ul>
+                </div>
+                <div class="p-5 border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#0c1322] space-y-3">
+                    <h3 class="font-display text-sm font-bold">Seat &amp; Storage Quota Controls (M1.5 Policy)</h3>
+                    <div class="text-xs space-y-2">
+                        <div class="p-2.5 border border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300">
+                            <strong>Current Implementation Gap (M1.5-01):</strong> Workspace Admin can edit <code class="font-mono">max_seats</code> &amp; <code class="font-mono">storage_quota_mb</code> in Workspace Settings.
+                        </div>
+                        <div class="p-2.5 border border-blue-500/30 bg-blue-500/10 text-blue-700 dark:text-blue-300">
+                            <strong>Approved M1.5 Policy:</strong>
+                            <span x-text="currentRoleObj.id === 'platform_admin' ? 'Platform Admin retains exclusive edit access in /admin-panel/ (no reduction below active usage).' : 'Read-only in Workspace Settings; contact Platform Admin to adjust seats or storage.'"></span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- TAB 4: PERMISSION MATRIX & UNAUTHORIZED SIMULATOR -->
+        <section x-show="activeView === 'matrix'" class="space-y-6">
+            <div class="overflow-x-auto border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#0c1322]">
+                <table class="w-full text-left text-xs">
+                    <thead class="bg-slate-100 dark:bg-[#090d16] border-b border-slate-200 dark:border-zinc-800 text-[11px] uppercase tracking-wider text-slate-500">
+                        <tr>
+                            <th class="px-4 py-2.5">Module / Action</th>
+                            <th class="px-4 py-2.5">Platform Admin</th>
+                            <th class="px-4 py-2.5">Workspace Admin</th>
+                            <th class="px-4 py-2.5">Manager</th>
+                            <th class="px-4 py-2.5">Contributor</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-slate-200 dark:divide-zinc-800">
+                        <template x-for="row in permissionMatrix" :key="row.action">
+                            <tr>
+                                <td class="px-4 py-2.5 font-medium">
+                                    <span x-text="row.action"></span>
+                                    <span x-show="row.tag" class="ml-1.5 text-[10px] font-mono px-1.5 py-0.5 bg-blue-500/10 text-blue-500 border border-blue-500/30" x-text="row.tag"></span>
+                                </td>
+                                <td class="px-4 py-2.5 font-mono" x-text="row.pa"></td>
+                                <td class="px-4 py-2.5 font-mono" x-text="row.wa"></td>
+                                <td class="px-4 py-2.5 font-mono" x-text="row.mg"></td>
+                                <td class="px-4 py-2.5 font-mono" x-text="row.ct"></td>
+                            </tr>
+                        </template>
+                    </tbody>
+                </table>
+            </div>
+
+            <!-- Section 10: Unauthorized Action Simulator -->
+            <div class="p-5 border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#0c1322] space-y-3">
+                <h3 class="font-display text-sm font-bold">Unauthorized Action &amp; Access-Denied Simulator</h3>
+                <div class="flex flex-wrap gap-2">
+                    <button type="button" @click="testAction('admin_panel')" class="px-3 py-1.5 text-xs border border-slate-200 dark:border-zinc-700 hover:bg-slate-100 dark:hover:bg-zinc-800">Open /admin-panel/</button>
+                    <button type="button" @click="testAction('assign_admin')" class="px-3 py-1.5 text-xs border border-slate-200 dark:border-zinc-700 hover:bg-slate-100 dark:hover:bg-zinc-800">Assign ADMIN via direct_add_member</button>
+                    <button type="button" @click="testAction('create_task')" class="px-3 py-1.5 text-xs border border-slate-200 dark:border-zinc-700 hover:bg-slate-100 dark:hover:bg-zinc-800">Create Task / Sprint</button>
+                    <button type="button" @click="testAction('create_ws')" class="px-3 py-1.5 text-xs border border-slate-200 dark:border-zinc-700 hover:bg-slate-100 dark:hover:bg-zinc-800">Create Workspace</button>
+                </div>
+                <div x-show="simResult" class="p-3 border text-xs font-medium"
+                     :class="simAllowed ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400' : 'border-rose-500/40 bg-rose-500/10 text-rose-600 dark:text-rose-400'"
+                     x-text="simResult"></div>
+            </div>
+        </section>
+
+    </main>
+
+    <script>
+        function rbacExplorer() {
+            return {
+                darkMode: true,
+                activeRole: 'platform_admin',
+                activeView: 'nav',
+                activeWorkspaceName: 'AetherSpace Core',
+                createdWsDone: false,
+                selectedMultiWs: 'core',
+                simResult: '',
+                simAllowed: false,
+                viewTabs: [
+                    { id: 'nav', label: '1–3. Navigation, Sidebar & Dashboards' },
+                    { id: 'lifecycle', label: '6–7. Workspace Creation & Switching' },
+                    { id: 'team', label: '4–5 & 8. Team, Settings & Quotas' },
+                    { id: 'matrix', label: '9–10. Permission Matrix & Denials' },
+                ],
+                roles: [
+                    {
+                        id: 'platform_admin',
+                        label: 'Platform Admin',
+                        globalRole: 'ADMIN (is_admin_role)',
+                        wsRole: 'ADMIN (Synthetic / All)',
+                        title: 'Platform Administrator (Global Authority)',
+                        summary: 'Highest global tier. Accesses /admin-panel/, manages user approvals and workspace quotas, and holds synthetic ADMIN access across all active workspaces.',
+                        codeRef: 'admin_panel/permissions.py:platform_admin_required',
+                        adminPanel: true,
+                        canWorkspaceSettings: true,
+                        canDirectAdd: true,
+                        canAssignAdmin: true,
+                        canManageTasks: true,
+                        canCreateWs: true,
+                        dashboardScope: 'Full Master Dashboard across ALL active workspaces + Individual Workspace Dashboards + Platform Admin Panel.',
+                        internalDocs: 'Automatic permanent access to /internal-docs/ via is_admin_role.',
+                    },
+                    {
+                        id: 'workspace_admin',
+                        label: 'Workspace Admin',
+                        globalRole: 'MANAGER (or CONTRIBUTOR)',
+                        wsRole: 'WorkspaceRole.ADMIN',
+                        title: 'Workspace Administrator (Single-Workspace Scoped Membership)',
+                        summary: 'Not a global role. Grants full admin control inside ONE workspace (team, channels, settings), with zero access to /admin-panel/ or unrelated workspaces.',
+                        codeRef: 'workspaces/permissions.py:workspace_admin_required',
+                        adminPanel: false,
+                        canWorkspaceSettings: true,
+                        canDirectAdd: true,
+                        canAssignAdmin: true,
+                        canManageTasks: true,
+                        canCreateWs: true,
+                        dashboardScope: 'Workspace Dashboard for assigned workspaces; Master Dashboard across assigned workspaces only. No Admin Panel.',
+                        internalDocs: 'Requires explicit can_access_internal_docs approval from Platform Admin.',
+                    },
+                    {
+                        id: 'manager',
+                        label: 'Manager',
+                        globalRole: 'MANAGER',
+                        wsRole: 'WorkspaceRole.MANAGER',
+                        title: 'Manager (Global Manager + Workspace Manager)',
+                        summary: 'Can create new workspaces (becoming Workspace Admin of those) and manage tasks/bugs/sprints/members (except assigning ADMIN). Cannot open /admin-panel/.',
+                        codeRef: 'workspaces/views.py:direct_add_member (M1.2)',
+                        adminPanel: false,
+                        canWorkspaceSettings: false,
+                        canDirectAdd: true,
+                        canAssignAdmin: false,
+                        canManageTasks: true,
+                        canCreateWs: true,
+                        dashboardScope: 'Master Dashboard (multi-workspace) + Workspace Dashboard. No Platform Admin Panel.',
+                        internalDocs: 'Requires explicit can_access_internal_docs approval from Platform Admin.',
+                    },
+                    {
+                        id: 'contributor',
+                        label: 'Contributor',
+                        globalRole: 'CONTRIBUTOR',
+                        wsRole: 'WorkspaceRole.CONTRIBUTOR',
+                        title: 'Contributor (Standard Engineering Member)',
+                        summary: 'Can work on tasks, report/edit bugs, review PRs, chat, schedule meetings/calendar events, and upload files. Cannot create workspaces, manage sprints, or edit team/settings.',
+                        codeRef: 'workspaces/permissions.py:can_user_perform_action',
+                        adminPanel: false,
+                        canWorkspaceSettings: false,
+                        canDirectAdd: false,
+                        canAssignAdmin: false,
+                        canManageTasks: false,
+                        canCreateWs: false,
+                        dashboardScope: 'Workspace Dashboard for assigned workspaces only (or 403 if unassigned).',
+                        internalDocs: 'Requires explicit can_access_internal_docs approval from Platform Admin.',
+                    },
+                ],
+                multiWorkspaces: [
+                    { slug: 'core', name: 'AetherSpace Core', role: 'WorkspaceRole.ADMIN', capabilities: 'Created by this Manager: can invite, assign ADMIN, edit settings, manage tasks/bugs.' },
+                    { slug: 'portal', name: 'Client Portal', role: 'WorkspaceRole.MANAGER', capabilities: 'Assigned as Manager: can create/delete tasks & bugs, direct-add Managers/Contributors (no ADMIN), no Workspace Settings.' },
+                    { slug: 'qa', name: 'QA Sandbox', role: 'WorkspaceRole.CONTRIBUTOR', capabilities: 'Assigned as Contributor: can edit tasks, report bugs, upload files, chat & join meetings; cannot create/delete tasks.' },
+                ],
+                permissionMatrix: [
+                    { action: 'Global Admin Panel (/admin-panel/)', pa: 'Allow', wa: '403', mg: '403', ct: '403' },
+                    { action: 'Update Workspace Seats & Storage Quotas', pa: 'Allow', wa: 'M1.5: 403*', mg: '403', ct: '403', tag: 'M1.5' },
+                    { action: 'Create Workspace (/workspaces/create/)', pa: 'Allow', wa: 'If global Mgr+', mg: 'Allow', ct: '403' },
+                    { action: 'Workspace Settings & Invite/Remove Members', pa: 'Allow', wa: 'Allow', mg: '403', ct: '403' },
+                    { action: 'Direct Add Member (MANAGER / CONTRIBUTOR)', pa: 'Allow', wa: 'Allow', mg: 'Allow', ct: '403' },
+                    { action: 'Direct Add Member (Assign ADMIN)', pa: 'Allow', wa: 'Allow', mg: '403 (M1.2)', ct: '403' },
+                    { action: 'Tasks: Create / Delete / Manage Sprints', pa: 'Allow', wa: 'Allow', mg: 'Allow', ct: '403 (Grant*)' },
+                    { action: 'Tasks & Bugs: Edit Existing Items', pa: 'Allow', wa: 'Allow', mg: 'Allow', ct: 'Allow' },
+                    { action: 'Bugs: Create / Upload Evidence', pa: 'Allow', wa: 'Allow', mg: 'Allow', ct: 'Allow' },
+                    { action: 'Bugs: Delete Defect', pa: 'Allow', wa: 'Allow', mg: 'Allow', ct: '403' },
+                    { action: 'Code Reviews: Request & Review', pa: 'Allow', wa: 'Allow', mg: 'Allow', ct: 'Allow' },
+                    { action: 'Chat: Channels, DMs, Attachments, Own Edit/Del', pa: 'Allow', wa: 'Allow', mg: 'Allow', ct: 'Allow' },
+                    { action: 'Meetings & Calendar: Create Events/Rooms', pa: 'Allow', wa: 'Allow', mg: 'Allow', ct: 'Allow' },
+                    { action: 'Files: Upload / Download / Preview', pa: 'Allow', wa: 'Allow', mg: 'Allow', ct: 'Allow' },
+                    { action: 'Files: Restore Trashed File', pa: 'Allow', wa: 'Allow', mg: 'Allow', ct: 'M1.5: Uploader*', tag: 'M1.5' },
+                ],
+                get currentRoleObj() {
+                    return this.roles.find(r => r.id === this.activeRole) || this.roles[0];
+                },
+                get activeMultiWsObj() {
+                    return this.multiWorkspaces.find(w => w.slug === this.selectedMultiWs) || this.multiWorkspaces[0];
+                },
+                selectRole(id) {
+                    this.activeRole = id;
+                    this.simResult = '';
+                },
+                simulateWorkspaceCreate() {
+                    this.createdWsDone = true;
+                },
+                testAction(act) {
+                    const r = this.currentRoleObj;
+                    if (act === 'admin_panel') {
+                        this.simAllowed = r.adminPanel;
+                        this.simResult = r.adminPanel
+                            ? '200 OK — Platform Admin authorized via platform_admin_required.'
+                            : `403 Forbidden — ${r.label} denied by platform_admin_required (even if Workspace Admin).`;
+                    } else if (act === 'assign_admin') {
+                        this.simAllowed = r.canAssignAdmin;
+                        this.simResult = r.canAssignAdmin
+                            ? '200 OK — Authorized to assign WorkspaceRole.ADMIN.'
+                            : `403 Forbidden — ${r.label} cannot assign WorkspaceRole.ADMIN (M1.2 server-side guard).`;
+                    } else if (act === 'create_task') {
+                        this.simAllowed = r.canManageTasks;
+                        this.simResult = r.canManageTasks
+                            ? '200 OK — Authorized for task.create / sprint.manage.'
+                            : '403 Forbidden — Contributor requires TemporaryAccessGrant for task.create.';
+                    } else if (act === 'create_ws') {
+                        this.simAllowed = r.canCreateWs;
+                        this.simResult = r.canCreateWs
+                            ? '200 OK — Authorized to create workspace (creator becomes WorkspaceRole.ADMIN; global role unchanged).'
+                            : '403 Forbidden — Contributors cannot create workspaces.';
+                    }
+                },
+                toggleTheme() {
+                    this.darkMode = !this.darkMode;
+                    document.documentElement.classList.toggle('dark', this.darkMode);
+                }
+            };
+        }
+    </script>
+</body>
+</html>

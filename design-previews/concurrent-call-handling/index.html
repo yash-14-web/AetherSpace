@@ -1,0 +1,786 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AetherSpace — Concurrent Call Handling &amp; Ringtone Lifecycle Preview</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                        display: ['Plus Jakarta Sans', 'sans-serif'],
+                        mono: ['JetBrains Mono', 'monospace'],
+                    }
+                }
+            }
+        }
+    </script>
+</head>
+<body class="bg-[#f8fafc] text-[#0f172a] dark:bg-[#09090b] dark:text-[#f4f4f5] font-sans antialiased min-h-screen transition-colors"
+      x-data="callConcurrencyPreview()">
+
+    <!-- Real Owner-Approved Ringtone Audio Element (Unmodified Ready_State.mp3) -->
+    <audio id="readyStateAudio" src="./Ready_State.mp3" loop preload="auto"></audio>
+
+    <!-- Header -->
+    <header class="sticky top-0 z-30 border-b border-[#e2e8f0] dark:border-zinc-800 bg-white/95 dark:bg-[#0f172a]/95 backdrop-blur px-4 sm:px-8 py-3">
+        <div class="max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center gap-3">
+                <div class="w-8 h-8 rounded-lg bg-[#2563eb] text-white font-display font-extrabold text-sm flex items-center justify-center shadow-sm">A</div>
+                <div>
+                    <div class="flex flex-wrap items-center gap-2">
+                        <h1 class="font-display text-sm font-bold tracking-tight">AetherSpace — Concurrent Call Handling &amp; Ringtone Lifecycle</h1>
+                        <span class="text-[10px] font-mono font-semibold px-2 py-0.5 border border-blue-500/30 bg-blue-500/10 text-blue-600 dark:text-blue-400">CALL-CONCURRENCY-AUDIT</span>
+                    </div>
+                    <p class="text-[11px] text-[#64748b] dark:text-[#a1a1aa]">
+                        One personal call/user &bull; Server-authoritative TTLs (45s / 30s / 600s) &bull; Single-tab <code class="font-mono">Ready_State.mp3</code> lock
+                    </p>
+                </div>
+            </div>
+            <div class="flex items-center gap-2">
+                <button type="button" @click="resetAll()"
+                        class="px-3 py-1.5 text-xs font-medium border border-[#e2e8f0] dark:border-zinc-700 bg-white dark:bg-[#18181b] hover:bg-slate-100 dark:hover:bg-zinc-800 rounded">
+                    Reset Simulation
+                </button>
+                <button type="button" @click="toggleTheme()"
+                        class="px-3 py-1.5 text-xs font-semibold border border-[#e2e8f0] dark:border-zinc-700 bg-white dark:bg-[#18181b] hover:bg-slate-100 dark:hover:bg-zinc-800 rounded">
+                    <span x-text="darkMode ? '☀ Light Mode' : '🌙 Dark Mode'"></span>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <main class="max-w-6xl mx-auto px-4 sm:px-8 py-6 space-y-5">
+
+        <!-- Policy Summary Strip -->
+        <section class="p-4 border border-blue-500/30 bg-blue-500/5 dark:bg-blue-950/20 rounded-lg flex flex-wrap items-center justify-between gap-3 text-xs">
+            <div class="space-y-1">
+                <div class="font-semibold text-blue-700 dark:text-blue-400">Approved Call Concurrency Guarantees</div>
+                <p class="text-slate-700 dark:text-zinc-300">
+                    Deterministic <code class="font-mono">User.select_for_update().order_by('id')</code> admission lock + partial DB uniqueness + strict <code class="font-mono">call_id</code> gating across WebSocket/HTTP events.
+                </p>
+            </div>
+            <div class="flex flex-wrap gap-2 text-[11px] font-mono">
+                <span class="px-2 py-1 rounded border border-[#e2e8f0] dark:border-zinc-700 bg-white dark:bg-[#18181b]">Ring TTL: 45s</span>
+                <span class="px-2 py-1 rounded border border-[#e2e8f0] dark:border-zinc-700 bg-white dark:bg-[#18181b]">Accept Grace: 30s</span>
+                <span class="px-2 py-1 rounded border border-[#e2e8f0] dark:border-zinc-700 bg-white dark:bg-[#18181b]">Instant Empty Grace: 600s</span>
+            </div>
+        </section>
+
+        <!-- Section 1: Scenario Launcher & Recipient Availability Context -->
+        <section class="p-5 border border-[#e2e8f0] dark:border-zinc-800 bg-white dark:bg-[#18181b] rounded-lg space-y-4">
+            <div class="flex flex-wrap items-center justify-between gap-2 border-b border-[#e2e8f0] dark:border-zinc-800 pb-3">
+                <div>
+                    <h2 class="font-display text-sm font-bold">1. Concurrent Call &amp; Busy-State Simulator</h2>
+                    <p class="text-xs text-[#64748b] dark:text-[#a1a1aa]">Set Bob's current activity or launch simultaneous call collisions to verify deterministic server rejection.</p>
+                </div>
+                <div class="text-xs font-mono px-2.5 py-1 rounded bg-slate-100 dark:bg-zinc-900 border border-[#e2e8f0] dark:border-zinc-800">
+                    Lock Holder: <span class="font-semibold text-blue-600 dark:text-blue-400" x-text="activeCall ? activeCall.callId : 'NONE'"></span>
+                </div>
+            </div>
+
+            <!-- Recipient State Precondition -->
+            <div class="space-y-2">
+                <label class="block text-xs font-semibold uppercase tracking-wider text-[#64748b] dark:text-[#a1a1aa]">Bob's Pre-Existing Module / Governance State</label>
+                <div class="flex flex-wrap gap-2">
+                    <template x-for="mode in recipientStates" :key="mode.id">
+                        <button type="button"
+                                @click="setRecipientExternalState(mode.id)"
+                                :class="recipientExternalState === mode.id
+                                    ? 'border-[#2563eb] bg-blue-600 text-white'
+                                    : 'border-[#e2e8f0] dark:border-zinc-700 bg-slate-50 dark:bg-zinc-900 hover:bg-slate-100 dark:hover:bg-zinc-800 text-slate-700 dark:text-zinc-300'"
+                                class="px-3 py-1.5 text-xs font-medium border rounded transition-colors">
+                            <span x-text="mode.label"></span>
+                        </button>
+                    </template>
+                </div>
+            </div>
+
+            <!-- Action Triggers -->
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-1">
+                <button type="button" @click="attemptCall('Alice', 'Bob', 'AUDIO')"
+                        class="px-3.5 py-2.5 text-left border border-blue-500/40 bg-blue-500/10 hover:bg-blue-500/20 rounded-lg transition-colors">
+                    <div class="text-xs font-bold text-blue-700 dark:text-blue-400">Alice → Calls Bob</div>
+                    <div class="text-[11px] text-[#64748b] dark:text-[#a1a1aa]">Primary personal call attempt</div>
+                </button>
+
+                <button type="button" @click="attemptCall('Charlie', 'Bob', 'VIDEO')"
+                        class="px-3.5 py-2.5 text-left border border-amber-500/40 bg-amber-500/10 hover:bg-amber-500/20 rounded-lg transition-colors">
+                    <div class="text-xs font-bold text-amber-700 dark:text-amber-400">Charlie → Calls Bob (A+C)</div>
+                    <div class="text-[11px] text-[#64748b] dark:text-[#a1a1aa]">Simultaneous third-party collision</div>
+                </button>
+
+                <button type="button" @click="attemptCrossCall()"
+                        class="px-3.5 py-2.5 text-left border border-purple-500/40 bg-purple-500/10 hover:bg-purple-500/20 rounded-lg transition-colors">
+                    <div class="text-xs font-bold text-purple-700 dark:text-purple-400">Cross-Call (Alice ↔ Bob)</div>
+                    <div class="text-[11px] text-[#64748b] dark:text-[#a1a1aa]">First call kept; second rejected</div>
+                </button>
+
+                <button type="button" @click="simulateReconnectRefresh()"
+                        class="px-3.5 py-2.5 text-left border border-emerald-500/40 bg-emerald-500/10 hover:bg-emerald-500/20 rounded-lg transition-colors">
+                    <div class="text-xs font-bold text-emerald-700 dark:text-emerald-400">Simulate F5 / WS Reconnect</div>
+                    <div class="text-[11px] text-[#64748b] dark:text-[#a1a1aa]">Re-hydrates remaining server TTL</div>
+                </button>
+            </div>
+
+            <!-- Last Server Rejection / Feedback Toast -->
+            <template x-if="serverFeedback">
+                <div class="p-3 rounded-lg border text-xs flex items-start justify-between gap-3"
+                     :class="serverFeedback.type === 'error'
+                        ? 'border-rose-500/40 bg-rose-500/10 text-rose-700 dark:text-rose-300'
+                        : 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'">
+                    <div>
+                        <span class="font-mono font-bold mr-2" x-text="'[' + serverFeedback.httpCode + ']'"></span>
+                        <span class="font-semibold" x-text="serverFeedback.message"></span>
+                        <div class="text-[11px] opacity-85 mt-0.5" x-text="serverFeedback.detail"></div>
+                    </div>
+                    <button type="button" @click="serverFeedback = null" class="text-[11px] underline shrink-0">Dismiss</button>
+                </div>
+            </template>
+        </section>
+
+        <!-- Section 2: Multi-Tab Coordination & Ready_State.mp3 Ringtone Engine -->
+        <section class="p-5 border border-[#e2e8f0] dark:border-zinc-800 bg-white dark:bg-[#18181b] rounded-lg space-y-4">
+            <div class="flex flex-wrap items-center justify-between gap-3 border-b border-[#e2e8f0] dark:border-zinc-800 pb-3">
+                <div>
+                    <h2 class="font-display text-sm font-bold">2. Multi-Tab State &amp; <code class="font-mono">Ready_State.mp3</code> Ringtone Coordination</h2>
+                    <p class="text-xs text-[#64748b] dark:text-[#a1a1aa]">Only the elected ringtone owner tab loops <code class="font-mono">Ready_State.mp3</code>. Accept, Decline, Cancel, or 45s Timeout silences all tabs instantaneously.</p>
+                </div>
+
+                <!-- Autoplay & Audio Policy Controls -->
+                <div class="flex flex-wrap items-center gap-2">
+                    <label class="inline-flex items-center gap-1.5 text-xs px-2.5 py-1.5 rounded border border-[#e2e8f0] dark:border-zinc-700 bg-slate-50 dark:bg-zinc-900 cursor-pointer">
+                        <input type="checkbox" x-model="simulateAutoplayBlocked" class="rounded text-blue-600">
+                        <span>Simulate Browser Autoplay Block</span>
+                    </label>
+                    <button type="button"
+                            @click="manualRingtoneTest()"
+                            class="px-3 py-1.5 text-xs font-medium rounded border border-[#e2e8f0] dark:border-zinc-700 bg-slate-50 dark:bg-zinc-900 hover:bg-slate-100 dark:hover:bg-zinc-800">
+                        <span x-text="audioPlaying ? '■ Stop Ringtone Test' : '▶ Audition Ready_State.mp3'"></span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Autoplay Fallback Banner -->
+            <template x-if="autoplayBlockedBanner">
+                <div class="p-3 rounded-lg border border-amber-500/40 bg-amber-500/10 flex flex-wrap items-center justify-between gap-3 text-xs">
+                    <div class="flex items-center gap-2 text-amber-800 dark:text-amber-300">
+                        <span class="font-bold">🔇 Browser Autoplay Blocked:</span>
+                        <span>Incoming call modal remains active with visual pulse. Click to unlock <code class="font-mono">Ready_State.mp3</code>.</span>
+                    </div>
+                    <button type="button" @click="unlockAutoplayAudio()"
+                            class="px-3 py-1 rounded bg-amber-600 hover:bg-amber-700 text-white font-semibold text-xs">
+                        Enable Ringtone Sound
+                    </button>
+                </div>
+            </template>
+
+            <!-- Audio Status Strip -->
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+                <div class="p-3 rounded border border-[#e2e8f0] dark:border-zinc-800 bg-slate-50 dark:bg-zinc-900/70">
+                    <div class="text-[#64748b] dark:text-[#a1a1aa] text-[11px]">Ringtone Asset</div>
+                    <div class="font-mono font-semibold mt-0.5 truncate">Ready_State.mp3 (Looping on RINGING)</div>
+                </div>
+                <div class="p-3 rounded border border-[#e2e8f0] dark:border-zinc-800 bg-slate-50 dark:bg-zinc-900/70">
+                    <div class="text-[#64748b] dark:text-[#a1a1aa] text-[11px]">Audio Lock Owner (localStorage)</div>
+                    <div class="font-mono font-semibold mt-0.5" x-text="ringtoneOwnerTab ? ringtoneOwnerTab + ' (Active Loop)' : 'Released (Muted)'"></div>
+                </div>
+                <div class="p-3 rounded border border-[#e2e8f0] dark:border-zinc-800 bg-slate-50 dark:bg-zinc-900/70">
+                    <div class="text-[#64748b] dark:text-[#a1a1aa] text-[11px]">Presence Derived Status</div>
+                    <div class="font-semibold mt-0.5 flex items-center gap-1.5">
+                        <span class="w-2 h-2 rounded-full"
+                              :class="bobPresence === 'In a meeting' ? 'bg-blue-500 animate-pulse' : 'bg-emerald-500'"></span>
+                        <span x-text="bobPresence"></span>
+                        <span class="text-[11px] font-mono text-[#64748b] dark:text-[#a1a1aa]"
+                              x-text="activeCall && activeCall.status === 'RINGING' ? '(NOT in_meeting while ringing)' : ''"></span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Synchronized Tab 1 & Tab 2 Viewports -->
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <!-- Tab 1 -->
+                <div class="border border-[#e2e8f0] dark:border-zinc-800 rounded-lg overflow-hidden bg-slate-50 dark:bg-[#09090b]">
+                    <div class="px-3.5 py-2 border-b border-[#e2e8f0] dark:border-zinc-800 bg-white dark:bg-zinc-900 flex items-center justify-between text-xs">
+                        <span class="font-semibold">Browser Tab 1 — Chat Workspace</span>
+                        <span class="font-mono text-[10px] px-2 py-0.5 rounded"
+                              :class="ringtoneOwnerTab === 'Tab 1' ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400' : 'bg-slate-200 dark:bg-zinc-800 text-slate-600 dark:text-zinc-400'"
+                              x-text="ringtoneOwnerTab === 'Tab 1' ? '🔊 Playing Ready_State.mp3' : '🔇 Sync Listener'"></span>
+                    </div>
+                    <div class="p-4 min-h-[210px] flex items-center justify-center">
+                        <template x-if="!activeCall">
+                            <div class="text-center text-xs text-[#64748b] dark:text-[#a1a1aa] space-y-1">
+                                <div class="font-semibold text-slate-700 dark:text-zinc-300">Idle — Listening on <code class="font-mono">/ws/calls/</code></div>
+                                <p>Ready to receive verified <code class="font-mono">call_id</code> payloads.</p>
+                            </div>
+                        </template>
+
+                        <!-- RINGING Modal in Tab 1 -->
+                        <template x-if="activeCall && activeCall.status === 'RINGING'">
+                            <div class="w-full p-4 rounded-lg border border-blue-500/40 bg-white dark:bg-[#18181b] shadow-sm space-y-3">
+                                <div class="flex items-center justify-between">
+                                    <div class="flex items-center gap-2.5">
+                                        <div class="w-9 h-9 rounded-full bg-blue-600 text-white font-bold text-xs flex items-center justify-center ring-4 ring-blue-500/20 animate-pulse"
+                                             x-text="activeCall.caller[0]"></div>
+                                        <div>
+                                            <div class="text-xs font-bold" x-text="activeCall.caller + ' is calling Bob'"></div>
+                                            <div class="text-[11px] text-[#64748b] dark:text-[#a1a1aa]"
+                                                 x-text="activeCall.mode + ' Call • ' + activeCall.callId"></div>
+                                        </div>
+                                    </div>
+                                    <span class="font-mono text-xs font-bold px-2 py-1 rounded bg-blue-500/10 text-blue-600 dark:text-blue-400"
+                                          x-text="ringRemaining + 's'"></span>
+                                </div>
+
+                                <div class="w-full h-1.5 bg-slate-200 dark:bg-zinc-800 rounded-full overflow-hidden">
+                                    <div class="h-full bg-blue-600 transition-all duration-300"
+                                         :style="'width:' + Math.round((ringRemaining / 45) * 100) + '%'"></div>
+                                </div>
+
+                                <div class="flex flex-wrap gap-2 pt-1">
+                                    <button type="button" @click="acceptCall('Tab 1')"
+                                            class="flex-1 px-3 py-1.5 rounded bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold">
+                                        Accept (Tab 1)
+                                    </button>
+                                    <button type="button" @click="declineCall()"
+                                            class="flex-1 px-3 py-1.5 rounded bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold">
+                                        Decline
+                                    </button>
+                                    <button type="button" @click="callerCancel()"
+                                            class="px-3 py-1.5 rounded border border-[#e2e8f0] dark:border-zinc-700 text-xs font-medium hover:bg-slate-100 dark:hover:bg-zinc-800">
+                                        Caller Cancel
+                                    </button>
+                                </div>
+                            </div>
+                        </template>
+
+                        <!-- ACCEPTED Join Grace State -->
+                        <template x-if="activeCall && activeCall.status === 'ACCEPTED'">
+                            <div class="w-full p-4 rounded-lg border border-emerald-500/40 bg-white dark:bg-[#18181b] space-y-3">
+                                <div class="flex items-center justify-between">
+                                    <div>
+                                        <div class="text-xs font-bold text-emerald-600 dark:text-emerald-400">ACCEPTED — Joining Meeting Room</div>
+                                        <div class="text-[11px] text-[#64748b] dark:text-[#a1a1aa]">30s join grace protects navigation &amp; F5 reload</div>
+                                    </div>
+                                    <span class="font-mono text-xs font-bold px-2 py-1 rounded bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
+                                          x-text="acceptGraceRemaining + 's'"></span>
+                                </div>
+                                <div class="flex gap-2">
+                                    <button type="button" @click="enterConnectedRoom()"
+                                            class="flex-1 px-3 py-1.5 rounded bg-[#2563eb] hover:bg-blue-700 text-white text-xs font-semibold">
+                                        Complete WebRTC/Jitsi Join → CONNECTED
+                                    </button>
+                                    <button type="button" @click="endConnectedCall()"
+                                            class="px-3 py-1.5 rounded border border-rose-500/40 text-rose-600 dark:text-rose-400 text-xs font-semibold">
+                                        Cancel
+                                    </button>
+                                </div>
+                            </div>
+                        </template>
+
+                        <!-- CONNECTED / EMPTY GRACE State -->
+                        <template x-if="activeCall && (activeCall.status === 'CONNECTED' || activeCall.status === 'EMPTY_GRACE')">
+                            <div class="w-full p-4 rounded-lg border border-blue-500/40 bg-white dark:bg-[#18181b] space-y-3">
+                                <div class="flex items-center justify-between">
+                                    <div>
+                                        <div class="text-xs font-bold"
+                                             :class="activeCall.status === 'CONNECTED' ? 'text-blue-600 dark:text-blue-400' : 'text-amber-600 dark:text-amber-400'"
+                                             x-text="activeCall.status === 'CONNECTED' ? 'CONNECTED — Active Call (' + elapsedCallSec + 's)' : 'EMPTY-ROOM GRACE (' + emptyGraceRemaining + 's left)'"></div>
+                                        <div class="text-[11px] text-[#64748b] dark:text-[#a1a1aa]"
+                                             x-text="activeCall.status === 'CONNECTED' ? 'Both peers verified; room_call_ended synced on exit' : 'All participants left temporarily; 600s rejoin grace active'"></div>
+                                    </div>
+                                </div>
+                                <div class="flex flex-wrap gap-2">
+                                    <button type="button" x-show="activeCall.status === 'CONNECTED'" @click="triggerEmptyGrace()"
+                                            class="px-3 py-1.5 rounded border border-amber-500/40 text-amber-700 dark:text-amber-400 text-xs font-medium">
+                                        Temporary Disconnect (600s Grace)
+                                    </button>
+                                    <button type="button" x-show="activeCall.status === 'EMPTY_GRACE'" @click="rejoinFromEmptyGrace()"
+                                            class="px-3 py-1.5 rounded bg-blue-600 text-white text-xs font-semibold">
+                                        Rejoin Room (Clear Timer)
+                                    </button>
+                                    <button type="button" @click="endConnectedCall()"
+                                            class="flex-1 px-3 py-1.5 rounded bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold">
+                                        End Call (Broadcast room_call_ended)
+                                    </button>
+                                </div>
+                            </div>
+                        </template>
+                    </div>
+                </div>
+
+                <!-- Tab 2 -->
+                <div class="border border-[#e2e8f0] dark:border-zinc-800 rounded-lg overflow-hidden bg-slate-50 dark:bg-[#09090b]">
+                    <div class="px-3.5 py-2 border-b border-[#e2e8f0] dark:border-zinc-800 bg-white dark:bg-zinc-900 flex items-center justify-between text-xs">
+                        <span class="font-semibold">Browser Tab 2 — Tasks / Files Hub</span>
+                        <span class="font-mono text-[10px] px-2 py-0.5 rounded bg-slate-200 dark:bg-zinc-800 text-slate-600 dark:text-zinc-400">
+                            <span x-text="ringtoneOwnerTab === 'Tab 1' ? 'Muted (Tab 1 holds lock)' : 'Standby'"></span>
+                        </span>
+                    </div>
+                    <div class="p-4 min-h-[210px] flex items-center justify-center">
+                        <template x-if="!activeCall">
+                            <div class="text-center text-xs text-[#64748b] dark:text-[#a1a1aa] space-y-1">
+                                <div class="font-semibold text-slate-700 dark:text-zinc-300">Tab 2 Synchronized</div>
+                                <p>Closing Tab 1 leaves this socket active cleanly (atomic socket counter).</p>
+                            </div>
+                        </template>
+
+                        <template x-if="activeCall && activeCall.status === 'RINGING'">
+                            <div class="w-full p-4 rounded-lg border border-blue-500/30 bg-white dark:bg-[#18181b] space-y-2.5">
+                                <div class="flex items-center justify-between text-xs">
+                                    <span class="font-bold" x-text="'Mirrored Modal: ' + activeCall.caller"></span>
+                                    <span class="font-mono text-blue-600 dark:text-blue-400" x-text="ringRemaining + 's'"></span>
+                                </div>
+                                <p class="text-[11px] text-[#64748b] dark:text-[#a1a1aa]">
+                                    Ringtone <code class="font-mono">Ready_State.mp3</code> is suppressed here because Tab 1 owns the playback lock. Accepting in Tab 2 dismisses Tab 1 cleanly.
+                                </p>
+                                <div class="flex gap-2">
+                                    <button type="button" @click="acceptCall('Tab 2')"
+                                            class="flex-1 px-3 py-1.5 rounded bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold">
+                                        Accept in Tab 2 (Stops Tab 1)
+                                    </button>
+                                </div>
+                            </div>
+                        </template>
+
+                        <template x-if="activeCall && activeCall.status !== 'RINGING'">
+                            <div class="text-center text-xs space-y-1.5">
+                                <div class="inline-flex px-2.5 py-1 rounded bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 font-semibold">
+                                    Modal Dismissed Across All Tabs
+                                </div>
+                                <p class="text-[11px] text-[#64748b] dark:text-[#a1a1aa]"
+                                   x-text="'Active owner: ' + (acceptedInTab || 'Room') + ' • Session ' + activeCall.callId"></p>
+                            </div>
+                        </template>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Section 3: Synchronized DM Call Card & Meet Hub History -->
+        <section class="p-5 border border-[#e2e8f0] dark:border-zinc-800 bg-white dark:bg-[#18181b] rounded-lg space-y-4">
+            <div class="flex flex-wrap items-center justify-between gap-2 border-b border-[#e2e8f0] dark:border-zinc-800 pb-3">
+                <div>
+                    <h2 class="font-display text-sm font-bold">3. Synchronized DM <code class="font-mono">CALL_INVITE</code> Card &amp; Meet Hub Call History (<code class="font-mono">scope=chat_calls</code>)</h2>
+                    <p class="text-xs text-[#64748b] dark:text-[#a1a1aa]">Every terminal outcome updates DM call bubbles, conversation <code class="font-mono">last_message_at</code>, and Meet Hub chat call logs consistently.</p>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                <!-- DM Chat Invite Card Preview -->
+                <div class="space-y-2">
+                    <div class="text-xs font-semibold text-[#64748b] dark:text-[#a1a1aa]">Direct Message Stream (Alice ↔ Bob)</div>
+                    <div class="space-y-2 max-h-60 overflow-y-auto pr-1">
+                        <template x-if="historyRecords.length === 0 && !activeCall">
+                            <div class="p-4 border border-dashed border-[#e2e8f0] dark:border-zinc-800 rounded text-xs text-[#64748b] dark:text-[#a1a1aa]">
+                                Trigger a call above to inspect synchronized DM <code class="font-mono">CALL_INVITE</code> metadata.
+                            </div>
+                        </template>
+                        <template x-if="activeCall">
+                            <div class="p-3 rounded-lg border border-blue-500/40 bg-blue-500/5 flex items-center justify-between gap-3 text-xs">
+                                <div>
+                                    <div class="font-semibold" x-text="activeCall.caller + ' → ' + activeCall.recipient + ' (' + activeCall.mode + ')'"></div>
+                                    <div class="text-[11px] font-mono text-blue-600 dark:text-blue-400" x-text="'Status: ' + activeCall.status + ' • ' + activeCall.callId"></div>
+                                </div>
+                                <span class="px-2 py-0.5 rounded bg-blue-600 text-white text-[10px] font-semibold">LIVE</span>
+                            </div>
+                        </template>
+                        <template x-for="item in historyRecords" :key="item.callId">
+                            <div class="p-3 rounded-lg border border-[#e2e8f0] dark:border-zinc-800 bg-slate-50 dark:bg-zinc-900/70 flex items-center justify-between gap-3 text-xs">
+                                <div>
+                                    <div class="font-semibold" x-text="item.caller + ' → ' + item.recipient + ' (' + item.mode + ')'"></div>
+                                    <div class="text-[11px] text-[#64748b] dark:text-[#a1a1aa]"
+                                         x-text="item.summary + (item.durationSec > 0 ? ' • Duration: ' + item.durationSec + 's' : '')"></div>
+                                </div>
+                                <span class="font-mono text-[10px] px-2 py-0.5 rounded border"
+                                      :class="item.status === 'ENDED'
+                                        ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400'
+                                        : 'border-zinc-500/30 bg-zinc-500/10 text-zinc-700 dark:text-zinc-300'"
+                                      x-text="item.status"></span>
+                            </div>
+                        </template>
+                    </div>
+                </div>
+
+                <!-- Event Audit Log -->
+                <div class="space-y-2">
+                    <div class="text-xs font-semibold text-[#64748b] dark:text-[#a1a1aa]">Concurrency &amp; Security Event Trace</div>
+                    <div class="p-3 rounded-lg border border-[#e2e8f0] dark:border-zinc-800 bg-slate-50 dark:bg-[#09090b] max-h-60 overflow-y-auto space-y-1.5 font-mono text-[11px]">
+                        <template x-for="(ev, idx) in eventLog" :key="idx">
+                            <div class="flex gap-2">
+                                <span class="text-[#64748b] dark:text-zinc-500 shrink-0" x-text="ev.time"></span>
+                                <span :class="ev.kind === 'reject' ? 'text-rose-600 dark:text-rose-400' : (ev.kind === 'audio' ? 'text-amber-600 dark:text-amber-400' : 'text-blue-600 dark:text-blue-400')"
+                                      x-text="ev.text"></span>
+                            </div>
+                        </template>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+    </main>
+
+    <script>
+        function callConcurrencyPreview() {
+            return {
+                darkMode: true,
+                recipientExternalState: 'available',
+                recipientStates: [
+                    { id: 'available', label: 'Available' },
+                    { id: 'channel_call', label: 'In Channel Call (CHAT_CALL)' },
+                    { id: 'meet_room', label: 'In Live Meet Hub Room' },
+                    { id: 'restricted', label: 'Meet-Restricted (GOV-01)' }
+                ],
+                activeCall: null,
+                acceptedInTab: null,
+                bobPresence: 'Online',
+                ringRemaining: 45,
+                acceptGraceRemaining: 30,
+                emptyGraceRemaining: 600,
+                elapsedCallSec: 0,
+                timerHandle: null,
+                seq: 100,
+
+                // Audio & Multi-Tab Lock state
+                simulateAutoplayBlocked: false,
+                autoplayBlockedBanner: false,
+                ringtoneOwnerTab: null,
+                audioPlaying: false,
+
+                serverFeedback: null,
+                historyRecords: [],
+                eventLog: [
+                    { time: '00:00', kind: 'info', text: 'GlobalCallConsumer ready. Ready_State.mp3 preloaded.' }
+                ],
+
+                toggleTheme() {
+                    this.darkMode = !this.darkMode;
+                    document.documentElement.classList.toggle('dark', this.darkMode);
+                },
+
+                log(text, kind = 'info') {
+                    const now = new Date();
+                    const ts = now.toTimeString().slice(0, 8);
+                    this.eventLog.unshift({ time: ts, kind, text });
+                    if (this.eventLog.length > 25) this.eventLog.pop();
+                },
+
+                setRecipientExternalState(id) {
+                    this.recipientExternalState = id;
+                    if (id === 'meet_room' || id === 'channel_call') {
+                        this.bobPresence = 'In a meeting';
+                    } else if (!this.activeCall || this.activeCall.status === 'RINGING') {
+                        this.bobPresence = 'Online';
+                    }
+                    this.log('Bob external state changed -> ' + id);
+                },
+
+                startRingtone(ownerTab = 'Tab 1') {
+                    const audio = document.getElementById('readyStateAudio');
+                    this.ringtoneOwnerTab = ownerTab;
+                    if (this.simulateAutoplayBlocked) {
+                        this.autoplayBlockedBanner = true;
+                        this.audioPlaying = false;
+                        this.log('Autoplay blocked by browser policy — fallback prompt shown (no console exception).', 'audio');
+                        return;
+                    }
+                    this.autoplayBlockedBanner = false;
+                    if (audio) {
+                        audio.currentTime = 0;
+                        const p = audio.play();
+                        if (p && typeof p.then === 'function') {
+                            p.then(() => {
+                                this.audioPlaying = true;
+                                this.log('Ready_State.mp3 playing in loop on ' + ownerTab, 'audio');
+                            }).catch(() => {
+                                this.autoplayBlockedBanner = true;
+                                this.audioPlaying = false;
+                                this.log('Audio element play() rejected — user gesture unlock displayed.', 'audio');
+                            });
+                        } else {
+                            this.audioPlaying = true;
+                        }
+                    }
+                },
+
+                unlockAutoplayAudio() {
+                    this.simulateAutoplayBlocked = false;
+                    this.autoplayBlockedBanner = false;
+                    this.startRingtone(this.ringtoneOwnerTab || 'Tab 1');
+                },
+
+                stopRingtone(reason = 'state change') {
+                    const audio = document.getElementById('readyStateAudio');
+                    if (audio) {
+                        audio.pause();
+                        audio.currentTime = 0;
+                    }
+                    if (this.ringtoneOwnerTab || this.audioPlaying) {
+                        this.log('Ready_State.mp3 stopped immediately (' + reason + ')', 'audio');
+                    }
+                    this.ringtoneOwnerTab = null;
+                    this.audioPlaying = false;
+                    this.autoplayBlockedBanner = false;
+                },
+
+                manualRingtoneTest() {
+                    if (this.audioPlaying) {
+                        this.stopRingtone('manual test stop');
+                    } else {
+                        this.startRingtone('Audition');
+                    }
+                },
+
+                clearLoopTimer() {
+                    if (this.timerHandle) {
+                        clearInterval(this.timerHandle);
+                        this.timerHandle = null;
+                    }
+                },
+
+                startLoopTimer() {
+                    this.clearLoopTimer();
+                    this.timerHandle = setInterval(() => {
+                        if (!this.activeCall) return;
+                        if (this.activeCall.status === 'RINGING') {
+                            if (this.ringRemaining > 1) {
+                                this.ringRemaining -= 1;
+                            } else {
+                                this.ringRemaining = 0;
+                                this.handleServerTimeout();
+                            }
+                        } else if (this.activeCall.status === 'ACCEPTED') {
+                            if (this.acceptGraceRemaining > 1) {
+                                this.acceptGraceRemaining -= 1;
+                            } else {
+                                this.finishCall('MISSED', 'Join grace (30s) expired before room join');
+                            }
+                        } else if (this.activeCall.status === 'CONNECTED') {
+                            this.elapsedCallSec += 1;
+                        } else if (this.activeCall.status === 'EMPTY_GRACE') {
+                            if (this.emptyGraceRemaining > 1) {
+                                this.emptyGraceRemaining -= 1;
+                            } else {
+                                this.finishCall('ENDED', '600s empty-room grace elapsed');
+                            }
+                        }
+                    }, 1000);
+                },
+
+                attemptCall(caller, recipient, mode) {
+                    if (this.recipientExternalState === 'restricted') {
+                        this.serverFeedback = {
+                            httpCode: 403,
+                            type: 'error',
+                            message: 'Recipient is unavailable for calls',
+                            detail: 'GOV-01 ActiveRestriction enforced silently without exposing moderation metadata.'
+                        };
+                        this.log(caller + ' -> ' + recipient + ' blocked (Recipient is unavailable for calls)', 'reject');
+                        return;
+                    }
+
+                    if (this.recipientExternalState === 'channel_call') {
+                        this.serverFeedback = {
+                            httpCode: 409,
+                            type: 'error',
+                            message: 'Bob is busy in a channel call',
+                            detail: 'Blocked by centralized CHAT_CALL participant busy check under User row lock.'
+                        };
+                        this.log(caller + ' -> ' + recipient + ' rejected (busy in CHAT_CALL)', 'reject');
+                        return;
+                    }
+
+                    if (this.recipientExternalState === 'meet_room') {
+                        this.serverFeedback = {
+                            httpCode: 409,
+                            type: 'error',
+                            message: 'Bob is currently in an active meeting',
+                            detail: 'Blocked by live Meet Hub MeetingParticipant busy check.'
+                        };
+                        this.log(caller + ' -> ' + recipient + ' rejected (busy in Meet Hub room)', 'reject');
+                        return;
+                    }
+
+                    if (this.activeCall) {
+                        this.serverFeedback = {
+                            httpCode: 409,
+                            type: 'error',
+                            message: caller === this.activeCall.caller
+                                ? 'Call already in progress (' + this.activeCall.callId + ')'
+                                : recipient + ' is currently on another call',
+                            detail: 'First active session preserved under select_for_update(); zero silent override.'
+                        };
+                        this.log(caller + ' -> ' + recipient + ' rejected 409 (preserving ' + this.activeCall.callId + ')', 'reject');
+                        return;
+                    }
+
+                    this.seq += 1;
+                    const callId = 'CALL-' + this.seq;
+                    this.activeCall = {
+                        callId,
+                        caller,
+                        recipient,
+                        mode,
+                        status: 'RINGING'
+                    };
+                    this.acceptedInTab = null;
+                    this.ringRemaining = 45;
+                    this.acceptGraceRemaining = 30;
+                    this.emptyGraceRemaining = 600;
+                    this.elapsedCallSec = 0;
+                    this.bobPresence = 'Online'; // Strictly NOT in_meeting while only ringing!
+                    this.serverFeedback = {
+                        httpCode: 201,
+                        type: 'ok',
+                        message: callId + ' initiated (' + caller + ' → ' + recipient + ')',
+                        detail: 'No premature MeetingParticipant row created; Bob stays Online until ACCEPTED.'
+                    };
+                    this.log('Initiated ' + callId + ': ' + caller + ' -> ' + recipient + ' (RINGING, 45s TTL)');
+                    this.startRingtone('Tab 1');
+                    this.startLoopTimer();
+                },
+
+                attemptCrossCall() {
+                    if (!this.activeCall) {
+                        this.attemptCall('Alice', 'Bob', 'AUDIO');
+                    }
+                    // Simulate Bob simultaneously clicking Call Alice
+                    this.serverFeedback = {
+                        httpCode: 409,
+                        type: 'error',
+                        message: 'Incoming call from ' + this.activeCall.caller + ' is already ringing — answer or decline first',
+                        detail: 'Cross-calling (Alice ↔ Bob) never auto-connects or replaces ' + this.activeCall.callId + '.'
+                    };
+                    this.log('Cross-call Bob -> Alice rejected 409; ' + this.activeCall.callId + ' preserved.', 'reject');
+                },
+
+                acceptCall(tabName) {
+                    if (!this.activeCall || this.activeCall.status !== 'RINGING') return;
+                    this.stopRingtone('accepted in ' + tabName);
+                    this.acceptedInTab = tabName;
+                    this.activeCall.status = 'ACCEPTED';
+                    this.acceptGraceRemaining = 30;
+                    this.bobPresence = 'In a meeting';
+                    this.serverFeedback = {
+                        httpCode: 200,
+                        type: 'ok',
+                        message: this.activeCall.callId + ' accepted in ' + tabName,
+                        detail: 'Other tabs dismissed cleanly. 30s join grace protects page transition to Meeting Room.'
+                    };
+                    this.log(this.activeCall.callId + ' ACCEPTED in ' + tabName + ' (30s join grace active).');
+                },
+
+                enterConnectedRoom() {
+                    if (!this.activeCall) return;
+                    this.activeCall.status = 'CONNECTED';
+                    this.elapsedCallSec = 0;
+                    this.bobPresence = 'In a meeting';
+                    this.log(this.activeCall.callId + ' -> CONNECTED (WebRTC/Jitsi media active).');
+                },
+
+                triggerEmptyGrace() {
+                    if (!this.activeCall || this.activeCall.status !== 'CONNECTED') return;
+                    this.activeCall.status = 'EMPTY_GRACE';
+                    this.emptyGraceRemaining = 600;
+                    this.log(this.activeCall.callId + ' entered 600s empty_since grace window.');
+                },
+
+                rejoinFromEmptyGrace() {
+                    if (!this.activeCall || this.activeCall.status !== 'EMPTY_GRACE') return;
+                    this.activeCall.status = 'CONNECTED';
+                    this.log(this.activeCall.callId + ' rejoined — empty_since cleared.');
+                },
+
+                declineCall() {
+                    if (!this.activeCall || this.activeCall.status !== 'RINGING') return;
+                    this.finishCall('DECLINED', 'Recipient declined');
+                },
+
+                callerCancel() {
+                    if (!this.activeCall || this.activeCall.status !== 'RINGING') return;
+                    this.finishCall('CANCELLED', 'Caller cancelled before answer');
+                },
+
+                handleServerTimeout() {
+                    if (!this.activeCall || this.activeCall.status !== 'RINGING') return;
+                    this.finishCall('MISSED', '45s server ringing TTL expired (room closed cleanly)');
+                },
+
+                endConnectedCall() {
+                    if (!this.activeCall) return;
+                    this.finishCall('ENDED', 'Participant ended call (room_call_ended broadcast to peer)');
+                },
+
+                finishCall(terminalStatus, summary) {
+                    const finished = this.activeCall;
+                    this.stopRingtone(terminalStatus);
+                    this.clearLoopTimer();
+                    this.historyRecords.unshift({
+                        callId: finished.callId,
+                        caller: finished.caller,
+                        recipient: finished.recipient,
+                        mode: finished.mode,
+                        status: terminalStatus,
+                        durationSec: this.elapsedCallSec,
+                        summary
+                    });
+                    this.activeCall = null;
+                    this.acceptedInTab = null;
+                    this.bobPresence = (this.recipientExternalState === 'meet_room' || this.recipientExternalState === 'channel_call')
+                        ? 'In a meeting'
+                        : 'Online';
+                    this.serverFeedback = {
+                        httpCode: 200,
+                        type: 'ok',
+                        message: finished.callId + ' -> ' + terminalStatus,
+                        detail: summary + '. Presence restored; DM card & Meet Hub history synced.'
+                    };
+                    this.log(finished.callId + ' finalized as ' + terminalStatus + ' (' + summary + ').');
+                },
+
+                simulateReconnectRefresh() {
+                    if (!this.activeCall) {
+                        this.serverFeedback = {
+                            httpCode: 200,
+                            type: 'ok',
+                            message: 'Reconnect Sync: No active session',
+                            detail: 'Ended/declined calls stay dismissed after F5; zero zombie modal.'
+                        };
+                        this.log('Reconnect check: no active CallSession returned.');
+                        return;
+                    }
+                    this.serverFeedback = {
+                        httpCode: 200,
+                        type: 'ok',
+                        message: 'Re-hydrated ' + this.activeCall.callId + ' (' + this.activeCall.status + ')',
+                        detail: this.activeCall.status === 'RINGING'
+                            ? 'Server returned remaining_ttl_seconds=' + this.ringRemaining + 's (timer NOT reset to 45s).'
+                            : 'ACCEPTED join grace preserved across browser reload (' + this.acceptGraceRemaining + 's left).'
+                    };
+                    this.log('Re-hydrated ' + this.activeCall.callId + ' from server TTL (' + this.ringRemaining + 's left).');
+                },
+
+                resetAll() {
+                    this.stopRingtone('simulation reset');
+                    this.clearLoopTimer();
+                    this.activeCall = null;
+                    this.acceptedInTab = null;
+                    this.recipientExternalState = 'available';
+                    this.bobPresence = 'Online';
+                    this.serverFeedback = null;
+                    this.simulateAutoplayBlocked = false;
+                    this.autoplayBlockedBanner = false;
+                    this.log('Simulation state reset.');
+                }
+            };
+        }
+    </script>
+</body>
+</html>

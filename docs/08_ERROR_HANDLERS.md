@@ -89,7 +89,8 @@ MIDDLEWARE = [
 - **Accent**: Magenta / Pink (`#ec4899`)
 - **Graphic**: Tachometer velocity gauge pushed into redline
 - **Copy**: `You've made too many requests in a short period. Rate limits protect system stability for your team. Please wait a moment and try again.`
-- **Headers**: Includes HTTP `Retry-After: 60`
+- **Behavior (`SEC-01`)**: Triggered by atomic Upstash Redis (or secure `caches['local']` outage fallback) independent IP/account authentication throttling across Login (`5/900s`), Registration (`5/3600s`), Password Reset (`3/900s`), Verification (`5/900s`), and Verification Resend (`3/900s`).
+- **Headers**: Dynamic HTTP `Retry-After` (seconds remaining in the active window; `60` default for error showcase)
 - **Actions**: `[ Try Again ]`, `[ Go to Dashboard ]`
 
 ### 500 — Internal Server Error
@@ -108,7 +109,18 @@ MIDDLEWARE = [
 - **Accent**: Amber (`#f59e0b`)
 - **Graphic**: Deep space communication satellite radar dish
 - **Copy**: `AetherSpace is temporarily unable to process your request. We are working to restore service. Please try again shortly.`
+- **Behavior (`ADM-MOD-01`)**: Enforced server-side by `ModuleMaintenanceMiddleware` across all 8 platform module URL prefixes (`meetings`, `chat`, `calendars`, `files`, `tasks`, `bugs`, `notifications`, `timetracking`) when `ModuleStatus` is `MAINTENANCE` or `COMING_SOON` (returning JSON `503` for AJAX/fetch requests and preserving auth `/auth/` + Admin recovery `/admin-panel/`), with matching WebSocket consumer enforcement.
 - **Actions**: `[ Try Again ]`, `[ Go to Dashboard ]`
+
+<details markdown="1">
+<summary>Technical Reference: Middleware, Throttling & Error Pipeline Locations</summary>
+
+* `aetherspace/urls.py`: `handler400`, `handler403`, `handler404`, `handler500`.
+* `core/middleware.py`: `AetherSpaceGlobalErrorMiddleware`, `ModuleMaintenanceMiddleware`.
+* `core/cache_utils.py`: `check_auth_rate_limit()`, `RateLimitExceeded`, `get_client_ip()` (respects `X-Forwarded-For` when `USE_X_FORWARDED_HOST` / trusted proxy rules apply).
+* `core/views.py`: `error_400` through `error_503` and `error_network`.
+
+</details>
 
 ### Network / Connection Failure State
 - **Title**: `Connection Lost — AetherSpace`

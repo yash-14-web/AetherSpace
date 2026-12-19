@@ -214,6 +214,157 @@ class BugActivity(models.Model):
         actor_name = self.actor.full_name if self.actor else "System"
         return f"{actor_name} {self.get_action_display()} on {self.bug.bug_code}"
 
+    @property
+    def is_comment_edit(self):
+        msg = self.message or ''
+        return self.action == self.Action.UPDATED and ('Edited comment' in msg or 'comment:' in msg.lower())
+
+    @property
+    def comment_snippet_markdown(self):
+        """
+        Extracts the edited comment snippet and cleans up enclosing quotes.
+        Truncates if exceeding 100 characters with '...'.
+        """
+        import re
+        msg = self.message or ''
+        m = re.search(r'Edited comment:\s*"(.*?)"', msg, re.DOTALL)
+        if m:
+            text = m.group(1).strip()
+        else:
+            m2 = re.search(r'Edited comment:\s*(.*)', msg, re.DOTALL)
+            if m2:
+                text = m2.group(1).strip().strip('"\'')
+            else:
+                text = msg
+        if len(text) > 100:
+            text = text[:100].rstrip() + '...'
+        return text
+
+    @property
+    def event_category(self):
+        msg = (self.message or '').lower()
+        if self.action == self.Action.STATUS_CHANGED or 'status' in msg or 'changed status' in msg:
+            return 'status'
+        if self.action == self.Action.ASSIGNED or 'assigned' in msg:
+            return 'assignment'
+        if self.action == self.Action.COMMENTED or 'comment' in msg or 'replied' in msg:
+            return 'comment'
+        if self.action == self.Action.ATTACHMENT_ADDED or 'attachment' in msg or 'attached file' in msg or 'attached link' in msg or 'document link' in msg:
+            return 'attachment'
+        if self.action in (self.Action.PRIORITY_CHANGED, self.Action.SEVERITY_CHANGED) or 'priority' in msg or 'severity' in msg:
+            return 'priority_severity'
+        return 'update'
+
+    @property
+    def icon_type(self):
+        cat = self.event_category
+        if cat == 'status':
+            return 'status'
+        if cat == 'assignment':
+            return 'assignment'
+        if cat == 'comment':
+            return 'comment'
+        if cat == 'attachment':
+            return 'attachment'
+        if cat == 'priority_severity':
+            return 'severity'
+        if self.action == self.Action.CREATED or 'raised bug' in (self.message or '').lower():
+            return 'bug'
+        return 'update'
+
+    @property
+    def clean_message(self):
+        import re
+        msg = (self.message or '').strip()
+        msg = re.sub(r'^[🐛🔵\?\s]+', '', msg).strip()
+        return msg
+
+    @property
+    def event_headline(self):
+        import re
+        msg = self.clean_message
+        if 'Added a comment' in msg:
+            return 'Added a comment'
+        if 'Edited comment' in msg:
+            return 'Edited comment'
+        if 'Replied to' in msg:
+            if ':' in msg:
+                return msg.split(':', 1)[0].strip()
+            return 'Replied'
+        if 'Attached file' in msg:
+            return 'Attached file'
+        if 'Attached link' in msg or 'Attached document link' in msg or 'Attached URL' in msg:
+            return 'Attached document link'
+        if 'Removed attachment' in msg:
+            return 'Removed attachment'
+        if 'Status updated' in msg or 'Changed status' in msg:
+            return 'Changed status'
+        if 'Priority updated' in msg or 'Changed priority' in msg:
+            return 'Changed priority'
+        if 'Severity updated' in msg or 'Changed severity' in msg:
+            return 'Changed severity'
+        if 'Assigned bug' in msg or 'Assigned defect' in msg or 'Assigned to' in msg:
+            return 'Assigned defect'
+        if 'Raised bug' in msg or 'Created bug' in msg or 'Created defect' in msg:
+            return 'Raised defect'
+        if 'Linked bug to task' in msg:
+            return 'Linked defect to task'
+        if self.action == self.Action.CREATED:
+            return 'Raised defect'
+        if self.action == self.Action.STATUS_CHANGED:
+            return 'Changed status'
+        if self.action == self.Action.ASSIGNED:
+            return 'Assigned defect'
+        if self.action == self.Action.PRIORITY_CHANGED:
+            return 'Changed priority'
+        if self.action == self.Action.SEVERITY_CHANGED:
+            return 'Changed severity'
+        if self.action == self.Action.ATTACHMENT_ADDED:
+            return 'Added attachment'
+        return msg.split(':')[0] if ':' in msg else msg
+
+    @property
+    def event_snippet(self):
+        import re
+        msg = self.clean_message
+        if 'Added a comment:' in msg:
+            return msg.split('Added a comment:', 1)[1].strip()
+        if 'Edited comment:' in msg:
+            return self.comment_snippet_markdown
+        if 'Replied to' in msg and ':' in msg:
+            return msg.split(':', 1)[1].strip()
+        if 'Attached file' in msg:
+            return msg.split('Attached file', 1)[1].strip(" :\"'")
+        if 'Attached link' in msg:
+            return msg.split('Attached link', 1)[1].strip(" :\"'")
+        if 'Attached document link' in msg or 'Attached URL' in msg:
+            return msg.replace('Attached document link', '').replace('Attached URL', '').strip(" :\"'")
+        if 'Removed attachment' in msg:
+            return msg.split('Removed attachment', 1)[1].strip(" :\"'")
+        if 'from' in msg and 'to' in msg:
+            m = re.search(r"from '(.*?)' to '(.*?)'", msg)
+            if m:
+                return f"{m.group(1)} → {m.group(2)}"
+            m2 = re.search(r"from (.*?) to (.*)", msg)
+            if m2:
+                return f"{m2.group(1).strip()} → {m2.group(2).strip()}"
+        if self.old_value and self.new_value:
+            return f"{self.old_value} → {self.new_value}"
+        if self.new_value:
+            return self.new_value
+        if 'Assigned bug to' in msg:
+            return msg.replace('Assigned bug to', '').strip(' .')
+        if 'Assigned defect to' in msg:
+            return msg.replace('Assigned defect to', '').strip(' .')
+        if 'Linked bug to task' in msg:
+            m = re.search(r'#(?:TASK-)?(\d+)', msg)
+            if m:
+                return f"#{m.group(1)}"
+            return msg.replace('Linked bug to task', '').strip(' .')
+        if 'Raised bug' in msg:
+            return self.bug.bug_code
+        return ""
+
 
 class BugComment(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)

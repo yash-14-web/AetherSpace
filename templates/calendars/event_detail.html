@@ -111,21 +111,50 @@
                     </div>
 
                     <!-- Google Meet Style Join Video Call Action Button -->
-                    {% if event.meeting_link or event.linked_meeting %}
+                    {% if event.linked_meeting %}
+                    <div class="pt-2 pb-1 space-y-1.5">
+                        {% if can_join_linked_meeting %}
+                            <a href="{% url 'meetings:meeting_room' slug=workspace.slug meeting_code=event.linked_meeting.meeting_code %}"
+                               class="inline-flex items-center space-x-2 px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs shadow-md transition hover:scale-[1.02] cursor-pointer">
+                                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z"/>
+                                </svg>
+                                <span>Join with AetherSpace Meet</span>
+                            </a>
+                        {% elif not meet_allowed %}
+                            <span class="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-xl bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20 text-xs font-semibold">
+                                <span>Meet Access Restricted</span>
+                            </span>
+                        {% elif not linked_meeting_accessible %}
+                            <span class="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-zinc-800 text-slate-600 dark:text-zinc-400 border border-slate-200 dark:border-zinc-700 text-xs font-semibold">
+                                <span>Private Meeting (Invitation Required)</span>
+                            </span>
+                        {% else %}
+                            <span class="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-zinc-800 text-slate-600 dark:text-zinc-400 border border-slate-200 dark:border-zinc-700 text-xs font-semibold">
+                                <span>Meeting {{ event.linked_meeting.get_status_display }}</span>
+                            </span>
+                        {% endif %}
+                        <div class="text-[11px] text-slate-400 dark:text-zinc-500 font-mono select-all truncate">
+                            Room: {{ event.linked_meeting.meeting_code }}
+                        </div>
+                    </div>
+                    {% elif event.meeting_link %}
                     <div class="pt-2 pb-1">
-                        <a href="{% if event.linked_meeting %}{% url 'meetings:meeting_room' slug=workspace.slug meeting_code=event.linked_meeting.meeting_code %}{% else %}{{ event.meeting_link }}{% endif %}"
-                           class="inline-flex items-center space-x-2 px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs shadow-md transition hover:scale-[1.02] cursor-pointer">
-                            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z"/>
-                            </svg>
-                            <span>Join with AetherSpace Meet</span>
-                        </a>
+                        {% if meet_allowed and event.status != 'CANCELLED' %}
+                            <a href="{{ event.meeting_link }}"
+                               class="inline-flex items-center space-x-2 px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs shadow-md transition hover:scale-[1.02] cursor-pointer">
+                                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z"/>
+                                </svg>
+                                <span>Join with AetherSpace Meet</span>
+                            </a>
+                        {% elif not meet_allowed %}
+                            <span class="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-xl bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20 text-xs font-semibold">
+                                <span>Meet Access Restricted</span>
+                            </span>
+                        {% endif %}
                         <div class="text-[11px] text-slate-400 dark:text-zinc-500 font-mono mt-1 select-all truncate">
-                            {% if event.linked_meeting %}
-                                Room: {{ event.linked_meeting.meeting_code }}
-                            {% else %}
-                                {{ event.meeting_link }}
-                            {% endif %}
+                            {{ event.meeting_link }}
                         </div>
                     </div>
                     {% endif %}
@@ -339,8 +368,29 @@
             </div>
 
             <!-- Tab 2: People (Screen 4) -->
-            <div x-show="activeTab === 'people'" class="pt-5 space-y-3">
-                <h4 class="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400">Attendees & Invitees</h4>
+            <div x-show="activeTab === 'people'" class="pt-5 space-y-4">
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <h4 class="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400">Attendees &amp; Invitees</h4>
+
+                    {% if can_rsvp %}
+                        <form method="POST" action="{% url 'calendars:event_rsvp' slug=workspace.slug event_id=event.id %}" class="flex flex-wrap items-center gap-1.5">
+                            {% csrf_token %}
+                            <span class="text-[11px] text-slate-500 dark:text-zinc-400 mr-1">Your RSVP:</span>
+                            <button type="submit" name="status" value="ACCEPTED"
+                                    class="px-2.5 py-1 rounded-lg text-[11px] font-bold border transition cursor-pointer {% if user_attendee and user_attendee.status == 'ACCEPTED' %}bg-emerald-600 text-white border-emerald-600{% else %}bg-white dark:bg-zinc-900 text-emerald-600 dark:text-emerald-400 border-emerald-500/30 hover:bg-emerald-50 dark:hover:bg-emerald-950/30{% endif %}">
+                                Accept
+                            </button>
+                            <button type="submit" name="status" value="TENTATIVE"
+                                    class="px-2.5 py-1 rounded-lg text-[11px] font-bold border transition cursor-pointer {% if user_attendee and user_attendee.status == 'TENTATIVE' %}bg-amber-500 text-white border-amber-500{% else %}bg-white dark:bg-zinc-900 text-amber-600 dark:text-amber-400 border-amber-500/30 hover:bg-amber-50 dark:hover:bg-amber-950/30{% endif %}">
+                                Tentative
+                            </button>
+                            <button type="submit" name="status" value="DECLINED"
+                                    class="px-2.5 py-1 rounded-lg text-[11px] font-bold border transition cursor-pointer {% if user_attendee and user_attendee.status == 'DECLINED' %}bg-rose-600 text-white border-rose-600{% else %}bg-white dark:bg-zinc-900 text-rose-600 dark:text-rose-400 border-rose-500/30 hover:bg-rose-50 dark:hover:bg-rose-950/30{% endif %}">
+                                Decline
+                            </button>
+                        </form>
+                    {% endif %}
+                </div>
                 
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     {% for att in attendees %}
@@ -394,15 +444,17 @@
                 </button>
 
                 {% if event.linked_meeting %}
-                    <a href="{% url 'meetings:meeting_room' slug=workspace.slug meeting_code=event.linked_meeting.meeting_code %}" 
-                       class="px-5 py-2 text-xs font-bold rounded-xl bg-blue-600 hover:bg-blue-700 text-white shadow-md shadow-blue-500/20 transition flex items-center space-x-1.5">
-                        <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z"/>
-                        </svg>
-                        <span>Join Meeting</span>
-                    </a>
-                {% elif event.meeting_link %}
-                    <a href="{{ event.meeting_link }}" target="_blank" 
+                    {% if can_join_linked_meeting %}
+                        <a href="{% url 'meetings:meeting_room' slug=workspace.slug meeting_code=event.linked_meeting.meeting_code %}" 
+                           class="px-5 py-2 text-xs font-bold rounded-xl bg-blue-600 hover:bg-blue-700 text-white shadow-md shadow-blue-500/20 transition flex items-center space-x-1.5">
+                            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z"/>
+                            </svg>
+                            <span>Join Meeting</span>
+                        </a>
+                    {% endif %}
+                {% elif event.meeting_link and meet_allowed and event.status != 'CANCELLED' %}
+                    <a href="{{ event.meeting_link }}" target="_blank" rel="noopener noreferrer"
                        class="px-5 py-2 text-xs font-bold rounded-xl bg-blue-600 hover:bg-blue-700 text-white shadow-md shadow-blue-500/20 transition">
                         Join Meeting Link
                     </a>
@@ -426,16 +478,30 @@
             <p class="text-xs text-slate-500 dark:text-zinc-400">
                 Are you sure you want to delete <strong class="text-slate-800 dark:text-zinc-200">{{ event.title }}</strong>? This action cannot be undone.
             </p>
-            <form method="POST" action="{% url 'calendars:event_delete' slug=workspace.slug event_id=event.id %}" class="flex items-center justify-center space-x-2 pt-2">
+            <form method="POST" action="{% url 'calendars:event_delete' slug=workspace.slug event_id=event.id %}"
+                  x-data="{ confirmCancel: {% if event.linked_meeting and event.linked_meeting.status in 'SCHEDULED,LIVE' %}false{% else %}true{% endif %} }"
+                  class="space-y-4 pt-1">
                 {% csrf_token %}
-                <button type="button" @click="deleteModalOpen = false" 
-                        class="px-4 py-2 text-xs font-semibold rounded-xl border border-slate-200 dark:border-zinc-800 text-slate-700 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-800 transition">
-                    Cancel
-                </button>
-                <button type="submit" 
-                        class="px-4 py-2 text-xs font-bold rounded-xl bg-rose-600 hover:bg-rose-700 text-white transition">
-                    Yes, Delete
-                </button>
+                {% if event.linked_meeting and event.linked_meeting.status in 'SCHEDULED,LIVE' %}
+                    <label class="flex items-start space-x-2 text-left text-xs text-slate-700 dark:text-zinc-300 bg-amber-500/10 border border-amber-500/30 rounded-xl p-3 cursor-pointer">
+                        <input type="checkbox" name="confirm_cancel_meeting" value="1" x-model="confirmCancel"
+                               class="mt-0.5 rounded border-amber-500 text-rose-600 focus:ring-rose-500">
+                        <span>
+                            Confirm cancellation of linked meeting <strong class="font-mono">{{ event.linked_meeting.meeting_code }}</strong>. Meeting history will be preserved.
+                        </span>
+                    </label>
+                {% endif %}
+                <div class="flex items-center justify-center space-x-2">
+                    <button type="button" @click="deleteModalOpen = false" 
+                            class="px-4 py-2 text-xs font-semibold rounded-xl border border-slate-200 dark:border-zinc-800 text-slate-700 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-800 transition">
+                        Cancel
+                    </button>
+                    <button type="submit" :disabled="!confirmCancel"
+                            :class="!confirmCancel ? 'opacity-50 cursor-not-allowed' : 'hover:bg-rose-700 cursor-pointer'"
+                            class="px-4 py-2 text-xs font-bold rounded-xl bg-rose-600 text-white transition">
+                        Yes, Delete
+                    </button>
+                </div>
             </form>
         </div>
     </div>

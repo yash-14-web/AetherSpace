@@ -251,6 +251,32 @@ class Task(models.Model):
         return f"T-{self.task_code}"
 
     @property
+    def sprint_display(self):
+        if self.sprint_ref:
+            return self.sprint_ref.name
+        if self.sprint and self.sprint.strip().lower() != 'backlog':
+            return self.sprint
+        return 'Backlog'
+
+    def save(self, *args, **kwargs):
+        update_fields = kwargs.get('update_fields')
+        if self.sprint_ref_id:
+            synced_name = self.sprint_ref.name
+            if self.sprint != synced_name:
+                self.sprint = synced_name
+                if update_fields is not None:
+                    uf = list(update_fields)
+                    if 'sprint' not in uf:
+                        uf.append('sprint')
+                    kwargs['update_fields'] = uf
+        elif update_fields is not None and 'sprint_ref' in update_fields and 'sprint' not in update_fields:
+            self.sprint = 'Backlog'
+            uf = list(update_fields)
+            uf.append('sprint')
+            kwargs['update_fields'] = uf
+        super().save(*args, **kwargs)
+
+    @property
     def is_overdue(self):
         if self.due_date and self.status != TaskStatus.DONE:
             from django.utils import timezone
@@ -391,6 +417,136 @@ class TaskActivity(models.Model):
         actor_name = self.actor.full_name if self.actor else "System"
         return f"{actor_name} {self.get_action_display()} on #{self.task.task_code}"
 
+    @property
+    def event_category(self):
+        msg = (self.message or '').lower()
+        if self.action == self.Action.STATUS_CHANGED or 'status' in msg or 'changed status' in msg:
+            return 'status'
+        if self.action == self.Action.ASSIGNED or 'assigned' in msg:
+            return 'assignment'
+        if 'subtask' in msg:
+            return 'subtask'
+        if self.action == self.Action.COMMENTED or 'comment' in msg or 'replied' in msg:
+            return 'comment'
+        if 'attachment' in msg or 'attached file' in msg or 'document link' in msg:
+            return 'attachment'
+        if self.action in (self.Action.BUG_LINKED, self.Action.BUG_UNLINKED) or 'bug' in msg or 'detached' in msg:
+            return 'bug'
+        if 'code review' in msg:
+            return 'review'
+        if 'sprint' in msg:
+            return 'sprint'
+        return 'update'
+
+    @property
+    def icon_type(self):
+        msg = (self.message or '').lower()
+        cat = self.event_category
+        if cat == 'subtask':
+            if 'completed' in msg:
+                return 'subtask_completed'
+            return 'subtask_reopened'
+        return cat
+
+    @property
+    def clean_message(self):
+        import re
+        msg = (self.message or '').strip()
+        msg = re.sub(r'^[🐛🔵\?\s]+', '', msg).strip()
+        return msg
+
+    @property
+    def event_headline(self):
+        import re
+        msg = self.clean_message
+        if 'Added a comment' in msg:
+            return 'Added a comment'
+        if 'Replied to' in msg:
+            if ':' in msg:
+                return msg.split(':', 1)[0].strip()
+            return 'Replied'
+        if 'Marked subtask' in msg:
+            if 'completed' in msg:
+                return 'Marked subtask as completed'
+            if 'reopened' in msg:
+                return 'Marked subtask as reopened'
+            return 'Updated subtask'
+        if 'Attached file' in msg:
+            return 'Attached file'
+        if 'Attached document link' in msg:
+            return 'Attached document link'
+        if 'Removed attachment' in msg:
+            return 'Removed attachment'
+        if 'Changed status from' in msg or 'status changed' in msg.lower():
+            return 'Changed status'
+        if 'Moved task to' in msg:
+            return 'Moved task to sprint'
+        if 'Assigned task to' in msg:
+            return 'Assigned task'
+        if 'detached from task' in msg or self.action == self.Action.BUG_UNLINKED:
+            return 'Removed linked bug'
+        if 'attached to task' in msg or self.action == self.Action.BUG_LINKED or 'linked bug' in msg.lower():
+            return 'Added a linked bug'
+        if 'Code review' in msg or 'Code Review' in msg:
+            if 'Approved' in msg:
+                m = re.search(r'CR-\d+', msg)
+                cr_code = m.group(0) if m else 'Code review'
+                return f'Code review {cr_code} marked as Approved'
+            if 'Changes Requested' in msg:
+                m = re.search(r'CR-\d+', msg)
+                cr_code = m.group(0) if m else 'Code review'
+                return f'Code review {cr_code} requested changes'
+            if 'Created Code Review' in msg:
+                m = re.search(r'CR-\d+', msg)
+                cr_code = m.group(0) if m else 'Code review'
+                return f'Requested code review {cr_code}'
+            return 'Code review updated'
+        if 'Created task' in msg:
+            return 'Created task'
+        return msg.split(':')[0] if ':' in msg else msg
+
+    @property
+    def event_snippet(self):
+        import re
+        msg = self.clean_message
+        if 'Added a comment:' in msg:
+            return msg.split('Added a comment:', 1)[1].strip()
+        if 'Replied to' in msg and ':' in msg:
+            return msg.split(':', 1)[1].strip()
+        if 'Marked subtask' in msg:
+            m = re.search(r"'(.*?)'", msg)
+            if m:
+                return m.group(1)
+        if 'Attached file' in msg:
+            return msg.split('Attached file', 1)[1].strip()
+        if 'Attached document link' in msg:
+            return msg.split('Attached document link', 1)[1].strip()
+        if 'Removed attachment' in msg:
+            return msg.split('Removed attachment', 1)[1].strip()
+        if 'Changed status from' in msg:
+            m = re.search(r"from '(.*?)' to '(.*?)'", msg)
+            if m:
+                return f"{m.group(1)} → {m.group(2)}"
+        if 'Moved task to sprint' in msg:
+            m = re.search(r"sprint '(.*?)'", msg)
+            if m:
+                return m.group(1)
+        if 'Moved task to' in msg:
+            return msg.replace('Moved task to', '').strip('. ')
+        if 'Assigned task to' in msg:
+            return msg.replace('Assigned task to', '').strip()
+        if 'detached from task' in msg or 'attached to task' in msg:
+            m = re.search(r'(B-\d+)', msg)
+            if m:
+                return m.group(1)
+        if 'Code review' in msg or 'Code Review' in msg:
+            if 'Message' in msg:
+                return msg.split('Message', 1)[1].strip(" :\"'")
+            m = re.search(r':\s*"(.*?)"', msg)
+            if m:
+                return m.group(1)
+        return ""
+
 
 class TaskComment(models.Model):
     class CommentType(models.TextChoices):
@@ -399,6 +555,7 @@ class TaskComment(models.Model):
 
     class SystemEventType(models.TextChoices):
         TASK_CREATED = 'TASK_CREATED', _('Task Created')
+        TASK_ASSIGNED = 'TASK_ASSIGNED', _('Task Assigned')
         BUG_ATTACHED = 'BUG_ATTACHED', _('Bug Attached')
         BUG_DETACHED = 'BUG_DETACHED', _('Bug Detached')
         CODE_REVIEW_REQUESTED = 'CODE_REVIEW_REQUESTED', _('Code Review Requested')
@@ -463,6 +620,146 @@ class TaskComment(models.Model):
     def is_system(self):
         return self.comment_type == self.CommentType.SYSTEM
 
+    @property
+    def parent_id(self):
+        if isinstance(self.metadata, dict):
+            return self.metadata.get('parent_id')
+        return None
+
+    @property
+    def is_reply(self):
+        return bool(self.parent_id)
+
+    @property
+    def is_edited(self):
+        if isinstance(self.metadata, dict):
+            return self.metadata.get('is_edited', False)
+        return False
+
+    @property
+    def reactions_dict(self):
+        if isinstance(self.metadata, dict) and isinstance(self.metadata.get('reactions'), dict):
+            return self.metadata.get('reactions')
+        return {}
+
+    @property
+    def thumbs_up_count(self):
+        users = self.reactions_dict.get('thumbs_up', [])
+        return len(users) if isinstance(users, list) else 0
+
+    @property
+    def is_decision_record(self):
+        if isinstance(self.metadata, dict) and self.metadata.get('is_decision'):
+            return True
+        if self.content and self.content.startswith('**Review Decision:'):
+            return True
+        return False
+
+    @property
+    def decision_type(self):
+        if isinstance(self.metadata, dict) and self.metadata.get('decision'):
+            return self.metadata['decision']
+        if self.content and self.content.startswith('**Review Decision:'):
+            if 'Approved' in self.content:
+                return 'APPROVED'
+            if 'Changes Requested' in self.content:
+                return 'CHANGES_REQUESTED'
+            if 'Rejected' in self.content:
+                return 'REJECTED'
+        return ''
+
+    @property
+    def decision_rationale(self):
+        if isinstance(self.metadata, dict) and self.metadata.get('rationale'):
+            return self.metadata['rationale']
+        if self.content and '\n\n' in self.content:
+            raw = self.content.split('\n\n', 1)[1]
+            if '**Quality Gates Verified:**' in raw:
+                return raw.split('**Quality Gates Verified:**', 1)[0].strip()
+            return raw
+        return self.content or ''
+
+    @property
+    def verified_quality_gates(self):
+        if isinstance(self.metadata, dict) and self.metadata.get('verified_gates'):
+            return self.metadata['verified_gates']
+        if self.content and '**Quality Gates Verified:**' in self.content:
+            part = self.content.split('**Quality Gates Verified:**', 1)[1]
+            return [line.strip().lstrip('-').replace('✔️', '').strip() for line in part.strip().split('\n') if line.strip()]
+        return []
+
+    @property
+    def event_review_code(self):
+        if isinstance(self.metadata, dict) and self.metadata.get('review_code'):
+            return self.metadata['review_code']
+        if self.code_review_id and self.code_review:
+            return self.code_review.review_code
+        return ""
+
+    @property
+    def event_bug_code(self):
+        if isinstance(self.metadata, dict) and self.metadata.get('bug_code'):
+            return self.metadata['bug_code']
+        if self.bug_id and self.bug:
+            return self.bug.bug_code
+        return ""
+
+    @property
+    def event_reviewer(self):
+        if isinstance(self.metadata, dict) and self.metadata.get('reviewer'):
+            return self.metadata['reviewer']
+        if self.code_review_id and self.code_review and self.code_review.reviewer:
+            return self.code_review.reviewer.get_full_name() or self.code_review.reviewer.username
+        return "Unassigned"
+
+    @property
+    def event_status(self):
+        if isinstance(self.metadata, dict):
+            if self.metadata.get('status'):
+                return self.metadata['status']
+            if self.metadata.get('new_status'):
+                return self.metadata['new_status']
+        if self.code_review_id and self.code_review:
+            return self.code_review.get_status_display()
+        return "Closed"
+
+    @property
+    def event_old_status(self):
+        if isinstance(self.metadata, dict) and self.metadata.get('old_status'):
+            return self.metadata['old_status']
+        return "Requested"
+
+    @property
+    def event_new_status(self):
+        if isinstance(self.metadata, dict) and self.metadata.get('new_status'):
+            return self.metadata['new_status']
+        if self.code_review_id and self.code_review:
+            return self.code_review.get_status_display()
+        return "Closed"
+
+    @property
+    def event_severity(self):
+        if isinstance(self.metadata, dict) and self.metadata.get('severity'):
+            return self.metadata['severity']
+        if self.bug_id and self.bug:
+            return self.bug.get_severity_display()
+        return "Sev 2 - Major"
+
+    @property
+    def event_actor(self):
+        if isinstance(self.metadata, dict) and self.metadata.get('actor'):
+            return self.metadata['actor']
+        if self.author:
+            return self.author.get_full_name() or self.author.username
+        return "System"
+
+    @property
+    def event_assignee(self):
+        if isinstance(self.metadata, dict) and self.metadata.get('assignee'):
+            return self.metadata['assignee']
+        return ""
+
+
 
 class TaskAttachment(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
@@ -490,6 +787,7 @@ class CodeReviewStatus(models.TextChoices):
     IN_REVIEW = 'IN_REVIEW', _('In Review')
     CHANGES_REQUESTED = 'CHANGES_REQUESTED', _('Changes Requested')
     APPROVED = 'APPROVED', _('Approved')
+    REJECTED = 'REJECTED', _('Rejected')
     MERGED = 'MERGED', _('Merged')
     CLOSED = 'CLOSED', _('Closed')
 
@@ -524,7 +822,7 @@ class CodeReviewRequest(models.Model):
     )
     title = models.CharField(max_length=255)
     description = models.TextField(blank=True, default='')
-    github_pr_url = models.URLField(max_length=500)
+    github_pr_url = models.URLField(max_length=500, blank=True, default='')
     status = models.CharField(
         max_length=30,
         choices=CodeReviewStatus.choices,
@@ -551,5 +849,65 @@ class CodeReviewRequest(models.Model):
 
     @property
     def is_open(self):
-        return self.status not in [CodeReviewStatus.CLOSED, CodeReviewStatus.MERGED]
+        return self.status not in [CodeReviewStatus.CLOSED, CodeReviewStatus.MERGED, CodeReviewStatus.REJECTED]
+
+    @property
+    def priority(self):
+        return self.task.priority if self.task else 'MEDIUM'
+
+    @property
+    def due_date(self):
+        return self.task.due_date if self.task else None
+
+    @property
+    def safe_github_pr_url(self):
+        if not self.github_pr_url:
+            return ''
+        from core.utils import is_safe_external_url
+        clean_url = self.github_pr_url.strip()
+        if is_safe_external_url(clean_url):
+            return clean_url
+        return ''
+
+    @property
+    def display_pr_url(self):
+        """Returns clean display version of external PR URL, e.g. github.com/owner/repo/pull/123"""
+        safe_url = self.safe_github_pr_url
+        if not safe_url:
+            return ''
+        url = safe_url
+        for prefix in ('https://', 'http://'):
+            if url.startswith(prefix):
+                url = url[len(prefix):]
+                break
+        if url.startswith('www.'):
+            url = url[4:]
+        return url
+
+    @property
+    def pr_number(self):
+        """Extracts PR number from GitHub/GitLab PR URL if available."""
+        if not self.github_pr_url:
+            return ''
+        import re
+        match = re.search(r'/pull/(\d+)', self.github_pr_url)
+        if match:
+            return match.group(1)
+        match_gitlab = re.search(r'/merge_requests/(\d+)', self.github_pr_url)
+        if match_gitlab:
+            return match_gitlab.group(1)
+        return ''
+
+    @property
+    def branch_name(self):
+        """Returns feature branch representation, e.g. feat/task-619347."""
+        if self.task and self.task.task_code:
+            return f"feat/task-{self.task.task_code}"
+        return "main"
+
+    @property
+    def is_overdue(self):
+        """Checks if linked task is overdue."""
+        return self.task.is_overdue if self.task else False
+
 

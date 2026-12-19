@@ -53,6 +53,15 @@
         </div>
 
         <div class="flex flex-col sm:flex-row items-center justify-center gap-2 pt-2">
+            {% if status_reason == 'ended' and can_reopen %}
+            <form method="post" action="{% url 'meetings:meeting_reopen' slug=workspace.slug meeting_code=meeting.meeting_code %}" class="w-full sm:w-auto">
+                {% csrf_token %}
+                <button type="submit"
+                        class="w-full sm:w-auto px-5 py-2 text-xs font-bold rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white transition">
+                    Re-open Meeting
+                </button>
+            </form>
+            {% endif %}
             <a href="{% url 'meetings:meeting_detail' slug=workspace.slug meeting_code=meeting.meeting_code %}" 
                class="w-full sm:w-auto px-4 py-2 text-xs font-semibold rounded-xl border border-slate-200 dark:border-zinc-800 text-slate-700 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-800 transition">
                 View Meeting Log

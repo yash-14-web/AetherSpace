@@ -1,0 +1,616 @@
+{% extends 'base.html' %}
+{% load rich_text %}
+
+{% block title %}
+{% if active_filter == 'assigned_to_me' %}Assigned to Me • Code Reviews • {{ workspace.name }} — AetherSpace
+{% elif active_filter == 'requested_by_me' %}Requested by Me • Code Reviews • {{ workspace.name }} — AetherSpace
+{% elif active_filter == 'pending' %}Pending Code Reviews • {{ workspace.name }} — AetherSpace
+{% elif active_filter == 'in_review' %}In Review • Code Reviews • {{ workspace.name }} — AetherSpace
+{% elif active_filter == 'changes_requested' %}Changes Requested • Code Reviews • {{ workspace.name }} — AetherSpace
+{% elif active_filter == 'approved' %}Approved • Code Reviews • {{ workspace.name }} — AetherSpace
+{% else %}Code Reviews • {{ workspace.name }} — AetherSpace
+{% endif %}
+{% endblock %}
+
+{% block content %}
+<div class="space-y-6 max-w-7xl mx-auto" 
+     x-data="{ 
+        showModal: false,
+        taskPickerOpen: false,
+        taskSearchQuery: '',
+        selectedTaskId: '{% if eligible_tasks %}{{ eligible_tasks.0.id }}{% endif %}',
+        selectedTaskCode: '{% if eligible_tasks %}{{ eligible_tasks.0.task_code }}{% endif %}',
+        selectedTaskTitle: '{% if eligible_tasks %}{{ eligible_tasks.0.title|escapejs }}{% endif %}',
+        selectedTaskPriority: '{% if eligible_tasks %}{{ eligible_tasks.0.priority }}{% endif %}',
+        selectedTaskStatus: '{% if eligible_tasks %}{{ eligible_tasks.0.get_status_display }}{% endif %}',
+        title: '{% if eligible_tasks %}Code Review: {{ eligible_tasks.0.title|escapejs }}{% endif %}',
+        tasks: [
+            {% for t in eligible_tasks %}
+            {
+                id: '{{ t.id }}',
+                code: '{{ t.task_code }}',
+                title: '{{ t.title|escapejs }}',
+                priority: '{{ t.priority }}',
+                status: '{{ t.get_status_display }}'
+            }{% if not forloop.last %},{% endif %}
+            {% endfor %}
+        ],
+        get filteredTasks() {
+            if (!this.taskSearchQuery.trim()) return this.tasks;
+            const q = this.taskSearchQuery.toLowerCase();
+            return this.tasks.filter(t => t.code.toLowerCase().includes(q) || t.title.toLowerCase().includes(q));
+        },
+        selectTask(t) {
+            this.selectedTaskId = t.id;
+            this.selectedTaskCode = t.code;
+            this.selectedTaskTitle = t.title;
+            this.selectedTaskPriority = t.priority;
+            this.selectedTaskStatus = t.status;
+            this.title = 'Code Review: ' + t.title;
+            this.taskPickerOpen = false;
+            this.taskSearchQuery = '';
+        }
+     }">
+
+    <!-- ==================================================================== -->
+    <!-- 1. BREADCRUMBS & TOP COMMAND HEADER                                  -->
+    <!-- ==================================================================== -->
+    <div class="border-b border-slate-200 dark:border-zinc-800 pb-5">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            
+            <!-- Workspace & Title -->
+            <div>
+                <div class="flex items-center space-x-2 text-xs font-mono text-slate-500 dark:text-zinc-400 mb-1">
+                    <a href="{% url 'workspaces:workspace_dashboard' slug=workspace.slug %}" class="hover:underline">{{ workspace.name }}</a>
+                    <span>/</span>
+                    <span class="text-blue-600 dark:text-blue-400 font-bold">Code Reviews</span>
+                </div>
+                <div class="flex items-center space-x-3">
+                    <h1 class="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900 dark:text-zinc-100 font-sans">
+                        Code Reviews
+                    </h1>
+                    <span class="px-2 py-0.5 rounded-none font-mono text-xs font-bold bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20">
+                        {{ page_obj.paginator.count }} active
+                    </span>
+                </div>
+                <p class="text-xs text-slate-500 dark:text-zinc-400 mt-1 font-mono">
+                    Inspect, peer-review, and record formal decisions on GitHub Pull Requests across team initiatives.
+                </p>
+            </div>
+
+            <!-- Action Buttons -->
+            <div class="flex items-center space-x-2.5 shrink-0">
+                <button type="button" @click="showModal = true"
+                        class="h-9 inline-flex items-center space-x-2 px-4 py-2 text-xs font-bold font-mono rounded-none bg-blue-600 hover:bg-blue-700 text-white shadow-xs transition cursor-pointer">
+                    <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" />
+                    </svg>
+                    <span>Request Code Review</span>
+                </button>
+            </div>
+
+        </div>
+    </div>
+
+    <!-- ==================================================================== -->
+    <!-- 2. STREAMLINED KPI COMMAND METRICS RIBBON (6 TILES)                  -->
+    <!-- ==================================================================== -->
+    <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+        
+        <!-- 1. Total Reviews -->
+        <a href="{% url 'tasks:code_review_list' slug=workspace.slug %}"
+           class="h-full min-h-[92px] border p-3 rounded-none transition flex flex-col justify-between group {% if not active_filter or active_filter == 'all' %}border-blue-500 ring-1 ring-blue-500/30 bg-blue-50/20 dark:bg-blue-950/20{% else %}border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 hover:border-slate-300 dark:hover:border-zinc-700{% endif %}">
+            <div class="flex items-center justify-between">
+                <span class="text-[11px] font-mono font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400">Total</span>
+                <span class="w-2 h-2 rounded-full bg-slate-400"></span>
+            </div>
+            <div class="text-xl sm:text-2xl font-extrabold font-mono text-slate-900 dark:text-zinc-100">{{ total_reviews }}</div>
+            <div class="text-[10px] text-slate-400 dark:text-zinc-500 font-mono">Workspace total</div>
+        </a>
+
+        <!-- 2. Assigned to Me / My Queue -->
+        <a href="{% url 'tasks:code_review_list' slug=workspace.slug %}?filter=assigned_to_me"
+           class="h-full min-h-[92px] border p-3 rounded-none transition flex flex-col justify-between group {% if active_filter == 'assigned_to_me' %}border-purple-500 ring-1 ring-purple-500/30 bg-purple-50/20 dark:bg-purple-950/20{% else %}border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 hover:border-slate-300 dark:hover:border-zinc-700{% endif %}">
+            <div class="flex items-center justify-between">
+                <span class="text-[11px] font-mono font-bold uppercase tracking-wider text-purple-600 dark:text-purple-400">My Queue</span>
+                <span class="w-2 h-2 rounded-full bg-purple-500"></span>
+            </div>
+            <div class="text-xl sm:text-2xl font-extrabold font-mono text-purple-600 dark:text-purple-400">{{ assigned_to_me_count }}</div>
+            <div class="text-[10px] text-slate-400 dark:text-zinc-500 font-mono">Assigned to you</div>
+        </a>
+
+        <!-- 3. Pending Review -->
+        <a href="{% url 'tasks:code_review_list' slug=workspace.slug %}?filter=pending"
+           class="h-full min-h-[92px] border p-3 rounded-none transition flex flex-col justify-between group {% if active_filter == 'pending' %}border-amber-500 ring-1 ring-amber-500/30 bg-amber-50/20 dark:bg-amber-950/20{% else %}border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 hover:border-slate-300 dark:hover:border-zinc-700{% endif %}">
+            <div class="flex items-center justify-between">
+                <span class="text-[11px] font-mono font-bold uppercase tracking-wider text-amber-600 dark:text-amber-400">Pending</span>
+                <span class="w-2 h-2 rounded-full bg-amber-500"></span>
+            </div>
+            <div class="text-xl sm:text-2xl font-extrabold font-mono text-amber-600 dark:text-amber-400">{{ pending_count }}</div>
+            <div class="text-[10px] text-slate-400 dark:text-zinc-500 font-mono">Awaiting triage</div>
+        </a>
+
+        <!-- 4. In Review -->
+        <a href="{% url 'tasks:code_review_list' slug=workspace.slug %}?filter=in_review"
+           class="h-full min-h-[92px] border p-3 rounded-none transition flex flex-col justify-between group {% if active_filter == 'in_review' %}border-sky-500 ring-1 ring-sky-500/30 bg-sky-50/20 dark:bg-sky-950/20{% else %}border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 hover:border-slate-300 dark:hover:border-zinc-700{% endif %}">
+            <div class="flex items-center justify-between">
+                <span class="text-[11px] font-mono font-bold uppercase tracking-wider text-sky-600 dark:text-sky-400">In Review</span>
+                <span class="w-2 h-2 rounded-full bg-sky-500"></span>
+            </div>
+            <div class="text-xl sm:text-2xl font-extrabold font-mono text-sky-600 dark:text-sky-400">{{ in_review_count }}</div>
+            <div class="text-[10px] text-slate-400 dark:text-zinc-500 font-mono">Peer evaluation active</div>
+        </a>
+
+        <!-- 5. Changes Requested -->
+        <a href="{% url 'tasks:code_review_list' slug=workspace.slug %}?filter=changes_requested"
+           class="h-full min-h-[92px] border p-3 rounded-none transition flex flex-col justify-between group {% if active_filter == 'changes_requested' %}border-rose-500 ring-1 ring-rose-500/30 bg-rose-50/20 dark:bg-rose-950/20{% else %}border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 hover:border-slate-300 dark:hover:border-zinc-700{% endif %}">
+            <div class="flex items-center justify-between">
+                <span class="text-[11px] font-mono font-bold uppercase tracking-wider text-rose-600 dark:text-rose-400">Changes Req.</span>
+                <span class="w-2 h-2 rounded-full bg-rose-500"></span>
+            </div>
+            <div class="text-xl sm:text-2xl font-extrabold font-mono text-rose-600 dark:text-rose-400">{{ changes_requested_count }}</div>
+            <div class="text-[10px] text-slate-400 dark:text-zinc-500 font-mono">Updates needed</div>
+        </a>
+
+        <!-- 6. Approved -->
+        <a href="{% url 'tasks:code_review_list' slug=workspace.slug %}?filter=approved"
+           class="h-full min-h-[92px] border p-3 rounded-none transition flex flex-col justify-between group {% if active_filter == 'approved' %}border-emerald-500 ring-1 ring-emerald-500/30 bg-emerald-50/20 dark:bg-emerald-950/20{% else %}border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 hover:border-slate-300 dark:hover:border-zinc-700{% endif %}">
+            <div class="flex items-center justify-between">
+                <span class="text-[11px] font-mono font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">Approved</span>
+                <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+            </div>
+            <div class="text-xl sm:text-2xl font-extrabold font-mono text-emerald-600 dark:text-emerald-400">{{ approved_count }}</div>
+            <div class="text-[10px] text-slate-400 dark:text-zinc-500 font-mono">Ready to merge</div>
+        </a>
+
+    </div>
+
+    <!-- ==================================================================== -->
+    <!-- 3. FILTER TABS & SEARCH COMMAND ROW (UNIFORM HEIGHTS & ALIGNMENT)   -->
+    <!-- ==================================================================== -->
+    <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3 border-b border-slate-200 dark:border-zinc-800 pb-3">
+        
+        <!-- Filter Tabs -->
+        <div class="flex flex-wrap items-center gap-1.5 min-w-0">
+            <a href="{% url 'tasks:code_review_list' slug=workspace.slug %}{% if search_query %}?q={{ search_query }}{% endif %}"
+               class="h-9 inline-flex items-center px-3 py-1.5 text-xs font-mono transition rounded-none box-border {% if not active_filter or active_filter == 'all' %}bg-blue-600 text-white font-bold shadow-xs border border-blue-600{% else %}bg-slate-100 dark:bg-zinc-900 text-slate-600 dark:text-zinc-400 hover:bg-slate-200 dark:hover:bg-zinc-800 border border-slate-200 dark:border-zinc-800{% endif %}">
+                All Reviews <span class="ml-1 opacity-75">({{ total_reviews }})</span>
+            </a>
+            <a href="{% url 'tasks:code_review_list' slug=workspace.slug %}?filter=assigned_to_me{% if search_query %}&q={{ search_query }}{% endif %}"
+               class="h-9 inline-flex items-center px-3 py-1.5 text-xs font-mono transition rounded-none box-border {% if active_filter == 'assigned_to_me' %}bg-blue-600 text-white font-bold shadow-xs border border-blue-600{% else %}bg-slate-100 dark:bg-zinc-900 text-slate-600 dark:text-zinc-400 hover:bg-slate-200 dark:hover:bg-zinc-800 border border-slate-200 dark:border-zinc-800{% endif %}">
+                Assigned to Me <span class="ml-1 opacity-75">({{ assigned_to_me_count }})</span>
+            </a>
+            <a href="{% url 'tasks:code_review_list' slug=workspace.slug %}?filter=requested_by_me{% if search_query %}&q={{ search_query }}{% endif %}"
+               class="h-9 inline-flex items-center px-3 py-1.5 text-xs font-mono transition rounded-none box-border {% if active_filter == 'requested_by_me' %}bg-blue-600 text-white font-bold shadow-xs border border-blue-600{% else %}bg-slate-100 dark:bg-zinc-900 text-slate-600 dark:text-zinc-400 hover:bg-slate-200 dark:hover:bg-zinc-800 border border-slate-200 dark:border-zinc-800{% endif %}">
+                Requested by Me <span class="ml-1 opacity-75">({{ requested_by_me_count }})</span>
+            </a>
+            <a href="{% url 'tasks:code_review_list' slug=workspace.slug %}?filter=pending{% if search_query %}&q={{ search_query }}{% endif %}"
+               class="h-9 inline-flex items-center px-3 py-1.5 text-xs font-mono transition rounded-none box-border {% if active_filter == 'pending' %}bg-blue-600 text-white font-bold shadow-xs border border-blue-600{% else %}bg-slate-100 dark:bg-zinc-900 text-slate-600 dark:text-zinc-400 hover:bg-slate-200 dark:hover:bg-zinc-800 border border-slate-200 dark:border-zinc-800{% endif %}">
+                Pending <span class="ml-1 opacity-75">({{ pending_count }})</span>
+            </a>
+            <a href="{% url 'tasks:code_review_list' slug=workspace.slug %}?filter=changes_requested{% if search_query %}&q={{ search_query }}{% endif %}"
+               class="h-9 inline-flex items-center px-3 py-1.5 text-xs font-mono transition rounded-none box-border {% if active_filter == 'changes_requested' %}bg-blue-600 text-white font-bold shadow-xs border border-blue-600{% else %}bg-slate-100 dark:bg-zinc-900 text-slate-600 dark:text-zinc-400 hover:bg-slate-200 dark:hover:bg-zinc-800 border border-slate-200 dark:border-zinc-800{% endif %}">
+                Changes Req. <span class="ml-1 opacity-75">({{ changes_requested_count }})</span>
+            </a>
+            <a href="{% url 'tasks:code_review_list' slug=workspace.slug %}?filter=approved{% if search_query %}&q={{ search_query }}{% endif %}"
+               class="h-9 inline-flex items-center px-3 py-1.5 text-xs font-mono transition rounded-none box-border {% if active_filter == 'approved' %}bg-blue-600 text-white font-bold shadow-xs border border-blue-600{% else %}bg-slate-100 dark:bg-zinc-900 text-slate-600 dark:text-zinc-400 hover:bg-slate-200 dark:hover:bg-zinc-800 border border-slate-200 dark:border-zinc-800{% endif %}">
+                Approved <span class="ml-1 opacity-75">({{ approved_count }})</span>
+            </a>
+        </div>
+
+        <!-- Search & Filter Selectors Form -->
+        <form method="get" class="flex items-center flex-wrap sm:flex-nowrap gap-2 text-xs font-mono">
+            {% if active_filter %}
+                <input type="hidden" name="filter" value="{{ active_filter }}">
+            {% endif %}
+
+            <!-- Search Input -->
+            <div class="relative w-full sm:w-56">
+                <input type="text" name="q" value="{{ search_query }}" placeholder="Search ID, title, PR..." 
+                       class="h-9 w-full pl-8 pr-7 py-1.5 border border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-slate-800 dark:text-zinc-200 focus:outline-none focus:border-blue-500 font-mono text-xs rounded-none box-border">
+                <svg class="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+                </svg>
+                {% if search_query %}
+                <a href="{% url 'tasks:code_review_list' slug=workspace.slug %}{% if active_filter %}?filter={{ active_filter }}{% endif %}" 
+                   class="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-zinc-200" title="Clear search">
+                    <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+                </a>
+                {% endif %}
+            </div>
+
+            <!-- Priority Selector -->
+            <select name="priority" onchange="this.form.submit()" 
+                    class="h-9 bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 px-2.5 text-xs text-slate-700 dark:text-zinc-300 focus:outline-none focus:border-blue-500 rounded-none box-border cursor-pointer">
+                <option value="">Priority: All</option>
+                {% for p_val, p_name in priority_choices %}
+                    <option value="{{ p_val }}" {% if priority_filter == p_val %}selected{% endif %}>{{ p_name }}</option>
+                {% endfor %}
+            </select>
+
+            <!-- Reviewer Selector -->
+            <select name="reviewer" onchange="this.form.submit()" 
+                    class="h-9 bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 px-2.5 text-xs text-slate-700 dark:text-zinc-300 focus:outline-none focus:border-blue-500 rounded-none box-border cursor-pointer max-w-[130px] truncate">
+                <option value="">Reviewer: All</option>
+                {% for mem in workspace_members %}
+                    <option value="{{ mem.user.id }}" {% if reviewer_filter == mem.user.id|stringformat:'s' %}selected{% endif %}>
+                        {{ mem.user.full_name|default:mem.user.email }}
+                    </option>
+                {% endfor %}
+            </select>
+
+            <!-- Reset Button -->
+            {% if search_query or status_filter or priority_filter or reviewer_filter or requester_filter or due_date_filter %}
+            <a href="{% url 'tasks:code_review_list' slug=workspace.slug %}{% if active_filter %}?filter={{ active_filter }}{% endif %}" 
+               class="h-9 w-9 flex items-center justify-center border border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 hover:bg-slate-100 dark:hover:bg-zinc-800 text-slate-500 dark:text-zinc-400 rounded-none transition box-border shrink-0 cursor-pointer" 
+               title="Reset all filters">
+                <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/>
+                </svg>
+            </a>
+            {% endif %}
+        </form>
+
+    </div>
+
+    <!-- ==================================================================== -->
+    <!-- 4. STYLE A: LINEAR REGISTER TABLE (OBSIDIAN & CLEAN SLATE)          -->
+    <!-- ==================================================================== -->
+    <div class="border border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 rounded-none shadow-xs overflow-hidden">
+        <div class="overflow-x-auto">
+            <table class="w-full text-left text-xs">
+                <thead>
+                    <tr class="border-b border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-zinc-900/90 text-slate-500 dark:text-zinc-400 font-mono font-bold uppercase tracking-wider text-[11px]">
+                        <th class="py-3 px-4 w-32 align-middle">Review ID</th>
+                        <th class="py-3 px-4 min-w-[280px] align-middle">Pull Request &amp; Branch</th>
+                        <th class="py-3 px-4 w-32 align-middle">Linked Task</th>
+                        <th class="py-3 px-4 w-36 align-middle">Status</th>
+                        <th class="py-3 px-4 w-28 align-middle">Priority</th>
+                        <th class="py-3 px-4 min-w-[170px] align-middle">Reviewer</th>
+                        <th class="py-3 px-4 min-w-[170px] align-middle">Requester</th>
+                        <th class="py-3 px-4 w-28 align-middle">Due Date</th>
+                        <th class="py-3 px-4 w-20 text-right align-middle">PR</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100 dark:divide-zinc-800/80 font-sans">
+                    {% if reviews %}
+                        {% for cr in reviews %}
+                        <tr class="hover:bg-slate-50/80 dark:hover:bg-zinc-800/40 transition-colors group">
+                            
+                            <!-- 1. Review ID -->
+                            <td class="py-3.5 px-4 font-mono font-bold align-middle">
+                                <a href="{% url 'tasks:code_review_detail' slug=workspace.slug review_code=cr.review_code %}"
+                                   class="text-blue-600 dark:text-blue-400 hover:underline cursor-pointer block">
+                                    {{ cr.display_code }}
+                                </a>
+                            </td>
+
+                            <!-- 2. Title & Git Branch -->
+                            <td class="py-3.5 px-4 align-middle">
+                                <div class="space-y-1">
+                                    <a href="{% url 'tasks:code_review_detail' slug=workspace.slug review_code=cr.review_code %}"
+                                       class="font-bold text-slate-900 dark:text-zinc-100 hover:text-blue-600 dark:hover:text-blue-400 transition block leading-snug line-clamp-1"
+                                       title="{{ cr.title }}">
+                                        {{ cr.title }}
+                                    </a>
+                                    <div class="flex items-center space-x-2 text-[11px] font-mono text-slate-500 dark:text-zinc-400">
+                                        <span class="inline-flex items-center space-x-1 px-1.5 py-0.5 rounded-none bg-slate-100 dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 text-slate-700 dark:text-zinc-300">
+                                            <svg class="w-3 h-3 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 20l4-16m4 4l4 4-4 4M6 16l-4-4 4-4" />
+                                            </svg>
+                                            <span class="max-w-[150px] truncate">{{ cr.branch_name }}</span>
+                                        </span>
+                                        <span class="text-slate-400">•</span>
+                                        <span>{{ cr.created_at|timesince }} ago</span>
+                                    </div>
+                                </div>
+                            </td>
+
+                            <!-- 3. Linked Task -->
+                            <td class="py-3.5 px-4 align-middle">
+                                <a href="{% url 'tasks:task_detail' slug=workspace.slug task_code=cr.task.task_code %}"
+                                   class="inline-flex items-center space-x-1 px-2 py-0.5 rounded-none font-mono font-bold text-xs bg-slate-100 dark:bg-zinc-800 hover:bg-slate-200 dark:hover:bg-zinc-700 text-slate-800 dark:text-zinc-200 border border-slate-200 dark:border-zinc-700 transition"
+                                   title="{{ cr.task.title }}">
+                                    <span class="text-blue-600 dark:text-blue-400">#</span>
+                                    <span>{{ cr.task.task_code }}</span>
+                                </a>
+                            </td>
+
+                            <!-- 4. Status Badge -->
+                            <td class="py-3.5 px-4 align-middle">
+                                {% if cr.status == 'REQUESTED' %}
+                                    <span class="inline-flex items-center px-2 py-0.5 rounded-none text-[11px] font-mono font-bold border border-amber-500/20 bg-amber-500/10 text-amber-600 dark:text-amber-400">
+                                        Pending
+                                    </span>
+                                {% elif cr.status == 'IN_REVIEW' %}
+                                    <span class="inline-flex items-center px-2 py-0.5 rounded-none text-[11px] font-mono font-bold border border-sky-500/20 bg-sky-500/10 text-sky-600 dark:text-sky-400">
+                                        In Review
+                                    </span>
+                                {% elif cr.status == 'CHANGES_REQUESTED' %}
+                                    <span class="inline-flex items-center px-2 py-0.5 rounded-none text-[11px] font-mono font-bold border border-rose-500/20 bg-rose-500/10 text-rose-600 dark:text-rose-400">
+                                        Changes Req.
+                                    </span>
+                                {% elif cr.status == 'APPROVED' %}
+                                    <span class="inline-flex items-center px-2 py-0.5 rounded-none text-[11px] font-mono font-bold border border-emerald-500/20 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
+                                        Approved
+                                    </span>
+                                {% elif cr.status == 'REJECTED' %}
+                                    <span class="inline-flex items-center px-2 py-0.5 rounded-none text-[11px] font-mono font-bold border border-rose-500/30 bg-rose-500/15 text-rose-700 dark:text-rose-300">
+                                        Rejected
+                                    </span>
+                                {% elif cr.status == 'MERGED' %}
+                                    <span class="inline-flex items-center px-2 py-0.5 rounded-none text-[11px] font-mono font-bold border border-purple-500/20 bg-purple-500/10 text-purple-600 dark:text-purple-400">
+                                        Merged
+                                    </span>
+                                {% else %}
+                                    <span class="inline-flex items-center px-2 py-0.5 rounded-none text-[11px] font-mono font-bold border border-slate-300 dark:border-zinc-700 bg-slate-100 dark:bg-zinc-800 text-slate-600 dark:text-zinc-400">
+                                        Closed
+                                    </span>
+                                {% endif %}
+                            </td>
+
+                            <!-- 5. Priority -->
+                            <td class="py-3.5 px-4 align-middle">
+                                {% if cr.priority == 'CRITICAL' %}
+                                    <span class="inline-flex items-center px-1.5 py-0.5 rounded-none text-[10px] font-mono font-bold border border-rose-500/20 bg-rose-500/10 text-rose-600 dark:text-rose-400">CRITICAL</span>
+                                {% elif cr.priority == 'HIGH' %}
+                                    <span class="inline-flex items-center px-1.5 py-0.5 rounded-none text-[10px] font-mono font-bold border border-rose-500/20 bg-rose-500/10 text-rose-600 dark:text-rose-400">HIGH</span>
+                                {% elif cr.priority == 'MEDIUM' %}
+                                    <span class="inline-flex items-center px-1.5 py-0.5 rounded-none text-[10px] font-mono font-bold border border-amber-500/20 bg-amber-500/10 text-amber-600 dark:text-amber-400">MEDIUM</span>
+                                {% else %}
+                                    <span class="inline-flex items-center px-1.5 py-0.5 rounded-none text-[10px] font-mono font-bold border border-slate-300 dark:border-zinc-700 bg-slate-100 dark:bg-zinc-800 text-slate-600 dark:text-zinc-400">LOW</span>
+                                {% endif %}
+                            </td>
+
+                            <!-- 6. Reviewer (With Canonical People Hover Card) -->
+                            <td class="py-3.5 px-4 align-middle">
+                                {% if cr.reviewer %}
+                                    {% include 'components/people_hover_card.html' with target_user=cr.reviewer workspace=workspace workspace_slug=workspace.slug target_member=cr.reviewer_member designation=cr.reviewer_role show_name=True avatar_size='w-6 h-6' name_classes='max-w-[120px] text-xs font-medium text-slate-800 dark:text-zinc-200 truncate' %}
+                                {% else %}
+                                    <span class="text-xs text-slate-400 dark:text-zinc-500 italic font-mono">Unassigned</span>
+                                {% endif %}
+                            </td>
+
+                            <!-- 7. Requester (With Canonical People Hover Card) -->
+                            <td class="py-3.5 px-4 align-middle">
+                                {% include 'components/people_hover_card.html' with target_user=cr.requester workspace=workspace workspace_slug=workspace.slug target_member=cr.requester_member designation=cr.requester_role show_name=True avatar_size='w-6 h-6' name_classes='max-w-[120px] text-xs font-medium text-slate-800 dark:text-zinc-200 truncate' %}
+                            </td>
+
+                            <!-- 8. Due Date -->
+                            <td class="py-3.5 px-4 align-middle font-mono text-[11px]">
+                                {% if cr.due_date %}
+                                    <span class="{% if cr.is_overdue %}text-rose-500 font-bold{% else %}text-slate-600 dark:text-zinc-400{% endif %}">
+                                        {{ cr.due_date|date:"M d, Y" }}
+                                    </span>
+                                {% else %}
+                                    <span class="text-slate-400 dark:text-zinc-600">—</span>
+                                {% endif %}
+                            </td>
+
+                            <!-- 9. GitHub PR Link -->
+                            <td class="py-3.5 px-4 text-right align-middle">
+                                {% if cr.github_pr_url %}
+                                <a href="{{ cr.safe_github_pr_url|default:cr.github_pr_url }}" target="_blank" rel="noopener noreferrer" 
+                                   title="Open pull request"
+                                   class="inline-flex items-center space-x-1 p-1.5 border border-slate-200 dark:border-zinc-800 hover:border-slate-300 dark:hover:border-zinc-700 bg-slate-50 dark:bg-zinc-800 text-slate-700 dark:text-zinc-300 hover:text-blue-600 dark:hover:text-blue-400 transition cursor-pointer">
+                                    <svg class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 24 24">
+                                        <path fill-rule="evenodd" clip-rule="evenodd" d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0112 6.844c.85.004 1.705.115 2.504.337 1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0022 12.017C22 6.484 17.522 2 12 2z"/>
+                                    </svg>
+                                    <span class="text-[10px] font-mono font-bold">#{{ cr.pr_number|default:"PR" }}</span>
+                                </a>
+                                {% else %}
+                                <a href="{% url 'tasks:code_review_detail' slug=workspace.slug review_code=cr.review_code %}"
+                                   class="inline-flex items-center px-2 py-1 border border-slate-200 dark:border-zinc-800 hover:border-slate-300 dark:hover:border-zinc-700 bg-slate-50 dark:bg-zinc-800 text-blue-600 dark:text-blue-400 font-mono text-[10px] font-bold transition">
+                                    <span>View &rarr;</span>
+                                </a>
+                                {% endif %}
+                            </td>
+
+                        </tr>
+                        {% endfor %}
+                    {% else %}
+                        <!-- Empty State -->
+                        <tr>
+                            <td colspan="9" class="py-14 text-center">
+                                <div class="max-w-md mx-auto space-y-2.5">
+                                    <div class="w-10 h-10 rounded-none bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400 flex items-center justify-center mx-auto border border-blue-200 dark:border-blue-900/40">
+                                        <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 9l3 3-3 3m5 0h3M5 20h14a2 2 0 002-2V6a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/>
+                                        </svg>
+                                    </div>
+                                    <p class="text-xs font-mono font-bold text-slate-800 dark:text-zinc-200">No code reviews match your criteria</p>
+                                    <p class="text-[11px] font-mono text-slate-400 dark:text-zinc-500">
+                                        {% if search_query or status_filter or priority_filter or reviewer_filter or requester_filter or due_date_filter %}
+                                            Try resetting your filters or clearing your search query.
+                                        {% else %}
+                                            No code review requests have been submitted in this workspace yet.
+                                        {% endif %}
+                                    </p>
+                                    <div class="pt-2">
+                                        <button type="button" @click="showModal = true"
+                                                class="inline-flex items-center space-x-1.5 px-3.5 py-1.5 text-xs font-bold font-mono rounded-none bg-blue-600 text-white hover:bg-blue-700 shadow-xs transition cursor-pointer">
+                                            <span>+ Request First Code Review</span>
+                                        </button>
+                                    </div>
+                                </div>
+                            </td>
+                        </tr>
+                    {% endif %}
+                </tbody>
+            </table>
+        </div>
+
+        <!-- Pagination Controls -->
+        {% if page_obj.paginator.num_pages > 1 %}
+        <div class="p-3.5 border-t border-slate-200 dark:border-zinc-800 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs font-mono text-slate-500 dark:text-zinc-400 bg-slate-50/70 dark:bg-zinc-900/60">
+            <div>
+                Showing <span class="font-bold text-slate-900 dark:text-zinc-100">{{ page_obj.start_index }}</span>
+                to <span class="font-bold text-slate-900 dark:text-zinc-100">{{ page_obj.end_index }}</span>
+                of <span class="font-bold text-slate-900 dark:text-zinc-100">{{ page_obj.paginator.count }}</span> reviews
+            </div>
+
+            <div class="flex items-center space-x-1.5">
+                {% if page_obj.has_previous %}
+                <a href="?page={{ page_obj.previous_page_number }}{% if active_filter %}&filter={{ active_filter }}{% endif %}{% if search_query %}&q={{ search_query }}{% endif %}{% if status_filter %}&status={{ status_filter }}{% endif %}{% if priority_filter %}&priority={{ priority_filter }}{% endif %}{% if reviewer_filter %}&reviewer={{ reviewer_filter }}{% endif %}{% if requester_filter %}&requester={{ requester_filter }}{% endif %}{% if due_date_filter %}&due_date={{ due_date_filter }}{% endif %}"
+                   class="h-8 px-2.5 inline-flex items-center justify-center rounded-none border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 hover:bg-slate-100 dark:hover:bg-zinc-800 text-slate-700 dark:text-zinc-300 transition">
+                    &larr; Prev
+                </a>
+                {% endif %}
+
+                <span class="h-8 px-3 inline-flex items-center justify-center rounded-none bg-blue-50 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-900/40 font-bold text-blue-600 dark:text-blue-400">
+                    {{ page_obj.number }} / {{ page_obj.paginator.num_pages }}
+                </span>
+
+                {% if page_obj.has_next %}
+                <a href="?page={{ page_obj.next_page_number }}{% if active_filter %}&filter={{ active_filter }}{% endif %}{% if search_query %}&q={{ search_query }}{% endif %}{% if status_filter %}&status={{ status_filter }}{% endif %}{% if priority_filter %}&priority={{ priority_filter }}{% endif %}{% if reviewer_filter %}&reviewer={{ reviewer_filter }}{% endif %}{% if requester_filter %}&requester={{ requester_filter }}{% endif %}{% if due_date_filter %}&due_date={{ due_date_filter }}{% endif %}"
+                   class="h-8 px-2.5 inline-flex items-center justify-center rounded-none border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 hover:bg-slate-100 dark:hover:bg-zinc-800 text-slate-700 dark:text-zinc-300 transition">
+                    Next &rarr;
+                </a>
+                {% endif %}
+            </div>
+        </div>
+        {% endif %}
+    </div>
+
+    <!-- ==================================================================== -->
+    <!-- 5. REQUEST CODE REVIEW MODAL (WIDER max-w-3xl & 1:1 EXACT PARITY)    -->
+    <!-- ==================================================================== -->
+    <div x-show="showModal" 
+         x-transition.opacity 
+         x-effect="document.body.classList.toggle('overflow-hidden', showModal)"
+         x-cloak
+         style="display: none;"
+         @keydown.escape.window="showModal = false"
+         class="fixed inset-0 z-50 overflow-hidden bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 sm:p-6"
+         role="dialog" aria-modal="true">
+        
+        <div @click.away="showModal = false"
+             class="bg-white dark:bg-[#18181b] rounded-2xl border border-slate-200 dark:border-zinc-800 shadow-2xl max-w-3xl w-full max-h-[90vh] flex flex-col overflow-hidden text-slate-900 dark:text-zinc-100 font-sans">
+            
+            <!-- Modal Header -->
+            <div class="flex items-center justify-between border-b border-slate-200 dark:border-zinc-800 px-6 sm:px-8 py-4 sm:py-5 shrink-0">
+                <div class="flex items-center space-x-3">
+                    <div class="w-10 h-10 rounded-xl bg-blue-100 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 flex items-center justify-center font-bold shrink-0">
+                        <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 20l4-16m4 4l4 4-4 4M6 16l-4-4 4-4" />
+                        </svg>
+                    </div>
+                    <div>
+                        <h3 class="text-lg font-bold text-slate-900 dark:text-zinc-100">Request Code Review</h3>
+                        <p class="text-xs text-slate-500 dark:text-zinc-400">Create a code review request for this task.</p>
+                    </div>
+                </div>
+                <button type="button" @click="showModal = false" class="text-slate-400 hover:text-slate-600 dark:hover:text-zinc-300 transition p-1">
+                    <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+                </button>
+            </div>
+
+            <!-- Form -->
+            <form method="post" action="{% url 'tasks:code_review_request_workspace' slug=workspace.slug %}" class="flex flex-col flex-1 min-h-0">
+                {% csrf_token %}
+                <div class="flex-1 min-h-0 overflow-y-auto px-6 sm:px-8 py-5 space-y-6">
+                <input type="hidden" name="task" :value="selectedTaskId" required>
+
+                <!-- 1. Task Association -->
+                <div class="space-y-3">
+                    <div class="flex items-center justify-between">
+                        <span class="text-xs font-semibold text-slate-600 dark:text-zinc-400">Task Association <span class="text-rose-500">*</span></span>
+                        <button type="button" @click="taskPickerOpen = !taskPickerOpen"
+                                class="text-xs font-mono text-blue-600 dark:text-blue-400 hover:underline cursor-pointer">
+                            <span x-text="taskPickerOpen ? 'Done Searching' : 'Change / Search Task'"></span>
+                        </button>
+                    </div>
+
+                    <div x-show="taskPickerOpen" x-transition class="relative pb-2">
+                        <input type="text" x-model="taskSearchQuery" placeholder="Search task by ID (e.g. 619347) or title..."
+                               class="w-full pl-8 pr-4 py-2 text-xs font-mono bg-slate-50 dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-none focus:outline-none focus:border-blue-500">
+                        <div class="absolute left-0 right-0 top-full mt-1 bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 shadow-xl z-30 max-h-48 overflow-y-auto divide-y divide-slate-100 dark:divide-zinc-800 font-mono text-xs">
+                            <template x-for="t in filteredTasks" :key="t.id">
+                                <div @click="selectTask(t)" class="p-2.5 hover:bg-slate-50 dark:hover:bg-zinc-800 cursor-pointer flex items-center justify-between">
+                                    <div class="flex items-center space-x-2 truncate">
+                                        <span class="text-blue-600 dark:text-blue-400 font-bold" x-text="`T-${t.code}`"></span>
+                                        <span class="text-slate-800 dark:text-zinc-200 font-sans truncate" x-text="t.title"></span>
+                                    </div>
+                                    <span class="text-[10px] px-1.5 py-0.2 rounded-none border border-slate-200 dark:border-zinc-700 bg-slate-100 dark:bg-zinc-800 text-slate-600 font-mono" x-text="t.priority"></span>
+                                </div>
+                            </template>
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-8">
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-600 dark:text-zinc-400 mb-1">Task ID</label>
+                            <div class="w-full py-2 border-b border-slate-200 dark:border-zinc-800 text-sm font-mono text-slate-800 dark:text-zinc-200" x-text="selectedTaskCode ? `T - ${selectedTaskCode}` : 'Select Task'"></div>
+                        </div>
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-600 dark:text-zinc-400 mb-1">Task Title</label>
+                            <div class="w-full py-2 border-b border-slate-200 dark:border-zinc-800 text-sm text-slate-800 dark:text-zinc-200 truncate font-sans" x-text="selectedTaskTitle || 'No task selected'"></div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 2. Review Request Title -->
+                <div>
+                    <label class="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1">
+                        Review Request Title <span class="text-rose-500">*</span>
+                    </label>
+                    <input type="text" name="title" x-model="title" required
+                           placeholder="e.g. Code Review: Add authentication module" 
+                           class="w-full bg-transparent border-0 border-b border-slate-200 dark:border-zinc-800 text-slate-900 dark:text-zinc-100 text-sm py-2 px-0 focus:outline-none focus:ring-0 focus:border-blue-600 transition font-sans">
+                </div>
+
+                <!-- 3. GitHub PR URL -->
+                <div>
+                    <label class="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1">
+                        GitHub Pull Request URL <span class="text-rose-500">*</span>
+                    </label>
+                    <div class="relative flex items-center">
+                        <svg class="w-4 h-4 text-slate-400 absolute left-0 pointer-events-none" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1"/>
+                        </svg>
+                        <input type="url" name="github_pr_url" required
+                               placeholder="https://github.com/org/repo/pull/123" 
+                               class="w-full bg-transparent border-0 border-b border-slate-200 dark:border-zinc-800 text-slate-900 dark:text-zinc-100 font-mono text-sm py-2 pl-6 pr-0 focus:outline-none focus:ring-0 focus:border-blue-600 transition">
+                    </div>
+                </div>
+
+                <!-- 4. Requester & Assigned Reviewer -->
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-8 items-start">
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1">Requester</label>
+                        <div class="flex items-center space-x-2.5 py-2 border-b border-slate-200 dark:border-zinc-800 text-slate-800 dark:text-zinc-200 text-sm">
+                            {% include 'components/avatar.html' with user=request.user size='w-6 h-6' text_size='text-[10px]' %}
+                            <span class="font-medium truncate">{{ request.user.get_full_name|default:request.user.username }}</span>
+                        </div>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1">
+                            Assigned Reviewer <span class="text-rose-500">*</span>
+                        </label>
+                        {% include 'components/people_search_select.html' with initial_user=None field_name='reviewer' workspace_slug=workspace.slug required=True variant='underline' placeholder='Search reviewer by name, contributor ID...' %}
+                    </div>
+                </div>
+
+                <!-- 5. Instructions with Markdown Toolbar -->
+                <div>
+                    {% include 'components/rich_text_editor.html' with field_name='description' field_id='cr_list_description' initial_content='' label='Notes / Instructions for Reviewers' required=True variant='underline' placeholder='Context, files to review, testing instructions...' rows=4 %}
+                </div>
+
+                </div>
+
+                <!-- 6. Action Buttons -->
+                <div class="flex items-center justify-end space-x-3 px-6 sm:px-8 py-4 border-t border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#18181b] shrink-0">
+                    <button type="button" @click="showModal = false" class="px-5 py-2 text-sm font-semibold rounded-lg border border-slate-200 dark:border-zinc-700 text-slate-700 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-800 transition">
+                        Cancel
+                    </button>
+                    <button type="submit" class="px-5 py-2 text-sm font-semibold rounded-lg bg-blue-600 text-white hover:bg-blue-700 transition shadow-sm cursor-pointer">
+                        Submit Request
+                    </button>
+                </div>
+            </form>
+
+        </div>
+    </div>
+
+</div>
+{% endblock %}

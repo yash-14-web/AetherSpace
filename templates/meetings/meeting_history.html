@@ -16,14 +16,18 @@
     <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
             <h1 class="text-xl sm:text-2xl font-black text-slate-900 dark:text-zinc-100 tracking-tight">
-                Meeting History
+                Meeting History & Logs
             </h1>
             <p class="text-xs text-slate-500 dark:text-zinc-400 mt-1">
-                View your past meetings, attendee logs, and recordings.
+                View past meetings, durations, and attendee attendance logs.
             </p>
         </div>
 
-        <div class="flex items-center space-x-3 shrink-0">
+        <div class="flex items-center space-x-2.5 shrink-0">
+            <a href="{% url 'meetings:meeting_join' slug=workspace.slug %}"
+               class="meet-btn-secondary px-4 py-2 text-xs font-bold">
+                Join Meeting
+            </a>
             <a href="{% url 'meetings:meeting_start' slug=workspace.slug %}" 
                class="inline-flex items-center space-x-1.5 px-4 py-2 text-xs font-bold rounded-xl bg-blue-600 hover:bg-blue-700 text-white shadow-sm transition">
                 <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -34,6 +38,29 @@
         </div>
     </div>
 
+    <!-- Scope Switcher: Scheduled/Instant vs Private User Chat Calls -->
+    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-2xl meet-card">
+        <div class="flex items-center space-x-2">
+            <a href="?scope=meetings"
+               class="px-3.5 py-1.5 rounded-xl text-xs font-bold transition flex items-center space-x-1.5 {% if current_scope != 'chat_calls' %}bg-blue-600 text-white shadow-sm{% else %}meet-btn-secondary{% endif %}">
+                <span>Scheduled & Instant</span>
+                <span class="px-1.5 py-0.2 rounded-full text-[10px] {% if current_scope != 'chat_calls' %}bg-white/20 text-white{% else %}bg-slate-100 dark:bg-zinc-800 text-slate-500 dark:text-zinc-400{% endif %}">{{ hub_meetings_count }}</span>
+            </a>
+            <a href="?scope=chat_calls"
+               class="px-3.5 py-1.5 rounded-xl text-xs font-bold transition flex items-center space-x-1.5 {% if current_scope == 'chat_calls' %}bg-indigo-600 text-white shadow-sm{% else %}meet-btn-secondary{% endif %}">
+                <span>My Chat & 1-on-1 Calls</span>
+                <span class="px-1.5 py-0.2 rounded-full text-[10px] {% if current_scope == 'chat_calls' %}bg-white/20 text-white{% else %}bg-slate-100 dark:bg-zinc-800 text-slate-500 dark:text-zinc-400{% endif %}">{{ chat_calls_count }}</span>
+            </a>
+        </div>
+        <p class="text-[11px] meet-sub">
+            {% if current_scope == 'chat_calls' %}
+                Private scope: only showing 1-on-1 and Channel chat calls you participated in.
+            {% else %}
+                1-on-1 & Channel chat calls appear inside Chat and under "My Chat & 1-on-1 Calls".
+            {% endif %}
+        </p>
+    </div>
+
     <!-- Screen 7: 2-Column Split (Table on Left, Meeting Statistics Card on Right) -->
     <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
 
@@ -42,28 +69,28 @@
 
             <!-- Filter Tabs (Screen 7) -->
             <div class="flex items-center space-x-1.5 overflow-x-auto pb-1 border-b border-slate-200 dark:border-zinc-800">
-                <a href="?{% if current_q %}q={{ current_q }}&{% endif %}{% if current_type %}type={{ current_type }}&{% endif %}status=all" 
+                <a href="?scope={{ current_scope }}&{% if current_q %}q={{ current_q }}&{% endif %}{% if current_type %}type={{ current_type }}&{% endif %}status=all" 
                    class="px-3.5 py-1.5 rounded-xl text-xs font-bold transition flex items-center space-x-1.5 {% if not current_status or current_status == 'all' %}bg-blue-600 text-white shadow-sm{% else %}meet-btn-secondary{% endif %}">
                     <span>All Meetings</span>
                     <span class="px-1.5 py-0.2 rounded-full text-[10px] {% if not current_status or current_status == 'all' %}bg-white/20 text-white{% else %}bg-slate-100 dark:bg-zinc-800 text-slate-500 dark:text-zinc-400{% endif %}">{{ status_counts.all }}</span>
                 </a>
-                <a href="?{% if current_q %}q={{ current_q }}&{% endif %}{% if current_type %}type={{ current_type }}&{% endif %}status=LIVE" 
+                <a href="?scope={{ current_scope }}&{% if current_q %}q={{ current_q }}&{% endif %}{% if current_type %}type={{ current_type }}&{% endif %}status=LIVE" 
                    class="px-3.5 py-1.5 rounded-xl text-xs font-bold transition flex items-center space-x-1.5 {% if current_status == 'LIVE' %}bg-emerald-600 text-white shadow-sm{% else %}meet-btn-secondary hover:text-emerald-600{% endif %}">
                     <span class="w-2 h-2 rounded-full bg-emerald-500 {% if current_status != 'LIVE' %}animate-pulse{% endif %}"></span>
                     <span>Live Now</span>
                     <span class="px-1.5 py-0.2 rounded-full text-[10px] {% if current_status == 'LIVE' %}bg-white/20 text-white{% else %}bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400{% endif %}">{{ status_counts.live }}</span>
                 </a>
-                <a href="?{% if current_q %}q={{ current_q }}&{% endif %}{% if current_type %}type={{ current_type }}&{% endif %}status=SCHEDULED" 
+                <a href="?scope={{ current_scope }}&{% if current_q %}q={{ current_q }}&{% endif %}{% if current_type %}type={{ current_type }}&{% endif %}status=SCHEDULED" 
                    class="px-3.5 py-1.5 rounded-xl text-xs font-bold transition flex items-center space-x-1.5 {% if current_status == 'SCHEDULED' %}bg-blue-600 text-white shadow-sm{% else %}meet-btn-secondary hover:text-blue-600{% endif %}">
                     <span>Scheduled</span>
                     <span class="px-1.5 py-0.2 rounded-full text-[10px] {% if current_status == 'SCHEDULED' %}bg-white/20 text-white{% else %}bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400{% endif %}">{{ status_counts.scheduled }}</span>
                 </a>
-                <a href="?{% if current_q %}q={{ current_q }}&{% endif %}{% if current_type %}type={{ current_type }}&{% endif %}status=ENDED" 
+                <a href="?scope={{ current_scope }}&{% if current_q %}q={{ current_q }}&{% endif %}{% if current_type %}type={{ current_type }}&{% endif %}status=ENDED" 
                    class="px-3.5 py-1.5 rounded-xl text-xs font-bold transition flex items-center space-x-1.5 {% if current_status == 'ENDED' %}bg-slate-700 text-white shadow-sm{% else %}meet-btn-secondary{% endif %}">
                     <span>Completed</span>
                     <span class="px-1.5 py-0.2 rounded-full text-[10px] {% if current_status == 'ENDED' %}bg-white/20 text-white{% else %}bg-slate-100 dark:bg-zinc-800 text-slate-500 dark:text-zinc-400{% endif %}">{{ status_counts.completed }}</span>
                 </a>
-                <a href="?{% if current_q %}q={{ current_q }}&{% endif %}{% if current_type %}type={{ current_type }}&{% endif %}status=CANCELLED" 
+                <a href="?scope={{ current_scope }}&{% if current_q %}q={{ current_q }}&{% endif %}{% if current_type %}type={{ current_type }}&{% endif %}status=CANCELLED" 
                    class="px-3.5 py-1.5 rounded-xl text-xs font-bold transition flex items-center space-x-1.5 {% if current_status == 'CANCELLED' %}bg-rose-600 text-white shadow-sm{% else %}meet-btn-secondary hover:text-rose-600{% endif %}">
                     <span>Cancelled</span>
                     <span class="px-1.5 py-0.2 rounded-full text-[10px] {% if current_status == 'CANCELLED' %}bg-white/20 text-white{% else %}bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400{% endif %}">{{ status_counts.cancelled }}</span>
@@ -73,6 +100,7 @@
             <!-- Search & Filters Toolbar -->
             <div class="p-4 meet-card shadow-2xs">
                 <form method="get" class="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+                    <input type="hidden" name="scope" value="{{ current_scope }}">
                     <!-- Clean Search Input without overlapping icon -->
                     <div class="relative flex-1">
                         <div class="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
@@ -131,13 +159,13 @@
                         <tbody class="divide-y divide-slate-100 dark:divide-zinc-800/80">
                             {% for m in meetings %}
                             <tr class="hover:bg-slate-50/50 dark:hover:bg-zinc-800/30 transition-colors">
-                                <!-- Meeting & Project -->
+                                <!-- Meeting & Workspace -->
                                 <td class="py-3.5 px-4">
                                     <div class="font-bold meet-title">{{ m.title }}</div>
                                     <div class="flex items-center space-x-2 text-[11px] meet-sub mt-0.5">
                                         <span class="font-mono font-semibold">{{ m.meeting_code }}</span>
                                         <span>•</span>
-                                        <span>Project: {{ m.project.name|default:workspace.name }}</span>
+                                        <span>{{ m.get_meeting_type_display }} • {{ workspace.name }}</span>
                                     </div>
                                 </td>
 
@@ -163,38 +191,54 @@
                                                 {{ workspace.name|slice:":1"|upper }}
                                             </div>
                                         </div>
-                                        <span class="text-[11px] meet-sub font-medium">+{{ m.participants_count|default:1 }}</span>
+                                        <span class="text-[11px] meet-sub font-medium">{{ m.total_participants_count }} joined</span>
                                     </div>
                                 </td>
 
                                 <!-- Status -->
                                 <td class="py-3.5 px-4 whitespace-nowrap">
+                                    {% with call_sess=m.call_sessions.all.0 %}
                                     {% if m.status == 'LIVE' %}
                                     <span class="inline-flex items-center space-x-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-400 animate-pulse">
                                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
-                                        <span>Live</span>
+                                        <span>{% if call_sess and call_sess.status == 'RINGING' %}Ringing{% else %}Live{% endif %}</span>
                                     </span>
                                     {% elif m.status == 'SCHEDULED' %}
                                     <span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-blue-50 text-blue-700 dark:bg-blue-950 dark:text-blue-400 border border-blue-200 dark:border-blue-900">
                                         Scheduled
                                     </span>
                                     {% elif m.status == 'ENDED' %}
-                                    <span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800">
-                                        Completed
-                                    </span>
+                                        {% if call_sess and call_sess.status in 'MISSED,DECLINED,CANCELLED,FAILED' %}
+                                        <span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-400 border border-amber-200 dark:border-amber-800">
+                                            {{ call_sess.get_status_display }}
+                                        </span>
+                                        {% else %}
+                                        <span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800">
+                                            Completed
+                                        </span>
+                                        {% endif %}
                                     {% elif m.status == 'CANCELLED' %}
                                     <span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-400 border border-rose-200 dark:border-rose-900">
                                         Cancelled
                                     </span>
                                     {% endif %}
+                                    {% endwith %}
                                 </td>
 
                                 <!-- Action -->
                                 <td class="py-3.5 px-4 text-right whitespace-nowrap">
-                                    <a href="{% url 'meetings:meeting_detail' slug=workspace.slug meeting_code=m.meeting_code %}" 
-                                       class="meet-btn-secondary px-3 py-1 text-xs font-semibold">
-                                        View Recap
-                                    </a>
+                                    <div class="inline-flex items-center space-x-2">
+                                        {% if m.status == 'LIVE' or m.status == 'SCHEDULED' %}
+                                        <a href="{% url 'meetings:meeting_room' slug=workspace.slug meeting_code=m.meeting_code %}"
+                                           class="px-3 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition">
+                                            Join Call
+                                        </a>
+                                        {% endif %}
+                                        <a href="{% url 'meetings:meeting_detail' slug=workspace.slug meeting_code=m.meeting_code %}" 
+                                           class="meet-btn-secondary px-3 py-1 text-xs font-semibold">
+                                            View Recap
+                                        </a>
+                                    </div>
                                 </td>
                             </tr>
                             {% endfor %}
@@ -210,13 +254,13 @@
                     </div>
                     <div class="flex items-center space-x-2">
                         {% if meetings.has_previous %}
-                        <a href="?page={{ meetings.previous_page_number }}&q={{ current_q }}&type={{ current_type }}&status={{ current_status }}" 
+                        <a href="?scope={{ current_scope }}&page={{ meetings.previous_page_number }}&q={{ current_q }}&type={{ current_type }}&status={{ current_status }}" 
                            class="meet-btn-secondary px-3 py-1 text-xs">
                             Previous
                         </a>
                         {% endif %}
                         {% if meetings.has_next %}
-                        <a href="?page={{ meetings.next_page_number }}&q={{ current_q }}&type={{ current_type }}&status={{ current_status }}" 
+                        <a href="?scope={{ current_scope }}&page={{ meetings.next_page_number }}&q={{ current_q }}&type={{ current_type }}&status={{ current_status }}" 
                            class="meet-btn-secondary px-3 py-1 text-xs">
                             Next
                         </a>

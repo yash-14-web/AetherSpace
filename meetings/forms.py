@@ -3,6 +3,7 @@ from django.utils import timezone
 from datetime import datetime, time
 from django.contrib.auth import get_user_model
 from .models import Meeting, MeetingType
+from .services import extract_meeting_code
 
 User = get_user_model()
 
@@ -125,17 +126,24 @@ class ScheduleMeetingForm(forms.Form):
 
 class JoinMeetingForm(forms.Form):
     meeting_code = forms.CharField(
-        max_length=50,
-        required=True,
+        max_length=500,
+        required=False,
         widget=forms.TextInput(attrs={
-            'placeholder': 'Enter code (e.g. meet-k7xp-2m9q)',
-            'class': 'w-full px-4 py-3 text-sm font-mono rounded-xl bg-white dark:bg-[#0c1322] border border-slate-300 dark:border-zinc-700 text-slate-900 dark:text-zinc-100 placeholder-slate-400 focus:ring-2 focus:ring-aether-blue focus:border-transparent outline-none transition uppercase'
+            'placeholder': 'Enter code (e.g. meet-k7xp-2m9q) or paste invite link',
+            'class': 'w-full px-4 py-3 text-sm font-mono rounded-xl bg-white dark:bg-[#0c1322] border border-slate-300 dark:border-zinc-700 text-slate-900 dark:text-zinc-100 placeholder-slate-400 focus:ring-2 focus:ring-aether-blue focus:border-transparent outline-none transition'
         })
+    )
+    meeting_link = forms.CharField(
+        max_length=500,
+        required=False,
+    )
+    display_name = forms.CharField(
+        max_length=120,
+        required=False,
     )
 
     def clean_meeting_code(self):
-        code = self.cleaned_data.get('meeting_code', '').strip().lower()
-        # Strip URL prefix if full URL pasted
-        if '/' in code:
-            code = code.split('/')[-1] or code.split('/')[-2]
-        return code
+        return extract_meeting_code(self.cleaned_data.get('meeting_code', ''))
+
+    def clean_meeting_link(self):
+        return extract_meeting_code(self.cleaned_data.get('meeting_link', ''))

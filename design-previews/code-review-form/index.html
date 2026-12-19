@@ -1,0 +1,679 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AetherSpace — Code Review Request Form Prototype (Spacious & Wider)</title>
+    <!-- Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    colors: {
+                        obsidian: {
+                            950: '#09090b',
+                            900: '#0f172a',
+                            850: '#121215',
+                            800: '#18181b',
+                            750: '#202024',
+                            700: '#27272a',
+                            border: '#27272a',
+                            subtle: '#3f3f46',
+                        },
+                        slate: {
+                            canvas: '#f8fafc',
+                            subtle: '#f1f5f9',
+                            card: '#ffffff',
+                            border: '#e2e8f0',
+                        },
+                        aether: {
+                            blue: '#2563eb',
+                            purple: '#9333ea',
+                            rose: '#e11d48',
+                            emerald: '#059669',
+                            amber: '#d97706',
+                        }
+                    },
+                    fontFamily: {
+                        sans: ['Inter', '-apple-system', 'BlinkMacSystemFont', 'Segoe UI', 'Roboto', 'sans-serif'],
+                        mono: ['JetBrains Mono', 'Fira Code', 'Consolas', 'monospace'],
+                    }
+                }
+            }
+        }
+    </script>
+    <!-- Alpine.js CDN -->
+    <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.3/dist/cdn.min.js"></script>
+    <style>
+        [x-cloak] { display: none !important; }
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: #3f3f46; border-radius: 3px; }
+        ::-webkit-scrollbar-thumb:hover { background: #52525b; }
+        .dark ::-webkit-scrollbar-thumb { background: #27272a; }
+        .dark ::-webkit-scrollbar-thumb:hover { background: #3f3f46; }
+    </style>
+</head>
+<body class="bg-slate-canvas dark:bg-obsidian-950 text-slate-900 dark:text-zinc-100 font-sans antialiased min-h-screen selection:bg-blue-500/20 selection:text-blue-400"
+      x-data="codeReviewSpaciousMockup()">
+
+    <!-- ==================================================================== -->
+    <!-- TOP PROTOTYPE FLOATING CONTROL RIBBON                                 -->
+    <!-- ==================================================================== -->
+    <header class="sticky top-0 z-50 bg-white/95 dark:bg-obsidian-900/95 backdrop-blur-md border-b border-slate-200 dark:border-zinc-800 px-4 sm:px-6 py-2.5 transition">
+        <div class="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
+            
+            <!-- Left: Breadcrumb / Identity -->
+            <div class="flex items-center space-x-2 text-xs">
+                <span class="w-2 h-2 rounded-full bg-blue-500 animate-pulse"></span>
+                <span class="font-bold font-mono text-blue-600 dark:text-blue-400 uppercase tracking-wider">AetherSpace Prototype</span>
+                <span class="text-slate-400 dark:text-zinc-600">/</span>
+                <span class="font-medium text-slate-700 dark:text-zinc-300">Spacious Open Layout</span>
+                <span class="text-[10px] font-mono px-1.5 py-0.5 rounded-none bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 border border-blue-200 dark:border-blue-900/40">NON-CONGESTED</span>
+            </div>
+
+            <!-- Center: View Mode Switcher -->
+            <div class="flex items-center space-x-1.5 p-1 rounded-none bg-slate-100 dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 text-xs font-mono">
+                <span class="text-[11px] text-slate-400 dark:text-zinc-500 px-2 font-bold uppercase">VIEW:</span>
+                <button type="button" 
+                        @click="viewMode = 'standalone'"
+                        :class="viewMode === 'standalone' ? 'bg-blue-600 text-white font-bold shadow-xs' : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-200'"
+                        class="px-3 py-1 transition cursor-pointer">
+                    Normal Open Page (Wider, Unboxed • Recommended)
+                </button>
+                <button type="button" 
+                        @click="viewMode = 'modal'"
+                        :class="viewMode === 'modal' ? 'bg-blue-600 text-white font-bold shadow-xs' : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-200'"
+                        class="px-3 py-1 transition cursor-pointer">
+                    Wider Modal Dialog (max-w-3xl)
+                </button>
+            </div>
+
+            <!-- Right: Dark/Light Mode Switcher -->
+            <div class="flex items-center space-x-2">
+                <button type="button" 
+                        @click="toggleTheme()" 
+                        class="px-3 py-1 text-xs font-mono font-medium rounded-none border border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-zinc-900 hover:bg-slate-100 dark:hover:bg-zinc-800 transition flex items-center space-x-1.5 cursor-pointer text-slate-700 dark:text-zinc-300">
+                    <span x-text="isDark ? '☀️ Light Mode' : '🌙 Dark Mode'"></span>
+                </button>
+            </div>
+
+        </div>
+    </header>
+
+    <!-- Main Workspace Content -->
+    <main class="max-w-7xl mx-auto px-4 sm:px-6 py-8">
+
+        <!-- ==================================================================== -->
+        <!-- OPTION 1: NORMAL OPEN PAGE (WIDER & UNBOXED — NO TIGHT CARD CRAMPING) -->
+        <!-- ==================================================================== -->
+        <template x-if="viewMode === 'standalone'">
+            <div class="max-w-4xl mx-auto space-y-8">
+                
+                <!-- Open Header Section -->
+                <div class="border-b border-slate-200 dark:border-zinc-800 pb-5">
+                    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                        <div>
+                            <div class="flex items-center space-x-2 text-xs font-mono text-slate-500 dark:text-zinc-400 mb-1.5">
+                                <span class="hover:underline cursor-pointer">AetherSpace Core</span>
+                                <span>/</span>
+                                <a href="../code-review-list/index.html" class="hover:underline text-slate-700 dark:text-zinc-300">Code Reviews</a>
+                                <span>/</span>
+                                <span class="text-blue-600 dark:text-blue-400 font-bold">New Review Request</span>
+                            </div>
+                            <div class="flex items-center space-x-3">
+                                <div class="w-9 h-9 rounded-xl bg-blue-100 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 flex items-center justify-center font-bold shrink-0">
+                                    <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 20l4-16m4 4l4 4-4 4M6 16l-4-4 4-4" />
+                                    </svg>
+                                </div>
+                                <h1 class="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900 dark:text-zinc-100 font-sans">
+                                    Request Code Review
+                                </h1>
+                            </div>
+                            <p class="text-xs text-slate-500 dark:text-zinc-400 mt-1.5 font-mono">
+                                Create and broadcast a formal code review request for your completed task branch.
+                            </p>
+                        </div>
+
+                        <div class="flex items-center space-x-2.5 shrink-0">
+                            <a href="../code-review-list/index.html"
+                               class="h-9 inline-flex items-center space-x-1.5 px-4 py-2 text-xs font-mono font-medium rounded-none border border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-slate-700 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-800 transition">
+                                <span>&larr; Back to Reviews</span>
+                            </a>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Unboxed Open Form (Normal Way: Clean Horizontal Dividers, Spacious Grid) -->
+                <form @submit.prevent="submitRequest()" class="space-y-8">
+                    
+                    <!-- 1. TASK SELECTION & CONTEXT (Wide Two-Column Grid with Change Option) -->
+                    <div class="space-y-4 pb-6 border-b border-slate-200 dark:border-zinc-800">
+                        <div class="flex items-center justify-between">
+                            <span class="text-xs font-mono font-bold uppercase tracking-wider text-slate-700 dark:text-zinc-300">
+                                1. Target Task Association <span class="text-rose-500">*</span>
+                            </span>
+                            <button type="button" @click="taskPickerOpen = !taskPickerOpen"
+                                    class="text-xs font-mono text-blue-600 dark:text-blue-400 hover:underline flex items-center space-x-1 cursor-pointer">
+                                <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
+                                </svg>
+                                <span x-text="taskPickerOpen ? 'Close Task Search' : 'Search & Select Different Task'"></span>
+                            </button>
+                        </div>
+
+                        <!-- Searchable Task Input (Opens when user wants to change) -->
+                        <div x-show="taskPickerOpen" x-transition class="relative">
+                            <div class="relative flex items-center">
+                                <svg class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+                                </svg>
+                                <input type="text" x-model="taskSearchQuery" placeholder="Type task ID (e.g. 217161, 619347) or task name to filter..."
+                                       class="w-full pl-9 pr-4 py-2 text-xs font-mono bg-slate-50 dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-none focus:outline-none focus:border-blue-500">
+                            </div>
+
+                            <!-- Live Filtered Task Dropdown -->
+                            <div class="absolute left-0 right-0 top-full mt-1 bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 shadow-2xl z-30 max-h-52 overflow-y-auto divide-y divide-slate-100 dark:divide-zinc-800 font-mono text-xs">
+                                <template x-for="t in filteredTasks" :key="t.id">
+                                    <div @click="selectTask(t)" class="p-3 hover:bg-slate-50 dark:hover:bg-zinc-800 cursor-pointer flex items-center justify-between transition">
+                                        <div class="flex items-center space-x-3 truncate">
+                                            <span class="text-blue-600 dark:text-blue-400 font-bold" x-text="`T-${t.code}`"></span>
+                                            <span class="text-slate-800 dark:text-zinc-200 font-sans truncate" x-text="t.title"></span>
+                                        </div>
+                                        <div class="flex items-center space-x-2 shrink-0">
+                                            <span class="text-[10px] px-1.5 py-0.5 rounded-none bg-slate-100 dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 text-slate-600 dark:text-zinc-400" x-text="t.sprint"></span>
+                                            <span class="text-[10px] px-1.5 py-0.5 rounded-none border border-amber-500/20 bg-amber-500/10 text-amber-600 dark:text-amber-400 font-bold" x-text="t.priority"></span>
+                                        </div>
+                                    </div>
+                                </template>
+                            </div>
+                        </div>
+
+                        <!-- Spacious Task ID & Task Title (Exact Parity with Task Detail) -->
+                        <div class="grid grid-cols-1 md:grid-cols-12 gap-8">
+                            <div class="md:col-span-4">
+                                <label class="block text-xs font-semibold text-slate-600 dark:text-zinc-400 mb-1.5">Task ID</label>
+                                <div class="w-full py-2.5 border-b border-slate-200 dark:border-zinc-800 text-sm font-mono text-slate-800 dark:text-zinc-200 flex items-center justify-between">
+                                    <span class="font-bold text-blue-600 dark:text-blue-400" x-text="`T - ${selectedTask.code}`"></span>
+                                    <span class="text-[10px] px-1.5 py-0.2 rounded-none bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20" x-text="selectedTask.status"></span>
+                                </div>
+                            </div>
+                            <div class="md:col-span-8">
+                                <label class="block text-xs font-semibold text-slate-600 dark:text-zinc-400 mb-1.5">Task Title</label>
+                                <div class="w-full py-2.5 border-b border-slate-200 dark:border-zinc-800 text-sm text-slate-800 dark:text-zinc-200 truncate font-sans">
+                                    <span x-text="selectedTask.title"></span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 2. REVIEW REQUEST TITLE (Spacious Underline) -->
+                    <div class="space-y-2 pb-6 border-b border-slate-200 dark:border-zinc-800">
+                        <div class="flex items-center justify-between">
+                            <label class="block text-xs font-semibold text-slate-700 dark:text-zinc-300">
+                                Review Request Title <span class="text-rose-500">*</span>
+                            </label>
+                            <span class="text-[11px] font-mono text-slate-400 dark:text-zinc-500" x-text="`${form.title.length}/120 characters`"></span>
+                        </div>
+                        <input type="text" x-model="form.title" required
+                               placeholder="e.g. Code Review: Add authentication module" 
+                               class="w-full bg-transparent border-0 border-b border-slate-200 dark:border-zinc-800 text-slate-900 dark:text-zinc-100 placeholder-slate-400 dark:placeholder-zinc-500 focus:outline-none focus:ring-0 focus:border-blue-600 text-base py-2.5 px-0 transition font-sans">
+                    </div>
+
+                    <!-- 3. GITHUB PULL REQUEST URL & GIT BRANCH (Spacious Underline with Link Icon) -->
+                    <div class="space-y-2 pb-6 border-b border-slate-200 dark:border-zinc-800">
+                        <div class="flex items-center justify-between">
+                            <label class="block text-xs font-semibold text-slate-700 dark:text-zinc-300">
+                                GitHub / GitLab Pull Request URL <span class="text-rose-500">*</span>
+                            </label>
+                            <span class="text-[11px] font-mono text-slate-400 dark:text-zinc-500">
+                                Branch: <span class="text-slate-700 dark:text-zinc-300 font-bold" x-text="`main ← feat/task-${selectedTask.code}`"></span>
+                            </span>
+                        </div>
+                        <div class="relative flex items-center">
+                            <div class="absolute left-0 pointer-events-none text-slate-400 dark:text-zinc-500">
+                                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1"/>
+                                </svg>
+                            </div>
+                            <input type="url" x-model="form.prUrl" required
+                                   placeholder="https://github.com/org/repo/pull/123" 
+                                   class="w-full bg-transparent border-0 border-b border-slate-200 dark:border-zinc-800 text-slate-900 dark:text-zinc-100 placeholder-slate-400 dark:placeholder-zinc-500 font-mono text-sm py-2.5 pl-6 pr-0 focus:outline-none focus:ring-0 focus:border-blue-600 transition">
+                        </div>
+                    </div>
+
+                    <!-- 4. REQUESTER & ASSIGNED REVIEWER (Wide Side-by-Side Grid with Generous Gap) -->
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-8 items-start pb-6 border-b border-slate-200 dark:border-zinc-800">
+                        
+                        <!-- Left: Requester -->
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1.5">Requester</label>
+                            <div class="flex items-center space-x-3 py-2.5 border-b border-slate-200 dark:border-zinc-800 text-slate-800 dark:text-zinc-200 text-sm">
+                                <img :src="requester.avatar" class="w-7 h-7 rounded-full object-cover">
+                                <div class="min-w-0">
+                                    <div class="flex items-center space-x-2">
+                                        <span class="font-bold text-slate-900 dark:text-zinc-100" x-text="requester.name"></span>
+                                        <span class="text-[10px] font-mono px-1.5 py-0.2 rounded-none bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20" x-text="requester.role"></span>
+                                    </div>
+                                    <span class="text-[11px] font-mono text-slate-400">Current Session Initiator</span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Right: Assigned Reviewer (Search-First People Picker) -->
+                        <div class="relative" x-data="{ openDropdown: false }">
+                            <label class="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1.5">
+                                Assigned Reviewer <span class="text-rose-500">*</span>
+                            </label>
+                            
+                            <!-- Search Bar Input -->
+                            <div class="relative flex items-center">
+                                <svg class="w-4 h-4 text-slate-400 absolute left-0 pointer-events-none" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
+                                </svg>
+                                <input type="text" x-model="reviewerQuery" 
+                                       @focus="openDropdown = true"
+                                       placeholder="Search reviewer by name, contributor ID..."
+                                       class="w-full bg-transparent border-0 border-b border-slate-200 dark:border-zinc-800 text-slate-900 dark:text-zinc-100 placeholder-slate-400 dark:placeholder-zinc-500 text-sm py-2.5 pl-6 pr-6 focus:outline-none focus:ring-0 focus:border-blue-600 transition font-sans">
+                                <button type="button" @click="openDropdown = !openDropdown" class="absolute right-0 text-slate-400 hover:text-slate-600">
+                                    <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
+                                </button>
+                            </div>
+
+                            <!-- Autocomplete Dropdown List -->
+                            <div x-show="openDropdown" @click.away="openDropdown = false"
+                                 class="absolute left-0 right-0 top-full mt-1 bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 shadow-2xl z-30 max-h-56 overflow-y-auto divide-y divide-slate-100 dark:divide-zinc-800">
+                                <template x-for="mem in filteredMembers" :key="mem.id">
+                                    <div @click="selectReviewer(mem); openDropdown = false"
+                                         class="p-3 hover:bg-slate-50 dark:hover:bg-zinc-800 cursor-pointer flex items-center space-x-3 transition">
+                                        <img :src="mem.avatar" class="w-7 h-7 rounded-full object-cover">
+                                        <div class="min-w-0 flex-1">
+                                            <div class="flex items-center space-x-2">
+                                                <span class="text-xs font-bold text-slate-900 dark:text-zinc-100" x-text="mem.name"></span>
+                                                <span class="text-[10px] font-mono text-slate-400" x-text="`#${mem.cid}`"></span>
+                                            </div>
+                                            <p class="text-[11px] text-slate-400 truncate" x-text="`${mem.designation} • ${mem.role}`"></p>
+                                        </div>
+                                    </div>
+                                </template>
+                            </div>
+
+                            <!-- Selected Reviewer Display Pill -->
+                            <template x-if="selectedReviewer">
+                                <div class="flex items-center space-x-2 mt-2 text-xs text-slate-700 dark:text-zinc-300">
+                                    <span class="text-[10px] font-mono text-slate-400 uppercase">Selected:</span>
+                                    <img :src="selectedReviewer.avatar" class="w-5 h-5 rounded-full object-cover">
+                                    <span class="font-bold text-blue-600 dark:text-blue-400" x-text="selectedReviewer.name"></span>
+                                    <span class="text-[11px] text-slate-400 font-mono" x-text="`(${selectedReviewer.designation})`"></span>
+                                </div>
+                            </template>
+                        </div>
+
+                    </div>
+
+                    <!-- 5. NOTES / INSTRUCTIONS FOR REVIEWERS (Roomy & Wide Markdown Toolbar) -->
+                    <div class="space-y-3 pb-6 border-b border-slate-200 dark:border-zinc-800">
+                        <div class="flex items-center justify-between text-xs">
+                            <label class="font-semibold text-slate-700 dark:text-zinc-300 text-sm">
+                                Notes / Instructions for Reviewers <span class="text-rose-500">*</span>
+                            </label>
+                            <div class="flex items-center space-x-3">
+                                <div class="flex items-center space-x-1 border border-slate-200 dark:border-zinc-800 p-0.5 bg-slate-50 dark:bg-zinc-900 text-xs font-mono">
+                                    <button type="button" @click="editorMode = 'write'"
+                                            :class="editorMode === 'write' ? 'bg-white dark:bg-zinc-800 text-blue-600 dark:text-blue-400 font-bold shadow-2xs' : 'text-slate-500'"
+                                            class="px-3 py-1 cursor-pointer">
+                                        Write
+                                    </button>
+                                    <button type="button" @click="editorMode = 'preview'"
+                                            :class="editorMode === 'preview' ? 'bg-white dark:bg-zinc-800 text-blue-600 dark:text-blue-400 font-bold shadow-2xs' : 'text-slate-500'"
+                                            class="px-3 py-1 cursor-pointer">
+                                        Preview
+                                    </button>
+                                </div>
+                                <span class="text-[11px] font-mono text-slate-400">Markdown supported</span>
+                            </div>
+                        </div>
+
+                        <!-- Full-Featured Markdown Toolbar -->
+                        <div x-show="editorMode === 'write'" 
+                             class="flex flex-wrap items-center gap-2 py-1.5 px-1 border-b border-slate-200 dark:border-zinc-800 text-xs font-mono text-slate-600 dark:text-zinc-400">
+                            <button type="button" @click="insertFormat('H1')" class="hover:text-blue-600 px-1.5 py-0.5 font-bold">H1</button>
+                            <button type="button" @click="insertFormat('H2')" class="hover:text-blue-600 px-1.5 py-0.5 font-bold">H2</button>
+                            <button type="button" @click="insertFormat('H3')" class="hover:text-blue-600 px-1.5 py-0.5 font-bold">H3</button>
+                            <span class="text-slate-300 dark:text-zinc-700">|</span>
+                            <button type="button" @click="insertFormat('B')" class="hover:text-blue-600 px-1.5 py-0.5 font-bold">B</button>
+                            <button type="button" @click="insertFormat('I')" class="hover:text-blue-600 px-1.5 py-0.5 italic">I</button>
+                            <button type="button" @click="insertFormat('CODE')" class="hover:text-blue-600 px-1.5 py-0.5">&lt;/&gt;</button>
+                            <button type="button" @click="insertFormat('BLOCK')" class="hover:text-blue-600 px-1.5 py-0.5">{ }</button>
+                            <span class="text-slate-300 dark:text-zinc-700">|</span>
+                            <button type="button" @click="insertFormat('LIST')" class="hover:text-blue-600 px-1.5 py-0.5">• List</button>
+                            <button type="button" @click="insertFormat('NUM_LIST')" class="hover:text-blue-600 px-1.5 py-0.5">1. List</button>
+                            <button type="button" @click="insertFormat('QUOTE')" class="hover:text-blue-600 px-1.5 py-0.5">"Quote</button>
+                            <button type="button" @click="insertFormat('LINK')" class="hover:text-blue-600 px-1.5 py-0.5">🔗 Link</button>
+                            <button type="button" @click="insertFormat('TABLE')" class="hover:text-blue-600 px-1.5 py-0.5">⊞ Table</button>
+                        </div>
+
+                        <!-- Roomy Textarea -->
+                        <div x-show="editorMode === 'write'">
+                            <textarea x-model="form.description" rows="5" required
+                                      placeholder="Context, files to review, testing instructions, edge cases..."
+                                      class="w-full bg-transparent border-0 border-b border-slate-200 dark:border-zinc-800 text-slate-900 dark:text-zinc-100 placeholder-slate-400 dark:placeholder-zinc-500 text-sm py-3 px-0 focus:outline-none focus:ring-0 focus:border-blue-600 transition font-sans leading-relaxed"></textarea>
+                        </div>
+
+                        <!-- Preview Render -->
+                        <div x-show="editorMode === 'preview'" class="p-4 border-b border-slate-200 dark:border-zinc-800 min-h-[120px] text-sm font-sans text-slate-800 dark:text-zinc-200">
+                            <template x-if="form.description.trim()">
+                                <div x-html="renderMarkdown(form.description)"></div>
+                            </template>
+                            <template x-if="!form.description.trim()">
+                                <span class="text-slate-400 italic font-mono text-xs">No instructions entered yet.</span>
+                            </template>
+                        </div>
+                    </div>
+
+                    <!-- 6. ACTION BUTTONS (Wide, Balanced & Non-Congested) -->
+                    <div class="flex items-center justify-between pt-2">
+                        <a href="../code-review-list/index.html" 
+                           class="px-6 py-2.5 text-sm font-semibold rounded-none border border-slate-200 dark:border-zinc-700 text-slate-700 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-800 transition">
+                            Cancel
+                        </a>
+                        <div class="flex items-center space-x-3">
+                            <button type="submit" 
+                                    class="px-7 py-2.5 text-sm font-bold rounded-none bg-blue-600 text-white hover:bg-blue-700 transition shadow-sm cursor-pointer">
+                                Submit Code Review Request
+                            </button>
+                        </div>
+                    </div>
+
+                </form>
+
+            </div>
+        </template>
+
+        <!-- ==================================================================== -->
+        <!-- OPTION 2: WIDER MODAL DIALOG (max-w-3xl — ROOMY & SPACIOUS)          -->
+        <!-- ==================================================================== -->
+        <template x-if="viewMode === 'modal'">
+            <div class="flex items-center justify-center py-4">
+                
+                <!-- Modal Box widened to max-w-3xl with generous padding -->
+                <div class="bg-white dark:bg-[#18181b] rounded-2xl border border-slate-200 dark:border-zinc-800 shadow-2xl max-w-3xl w-full p-8 sm:p-9 space-y-6 text-slate-900 dark:text-zinc-100 font-sans transition">
+                    
+                    <!-- Modal Header -->
+                    <div class="flex items-center justify-between border-b border-slate-200 dark:border-zinc-800 pb-4">
+                        <div class="flex items-center space-x-3">
+                            <div class="w-10 h-10 rounded-xl bg-blue-100 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 flex items-center justify-center font-bold">
+                                <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 20l4-16m4 4l4 4-4 4M6 16l-4-4 4-4" />
+                                </svg>
+                            </div>
+                            <div>
+                                <h3 class="text-lg font-bold text-slate-900 dark:text-zinc-100">Request Code Review</h3>
+                                <p class="text-xs text-slate-500 dark:text-zinc-400">Create a code review request for this task.</p>
+                            </div>
+                        </div>
+                        <button type="button" class="text-slate-400 hover:text-slate-600 dark:hover:text-zinc-300 transition p-1">
+                            <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
+                            </svg>
+                        </button>
+                    </div>
+
+                    <!-- The Form -->
+                    <form @submit.prevent="submitRequest()" class="space-y-6">
+
+                        <!-- Task Association & Search -->
+                        <div class="space-y-3">
+                            <div class="flex items-center justify-between">
+                                <span class="text-xs font-semibold text-slate-600 dark:text-zinc-400">Task Association <span class="text-rose-500">*</span></span>
+                                <button type="button" @click="taskPickerOpen = !taskPickerOpen"
+                                        class="text-xs font-mono text-blue-600 dark:text-blue-400 hover:underline">
+                                    <span x-text="taskPickerOpen ? 'Done Searching' : 'Change / Search Task'"></span>
+                                </button>
+                            </div>
+
+                            <div x-show="taskPickerOpen" x-transition class="relative pb-2">
+                                <input type="text" x-model="taskSearchQuery" placeholder="Search task by ID (e.g. 217161) or title..."
+                                       class="w-full pl-8 pr-4 py-2 text-xs font-mono bg-slate-50 dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-none focus:outline-none focus:border-blue-500">
+                                <div class="absolute left-0 right-0 top-full mt-1 bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 shadow-xl z-20 max-h-48 overflow-y-auto divide-y divide-slate-100 dark:divide-zinc-800 font-mono text-xs">
+                                    <template x-for="t in filteredTasks" :key="t.id">
+                                        <div @click="selectTask(t)" class="p-2.5 hover:bg-slate-50 dark:hover:bg-zinc-800 cursor-pointer flex items-center justify-between">
+                                            <div class="flex items-center space-x-2 truncate">
+                                                <span class="text-blue-600 dark:text-blue-400 font-bold" x-text="`T-${t.code}`"></span>
+                                                <span class="text-slate-800 dark:text-zinc-200 font-sans truncate" x-text="t.title"></span>
+                                            </div>
+                                            <span class="text-[10px] px-1.5 py-0.2 rounded-none border border-slate-200 dark:border-zinc-700 bg-slate-100 dark:bg-zinc-800 text-slate-600" x-text="t.priority"></span>
+                                        </div>
+                                    </template>
+                                </div>
+                            </div>
+
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-8">
+                                <div>
+                                    <label class="block text-xs font-semibold text-slate-600 dark:text-zinc-400 mb-1">Task ID</label>
+                                    <div class="w-full py-2 border-b border-slate-200 dark:border-zinc-800 text-sm font-mono text-slate-800 dark:text-zinc-200" x-text="`T - ${selectedTask.code}`"></div>
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-semibold text-slate-600 dark:text-zinc-400 mb-1">Task Title</label>
+                                    <div class="w-full py-2 border-b border-slate-200 dark:border-zinc-800 text-sm text-slate-800 dark:text-zinc-200 truncate" x-text="selectedTask.title"></div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Review Title -->
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1">
+                                Review Request Title <span class="text-rose-500">*</span>
+                            </label>
+                            <input type="text" x-model="form.title" required
+                                   placeholder="e.g. Code Review: Add authentication module" 
+                                   class="w-full bg-transparent border-0 border-b border-slate-200 dark:border-zinc-800 text-slate-900 dark:text-zinc-100 text-sm py-2 px-0 focus:outline-none focus:ring-0 focus:border-blue-600 transition font-sans">
+                        </div>
+
+                        <!-- PR URL -->
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1">
+                                GitHub Pull Request URL <span class="text-rose-500">*</span>
+                            </label>
+                            <div class="relative flex items-center">
+                                <svg class="w-4 h-4 text-slate-400 absolute left-0 pointer-events-none" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1"/>
+                                </svg>
+                                <input type="url" x-model="form.prUrl" required
+                                       placeholder="https://github.com/org/repo/pull/123" 
+                                       class="w-full bg-transparent border-0 border-b border-slate-200 dark:border-zinc-800 text-slate-900 dark:text-zinc-100 font-mono text-sm py-2 pl-6 pr-0 focus:outline-none focus:ring-0 focus:border-blue-600 transition">
+                            </div>
+                        </div>
+
+                        <!-- Requester & Assigned Reviewer -->
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-8 items-start">
+                            <div>
+                                <label class="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1">Requester</label>
+                                <div class="flex items-center space-x-2.5 py-2 border-b border-slate-200 dark:border-zinc-800 text-slate-800 dark:text-zinc-200 text-sm">
+                                    <img :src="requester.avatar" class="w-6 h-6 rounded-full object-cover">
+                                    <span class="font-medium" x-text="requester.name"></span>
+                                </div>
+                            </div>
+                            <div class="relative" x-data="{ openReviewerDropdown: false }">
+                                <label class="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1">
+                                    Assigned Reviewer <span class="text-rose-500">*</span>
+                                </label>
+                                <div class="relative flex items-center">
+                                    <svg class="w-3.5 h-3.5 text-slate-400 absolute left-0 pointer-events-none" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
+                                    </svg>
+                                    <input type="text" x-model="reviewerQuery" @focus="openReviewerDropdown = true"
+                                           placeholder="Search reviewer by name, contributor ID..."
+                                           class="w-full bg-transparent border-0 border-b border-slate-200 dark:border-zinc-800 text-xs py-2 pl-5 pr-6 focus:outline-none focus:ring-0 focus:border-blue-600 transition">
+                                </div>
+                                <div x-show="openReviewerDropdown" @click.away="openReviewerDropdown = false"
+                                     class="absolute left-0 right-0 top-full mt-1 bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 shadow-xl z-30 max-h-48 overflow-y-auto divide-y divide-slate-100 dark:divide-zinc-800">
+                                    <template x-for="mem in filteredMembers" :key="mem.id">
+                                        <div @click="selectReviewer(mem); openReviewerDropdown = false"
+                                             class="p-2.5 hover:bg-slate-50 dark:hover:bg-zinc-800 cursor-pointer flex items-center space-x-2.5">
+                                            <img :src="mem.avatar" class="w-6 h-6 rounded-full object-cover">
+                                            <div class="min-w-0 flex-1">
+                                                <div class="flex items-center space-x-1.5">
+                                                    <span class="text-xs font-bold text-slate-900 dark:text-zinc-100 truncate" x-text="mem.name"></span>
+                                                    <span class="text-[10px] font-mono text-slate-400" x-text="`#${mem.cid}`"></span>
+                                                </div>
+                                                <p class="text-[10px] text-slate-400 truncate" x-text="mem.designation"></p>
+                                            </div>
+                                        </div>
+                                    </template>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Instructions with Markdown -->
+                        <div class="space-y-2">
+                            <div class="flex items-center justify-between text-xs">
+                                <label class="font-semibold text-slate-700 dark:text-zinc-300">Notes / Instructions <span class="text-rose-500">*</span></label>
+                                <span class="text-[11px] font-mono text-slate-400">Markdown supported</span>
+                            </div>
+                            <textarea x-model="form.description" rows="4" required
+                                      placeholder="Context, files to review, testing instructions..."
+                                      class="w-full bg-transparent border-0 border-b border-slate-200 dark:border-zinc-800 text-slate-900 dark:text-zinc-100 placeholder-slate-400 dark:placeholder-zinc-500 text-xs py-2 px-0 focus:outline-none focus:ring-0 focus:border-blue-600 transition font-sans"></textarea>
+                        </div>
+
+                        <!-- Action Buttons -->
+                        <div class="flex items-center justify-end space-x-3 pt-4 border-t border-slate-200 dark:border-zinc-800">
+                            <button type="button" class="px-5 py-2 text-sm font-semibold rounded-lg border border-slate-200 dark:border-zinc-700 text-slate-700 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-800 transition">
+                                Cancel
+                            </button>
+                            <button type="submit" class="px-5 py-2 text-sm font-semibold rounded-lg bg-blue-600 text-white hover:bg-blue-700 transition shadow-sm">
+                                Submit Request
+                            </button>
+                        </div>
+
+                    </form>
+
+                </div>
+
+            </div>
+        </template>
+
+    </main>
+
+    <!-- ==================================================================== -->
+    <!-- ALPINE JS LOGIC & REAL MOCK DATA                                     -->
+    <!-- ==================================================================== -->
+    <script>
+        function codeReviewSpaciousMockup() {
+            return {
+                isDark: true,
+                viewMode: 'standalone',
+                editorMode: 'write',
+                taskPickerOpen: false,
+                taskSearchQuery: '',
+                reviewerQuery: '',
+
+                tasks: [
+                    { id: '1', code: '217161', title: 'Test Task', priority: 'Medium', status: 'Done', sprint: 'Sprint 2' },
+                    { id: '2', code: '619347', title: 'Implement OAuth2 PKCE login flow', priority: 'High', status: 'In Progress', sprint: 'Sprint 1' },
+                    { id: '3', code: '849201', title: 'Add Jitsi WebRTC room token generator', priority: 'Critical', status: 'To Do', sprint: 'Sprint 1' },
+                    { id: '4', code: '772910', title: 'Migrate bug comments to unified stream', priority: 'High', status: 'Done', sprint: 'Sprint 1' }
+                ],
+
+                members: [
+                    { id: 'u1', name: 'Ramu M', cid: 'C-0029', role: 'CONTRIBUTOR', designation: 'Senior Fullstack Engineer', avatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=150&auto=format&fit=crop&q=80' },
+                    { id: 'u2', name: 'Priya Sharma', cid: 'C-0044', role: 'CONTRIBUTOR', designation: 'Lead Frontend Architect', avatar: 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=150&auto=format&fit=crop&q=80' },
+                    { id: 'u3', name: 'Vikram Patel', cid: 'C-0012', role: 'MANAGER', designation: 'Engineering Manager', avatar: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=150&auto=format&fit=crop&q=80' },
+                    { id: 'u4', name: 'Chandrakala Bevara', cid: 'C-0018', role: 'CONTRIBUTOR', designation: 'QA Automation Lead', avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80' }
+                ],
+
+                requester: {
+                    name: 'Yaswanth M',
+                    role: 'Admin',
+                    avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80'
+                },
+
+                selectedTask: {},
+                selectedReviewer: null,
+
+                form: {
+                    title: 'Code Review: Test Task',
+                    prUrl: 'https://github.com/org/repo/pull/123',
+                    description: 'Context, files to review, testing instructions...'
+                },
+
+                init() {
+                    this.selectedTask = this.tasks[0];
+                    this.selectedReviewer = this.members[0];
+                },
+
+                get filteredTasks() {
+                    if (!this.taskSearchQuery.trim()) return this.tasks;
+                    const q = this.taskSearchQuery.toLowerCase();
+                    return this.tasks.filter(t => t.code.includes(q) || t.title.toLowerCase().includes(q));
+                },
+
+                get filteredMembers() {
+                    if (!this.reviewerQuery.trim()) return this.members;
+                    const q = this.reviewerQuery.toLowerCase();
+                    return this.members.filter(m => m.name.toLowerCase().includes(q) || m.cid.toLowerCase().includes(q) || m.designation.toLowerCase().includes(q));
+                },
+
+                selectTask(t) {
+                    this.selectedTask = t;
+                    this.form.title = `Code Review: ${t.title}`;
+                    this.taskPickerOpen = false;
+                    this.taskSearchQuery = '';
+                },
+
+                selectReviewer(m) {
+                    this.selectedReviewer = m;
+                    this.reviewerQuery = m.name;
+                },
+
+                insertFormat(type) {
+                    const formats = {
+                        'H1': '# Heading 1\n',
+                        'H2': '## Heading 2\n',
+                        'H3': '### Heading 3\n',
+                        'B': '**bold text**',
+                        'I': '*italic text*',
+                        'CODE': '`code`',
+                        'BLOCK': '\n```javascript\n// code block\n```\n',
+                        'LIST': '\n- List item\n- List item 2',
+                        'NUM_LIST': '\n1. First item\n2. Second item',
+                        'QUOTE': '\n> Blockquote\n',
+                        'LINK': '[Link title](https://example.com)',
+                        'TABLE': '\n| Header 1 | Header 2 |\n| :--- | :--- |\n| Row 1 | Row 2 |\n'
+                    };
+                    this.form.description += formats[type] || '';
+                },
+
+                renderMarkdown(txt) {
+                    if (!txt) return '';
+                    return txt
+                        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+                        .replace(/^### (.*$)/gim, '<h4 class="font-bold text-xs uppercase tracking-wider text-slate-800 dark:text-zinc-200 mt-2 mb-1">$1</h4>')
+                        .replace(/^## (.*$)/gim, '<h3 class="font-bold text-sm text-slate-900 dark:text-zinc-100 mt-2 mb-1">$1</h3>')
+                        .replace(/^# (.*$)/gim, '<h2 class="font-bold text-base text-slate-900 dark:text-zinc-100 mt-2 mb-1">$1</h2>')
+                        .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
+                        .replace(/\*(.*?)\*/g, '<em>$1</em>')
+                        .replace(/`([^`]+)`/g, '<code class="px-1 py-0.5 rounded-none bg-slate-100 dark:bg-zinc-800 text-blue-600 dark:text-blue-400 font-mono text-[11px]">$1</code>')
+                        .replace(/\n/g, '<br>');
+                },
+
+                toggleTheme() {
+                    this.isDark = !this.isDark;
+                    document.documentElement.classList.toggle('dark', this.isDark);
+                },
+
+                submitRequest() {
+                    alert(`Submitted Code Review Request for Task #${this.selectedTask.code} to ${this.selectedReviewer ? this.selectedReviewer.name : 'Reviewer'}!`);
+                }
+            };
+        }
+    </script>
+</body>
+</html>

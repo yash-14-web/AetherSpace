@@ -1,4 +1,5 @@
 from unittest.mock import patch
+from django.conf import settings
 from django.test import TestCase, override_settings
 from django.core import mail
 from django.urls import reverse
@@ -304,7 +305,7 @@ class EmailNotificationTests(TestCase):
         text_content = msg.body
 
         # Confirm configured production site URL is present
-        expected_cta = f"https://app.aetherspace.dev/tasks/w/{self.workspace.slug}/t/{task.task_code}/"
+        expected_cta = f"https://app.aetherspace.dev/tasks/w/{self.workspace.slug}/{task.task_code}/"
         self.assertIn(expected_cta, text_content)
         self.assertIn(expected_cta, html_content)
 
@@ -845,6 +846,187 @@ class EmailDesignSystemPhaseBTests(TestCase):
         # Zero emojis in header or text
         self.assertNotIn('⚡', html)
         self.assertNotIn('⚡', txt)
+
+
+class BrevoSMTPConfigurationTests(TestCase):
+    """
+    Tests for Brevo SMTP settings, safe environment variable loading,
+    and Django system checks.
+    """
+
+    def test_brevo_smtp_settings_attributes(self):
+        """Verify default Brevo SMTP configuration values in settings."""
+        self.assertEqual(settings.EMAIL_HOST, 'smtp-relay.brevo.com')
+        self.assertEqual(settings.EMAIL_PORT, 587)
+        self.assertTrue(settings.EMAIL_USE_TLS)
+        self.assertFalse(settings.EMAIL_USE_SSL)
+        self.assertEqual(settings.EMAIL_TIMEOUT, 10)
+        self.assertIn('yaswanthmunagoti@gmail.com', settings.DEFAULT_FROM_EMAIL)
+
+    def test_system_check_passes_with_complete_credentials(self):
+        """Verify system check passes without warnings when SMTP credentials are configured."""
+        from notifications.checks import check_email_configuration
+        with override_settings(
+            EMAIL_BACKEND='django.core.mail.backends.smtp.EmailBackend',
+            EMAIL_HOST='smtp-relay.brevo.com',
+            EMAIL_HOST_USER='test-brevo-user',
+            EMAIL_HOST_PASSWORD='test-brevo-password',
+        ):
+            warnings = check_email_configuration(None)
+            self.assertEqual(len(warnings), 0)
+
+    def test_system_check_warns_when_host_user_missing(self):
+        """Verify warning W002 is generated when EMAIL_HOST_USER is missing on SMTP backend."""
+        from notifications.checks import check_email_configuration
+        with override_settings(
+            EMAIL_BACKEND='django.core.mail.backends.smtp.EmailBackend',
+            EMAIL_HOST='smtp-relay.brevo.com',
+            EMAIL_HOST_USER='',
+            EMAIL_HOST_PASSWORD='test-brevo-password',
+        ):
+            warnings = check_email_configuration(None)
+            warning_ids = [w.id for w in warnings]
+            self.assertIn('aetherspace.notifications.W002', warning_ids)
+
+    def test_system_check_warns_when_password_missing(self):
+        """Verify warning W003 is generated when EMAIL_HOST_PASSWORD is missing on SMTP backend."""
+        from notifications.checks import check_email_configuration
+        with override_settings(
+            EMAIL_BACKEND='django.core.mail.backends.smtp.EmailBackend',
+            EMAIL_HOST='smtp-relay.brevo.com',
+            EMAIL_HOST_USER='test-brevo-user',
+            EMAIL_HOST_PASSWORD='',
+        ):
+            warnings = check_email_configuration(None)
+            warning_ids = [w.id for w in warnings]
+            self.assertIn('aetherspace.notifications.W003', warning_ids)
+
+    def test_system_check_clean_for_console_backend(self):
+        """Verify system check generates 0 warnings for console/locmem development backends."""
+        from notifications.checks import check_email_configuration
+        with override_settings(
+            EMAIL_BACKEND='notifications.email_backend.CleanConsoleEmailBackend',
+            EMAIL_HOST='smtp-relay.brevo.com',
+            EMAIL_HOST_USER='',
+            EMAIL_HOST_PASSWORD='',
+        ):
+            warnings = check_email_configuration(None)
+            self.assertEqual(len(warnings), 0)
+
+
+class EmailAuditFixesTests(TestCase):
+    def setUp(self):
+        self.admin = User.objects.create_user(
+            email='admin.auditfix@aetherspace.dev',
+            username='admin_auditfix',
+            password='Password123!',
+            role=UserRole.ADMIN,
+            approval_status=ApprovalStatus.APPROVED,
+            is_active=True,
+        )
+        UserProfile.objects.create(user=self.admin)
+
+        self.assignee = User.objects.create_user(
+            email='assignee.auditfix@aetherspace.dev',
+            username='assignee_auditfix',
+            password='Password123!',
+            role=UserRole.CONTRIBUTOR,
+            approval_status=ApprovalStatus.APPROVED,
+            is_active=True,
+        )
+        UserProfile.objects.create(user=self.assignee)
+
+        self.workspace = Workspace.objects.create(
+            name='Audit Fix WS',
+            slug='audit-fix-ws',
+            owner=self.admin,
+        )
+        WorkspaceMembership.objects.create(
+            workspace=self.workspace,
+            user=self.admin,
+            role=WorkspaceRole.ADMIN,
+            status=MembershipStatus.ACTIVE,
+        )
+        WorkspaceMembership.objects.create(
+            workspace=self.workspace,
+            user=self.assignee,
+            role=WorkspaceRole.CONTRIBUTOR,
+            status=MembershipStatus.ACTIVE,
+        )
+
+    def test_task_and_bug_assignment_urls_resolve_without_broken_prefix(self):
+        from bugs.models import Bug, BugStatus, BugSeverity
+        from notifications.email_service import send_bug_assigned_email
+
+        task = Task.objects.create(
+            task_code='654321',
+            workspace=self.workspace,
+            reporter=self.admin,
+            assignee=self.assignee,
+            title='Valid CTA Task',
+            status=TaskStatus.TODO,
+            priority=TaskPriority.HIGH,
+        )
+        bug = Bug.objects.create(
+            bug_code='B-654321',
+            workspace=self.workspace,
+            reporter=self.admin,
+            assignee=self.assignee,
+            title='Valid CTA Bug',
+            status=BugStatus.OPEN,
+            severity=BugSeverity.SEV2,
+        )
+
+        mail.outbox = []
+        self.assertTrue(send_task_assigned_email(task=task, assignee=self.assignee, actor=self.admin))
+        self.assertTrue(send_bug_assigned_email(bug=bug, assignee=self.assignee, actor=self.admin))
+        self.assertEqual(len(mail.outbox), 2)
+
+        expected_task_path = reverse('tasks:task_detail', kwargs={'slug': self.workspace.slug, 'task_code': task.task_code})
+        expected_bug_path = reverse('bugs:bug_detail', kwargs={'slug': self.workspace.slug, 'bug_code': bug.bug_code})
+        self.assertIn(expected_task_path, mail.outbox[0].body)
+        self.assertNotIn(f"/tasks/w/{self.workspace.slug}/t/", mail.outbox[0].body)
+        self.assertIn(expected_bug_path, mail.outbox[1].body)
+        self.assertNotIn(f"/bugs/w/{self.workspace.slug}/b/", mail.outbox[1].body)
+
+    def test_admin_resend_invitation_rotates_token_and_sends_email(self):
+        invite = WorkspaceInvitation.objects.create(
+            workspace=self.workspace,
+            email='invitee@aetherspace.dev',
+            role=WorkspaceRole.CONTRIBUTOR,
+            invited_by=self.admin,
+        )
+        old_token = invite.token
+        self.client.force_login(self.admin)
+        mail.outbox = []
+
+        resp = self.client.post(reverse('admin_panel:resend_invitation', kwargs={'invite_id': invite.id}))
+        self.assertEqual(resp.status_code, 302)
+        invite.refresh_from_db()
+        self.assertNotEqual(invite.token, old_token)
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertIn('invitee@aetherspace.dev', mail.outbox[0].to)
+        self.assertIn(invite.token, mail.outbox[0].body)
+
+    def test_workspace_invite_message_hides_dev_link_in_production(self):
+        from django.contrib.messages import get_messages
+
+        self.client.force_login(self.admin)
+        invite_url = reverse('workspaces:invite_member', kwargs={'slug': self.workspace.slug})
+
+        with override_settings(DEBUG=False):
+            resp_prod = self.client.post(invite_url, {'email': 'prod.invitee@aetherspace.dev', 'role': WorkspaceRole.CONTRIBUTOR})
+            self.assertEqual(resp_prod.status_code, 302)
+            msgs_prod = [str(m) for m in get_messages(resp_prod.wsgi_request)]
+            self.assertTrue(any('Invitation sent to prod.invitee@aetherspace.dev!' in m and 'Dev invitation link' not in m for m in msgs_prod))
+
+        with override_settings(DEBUG=True):
+            resp_dev = self.client.post(invite_url, {'email': 'dev.invitee@aetherspace.dev', 'role': WorkspaceRole.CONTRIBUTOR})
+            self.assertEqual(resp_dev.status_code, 302)
+            msgs_dev = [str(m) for m in get_messages(resp_dev.wsgi_request)]
+            self.assertTrue(any('Dev invitation link:' in m for m in msgs_dev))
+
+
 
 
 

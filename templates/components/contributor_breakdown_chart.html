@@ -1,0 +1,254 @@
+{% comment %}
+Reusable Per-Contributor Activity & Delivery Breakdown (Bar Chart)
+Displays Raised, In Progress, and Done counts across Tasks, Bugs, and Code Reviews.
+Expects `contributor_stats` in template context.
+{% endcomment %}
+<div x-data="contributorBreakdownChart()"
+     class="bg-white dark:bg-obsidian-800 rounded-2xl border border-slate-200/90 dark:border-obsidian-border p-5 sm:p-6 shadow-sm space-y-3.5 flex flex-col justify-between">
+
+    <!-- Header -->
+    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div class="flex items-center space-x-2.5 min-w-0">
+            <span class="w-7 h-7 rounded-lg bg-blue-500/10 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
+                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z"/>
+                </svg>
+            </span>
+            <div class="min-w-0">
+                <h3 class="text-sm sm:text-base font-bold text-slate-900 dark:text-zinc-100 truncate">
+                    Contributor Activity &amp; Delivery Breakdown (Bar)
+                </h3>
+                <p class="text-[11px] text-slate-500 dark:text-zinc-400 truncate">
+                    Per-contributor Tasks, Bugs, and Code Reviews split by Raised, In Progress, and Done
+                </p>
+            </div>
+        </div>
+        <span class="px-2.5 py-1 rounded-md text-[11px] font-mono font-bold bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20 whitespace-nowrap shrink-0">
+            {{ contributor_stats|length }} Active Member{{ contributor_stats|length|pluralize }}{% if admins_count is not None %} ({{ admins_count }}A &middot; {{ managers_count }}M &middot; {{ contributors_count }}C){% endif %}
+        </span>
+    </div>
+
+    <!-- Stream Filter Sub-Strip -->
+    <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 dark:text-zinc-400 font-mono py-1.5 px-3 bg-slate-50 dark:bg-obsidian-900/40 rounded-xl border border-slate-200/60 dark:border-obsidian-border/60">
+        <div class="flex flex-wrap items-center gap-1.5">
+            <button type="button" @click="streamMode = 'all'"
+                    :class="streamMode === 'all' ? 'bg-white dark:bg-obsidian-750 text-blue-600 dark:text-blue-400 font-bold shadow-sm' : 'text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-200'"
+                    class="px-2.5 py-1 rounded-lg text-[11px] transition cursor-pointer">
+                All Streams
+            </button>
+            <button type="button" @click="streamMode = 'tasks'"
+                    :class="streamMode === 'tasks' ? 'bg-white dark:bg-obsidian-750 text-blue-600 dark:text-blue-400 font-bold shadow-sm' : 'text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-200'"
+                    class="px-2.5 py-1 rounded-lg text-[11px] transition cursor-pointer">
+                Tasks
+            </button>
+            <button type="button" @click="streamMode = 'bugs'"
+                    :class="streamMode === 'bugs' ? 'bg-white dark:bg-obsidian-750 text-rose-600 dark:text-rose-400 font-bold shadow-sm' : 'text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-200'"
+                    class="px-2.5 py-1 rounded-lg text-[11px] transition cursor-pointer">
+                Bugs
+            </button>
+            <button type="button" @click="streamMode = 'reviews'"
+                    :class="streamMode === 'reviews' ? 'bg-white dark:bg-obsidian-750 text-purple-600 dark:text-purple-400 font-bold shadow-sm' : 'text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-200'"
+                    class="px-2.5 py-1 rounded-lg text-[11px] transition cursor-pointer">
+                Code Reviews
+            </button>
+        </div>
+        <span class="text-[11px] text-slate-500 dark:text-zinc-400 font-semibold whitespace-nowrap">
+            Hover any contributor for full Tasks / Bugs / Reviews matrix
+        </span>
+    </div>
+
+    <!-- Bar Graph Canvas -->
+    <div class="relative w-full h-[245px] sm:h-[260px] bg-slate-50/70 dark:bg-obsidian-950/40 rounded-xl border border-slate-200/70 dark:border-obsidian-border/80 px-2 py-1 {% if contributor_svg_width and contributor_svg_width > 1030 %}overflow-x-auto overflow-y-hidden{% else %}overflow-hidden{% endif %}"
+         @mouseleave="hoveredContrib = null">
+
+        {% if not contributor_stats %}
+            <div class="h-full flex flex-col items-center justify-center text-center p-4 space-y-1.5">
+                <span class="text-sm font-bold text-slate-800 dark:text-zinc-200">No Contributor Activity Recorded Yet</span>
+                <p class="text-xs text-slate-400 dark:text-zinc-500 max-w-md">Tasks, bugs, and code reviews raised, assigned, or completed by team members will appear here.</p>
+            </div>
+        {% else %}
+            <svg class="h-full overflow-visible {% if contributor_svg_width and contributor_svg_width > 1030 %}min-w-full{% else %}w-full{% endif %}"
+                 {% if contributor_svg_width and contributor_svg_width > 1030 %}style="width: {{ contributor_svg_width }}px;"{% endif %}
+                 viewBox="0 0 {{ contributor_svg_width|default:1030 }} 195" preserveAspectRatio="none">
+                <!-- Grid Lines (start cleanly at x1=62 after right-aligned Y-ticks at x=50) -->
+                <line x1="62" y1="25" x2="{{ contributor_svg_width|default:1030|add:'-20' }}" y2="25" stroke="currentColor" class="text-slate-200/80 dark:text-obsidian-border/80" stroke-width="1"/>
+                <line x1="62" y1="56" x2="{{ contributor_svg_width|default:1030|add:'-20' }}" y2="56" stroke="currentColor" class="text-slate-200/80 dark:text-obsidian-border/80" stroke-width="1"/>
+                <line x1="62" y1="88" x2="{{ contributor_svg_width|default:1030|add:'-20' }}" y2="88" stroke="currentColor" class="text-slate-200/80 dark:text-obsidian-border/80" stroke-width="1"/>
+                <line x1="62" y1="119" x2="{{ contributor_svg_width|default:1030|add:'-20' }}" y2="119" stroke="currentColor" class="text-slate-200/80 dark:text-obsidian-border/80" stroke-width="1"/>
+                <line x1="62" y1="150" x2="{{ contributor_svg_width|default:1030|add:'-20' }}" y2="150" stroke="currentColor" class="text-slate-300 dark:text-zinc-700" stroke-width="1.5"/>
+
+                <!-- Right-Aligned Dynamic Y-Ticks -->
+                <text x="50" y="29" text-anchor="end" class="text-[10px] font-mono fill-slate-500 dark:fill-zinc-400" x-text="contribMaxVal"></text>
+                <text x="50" y="60" text-anchor="end" class="text-[10px] font-mono fill-slate-500 dark:fill-zinc-400" x-text="Math.round(contribMaxVal * 0.75)"></text>
+                <text x="50" y="92" text-anchor="end" class="text-[10px] font-mono fill-slate-500 dark:fill-zinc-400" x-text="Math.round(contribMaxVal * 0.5)"></text>
+                <text x="50" y="123" text-anchor="end" class="text-[10px] font-mono fill-slate-500 dark:fill-zinc-400" x-text="Math.round(contribMaxVal * 0.25)"></text>
+                <text x="50" y="154" text-anchor="end" class="text-[10px] font-mono fill-slate-500 dark:fill-zinc-400">0</text>
+
+                <!-- Server-Rendered Contributor Bar Groups -->
+                {% for c in contributor_stats %}
+                    <g class="cursor-pointer"
+                       @mouseenter="hoveredContrib = contribItems[{{ forloop.counter0 }}]"
+                       @mouseover="hoveredContrib = contribItems[{{ forloop.counter0 }}]">
+                        <rect x="{{ c.x|add:'-45' }}" y="10" width="90" height="175" fill="transparent"/>
+
+                        <!-- Column Highlight Band -->
+                        <rect x-show="hoveredContrib && hoveredContrib.id === '{{ c.id|escapejs }}'"
+                              x="{{ c.x|add:'-40' }}" y="15" width="80" height="135" rx="8"
+                              fill="currentColor" class="text-slate-200/60 dark:text-obsidian-750/70 transition-all"/>
+
+                        <!-- Bar 1: Raised (Blue) -->
+                        <rect x="{{ c.x|add:'-24' }}"
+                              :y="contribBarY(contribVal({{ forloop.counter0 }}, 'raised'))"
+                              width="14"
+                              :height="contribBarHeight(contribVal({{ forloop.counter0 }}, 'raised'))"
+                              rx="3" fill="#2563eb" class="transition-all hover:fill-blue-400"/>
+
+                        <!-- Bar 2: In Progress (Amber) -->
+                        <rect x="{{ c.x|add:'-7' }}"
+                              :y="contribBarY(contribVal({{ forloop.counter0 }}, 'in_progress'))"
+                              width="14"
+                              :height="contribBarHeight(contribVal({{ forloop.counter0 }}, 'in_progress'))"
+                              rx="3" fill="#f59e0b" class="transition-all hover:fill-amber-400"/>
+
+                        <!-- Bar 3: Done (Emerald) -->
+                        <rect x="{{ c.x|add:'10' }}"
+                              :y="contribBarY(contribVal({{ forloop.counter0 }}, 'done'))"
+                              width="14"
+                              :height="contribBarHeight(contribVal({{ forloop.counter0 }}, 'done'))"
+                              rx="3" fill="#10b981" class="transition-all hover:fill-emerald-400"/>
+
+                        <!-- Tick -->
+                        <line x1="{{ c.x }}" y1="150" x2="{{ c.x }}" y2="157" stroke="currentColor" class="text-slate-400 dark:text-zinc-600" stroke-width="1.5"/>
+
+                        <!-- Contributor Label -->
+                        <text x="{{ c.x }}" y="174" text-anchor="middle"
+                              :class="hoveredContrib && hoveredContrib.id === '{{ c.id|escapejs }}' ? '!fill-blue-500 !font-extrabold' : 'fill-slate-600 dark:fill-zinc-300 font-semibold'"
+                              class="text-[10px] font-mono">{{ c.shortName }}</text>
+                    </g>
+                {% endfor %}
+            </svg>
+
+            <!-- Power BI Tooltip Card (Solid high-contrast dark surface + 3x3 matrix) -->
+            <div x-show="hoveredContrib"
+                 :class="hoveredContrib && hoveredContrib.x > 520 ? 'left-4' : 'right-4'"
+                 class="absolute z-30 top-3 bg-slate-900 dark:bg-zinc-900 text-white px-4 py-3 rounded-xl shadow-2xl border border-slate-700 dark:border-zinc-700 text-xs pointer-events-none w-80 space-y-2.5"
+                 style="display: none;">
+                <div class="flex items-center justify-between gap-2 border-b border-slate-700 pb-2">
+                    <span class="font-extrabold text-white text-xs truncate" x-text="hoveredContrib?.name"></span>
+                    <span class="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-blue-500/20 text-blue-300 border border-blue-500/30 shrink-0 whitespace-nowrap"
+                          x-text="hoveredContrib?.roleLabel"></span>
+                </div>
+
+                <!-- 3x3 Breakdown Table -->
+                <div class="grid grid-cols-4 gap-1.5 text-[11px] font-mono items-center">
+                    <span class="text-slate-400 font-sans font-semibold">Stream</span>
+                    <span class="text-right text-blue-400 font-bold">Raised</span>
+                    <span class="text-right text-amber-400 font-bold">In Prog</span>
+                    <span class="text-right text-emerald-400 font-bold">Done</span>
+
+                    <span class="text-slate-200 font-sans font-semibold">Tasks</span>
+                    <span class="text-right text-white font-bold" x-text="hoveredContrib?.tasks_raised || 0"></span>
+                    <span class="text-right text-white font-bold" x-text="hoveredContrib?.tasks_in_progress || 0"></span>
+                    <span class="text-right text-white font-bold" x-text="hoveredContrib?.tasks_done || 0"></span>
+
+                    <span class="text-slate-200 font-sans font-semibold">Bugs</span>
+                    <span class="text-right text-white font-bold" x-text="hoveredContrib?.bugs_raised || 0"></span>
+                    <span class="text-right text-white font-bold" x-text="hoveredContrib?.bugs_in_progress || 0"></span>
+                    <span class="text-right text-white font-bold" x-text="hoveredContrib?.bugs_done || 0"></span>
+
+                    <span class="text-slate-200 font-sans font-semibold">Reviews</span>
+                    <span class="text-right text-white font-bold" x-text="hoveredContrib?.reviews_raised || 0"></span>
+                    <span class="text-right text-white font-bold" x-text="hoveredContrib?.reviews_in_progress || 0"></span>
+                    <span class="text-right text-white font-bold" x-text="hoveredContrib?.reviews_done || 0"></span>
+                </div>
+
+                <div class="pt-2 border-t border-slate-700 text-[10px] text-slate-300 flex items-center justify-between gap-3 font-mono">
+                    <span>Totals:</span>
+                    <span class="text-white font-bold whitespace-nowrap"
+                          x-text="(hoveredContrib?.raised_total || 0) + ' Raised · ' + (hoveredContrib?.in_progress_total || 0) + ' Active · ' + (hoveredContrib?.done_total || 0) + ' Done'"></span>
+                </div>
+            </div>
+        {% endif %}
+    </div>
+
+    <!-- Legend Strip -->
+    <div class="flex flex-wrap items-center justify-between gap-2 text-xs pt-2 border-t border-slate-100 dark:border-obsidian-border text-slate-600 dark:text-zinc-400">
+        <div class="flex flex-wrap items-center gap-4">
+            <span class="flex items-center space-x-1.5">
+                <span class="w-3 h-3 rounded-sm bg-blue-600 inline-block"></span>
+                <span class="font-semibold text-slate-800 dark:text-zinc-200">Raised (Reported / Requested)</span>
+            </span>
+            <span class="flex items-center space-x-1.5">
+                <span class="w-3 h-3 rounded-sm bg-amber-500 inline-block"></span>
+                <span class="font-semibold text-slate-800 dark:text-zinc-200">In Progress (Active / Assigned)</span>
+            </span>
+            <span class="flex items-center space-x-1.5">
+                <span class="w-3 h-3 rounded-sm bg-emerald-500 inline-block"></span>
+                <span class="font-semibold text-slate-800 dark:text-zinc-200">Done (Completed / Resolved / Merged)</span>
+            </span>
+        </div>
+        <span class="font-mono text-[11px] text-slate-500 dark:text-zinc-400 whitespace-nowrap"
+              x-text="'Showing ' + streamLabel">
+            Showing All Streams
+        </span>
+    </div>
+
+    {{ contributor_stats|json_script:"contributor-breakdown-data" }}
+</div>
+
+<script>
+    function contributorBreakdownChart() {
+        let stats = [];
+        try {
+            const el = document.getElementById('contributor-breakdown-data');
+            if (el) stats = JSON.parse(el.textContent || '[]');
+        } catch (e) {
+            stats = [];
+        }
+
+        return {
+            streamMode: 'all',
+            hoveredContrib: null,
+            contribItems: stats,
+
+            get streamLabel() {
+                if (this.streamMode === 'tasks') return 'Tasks Only';
+                if (this.streamMode === 'bugs') return 'Bugs Only';
+                if (this.streamMode === 'reviews') return 'Code Reviews Only';
+                return 'All Streams (Tasks + Bugs + Reviews)';
+            },
+
+            contribVal(idx, metric) {
+                const c = this.contribItems[idx];
+                if (!c) return 0;
+                if (this.streamMode === 'tasks') return c['tasks_' + metric] || 0;
+                if (this.streamMode === 'bugs') return c['bugs_' + metric] || 0;
+                if (this.streamMode === 'reviews') return c['reviews_' + metric] || 0;
+                return c[metric + '_total'] || 0;
+            },
+
+            get contribMaxVal() {
+                if (!this.contribItems.length) return 4;
+                let maxV = 0;
+                for (let i = 0; i < this.contribItems.length; i++) {
+                    maxV = Math.max(
+                        maxV,
+                        this.contribVal(i, 'raised'),
+                        this.contribVal(i, 'in_progress'),
+                        this.contribVal(i, 'done')
+                    );
+                }
+                return Math.max(4, Math.ceil((maxV + 1) / 4) * 4);
+            },
+
+            contribBarHeight(count) {
+                if (!count || count <= 0) return 0;
+                return Math.max(4, Math.round((count / this.contribMaxVal) * 120));
+            },
+
+            contribBarY(count) {
+                return 150 - this.contribBarHeight(count);
+            }
+        };
+    }
+</script>

@@ -102,6 +102,7 @@ class RegisterForm(forms.Form):
         })
     )
     email = forms.EmailField(
+        max_length=150,
         label=_("Email address"),
         widget=forms.EmailInput(attrs={
             'id': 'register-email',
@@ -142,6 +143,8 @@ class RegisterForm(forms.Form):
 
     def clean_email(self):
         email = self.cleaned_data.get('email').lower().strip()
+        if len(email) > 150:
+            raise forms.ValidationError(_("Email address must be 150 characters or fewer."))
         if User.objects.filter(email=email).exists():
             raise forms.ValidationError(_("An account with this email address already exists."))
         return email
@@ -161,6 +164,7 @@ class RegisterForm(forms.Form):
 
 class ForgotPasswordForm(forms.Form):
     email = forms.EmailField(
+        max_length=150,
         label=_("Email address"),
         widget=forms.EmailInput(attrs={
             'id': 'forgot-email',
@@ -209,6 +213,7 @@ class ResetPasswordForm(forms.Form):
 
 class ResendVerificationForm(forms.Form):
     email = forms.EmailField(
+        max_length=150,
         label=_("Email address"),
         widget=forms.EmailInput(attrs={
             'id': 'resend-email',
@@ -287,6 +292,17 @@ class ProfileUpdateForm(forms.Form):
         widget=forms.Select(attrs={
             'id': 'profile-timezone',
             'class': 'w-full px-3.5 py-2.5 text-sm rounded-lg border transition-colors focus:outline-none focus:ring-2 focus:ring-aether-blue border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-slate-900 dark:text-zinc-100',
+        })
+    )
+    skills = forms.CharField(
+        max_length=1000,
+        required=False,
+        label=_("Skills & Expertise"),
+        help_text=_("Comma-separated list of technical skills (e.g. Python, Django, PostgreSQL, Alpine.js)"),
+        widget=forms.TextInput(attrs={
+            'id': 'profile-skills',
+            'placeholder': 'Python, Django, PostgreSQL, Alpine.js',
+            'class': 'w-full px-3.5 py-2.5 text-sm rounded-lg border transition-colors focus:outline-none focus:ring-2 focus:ring-aether-blue border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-slate-900 dark:text-zinc-100 placeholder-slate-400 dark:placeholder-zinc-500',
         })
     )
 

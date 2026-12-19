@@ -268,15 +268,32 @@ class WorkspaceBackupService:
         _format_worksheet(ws, headers)
 
         count = 0
-        ws_mods = {wm.name.lower(): wm for wm in WorkspaceModule.objects.filter(workspace=workspace)}
-        for ms in ModuleStatus.objects.all():
-            wm = ws_mods.get(ms.module_key.lower()) or ws_mods.get(ms.name.lower())
+        ws_mods = list(WorkspaceModule.objects.filter(workspace=workspace).order_by('name'))
+        seen_names = set()
+        for wm in ws_mods:
+            seen_names.add(wm.name.lower())
             ws.append([
-                _safe_str(wm.id if wm else ms.id),
+                _safe_str(wm.id),
+                _safe_str(workspace.id),
+                "workspace_module",
+                _safe_str(wm.name),
+                "TRUE" if wm.is_active else "FALSE",
+                "ACTIVE" if wm.is_active else "DISABLED",
+                "",
+                _safe_str(wm.description),
+            ])
+            count += 1
+
+        for ms in ModuleStatus.objects.all():
+            if ms.name.lower() in seen_names or ms.module_key.lower() in seen_names:
+                continue
+            is_enabled_val = "TRUE" if ms.is_available else "FALSE"
+            ws.append([
+                _safe_str(ms.id),
                 _safe_str(workspace.id),
                 _safe_str(ms.module_key),
                 _safe_str(ms.name),
-                "TRUE" if (wm and wm.is_active) else "TRUE",
+                is_enabled_val,
                 _safe_str(ms.status),
                 _safe_str(ms.public_message),
                 _safe_str(ms.maintenance_explanation),
@@ -745,7 +762,7 @@ class WorkspaceBackupService:
             "storage_path", "external_url", "is_external_link",
             "mime_type", "category", "size_bytes", "checksum",
             "description", "tags", "is_starred", "is_trashed",
-            "payload_status", "created_at", "updated_at"
+            "payload_status", "created_at", "updated_at", "storage_bucket"
         ]
         _format_worksheet(ws, headers)
 
@@ -775,6 +792,7 @@ class WorkspaceBackupService:
                 "METADATA_ONLY_BINARY_EXCLUDED",
                 _safe_str(f.created_at),
                 _safe_str(f.updated_at),
+                _safe_str(f.storage_bucket),
             ])
             count += 1
         return count
@@ -859,6 +877,21 @@ class WorkspaceRestoreService:
 
         result['record_counts'] = records_by_sheet
         result['total_records'] = sum(records_by_sheet.values())
+
+        # Verify integrity checksum if provided in Export_Metadata
+        if "Export_Metadata" in sheet_names and meta_dict.get('integrity_checksum_sha256'):
+            expected_ws_id = meta_dict.get('workspace_id', '')
+            expected_slug = meta_dict.get('workspace_slug', '')
+            checksum_payload = (
+                f"{expected_ws_id}:{expected_slug}:{result['total_records']}:"
+                f"{json.dumps(records_by_sheet, sort_keys=True)}"
+            )
+            computed_hash = hashlib.sha256(checksum_payload.encode('utf-8')).hexdigest()
+            if not secrets.compare_digest(computed_hash, meta_dict['integrity_checksum_sha256']):
+                result['is_valid'] = False
+                result['errors'].append(
+                    "Backup integrity checksum mismatch. Workbook contents may have been modified or corrupted."
+                )
 
         # 4. Conflict Analysis (Check if source workspace or task/bug codes collide)
         src_slug = result['source_workspace'].get('slug')
@@ -1003,7 +1036,17 @@ class WorkspaceRestoreService:
                 report['destination_workspace'] = f"{workspace.name} ({workspace.slug})"
                 report['records_processed'] += 1
 
-                # 2. Restore Memberships
+                from files.services import (
+                    SupabaseStorageService,
+                    get_workspace_storage_metrics,
+                    lock_workspace_for_quota,
+                )
+                from core.utils import validate_external_url
+
+                # Serialize concurrent quota/seat modifications on destination workspace
+                workspace = lock_workspace_for_quota(workspace)
+
+                # 2. Restore Memberships with seat-limit enforcement
                 member_rows = _get_sheet_dicts("Members")
                 for mr in member_rows:
                     report['records_processed'] += 1
@@ -1019,14 +1062,27 @@ class WorkspaceRestoreService:
                             pass
 
                     if not user:
-                        # User not present; map to restoring actor or warn
+                        # User not present; skip safely with warning
                         report['warnings'].append(f"User '{u_email}' not found in system. Skipping membership.")
                         report['records_skipped'] += 1
                         continue
 
-                    # Create or update membership
                     role = mr.get('role') or WorkspaceRole.CONTRIBUTOR
+                    if role not in WorkspaceRole.values:
+                        role = WorkspaceRole.CONTRIBUTOR
                     status = mr.get('status') or MembershipStatus.ACTIVE
+                    if status not in MembershipStatus.values:
+                        status = MembershipStatus.ACTIVE
+
+                    existing_mem = WorkspaceMembership.objects.filter(workspace=workspace, user=user).first()
+                    needs_seat = status == MembershipStatus.ACTIVE and (
+                        existing_mem is None or existing_mem.status != MembershipStatus.ACTIVE
+                    )
+                    if needs_seat and workspace.seats_assigned >= workspace.max_seats:
+                        raise ValueError(
+                            f"Workspace seat limit ({workspace.max_seats}) reached while restoring member '{user.email}'."
+                        )
+
                     WorkspaceMembership.objects.update_or_create(
                         workspace=workspace,
                         user=user,
@@ -1038,6 +1094,34 @@ class WorkspaceRestoreService:
                         }
                     )
                     report['records_restored'] += 1
+
+                # 2b. Restore Workspace Modules (preserving active & disabled is_active state)
+                module_rows = _get_sheet_dicts("Modules")
+                platform_module_keys = {k for k, _ in ModuleStatus.MODULE_CHOICES}
+                for mod_row in module_rows:
+                    report['records_processed'] += 1
+                    mod_key = str(mod_row.get('module_key') or '').strip()
+                    mod_name = str(mod_row.get('name') or '').strip()
+                    if not mod_name:
+                        continue
+                    # Only materialize actual WorkspaceModule entries (not platform ModuleStatus reference rows)
+                    if mod_key and mod_key != 'workspace_module' and mod_key in platform_module_keys:
+                        continue
+
+                    raw_enabled = str(mod_row.get('is_enabled', 'TRUE')).strip().upper()
+                    is_active = raw_enabled == 'TRUE'
+                    mod_desc = str(mod_row.get('maintenance_explanation') or '').strip()
+                    existing_wm = WorkspaceModule.objects.filter(workspace=workspace, name=mod_name).first()
+                    if existing_wm:
+                        report['records_skipped'] += 1
+                    else:
+                        WorkspaceModule.objects.create(
+                            workspace=workspace,
+                            name=mod_name[:100],
+                            description=mod_desc,
+                            is_active=is_active,
+                        )
+                        report['records_restored'] += 1
 
                 # 3. Restore Sprints (before tasks because tasks reference sprints)
                 sprint_rows = _get_sheet_dicts("Sprints")
@@ -1479,9 +1563,22 @@ class WorkspaceRestoreService:
                         TimeEntry.objects.create(**te_kwargs)
                         report['records_restored'] += 1
 
-                # 12. Restore Files Metadata
+                # 12. Restore Files Metadata (metadata-only; does not fabricate physical storage blobs)
                 files_rows = _get_sheet_dicts("Files_Metadata")
                 folder_map = {}
+                ws_metrics = get_workspace_storage_metrics(workspace)
+                used_bytes = ws_metrics['total_bytes']
+                quota_bytes = ws_metrics['quota_bytes']
+                allowed_buckets = {
+                    '',
+                    SupabaseStorageService.get_public_bucket(),
+                    SupabaseStorageService.get_private_bucket(),
+                }
+                if files_rows:
+                    report['warnings'].append(
+                        "File payloads are metadata-only; physical storage binaries were not restored from Excel."
+                    )
+
                 for fr in files_rows:
                     report['records_processed'] += 1
                     f_id_str = fr.get('id')
@@ -1514,6 +1611,23 @@ class WorkspaceRestoreService:
                         if not uploader:
                             uploader = actor
 
+                        is_ext = str(fr.get('is_external_link', '')).upper() == "TRUE"
+                        size_bytes = max(0, int(fr.get('size_bytes') or 0)) if not is_ext else 0
+                        if not is_ext and quota_bytes > 0 and (used_bytes + size_bytes) > quota_bytes:
+                            raise ValueError(
+                                f"Storage quota ({workspace.storage_quota_mb} MB) exceeded while restoring file metadata "
+                                f"'{fr.get('name') or 'restored_file'}'."
+                            )
+
+                        raw_bucket = str(fr.get('storage_bucket') or '').strip()
+                        if raw_bucket not in allowed_buckets:
+                            raw_bucket = SupabaseStorageService.get_private_bucket()
+
+                        ext_url = str(fr.get('external_url') or '').strip()
+                        if ext_url:
+                            ok_url, clean_ext_url, _ = validate_external_url(ext_url, allowed_schemes=('http', 'https'))
+                            ext_url = clean_ext_url if ok_url else ''
+
                         f_kwargs = {
                             'workspace': workspace,
                             'folder': folder_obj,
@@ -1521,16 +1635,21 @@ class WorkspaceRestoreService:
                             'name': fr.get('name') or "restored_file.dat",
                             'original_name': fr.get('original_name') or fr.get('name') or "restored_file.dat",
                             'storage_path': fr.get('storage_path') or f"{workspace.slug}/restored_{f_id_str or uuid.uuid4().hex}",
-                            'is_external_link': str(fr.get('is_external_link', '')).upper() == "TRUE",
+                            'storage_bucket': raw_bucket,
+                            'external_url': ext_url,
+                            'is_external_link': is_ext,
                             'mime_type': fr.get('mime_type') or 'application/octet-stream',
                             'category': fr.get('category') or 'OTHER',
-                            'size_bytes': int(fr.get('size_bytes') or 0),
+                            'size_bytes': size_bytes,
                             'checksum': fr.get('checksum') or '',
                             'description': fr.get('description') or '',
+                            'is_trashed': str(fr.get('is_trashed', '')).upper() == "TRUE",
                         }
                         if f_id and not StoredFile.objects.filter(id=f_id).exists():
                             f_kwargs['id'] = f_id
                         StoredFile.objects.create(**f_kwargs)
+                        if not is_ext:
+                            used_bytes += size_bytes
                         report['records_restored'] += 1
 
                 # Audit Log

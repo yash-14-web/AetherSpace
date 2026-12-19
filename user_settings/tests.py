@@ -233,7 +233,15 @@ class UserSettingsTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Platform Integrations")
         self.assertContains(response, "WebRTC / Jitsi Meet")
-        self.assertContains(response, "whsec_")
+        self.assertContains(response, "Not configured")
+
+        regen = self.client.post(
+            reverse('user_settings:integrations'),
+            {'action': 'regenerate_webhook'},
+            follow=True,
+        )
+        self.assertEqual(regen.status_code, 200)
+        self.assertContains(regen, "whsec_")
 
     def test_profile_banner_url_preset_and_removal(self):
         """User can link external banner photo, apply gradient preset, and remove banner."""

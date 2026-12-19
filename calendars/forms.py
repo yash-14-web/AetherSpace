@@ -196,6 +196,17 @@ class CalendarEventForm(forms.ModelForm):
         if not cleaned_data.get('calendar_category'):
             cleaned_data['calendar_category'] = CalendarCategory.WORKSPACE
 
+        if self.workspace:
+            linked_task = cleaned_data.get('linked_task')
+            if linked_task and linked_task.workspace_id != self.workspace.id:
+                self.add_error('linked_task', "Selected task does not belong to this workspace.")
+            linked_bug = cleaned_data.get('linked_bug')
+            if linked_bug and linked_bug.workspace_id != self.workspace.id:
+                self.add_error('linked_bug', "Selected bug does not belong to this workspace.")
+            linked_meeting = cleaned_data.get('linked_meeting')
+            if linked_meeting and linked_meeting.workspace_id != self.workspace.id:
+                self.add_error('linked_meeting', "Selected meeting does not belong to this workspace.")
+
         # Parse reference links
         raw_links = cleaned_data.get('reference_links_raw', '').strip()
         if raw_links:

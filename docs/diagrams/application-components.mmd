@@ -1,0 +1,51 @@
+flowchart LR
+    subgraph CoreDomain["Core & Platform Identity"]
+        accounts["accounts — User, UserProfile, ContributorID"]
+        core["core — ModuleStatus, Shared Utils, Docs Engine"]
+        admin_panel["admin_panel — AuditLog, Alerts, Backups"]
+        user_settings["user_settings — Preferences, Notifications, Themes"]
+    end
+
+    subgraph WorkspaceFoundation["Workspace Multi-Tenancy Boundary"]
+        workspaces["workspaces — Workspace, Membership, Grants"]
+    end
+
+    subgraph AgileExecution["Agile Project Modules"]
+        tasks["tasks — Task, Sprint, Subtask, CodeReview"]
+        bugs["bugs — Bug, BugActivity, BugComment"]
+        timetracking["timetracking — TimeEntry, Timer Session"]
+    end
+
+    subgraph Collaboration["Real-Time Collaboration Modules"]
+        chat["chat — Channel, DM, Message, Reactions"]
+        meetings["meetings — Meeting, Participant, CallSession"]
+        calendars["calendars — CalendarEvent, Attendee, RSVP"]
+        files["files — StoredFile, Version, PendingDeletion"]
+        notifications["notifications — Notification, EmailDeliveryLog"]
+    end
+
+    accounts -->|Authenticates into| workspaces
+    core -->|"Feature gates & context"| workspaces
+    admin_panel -->|"Audits & governs"| workspaces
+    user_settings -->|Configures user of| accounts
+
+    workspaces -->|Scopes| tasks
+    workspaces -->|Scopes| bugs
+    workspaces -->|Scopes| timetracking
+    workspaces -->|Scopes| chat
+    workspaces -->|Scopes| meetings
+    workspaces -->|Scopes| calendars
+    workspaces -->|Scopes| files
+    workspaces -->|Scopes| notifications
+
+    tasks -.->|Links Defect to Story| bugs
+    tasks -.->|Logs Time Against| timetracking
+    tasks -.->|Attaches Asset| files
+    bugs -.->|Attaches Evidence| files
+    meetings -.->|Calls within| chat
+    calendars -.->|Links Conference| meetings
+    calendars -.->|Links Due Date| tasks
+    notifications -.->|Dispatches Alerts for| tasks
+    notifications -.->|Dispatches Alerts for| bugs
+    notifications -.->|Dispatches Alerts for| chat
+    notifications -.->|Dispatches Alerts for| meetings
