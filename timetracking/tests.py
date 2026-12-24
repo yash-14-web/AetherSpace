@@ -968,6 +968,97 @@ class TimeFinalLifecycleAndAnalyticsTests(TestCase):
         self.assertTrue(any(d['width_pct'] == 100.0 for d in week_days))
         self.assertTrue(any(d['width_pct'] == 0.0 for d in week_days))
 
+    def test_stop_finalizes_switched_superseded_timers_and_prevents_reappearing(self):
+        from timetracking.models import PauseReason
+        self.client.force_login(self.member)
+        start_url = reverse('timetracking:api_timer_start', kwargs={'slug': self.workspace.slug})
+        stop_url = reverse('timetracking:api_timer_stop', kwargs={'slug': self.workspace.slug})
+        status_url = reverse('timetracking:api_timer_status', kwargs={'slug': self.workspace.slug})
+        resume_url = reverse('timetracking:api_timer_resume', kwargs={'slug': self.workspace.slug})
+        sheet_url = reverse('timetracking:workspace_timesheet', kwargs={'slug': self.workspace.slug})
+
+        # Start Task A, accumulate 900s, then switch to Task B
+        r_a = self.client.post(start_url, {'task_id': str(self.task_a.id)})
+        self.assertEqual(r_a.status_code, 200)
+        a = TimeEntry.objects.get(id=r_a.json()['timer_id'])
+        a.accumulated_seconds = 900
+        a.duration_seconds = 900
+        a.save(update_fields=['accumulated_seconds', 'duration_seconds'])
+
+        r_b = self.client.post(start_url, {'task_id': str(self.task_b.id)})
+        self.assertEqual(r_b.status_code, 200)
+        b_id = r_b.json()['timer_id']
+
+        a.refresh_from_db()
+        self.assertEqual(a.status, TimerStatus.PAUSED)
+        self.assertEqual(a.pause_reason, PauseReason.AUTO_SWITCH)
+
+        # Explicitly Stop Task B -> both B and superseded A are COMPLETED
+        r_stop = self.client.post(stop_url)
+        self.assertEqual(r_stop.status_code, 200)
+        b = TimeEntry.objects.get(id=b_id)
+        a.refresh_from_db()
+        self.assertEqual(b.status, TimerStatus.COMPLETED)
+        self.assertEqual(a.status, TimerStatus.COMPLETED)
+        self.assertEqual(a.pause_reason, PauseReason.AUTO_SWITCH)
+        self.assertFalse(a.is_running)
+        self.assertEqual(a.duration_seconds, 900)
+
+        # Status API, timesheet view, and resume API must all report idle / no active timer
+        self.assertEqual(self.client.get(status_url).json()['timer_status'], 'idle')
+        self.assertIsNone(self.client.get(sheet_url).context['active_timer'])
+        self.assertEqual(self.client.post(resume_url).status_code, 400)
+
+        # Legacy orphaned AUTO_SWITCH paused row must also never reappear as active
+        TimeEntry.objects.create(
+            workspace=self.workspace, user=self.member, task=self.task_a,
+            work_date=timezone.localdate(), paused_at=timezone.now(),
+            accumulated_seconds=300, duration_seconds=300,
+            status=TimerStatus.PAUSED, pause_reason=PauseReason.AUTO_SWITCH, is_running=False,
+        )
+        self.assertEqual(self.client.get(status_url).json()['timer_status'], 'idle')
+        self.assertIsNone(self.client.get(sheet_url).context['active_timer'])
+        self.assertEqual(self.client.post(resume_url).status_code, 400)
+
+    def test_edit_and_manual_time_entry_synchronize_work_date(self):
+        self.client.force_login(self.member)
+        manual_url = reverse('timetracking:manual_time_entry', kwargs={'slug': self.workspace.slug})
+        today = timezone.localdate()
+        target_date = today - timedelta(days=2)
+
+        # Manual entry sets work_date to submitted form date
+        r_create = self.client.post(manual_url, {
+            'date': today.isoformat(),
+            'hours': 1,
+            'minutes': 30,
+            'task': str(self.task_a.id),
+            'category': 'Development',
+            'description': 'Initial manual log',
+        }, HTTP_X_REQUESTED_WITH='XMLHttpRequest')
+        self.assertEqual(r_create.status_code, 200)
+        entry = TimeEntry.objects.get(id=r_create.json()['entry_id'])
+        self.assertEqual(entry.work_date, today)
+
+        # Editing entry date must synchronize work_date
+        edit_url = reverse('timetracking:edit_time_entry', kwargs={'slug': self.workspace.slug, 'entry_id': entry.id})
+        r_edit = self.client.post(edit_url, {
+            'date': target_date.isoformat(),
+            'hours': 2,
+            'minutes': 0,
+            'task': str(self.task_a.id),
+            'category': 'Development',
+            'description': 'Moved two days earlier',
+        }, HTTP_X_REQUESTED_WITH='XMLHttpRequest')
+        self.assertEqual(r_edit.status_code, 200)
+        entry.refresh_from_db()
+        self.assertEqual(entry.work_date, target_date)
+        self.assertEqual(timezone.localtime(entry.started_at).date(), target_date)
+        self.assertEqual(entry.duration_seconds, 7200)
+
+    def test_pause_reason_retains_db_default(self):
+        field = TimeEntry._meta.get_field('pause_reason')
+        self.assertEqual(field.db_default, '')
+
 
 
 

@@ -295,6 +295,8 @@ def resume_paused_timer(workspace, user):
             user=user,
             status=TimerStatus.PAUSED,
             work_date=today,
+        ).exclude(
+            pause_reason=PauseReason.AUTO_SWITCH,
         ).order_by('-paused_at', '-updated_at').first()
         if not paused_timer:
             return None, 0, None
@@ -313,10 +315,15 @@ def resume_paused_timer(workspace, user):
 
 
 def stop_active_timer(workspace, user):
-    """Atomically stop and finalize the user's running or most recent paused timer."""
+    """
+    Atomically stop and finalize the user's running or most recent paused timer,
+    and finalize any previously switched/superseded (`AUTO_SWITCH`) paused timers
+    in the same workspace so they cannot reappear as active after an explicit Stop.
+    """
     with transaction.atomic():
         User.objects.select_for_update().get(pk=user.pk)
-        rollover_stale_timers_for_user(user)
+        now = timezone.now()
+        rollover_stale_timers_for_user(user, now=now)
         active_timer = TimeEntry.objects.select_for_update().filter(
             workspace=workspace,
             user=user,
@@ -327,6 +334,15 @@ def stop_active_timer(workspace, user):
                 workspace=workspace,
                 user=user,
                 status=TimerStatus.PAUSED,
+            ).exclude(
+                pause_reason=PauseReason.AUTO_SWITCH,
+            ).order_by('-paused_at', '-updated_at').first()
+        if not active_timer:
+            active_timer = TimeEntry.objects.select_for_update().filter(
+                workspace=workspace,
+                user=user,
+                status=TimerStatus.PAUSED,
+                pause_reason=PauseReason.AUTO_SWITCH,
             ).order_by('-paused_at', '-updated_at').first()
         if not active_timer:
             active_timer = TimeEntry.objects.select_for_update().filter(
@@ -337,6 +353,24 @@ def stop_active_timer(workspace, user):
         if not active_timer:
             return None
         active_timer.stop()
+
+        # Finalize any previously switched/superseded paused timers in this workspace
+        superseded_timers = list(
+            TimeEntry.objects.select_for_update().filter(
+                workspace=workspace,
+                user=user,
+                status=TimerStatus.PAUSED,
+                pause_reason=PauseReason.AUTO_SWITCH,
+            ).exclude(id=active_timer.id)
+        )
+        for st in superseded_timers:
+            st.ended_at = st.paused_at or now
+            st.duration_seconds = max(1, st.accumulated_seconds)
+            st.status = TimerStatus.COMPLETED
+            st.is_running = False
+            st.save(update_fields=[
+                'ended_at', 'duration_seconds', 'status', 'is_running', 'updated_at',
+            ])
         return active_timer
 
 

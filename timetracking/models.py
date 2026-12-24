@@ -74,6 +74,7 @@ class TimeEntry(models.Model):
         choices=PauseReason.choices,
         blank=True,
         default='',
+        db_default='',
         help_text=_("Distinguishes manual pauses from automatic availability, switch, or midnight rollover pauses.")
     )
     work_date = models.DateField(

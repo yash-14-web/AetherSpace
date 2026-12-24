@@ -12,7 +12,7 @@ from django.core.paginator import Paginator
 from workspaces.models import Workspace, WorkspaceMembership, MembershipStatus, WorkspaceStatus, WorkspaceRole
 from workspaces.permissions import workspace_member_required
 from tasks.models import Task, TaskStatus
-from .models import TimeEntry, TimeEntryType, TimerStatus
+from .models import PauseReason, TimeEntry, TimeEntryType, TimerStatus
 from .forms import ManualTimeEntryForm
 
 
@@ -209,6 +209,8 @@ def workspace_timesheet(request, slug):
             user=request.user,
             status=TimerStatus.PAUSED,
             work_date=today,
+        ).exclude(
+            pause_reason=PauseReason.AUTO_SWITCH,
         ).select_related('task', 'task__sprint_ref').order_by('-paused_at', '-updated_at').first()
 
     if not active_timer:
@@ -811,6 +813,8 @@ def api_timer_status(request, slug):
             user=request.user,
             status=TimerStatus.PAUSED,
             work_date=today,
+        ).exclude(
+            pause_reason=PauseReason.AUTO_SWITCH,
         ).select_related('task').order_by('-paused_at', '-updated_at').first()
 
     if not active_timer:
@@ -918,6 +922,7 @@ def manual_time_entry(request, slug):
             description=full_description,
             started_at=started_at,
             ended_at=ended_at,
+            work_date=date,
             duration_seconds=total_seconds,
             accumulated_seconds=total_seconds,
             status=TimerStatus.COMPLETED,
@@ -1020,6 +1025,7 @@ def edit_time_entry(request, slug, entry_id):
         entry.description = full_description
         entry.started_at = started_at
         entry.ended_at = ended_at
+        entry.work_date = date
         entry.duration_seconds = total_seconds
         entry.accumulated_seconds = total_seconds
         entry.save()
