@@ -4,8 +4,11 @@
 Provides time-based operational coordination, standalone calendar events, team milestones, work sessions, formatted agendas, and cross-entity scheduling linked directly to Tasks, Bugs, and Meetings.
 
 ## 2. Implementation Status
-* **Status**: **Implemented (`M3.4` & `EML-01`–`04` Staging E2E Pending)**
-* **Evidence**: `calendars/models.py`, `calendars/views.py`, `calendars/tests.py`.
+* **Status**: **Implemented (`M3.4` & `EML-01`–`04` Staging E2E Pending; `REL-01` & `REL-06` Implemented `20 Dec 2026`)**
+* **Evidence**: `calendars/models.py`, `calendars/views.py`, `calendars/services.py`, `calendars/tests.py`.
+* **Phase 2 Reliability Fixes (`20 Dec 2026`, Owner Verification Pending)**:
+  - **`REL-01` Timestamp Guard & Private Call Exclusion (`calendars/services.py`)**: `get_upcoming_schedule_items()` falls back to `m.scheduled_start or m.actual_start or m.created_at` before `.astimezone()`, and both `get_unified_schedule_items()` and `get_upcoming_schedule_items()` reuse `get_meethub_meetings_base_queryset(workspace=workspace)` so private Chat calls stay excluded from shared Calendar and Meet Hub listings.
+  - **`REL-06` Meetings-Only Filter (`calendars/services.py`)**: Both `get_unified_schedule_items()` and `get_upcoming_schedule_items()` classify `CalendarEvent` rows with `event_type == CalendarEventType.MEETING` or `linked_meeting_id is not None` under category `'meetings'` (`Meeting`, purple) so `?cats=meetings` displays both Calendar-linked and unlinked Meet Hub meetings.
 
 ## 3. Main User Workflows
 1. **Event Creation**: User schedules an event:

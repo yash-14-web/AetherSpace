@@ -2,8 +2,21 @@
 
 {% block title %}Task Board • {{ workspace.name }} — AetherSpace{% endblock %}
 
+{% block main_classes %}flex-1 min-w-0 relative overflow-y-auto focus:outline-none p-4 sm:p-6 lg:p-8{% endblock %}
+
 {% block content %}
-<div class="space-y-5 max-w-full mx-auto" x-data="aetherKanban()">
+<style>
+@media (min-width: 1024px) {
+    .kanban-board-scroll {
+        scrollbar-gutter: stable;
+    }
+    .kanban-col-scroll {
+        max-height: calc(100vh - 19rem);
+        overflow-y: auto;
+    }
+}
+</style>
+<div class="space-y-5 w-full min-w-0 max-w-full mx-auto" x-data="aetherKanban()">
     <input type="hidden" id="kanban-csrf-token" name="csrfmiddlewaretoken" value="{{ csrf_token }}">
     
     <!-- Top Bar matching Approved Mockup -->
@@ -188,7 +201,7 @@
     <!-- Kanban Columns Grid: 6 Columns matching Mockup Panel 2 -->
     <!-- On desktop: all 6 columns displayed side-by-side with horizontal scroll -->
     <!-- On mobile: only activeMobileTab column is rendered vertically full-width -->
-    <div class="flex gap-4 items-start overflow-x-auto pb-6">
+    <div class="flex gap-4 items-start w-full min-w-0 overflow-x-auto pb-4 kanban-board-scroll">
         {% for col in columns %}
             <div class="flex flex-col bg-slate-100/70 dark:bg-obsidian-900/90 rounded-2xl border transition-all duration-150 p-3 space-y-3 w-full lg:w-[280px] lg:min-w-[280px] shrink-0"
                  :class="{
@@ -213,7 +226,7 @@
                 </div>
 
                 <!-- Cards Container / Drop Zone -->
-                <div class="space-y-3 min-h-[380px] transition-colors rounded-xl p-0.5"
+                <div class="space-y-3 min-h-[380px] transition-colors rounded-xl p-0.5 kanban-col-scroll"
                      id="column-cards-{{ col.status }}"
                      data-col-status="{{ col.status }}"
                      @dragover="handleDragOver($event, '{{ col.status }}')"
@@ -653,28 +666,40 @@ function aetherKanban() {
 
             const currentPath = window.location.pathname + window.location.search;
 
-            let html = `
-                <div class="px-3.5 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400 border-t border-slate-100 dark:border-zinc-800 mt-1 pt-1">
-                    Move To:
-                </div>
-            `;
+            const nodes = [];
+
+            const header = document.createElement('div');
+            header.className = 'px-3.5 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400 border-t border-slate-100 dark:border-zinc-800 mt-1 pt-1';
+            header.textContent = 'Move To:';
+            nodes.push(header);
+
+            const makeHidden = (name, value) => {
+                const input = document.createElement('input');
+                input.type = 'hidden';
+                input.name = name;
+                input.value = value;
+                return input;
+            };
 
             for (const s of allStatuses) {
-                if (s.key !== newStatus) {
-                    html += `
-                        <form method="post" action="${actionUrl}" class="no-drag">
-                            <input type="hidden" name="csrfmiddlewaretoken" value="${csrfToken}">
-                            <input type="hidden" name="status" value="${s.key}">
-                            <input type="hidden" name="next" value="${currentPath}">
-                            <button type="submit" class="w-full text-left px-3.5 py-1 hover:bg-slate-100 dark:hover:bg-zinc-800 ${s.colorClass} text-[11px] no-drag">
-                                ${s.label}
-                            </button>
-                        </form>
-                    `;
-                }
+                if (s.key === newStatus) continue;
+                const form = document.createElement('form');
+                form.method = 'post';
+                form.setAttribute('action', actionUrl);
+                form.className = 'no-drag';
+                form.appendChild(makeHidden('csrfmiddlewaretoken', csrfToken));
+                form.appendChild(makeHidden('status', s.key));
+                form.appendChild(makeHidden('next', currentPath));
+
+                const btn = document.createElement('button');
+                btn.type = 'submit';
+                btn.className = `w-full text-left px-3.5 py-1 hover:bg-slate-100 dark:hover:bg-zinc-800 ${s.colorClass} text-[11px] no-drag`;
+                btn.textContent = s.label;
+                form.appendChild(btn);
+                nodes.push(form);
             }
 
-            menuContainer.innerHTML = html;
+            menuContainer.replaceChildren(...nodes);
         }
     };
 }

@@ -43,7 +43,7 @@ class TimeEntry(models.Model):
         related_name='time_entries',
         db_index=True
     )
-    description = models.CharField(max_length=255, blank=True, default='')
+    description = models.TextField(blank=True, default='')
     started_at = models.DateTimeField(default=timezone.now, db_index=True)
     ended_at = models.DateTimeField(null=True, blank=True)
     last_resumed_at = models.DateTimeField(null=True, blank=True)

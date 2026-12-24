@@ -68,22 +68,26 @@
             </a>
         </div>
 
-        <div class="grid grid-cols-2 sm:grid-cols-4 gap-4">
+        <div class="grid grid-cols-2 sm:grid-cols-5 gap-3">
             <div class="p-3 bg-slate-50 dark:bg-zinc-950/60 rounded-lg border border-slate-200/60 dark:border-zinc-800">
-                <span class="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400 block">Records / Files Checked</span>
-                <span class="text-xl font-bold text-slate-900 dark:text-zinc-100">{{ last_audit.total_audited }}</span>
+                <span class="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400 block">StoredFile Checked</span>
+                <span class="text-xl font-bold text-slate-900 dark:text-zinc-100">{{ last_audit.stored_files_audited_count|default:last_audit.total_audited }}</span>
             </div>
-            <div class="p-3 bg-emerald-50/50 dark:bg-emerald-950/20 rounded-lg border border-emerald-200/60 dark:border-emerald-900/40">
-                <span class="text-[11px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-300 block">Matched Objects</span>
-                <span class="text-xl font-bold text-emerald-700 dark:text-emerald-300">{{ last_audit.synced_count }}</span>
+            <div class="p-3 bg-slate-50 dark:bg-zinc-950/60 rounded-lg border border-slate-200/60 dark:border-zinc-800">
+                <span class="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400 block">FileVersion Checked</span>
+                <span class="text-xl font-bold text-slate-900 dark:text-zinc-100">{{ last_audit.version_audited_count|default:0 }}</span>
+            </div>
+            <div class="p-3 bg-slate-50 dark:bg-zinc-950/60 rounded-lg border border-slate-200/60 dark:border-zinc-800">
+                <span class="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400 block">Chat Attachments</span>
+                <span class="text-xl font-bold text-slate-900 dark:text-zinc-100">{{ last_audit.chat_audited_count|default:0 }}</span>
             </div>
             <div class="p-3 bg-rose-50/50 dark:bg-rose-950/20 rounded-lg border border-rose-200/60 dark:border-rose-900/40">
-                <span class="text-[11px] font-bold uppercase tracking-wider text-rose-700 dark:text-rose-300 block">Missing from Storage</span>
+                <span class="text-[11px] font-bold uppercase tracking-wider text-rose-700 dark:text-rose-300 block">Missing Objects</span>
                 <span class="text-xl font-bold text-rose-700 dark:text-rose-300">{{ last_audit.missing_count }}</span>
             </div>
-            <div class="p-3 bg-slate-50 dark:bg-zinc-950/60 rounded-lg border border-slate-200/60 dark:border-zinc-800">
-                <span class="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400 block">Mismatched</span>
-                <span class="text-xl font-bold text-slate-900 dark:text-zinc-100">{{ last_audit.mismatched_count|default:0 }}</span>
+            <div class="p-3 {% if last_audit.unresolved_outbox_count %}bg-amber-50/60 dark:bg-amber-950/20 border-amber-200/60 dark:border-amber-900/40{% else %}bg-emerald-50/50 dark:bg-emerald-950/20 border-emerald-200/60 dark:border-emerald-900/40{% endif %} rounded-lg border">
+                <span class="text-[11px] font-bold uppercase tracking-wider {% if last_audit.unresolved_outbox_count %}text-amber-700 dark:text-amber-300{% else %}text-emerald-700 dark:text-emerald-300{% endif %} block">Unresolved Outbox</span>
+                <span class="text-xl font-bold {% if last_audit.unresolved_outbox_count %}text-amber-700 dark:text-amber-300{% else %}text-emerald-700 dark:text-emerald-300{% endif %}">{{ last_audit.unresolved_outbox_count|default:0 }}</span>
             </div>
         </div>
 
@@ -124,6 +128,67 @@
             <span class="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400">Virtual Folders</span>
             <div class="text-2xl font-black text-slate-900 dark:text-zinc-50">{{ metrics.total_folders }}</div>
             <p class="text-[11px] text-slate-500 dark:text-zinc-500">Workspace folder tree nodes</p>
+        </div>
+    </div>
+
+    <!-- Deduplicated Quota Source Breakdown (ADM-FIN-02) -->
+    <div class="bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-xl overflow-hidden shadow-sm">
+        <div class="px-6 py-4 border-b border-slate-200 dark:border-zinc-800 flex items-center justify-between">
+            <div>
+                <h3 class="text-base font-bold text-slate-900 dark:text-zinc-100">Deduplicated Quota Source Breakdown</h3>
+                <p class="text-[11px] text-slate-500 dark:text-zinc-400">Matches centralized (bucket, path) quota accounting — external links excluded (0 B).</p>
+            </div>
+            <span class="text-xs font-mono font-semibold text-slate-700 dark:text-zinc-300">{{ metrics.formatted_total_bytes }}</span>
+        </div>
+        <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse text-xs">
+                <thead>
+                    <tr class="border-b border-slate-200 dark:border-zinc-800 bg-slate-50/50 dark:bg-zinc-950/50 text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400">
+                        <th class="px-6 py-2.5">Quota Source</th>
+                        <th class="px-6 py-2.5 text-right">Count</th>
+                        <th class="px-6 py-2.5 text-right">Deduplicated Size</th>
+                        <th class="px-6 py-2.5">Accounting Rule</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-200/70 dark:divide-zinc-800/70">
+                    <tr>
+                        <td class="px-6 py-2.5 font-medium text-slate-900 dark:text-zinc-100">Active Physical Files (StoredFile)</td>
+                        <td class="px-6 py-2.5 text-right font-mono">{{ metrics.physical_files_count }}</td>
+                        <td class="px-6 py-2.5 text-right font-mono font-semibold">{{ metrics.formatted_active_files_bytes }}</td>
+                        <td class="px-6 py-2.5 text-slate-500 dark:text-zinc-400">Counted once per (bucket, path)</td>
+                    </tr>
+                    <tr>
+                        <td class="px-6 py-2.5 font-medium text-slate-900 dark:text-zinc-100">Historical Versions (FileVersion)</td>
+                        <td class="px-6 py-2.5 text-right font-mono">{{ metrics.versions_count }}</td>
+                        <td class="px-6 py-2.5 text-right font-mono font-semibold">{{ metrics.formatted_versions_net_bytes }}</td>
+                        <td class="px-6 py-2.5 text-slate-500 dark:text-zinc-400">Net bytes deduplicated against StoredFile</td>
+                    </tr>
+                    <tr>
+                        <td class="px-6 py-2.5 font-medium text-slate-900 dark:text-zinc-100">Chat Attachments (MessageAttachment)</td>
+                        <td class="px-6 py-2.5 text-right font-mono">{{ metrics.chat_attachments_count }}</td>
+                        <td class="px-6 py-2.5 text-right font-mono font-semibold">{{ metrics.formatted_chat_attachments_bytes }}</td>
+                        <td class="px-6 py-2.5 text-slate-500 dark:text-zinc-400">Non-deleted messages only</td>
+                    </tr>
+                    <tr>
+                        <td class="px-6 py-2.5 font-medium text-slate-900 dark:text-zinc-100">Trash (Retained StoredFile)</td>
+                        <td class="px-6 py-2.5 text-right font-mono">{{ metrics.trashed_files_count }}</td>
+                        <td class="px-6 py-2.5 text-right font-mono font-semibold">{{ metrics.formatted_trashed_bytes }}</td>
+                        <td class="px-6 py-2.5 text-slate-500 dark:text-zinc-400">Counted until permanently purged</td>
+                    </tr>
+                    <tr class="{% if metrics.pending_deletions_count %}bg-amber-50/40 dark:bg-amber-950/15{% endif %}">
+                        <td class="px-6 py-2.5 font-medium text-slate-900 dark:text-zinc-100">Pending Cleanup (Outbox)</td>
+                        <td class="px-6 py-2.5 text-right font-mono">{{ metrics.pending_deletions_count }}</td>
+                        <td class="px-6 py-2.5 text-right font-mono font-semibold">{{ metrics.formatted_pending_cleanup_bytes }}</td>
+                        <td class="px-6 py-2.5 text-slate-500 dark:text-zinc-400">Unresolved PendingStorageDeletion rows</td>
+                    </tr>
+                    <tr>
+                        <td class="px-6 py-2.5 font-medium text-slate-900 dark:text-zinc-100">External Cloud Links (StoredFile)</td>
+                        <td class="px-6 py-2.5 text-right font-mono">{{ metrics.total_external_links }}</td>
+                        <td class="px-6 py-2.5 text-right font-mono font-semibold text-emerald-600 dark:text-emerald-400">0 B</td>
+                        <td class="px-6 py-2.5 text-slate-500 dark:text-zinc-400">Explicitly excluded from storage quota</td>
+                    </tr>
+                </tbody>
+            </table>
         </div>
     </div>
 

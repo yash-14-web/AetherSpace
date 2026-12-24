@@ -5,7 +5,7 @@ category: Collaboration & Storage
 description: Use Month, Week, and Day schedules, two-way Meet Hub synchronization, and secure 72-hour Yes/Maybe/No email RSVP confirmations.
 order: 10
 icon: calendar
-last_reviewed: 18 Dec 2026
+last_reviewed: 20 Dec 2026
 ---
 
 # Calendar & Email Invitations
@@ -23,8 +23,11 @@ AetherSpace Calendar brings sprint milestones, team schedules, work sessions, an
 ## 2. Two-Way Meet Hub Synchronization
 
 * Meetings scheduled from Meet Hub stay synchronized with their linked Calendar event automatically—preventing duplicate agenda entries.
+* **Private 1-on-1 Chat Calls Excluded:** Direct message personal calls remain private to the two participants and are **excluded** from shared Calendar and Meet Hub listings. Use **Meet Hub History → My Chat Calls** or the DM call card to review past personal calls.
+* **Meetings Filter:** Selecting the **Meetings** filter (`?cats=meetings`) includes both standalone Meet Hub sessions and meeting-linked Calendar events consistently.
 * Editing event time, title, or invitees updates the linked meeting cleanly while **preserving existing RSVP responses** (`Accepted`, `Tentative`, `Declined`) for continuing attendees.
 * Deleting an active meeting-linked Calendar event requires explicit cancellation confirmation so linked meeting rooms are ended cleanly without losing historical attendance logs.
+* Rejoining an active meeting after leaving creates a **new attendance session row** so earlier session durations remain accurate.
 
 ## 3. Signed 72-Hour Email RSVP Flow
 

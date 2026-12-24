@@ -108,8 +108,9 @@ class PresenceSynchronizationTests(TestCase):
         # Offline without heartbeat
         self.assertEqual(self.user1.availability_status, 'offline')
 
-        # Online with heartbeat
+        # Online with heartbeat (clear Phase A per-instance request cache before re-evaluating)
         cache.set(f"user_last_seen_{self.user1.id}", timezone.now().timestamp(), 300)
+        self.user1.__dict__.pop('_availability_status_cache', None)
         self.assertEqual(self.user1.availability_status, 'busy')
 
     def test_manual_offline_preference_always_offline(self):
@@ -127,8 +128,9 @@ class PresenceSynchronizationTests(TestCase):
         cache.set(f"user_last_seen_{self.user1.id}", timezone.now().timestamp(), 300)
         self.assertEqual(self.user1.availability_status, 'available')
 
-        # Simulate expiration
+        # Simulate expiration (clear Phase A per-instance request cache before re-evaluating)
         cache.delete(f"user_last_seen_{self.user1.id}")
+        self.user1.__dict__.pop('_availability_status_cache', None)
         self.assertEqual(self.user1.availability_status, 'offline')
 
     async def test_websocket_connect_and_disconnect_broadcast(self):
@@ -137,13 +139,13 @@ class PresenceSynchronizationTests(TestCase):
         and broadcasts presence to workspace peers. Disconnecting marks user offline.
         """
         # User 2 connects first (as peer observer)
-        comm2 = WebsocketCommunicator(application, "/ws/calls/global/")
+        comm2 = WebsocketCommunicator(application, "/ws/calls/global/", headers=[(b"origin", b"http://localhost")])
         comm2.scope["user"] = self.user2
         connected2, _ = await comm2.connect()
         self.assertTrue(connected2)
 
         # User 1 connects (triggers presence_broadcast to workspace1)
-        comm1 = WebsocketCommunicator(application, "/ws/calls/global/")
+        comm1 = WebsocketCommunicator(application, "/ws/calls/global/", headers=[(b"origin", b"http://localhost")])
         comm1.scope["user"] = self.user1
         connected1, _ = await comm1.connect()
         self.assertTrue(connected1)
@@ -168,6 +170,7 @@ class PresenceSynchronizationTests(TestCase):
         active_sockets_after = cache.get(f"user_active_sockets_{self.user1.id}")
         self.assertEqual(active_sockets_after, 0)
         self.assertIsNone(cache.get(f"user_last_seen_{self.user1.id}"))
+        self.user1.__dict__.pop('_availability_status_cache', None)
         self.assertEqual(self.user1.availability_status, 'offline')
 
         # User 2 should receive offline broadcast for User 1
@@ -184,14 +187,14 @@ class PresenceSynchronizationTests(TestCase):
         mark the user offline. Only when the last session closes do they go offline.
         """
         # Tab 1 connects
-        tab1 = WebsocketCommunicator(application, "/ws/calls/global/")
+        tab1 = WebsocketCommunicator(application, "/ws/calls/global/", headers=[(b"origin", b"http://localhost")])
         tab1.scope["user"] = self.user1
         conn1, _ = await tab1.connect()
         self.assertTrue(conn1)
         self.assertEqual(cache.get(f"user_active_sockets_{self.user1.id}"), 1)
 
         # Tab 2 connects
-        tab2 = WebsocketCommunicator(application, "/ws/calls/global/")
+        tab2 = WebsocketCommunicator(application, "/ws/calls/global/", headers=[(b"origin", b"http://localhost")])
         tab2.scope["user"] = self.user1
         conn2, _ = await tab2.connect()
         self.assertTrue(conn2)
@@ -209,6 +212,7 @@ class PresenceSynchronizationTests(TestCase):
         self.assertEqual(cache.get(f"user_active_sockets_{self.user1.id}"), 0)
         # Now User 1 is offline
         self.assertIsNone(cache.get(f"user_last_seen_{self.user1.id}"))
+        self.user1.__dict__.pop('_availability_status_cache', None)
         self.assertEqual(self.user1.availability_status, 'offline')
 
     async def test_workspace_isolation_of_presence_events(self):
@@ -217,13 +221,13 @@ class PresenceSynchronizationTests(TestCase):
         User 3 in workspace2 does NOT receive User 1's presence updates.
         """
         # User 3 in workspace2 connects
-        comm3 = WebsocketCommunicator(application, "/ws/calls/global/")
+        comm3 = WebsocketCommunicator(application, "/ws/calls/global/", headers=[(b"origin", b"http://localhost")])
         comm3.scope["user"] = self.user3
         conn3, _ = await comm3.connect()
         self.assertTrue(conn3)
 
         # User 1 in workspace1 connects
-        comm1 = WebsocketCommunicator(application, "/ws/calls/global/")
+        comm1 = WebsocketCommunicator(application, "/ws/calls/global/", headers=[(b"origin", b"http://localhost")])
         comm1.scope["user"] = self.user1
         conn1, _ = await comm1.connect()
         self.assertTrue(conn1)
@@ -252,8 +256,9 @@ class PresenceSynchronizationTests(TestCase):
         self.assertIn('data-user-hover', rendered_offline)
         self.assertIn('min-h-[64px]', rendered_offline)
 
-        # 2. Online rendering
+        # 2. Online rendering (clear Phase A per-instance request cache)
         cache.set(f"user_last_seen_{self.user2.id}", timezone.now().timestamp(), 300)
+        self.mem2.user.__dict__.pop('_availability_status_cache', None)
         rendered_online = render_to_string('components/workspace_member_card.html', {
             'member': self.mem2,
             'is_selected': False,

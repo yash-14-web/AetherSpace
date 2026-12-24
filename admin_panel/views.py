@@ -1502,6 +1502,11 @@ def storage_sync_audit(request):
     # Persist audit results in session for persistent inline result panel
     request.session['last_storage_sync_audit'] = {
         'total_audited': audit_results['total_audited'],
+        'stored_files_audited_count': audit_results.get('stored_files_audited_count', 0),
+        'version_audited_count': audit_results.get('version_audited_count', 0),
+        'chat_audited_count': audit_results.get('chat_audited_count', 0),
+        'unresolved_outbox_count': audit_results.get('unresolved_outbox_count', 0),
+        'unresolved_outbox_bytes': audit_results.get('unresolved_outbox_bytes', 0),
         'synced_count': audit_results['synced_count'],
         'missing_count': audit_results['missing_count'],
         'mismatched_count': 0,
@@ -2358,15 +2363,34 @@ def meet_governance_dashboard(request):
     active_restrictions = MeetAccessRestriction.objects.filter(
         status=MeetRestrictionStatus.RESTRICTED
     ).select_related('user', 'restricted_by')
-    restriction_history = MeetAccessRestriction.objects.exclude(
-        status=MeetRestrictionStatus.RESTRICTED
-    ).select_related('user', 'restricted_by', 'lifted_by')[:25]
-    violations = MeetViolationLog.objects.select_related('user', 'workspace', 'reviewed_by')[:25]
-    appeals = MeetAccessAppeal.objects.select_related('user', 'restriction', 'reviewed_by')[:25]
-    mau_alerts = MeetUsageAlertLog.objects.order_by('-year_month', '-threshold')[:15]
-    governance_audit_logs = AuditLog.objects.filter(
-        action__startswith='MEET_'
-    ).select_related('actor')[:25]
+
+    # Un-sliced authoritative pending counts (ADM-FIN-01)
+    open_violations_count = MeetViolationLog.objects.filter(status='PENDING').count()
+    pending_appeals_count = MeetAccessAppeal.objects.filter(status='PENDING').count()
+
+    # Paginated governance tables (25 per page, preserving tab & filter params)
+    restriction_history_page = Paginator(
+        MeetAccessRestriction.objects.exclude(
+            status=MeetRestrictionStatus.RESTRICTED
+        ).select_related('user', 'restricted_by', 'lifted_by').order_by('-restricted_at'),
+        25,
+    ).get_page(request.GET.get('hpage'))
+    violations_page = Paginator(
+        MeetViolationLog.objects.select_related('user', 'workspace', 'reviewed_by').order_by('-created_at'),
+        25,
+    ).get_page(request.GET.get('vpage'))
+    appeals_page = Paginator(
+        MeetAccessAppeal.objects.select_related('user', 'restriction', 'reviewed_by').order_by('-created_at'),
+        25,
+    ).get_page(request.GET.get('apage'))
+    mau_alerts_page = Paginator(
+        MeetUsageAlertLog.objects.order_by('-year_month', '-threshold'),
+        25,
+    ).get_page(request.GET.get('mpage'))
+    governance_audit_logs_page = Paginator(
+        AuditLog.objects.filter(action__startswith='MEET_').select_related('actor').order_by('-created_at'),
+        25,
+    ).get_page(request.GET.get('gpage'))
 
     activity_series = {
         'daily': analytics['daily_series'],
@@ -2387,10 +2411,10 @@ def meet_governance_dashboard(request):
         'analytics': analytics,
         'activity_series': activity_series,
         'active_restrictions': active_restrictions,
-        'restriction_history': restriction_history,
-        'violations': violations,
-        'appeals': appeals,
-        'mau_alerts': mau_alerts,
+        'restriction_history': restriction_history_page,
+        'violations': violations_page,
+        'appeals': appeals_page,
+        'mau_alerts': mau_alerts_page,
         'mau_thresholds': MAU_ALERT_THRESHOLDS,
         'mau_summary': mau_summary,
         'mau_threshold_rows': mau_summary['threshold_rows'],
@@ -2399,9 +2423,9 @@ def meet_governance_dashboard(request):
         'mau_remaining': mau_summary['remaining'],
         'next_mau_threshold': mau_summary['next_threshold'],
         'last_mau_eval_at': mau_summary['last_evaluated_at'],
-        'governance_audit_logs': governance_audit_logs,
-        'open_violations_count': sum(1 for v in violations if v.status == 'PENDING'),
-        'pending_appeals_count': sum(1 for a in appeals if a.status == 'PENDING'),
+        'governance_audit_logs': governance_audit_logs_page,
+        'open_violations_count': open_violations_count,
+        'pending_appeals_count': pending_appeals_count,
         'workspaces': Workspace.objects.order_by('name'),
         'filter_user_obj': filter_user_obj,
         'filter_range': range_days,

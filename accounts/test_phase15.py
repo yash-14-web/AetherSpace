@@ -119,11 +119,19 @@ class Phase15WorkflowAndCorrectionsTests(TestCase):
         self.assertEqual(candidate.approval_status, ApprovalStatus.APPROVED)
         self.assertEqual(candidate.approved_by, self.admin)
 
-        # Reject user
-        resp_reject = self.client.post(reverse('admin_panel:reject_user', kwargs={'user_id': candidate.id}))
+        # Reject a pending user (approved users cannot be rejected via pending-approval rejection endpoint)
+        pending_reject_candidate = User.objects.create_user(
+            email="toreject@aetherspace.dev",
+            password=self.password,
+            full_name="Reject Me",
+            role=UserRole.CONTRIBUTOR,
+            approval_status=ApprovalStatus.PENDING,
+            contributor_id="40002C"
+        )
+        resp_reject = self.client.post(reverse('admin_panel:reject_user', kwargs={'user_id': pending_reject_candidate.id}))
         self.assertEqual(resp_reject.status_code, 302)
-        candidate.refresh_from_db()
-        self.assertEqual(candidate.approval_status, ApprovalStatus.REJECTED)
+        pending_reject_candidate.refresh_from_db()
+        self.assertEqual(pending_reject_candidate.approval_status, ApprovalStatus.REJECTED)
 
     def test_search_first_rule_api_people_search(self):
         """Empty search query strictly returns 0 records; queries matching Contributor ID return records."""
@@ -203,5 +211,5 @@ class Phase15WorkflowAndCorrectionsTests(TestCase):
         """The public /about/ page renders successfully with HTTP 200."""
         resp = self.client.get(reverse('core:about'))
         self.assertEqual(resp.status_code, 200)
-        self.assertContains(resp, "The Contributor ID Architecture")
-        self.assertContains(resp, "#####C")
+        self.assertContains(resp, "Sign In with Contributor ID")
+        self.assertContains(resp, "5-digit Contributor ID, ending in C")

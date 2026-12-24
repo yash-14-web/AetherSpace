@@ -1,0 +1,719 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AetherSpace Documentation — Restructured Design Preview (ASP-PROP-DOC-001)</title>
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --surface: #ffffff;
+      --surface-alt: #f1f5f9;
+      --border: #e2e8f0;
+      --text: #0f172a;
+      --text-muted: #475569;
+      --text-subtle: #64748b;
+      --accent: #2563eb;
+      --accent-soft: #eff6ff;
+      --accent-text: #1d4ed8;
+      --code-bg: #0f172a;
+      --code-text: #e2e8f0;
+      --ok-bg: #ecfdf5; --ok-text: #047857; --ok-border: #a7f3d0;
+      --warn-bg: #fffbeb; --warn-text: #b45309; --warn-border: #fde68a;
+      --muted-bg: #f1f5f9; --muted-text: #475569; --muted-border: #cbd5e1;
+      --danger-bg: #fef2f2; --danger-text: #b91c1c; --danger-border: #fecaca;
+      --conf-bg: #f5f3ff; --conf-text: #6d28d9; --conf-border: #ddd6fe;
+    }
+    html.dark {
+      --bg: #09090b;
+      --surface: #18181b;
+      --surface-alt: #121216;
+      --border: #27272a;
+      --text: #f4f4f5;
+      --text-muted: #d4d4d8;
+      --text-subtle: #a1a1aa;
+      --accent: #3b82f6;
+      --accent-soft: rgba(37, 99, 235, 0.16);
+      --accent-text: #93c5fd;
+      --code-bg: #050507;
+      --code-text: #e4e4e7;
+      --ok-bg: rgba(16, 185, 129, 0.12); --ok-text: #6ee7b7; --ok-border: rgba(16, 185, 129, 0.35);
+      --warn-bg: rgba(245, 158, 11, 0.12); --warn-text: #fcd34d; --warn-border: rgba(245, 158, 11, 0.35);
+      --muted-bg: rgba(113, 113, 122, 0.16); --muted-text: #d4d4d8; --muted-border: #3f3f46;
+      --danger-bg: rgba(239, 68, 68, 0.12); --danger-text: #fca5a5; --danger-border: rgba(239, 68, 68, 0.35);
+      --conf-bg: rgba(139, 92, 246, 0.14); --conf-text: #c4b5fd; --conf-border: rgba(139, 92, 246, 0.35);
+    }
+
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      font-size: 16px;
+      line-height: 1.7;
+    }
+
+    /* Top Header */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      height: 60px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 0 20px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+    }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 16px; white-space: nowrap; }
+    .brand img { width: 26px; height: 26px; object-fit: contain; }
+    .mode-switch {
+      display: inline-flex;
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 3px;
+      background: var(--surface-alt);
+    }
+    .mode-btn {
+      border: 0;
+      background: transparent;
+      color: var(--text-subtle);
+      font-size: 13px;
+      font-weight: 600;
+      padding: 5px 14px;
+      border-radius: 999px;
+      cursor: pointer;
+    }
+    .mode-btn.active { background: var(--accent); color: #ffffff; }
+    .topbar-actions { display: flex; align-items: center; gap: 8px; }
+    .icon-btn {
+      border: 1px solid var(--border);
+      background: var(--surface-alt);
+      color: var(--text);
+      border-radius: 8px;
+      padding: 6px 11px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .icon-btn:hover { border-color: var(--accent); }
+
+    /* Shell */
+    .shell {
+      display: grid;
+      grid-template-columns: 280px minmax(0, 1fr) 230px;
+      max-width: 1520px;
+      margin: 0 auto;
+      min-height: calc(100vh - 60px);
+    }
+    .shell.sidebar-collapsed { grid-template-columns: 0 minmax(0, 1fr) 230px; }
+    .shell.sidebar-collapsed .sidebar { overflow: hidden; padding: 0; border-right: 0; opacity: 0; }
+
+    /* Sidebar */
+    .sidebar {
+      position: sticky;
+      top: 60px;
+      height: calc(100vh - 60px);
+      overflow-y: auto;
+      padding: 18px 16px;
+      background: var(--surface);
+      border-right: 1px solid var(--border);
+      transition: opacity 0.15s ease;
+    }
+    .search-input {
+      width: 100%;
+      padding: 9px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--surface-alt);
+      color: var(--text);
+      font-size: 14px;
+      margin-bottom: 16px;
+    }
+    .search-input:focus { outline: 2px solid var(--accent); border-color: transparent; }
+    .nav-group { margin-bottom: 18px; }
+    .nav-group-label {
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--text-subtle);
+      margin: 0 0 6px 8px;
+    }
+    .nav-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      width: 100%;
+      text-align: left;
+      border: 0;
+      background: transparent;
+      color: var(--text-muted);
+      font-size: 14px;
+      padding: 7px 10px;
+      border-radius: 8px;
+      cursor: pointer;
+    }
+    .nav-item:hover { background: var(--surface-alt); color: var(--text); }
+    .nav-item.active { background: var(--accent-soft); color: var(--accent-text); font-weight: 600; }
+
+    /* Main */
+    main { padding: 34px 44px 72px; min-width: 0; }
+    .breadcrumb { font-size: 13px; color: var(--text-subtle); margin-bottom: 10px; }
+    h1 { font-size: 32px; line-height: 1.25; margin: 0 0 12px; letter-spacing: -0.02em; }
+    h2 { font-size: 22px; line-height: 1.35; margin: 32px 0 12px; padding-bottom: 6px; border-bottom: 1px solid var(--border); }
+    h3 { font-size: 17px; margin: 22px 0 8px; }
+    p { margin: 0 0 14px; color: var(--text-muted); }
+    ul { margin: 0 0 16px; padding-left: 22px; color: var(--text-muted); }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17px; color: var(--text-muted); margin-bottom: 20px; }
+
+    .badges { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 20px; }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      font-size: 12px;
+      font-weight: 600;
+      padding: 3px 10px;
+      border-radius: 999px;
+      border: 1px solid transparent;
+    }
+    .badge-ok { background: var(--ok-bg); color: var(--ok-text); border-color: var(--ok-border); }
+    .badge-warn { background: var(--warn-bg); color: var(--warn-text); border-color: var(--warn-border); }
+    .badge-muted { background: var(--muted-bg); color: var(--muted-text); border-color: var(--muted-border); }
+    .badge-danger { background: var(--danger-bg); color: var(--danger-text); border-color: var(--danger-border); }
+    .badge-conf { background: var(--conf-bg); color: var(--conf-text); border-color: var(--conf-border); }
+
+    .callout {
+      padding: 14px 16px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      margin: 18px 0;
+      font-size: 15px;
+    }
+    .callout-conf { background: var(--conf-bg); border-color: var(--conf-border); color: var(--text); }
+    .callout-warn { background: var(--warn-bg); border-color: var(--warn-border); color: var(--text); }
+    .callout-title { font-weight: 700; display: block; margin-bottom: 4px; font-size: 13px; text-transform: uppercase; letter-spacing: 0.04em; }
+
+    /* Tables */
+    .table-wrap { overflow-x: auto; margin: 16px 0 24px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
+    table { width: 100%; border-collapse: collapse; font-size: 14px; }
+    th, td { padding: 10px 14px; text-align: left; border-bottom: 1px solid var(--border); vertical-align: top; }
+    th { background: var(--surface-alt); font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-subtle); }
+    tr:last-child td { border-bottom: 0; }
+    code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.88em; background: var(--surface-alt); padding: 2px 6px; border-radius: 5px; border: 1px solid var(--border); }
+
+    /* Code blocks */
+    .code-card { border-radius: 10px; overflow: hidden; border: 1px solid var(--border); margin: 16px 0 22px; background: var(--code-bg); }
+    .code-head {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 8px 14px; background: rgba(255,255,255,0.04); border-bottom: 1px solid rgba(255,255,255,0.08);
+      font-size: 12px; color: #a1a1aa; font-family: ui-monospace, monospace;
+    }
+    .copy-btn {
+      border: 1px solid rgba(255,255,255,0.2); background: transparent; color: #f4f4f5;
+      font-size: 11px; padding: 3px 9px; border-radius: 6px; cursor: pointer;
+    }
+    .copy-btn:hover { background: rgba(255,255,255,0.12); }
+    .code-card pre { margin: 0; padding: 14px 16px; overflow-x: auto; color: var(--code-text); font-size: 13.5px; line-height: 1.55; }
+    .code-card code { background: transparent; border: 0; padding: 0; font-size: inherit; }
+
+    /* Screenshot Placeholder */
+    .screenshot-slot {
+      margin: 20px 0 24px;
+      border: 2px dashed var(--border);
+      border-radius: 12px;
+      background: var(--surface);
+      padding: 28px 24px;
+      text-align: center;
+    }
+    .screenshot-slot .slot-ratio {
+      display: inline-block;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--accent-text);
+      background: var(--accent-soft);
+      padding: 4px 10px;
+      border-radius: 999px;
+      margin-bottom: 10px;
+    }
+    .screenshot-slot strong { display: block; font-size: 15px; margin-bottom: 4px; color: var(--text); }
+    .screenshot-slot span { font-size: 13.5px; color: var(--text-subtle); }
+
+    /* Card grid (minimal, clean) */
+    .card-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; margin: 16px 0 24px; }
+    .doc-card {
+      padding: 16px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface);
+      cursor: pointer; transition: border-color 0.15s ease;
+    }
+    .doc-card:hover { border-color: var(--accent); }
+    .doc-card h4 { margin: 0 0 6px; font-size: 15px; color: var(--text); }
+    .doc-card p { margin: 0 0 10px; font-size: 13.5px; color: var(--text-subtle); }
+
+    /* Collapsible Tech Reference */
+    details.tech-ref {
+      margin: 20px 0; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); overflow: hidden;
+    }
+    details.tech-ref summary {
+      padding: 12px 16px; font-weight: 600; font-size: 14.5px; cursor: pointer; background: var(--surface-alt);
+    }
+    details.tech-ref .tech-body { padding: 14px 16px; font-size: 14px; }
+
+    /* Right TOC */
+    .toc {
+      position: sticky; top: 60px; height: calc(100vh - 60px); overflow-y: auto;
+      padding: 24px 16px; border-left: 1px solid var(--border); font-size: 13.5px;
+    }
+    .toc-title { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-subtle); margin-bottom: 10px; }
+    .toc a { display: block; color: var(--text-subtle); text-decoration: none; padding: 4px 0; border-left: 2px solid transparent; padding-left: 10px; }
+    .toc a:hover, .toc a.active { color: var(--accent-text); border-left-color: var(--accent); }
+
+    .article { display: none; }
+    .article.active { display: block; }
+
+    /* Filter pills */
+    .filter-row { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 16px; }
+    .pill {
+      border: 1px solid var(--border); background: var(--surface); color: var(--text-muted);
+      padding: 5px 12px; border-radius: 999px; font-size: 13px; cursor: pointer;
+    }
+    .pill.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+
+    @media (max-width: 1120px) {
+      .shell { grid-template-columns: 260px minmax(0, 1fr); }
+      .toc { display: none; }
+      main { padding: 26px 24px 60px; }
+    }
+    @media (max-width: 780px) {
+      .shell, .shell.sidebar-collapsed { grid-template-columns: 1fr; }
+      .sidebar { position: static; height: auto; border-right: 0; border-bottom: 1px solid var(--border); }
+      .topbar { padding: 0 12px; }
+      .brand span { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <img src="../../static/images/logo.png" alt="AetherSpace" onerror="this.style.display='none'" />
+      <span>AetherSpace Docs Preview</span>
+    </div>
+
+    <div class="mode-switch" role="tablist" aria-label="Documentation audience">
+      <button class="mode-btn active" id="btn-public" onclick="switchAudience('public')">Public Docs (/docs/)</button>
+      <button class="mode-btn" id="btn-internal" onclick="switchAudience('internal')">Internal Docs (/internal-docs/)</button>
+    </div>
+
+    <div class="topbar-actions">
+      <button class="icon-btn" onclick="toggleSidebar()" title="Collapse or expand navigation">Sidebar</button>
+      <button class="icon-btn" onclick="toggleTheme()" id="theme-btn">Light Mode</button>
+    </div>
+  </header>
+
+  <div class="shell" id="shell">
+    <aside class="sidebar" id="sidebar">
+      <input type="search" class="search-input" id="doc-search" placeholder="Search guides, errors, RBAC..." oninput="filterNav(this.value)" />
+      <div id="nav-container"></div>
+    </aside>
+
+    <main id="content">
+      <!-- PUBLIC: OVERVIEW -->
+      <article class="article active" data-id="pub-overview" data-audience="public">
+        <div class="breadcrumb">Public User Docs / Foundations / Overview</div>
+        <h1>AetherSpace Product Documentation</h1>
+        <p class="lead">Plain-English guides for every AetherSpace module, permission rule, troubleshooting playbook, and public integration—verified strictly against live implemented code.</p>
+        <div class="badges">
+          <span class="badge badge-ok">17 Public Guides Proposed</span>
+          <span class="badge badge-warn">Preview Mockup — Pending Approval</span>
+          <span class="badge badge-muted">Confidential Details Excluded</span>
+        </div>
+
+        <h2 id="overview-modules">Platform Modules at a Glance</h2>
+        <div class="card-grid">
+          <div class="doc-card" onclick="openDoc('pub-files')">
+            <h4>Files, Versioning & Quotas</h4>
+            <p>Deduplicated `(bucket, path)` accounting, 20 MB cap, Trash, and zero-quota external links.</p>
+            <span class="badge badge-ok">Verified (`ADM-FIN-02`)</span>
+          </div>
+          <div class="doc-card" onclick="openDoc('pub-troubleshooting')">
+            <h4>Troubleshooting Playbooks</h4>
+            <p>Symptom &rarr; Cause &rarr; Resolution &rarr; Escalation tables across auth, quotas, chat, and calls.</p>
+            <span class="badge badge-ok">Live</span>
+          </div>
+          <div class="doc-card" onclick="openDoc('pub-overview')">
+            <h4>Tasks, Sprints & Bug Estimation</h4>
+            <p>6-digit Tasks (`619347`), `B-######` Bugs, optional bug estimates (`BUG-EST-01`), and CR self-approval locks.</p>
+            <span class="badge badge-ok">Owner Approved</span>
+          </div>
+          <div class="doc-card" onclick="openDoc('pub-overview')">
+            <h4>Meet Hub & Calling</h4>
+            <p>Instant/scheduled rooms, 45s ring timeout, `Ready_State.mp3`, and 600s empty-room grace.</p>
+            <span class="badge badge-warn">Multi-User Staging Pending</span>
+          </div>
+          <div class="doc-card" onclick="openDoc('pub-overview')">
+            <h4>Calendar & Email RSVP</h4>
+            <p>Bidirectional sync, private DM call exclusion (`REL-01`), and 72h signed Yes/Maybe/No links.</p>
+            <span class="badge badge-warn">Brevo E2E Staging Pending</span>
+          </div>
+          <div class="doc-card" onclick="openDoc('pub-overview')">
+            <h4>JaaS Webhooks & Permanent Delete</h4>
+            <p>Signed usage webhooks (`GOV-04`) and automated account deletion workflows.</p>
+            <span class="badge badge-muted">Deferred / Not Implemented</span>
+          </div>
+        </div>
+
+        <div class="screenshot-slot">
+          <span class="slot-ratio">Screenshot Placeholder · 16:9 · Light &amp; Dark</span>
+          <strong>Workspace Dashboard &amp; Unified Navigation (`CHAT-UI-01` V2)</strong>
+          <span>Capture from <code>/workspaces/w/&lt;slug&gt;/</code> showing full-width header, single AetherSpace logo, and sidebar modules.</span>
+        </div>
+
+        <h2 id="overview-status-key">Documentation Accuracy Policy</h2>
+        <ul>
+          <li><strong>Verified / Owner Approved:</strong> Feature is live in code and approved by the project owner.</li>
+          <li><strong>Staging Pending:</strong> Implemented in code; multi-user, email delivery, or production proxy validation still awaits staging deployment.</li>
+          <li><strong>Deferred / Not Implemented:</strong> Explicitly separated from active user workflows so users never expect unavailable behavior.</li>
+        </ul>
+      </article>
+
+      <!-- PUBLIC: FILES & QUOTAS -->
+      <article class="article" data-id="pub-files" data-audience="public">
+        <div class="breadcrumb">Public User Docs / Collaboration &amp; Storage / Files &amp; Quotas</div>
+        <h1>Files, Versioning &amp; Storage Quotas</h1>
+        <p class="lead">Upload workspace assets privately (up to <strong>20 MB</strong> per file), track immutable file versions safely, and understand every byte counted toward your workspace quota.</p>
+        <div class="badges">
+          <span class="badge badge-ok">Verified (`REL-02`, `REL-05`, `ADM-FIN-02`)</span>
+          <span class="badge badge-muted">Last Reviewed: 20 Dec 2026</span>
+        </div>
+
+        <h2 id="files-quota">How Storage Quota Is Counted</h2>
+        <p>Every physical object is counted <strong>once</strong> per unique storage location so shared references are never double-counted. External cloud links (Figma, Google Docs, GitHub) always consume <strong>0 B</strong>.</p>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Quota Source</th><th>Counted?</th><th>Rule</th></tr>
+            </thead>
+            <tbody>
+              <tr><td>Active Physical Files</td><td>Yes</td><td>Counted once per unique object; max <strong>20 MB</strong> per file.</td></tr>
+              <tr><td>Historical File Versions</td><td>Yes (Net)</td><td>Only unique version bytes beyond the active file count.</td></tr>
+              <tr><td>Chat Attachments</td><td>Yes</td><td>Active (non-deleted) DM and channel attachments.</td></tr>
+              <tr><td>Trash (Retained Files)</td><td>Yes</td><td>Continues counting until permanently purged.</td></tr>
+              <tr><td>Pending Cleanup</td><td>Yes</td><td>Temporary items awaiting automated storage removal.</td></tr>
+              <tr><td>External Cloud Links</td><td><strong>No (0 B)</strong></td><td>URL bookmarks never consume workspace storage quota.</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h2 id="files-versioning">Concurrent-Safe File Versioning</h2>
+        <p>Uploading a new version of an existing file acquires a transactional lock and assigns the next sequential version number without overwriting previous uploads. Duplicate version collisions are rejected automatically.</p>
+
+        <div class="screenshot-slot">
+          <span class="slot-ratio">Screenshot Placeholder · 16:10</span>
+          <strong>Admin Panel — Deduplicated Quota Source Breakdown</strong>
+          <span>Capture from <code>/admin-panel/storage/</code> showing Active Files, Versions (net), Chat Attachments, Trash, Pending Cleanup, and External Links (0 B).</span>
+        </div>
+
+        <h2 id="files-example">Example: Checking Allowed Upload Types</h2>
+        <div class="code-card">
+          <div class="code-head">
+            <span>http-upload-policy.txt</span>
+            <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+          </div>
+          <pre><code>Max file size:      20 MB per physical upload
+External link size: 0 B (Google Drive, Figma, GitHub, Notion)
+Access model:       Private workspace-scoped, short-lived download links
+Version rule:       Immutable sequential versions (v1, v2, v3...) — never overwritten</code></pre>
+        </div>
+      </article>
+
+      <!-- PUBLIC: TROUBLESHOOTING -->
+      <article class="article" data-id="pub-troubleshooting" data-audience="public">
+        <div class="breadcrumb">Public User Docs / Reference &amp; Governance / Troubleshooting</div>
+        <h1>Troubleshooting Guide</h1>
+        <p class="lead">Filter by area to quickly diagnose issues using <strong>Symptom &rarr; Cause &rarr; Resolution &rarr; Escalation</strong>.</p>
+
+        <div class="filter-row">
+          <button class="pill active" onclick="filterTrouble('all', this)">All Areas</button>
+          <button class="pill" onclick="filterTrouble('auth', this)">Auth &amp; Access</button>
+          <button class="pill" onclick="filterTrouble('storage', this)">Files &amp; Quotas</button>
+          <button class="pill" onclick="filterTrouble('collab', this)">Tasks, Chat &amp; Calls</button>
+        </div>
+
+        <h2 id="trouble-table">Common Issues &amp; Resolutions</h2>
+        <div class="table-wrap">
+          <table id="trouble-rows">
+            <thead>
+              <tr><th>Symptom</th><th>Verified Cause</th><th>Resolution</th></tr>
+            </thead>
+            <tbody>
+              <tr data-cat="auth">
+                <td><code>HTTP 429</code> cooldown on Sign-In / Reset</td>
+                <td>Rate limit hit (Login 5/15m, Register 5/1h, Reset 3/15m, Verify 5/15m, Resend 3/15m).</td>
+                <td>Wait for the banner timer, double-check Contributor ID or email, then retry once.</td>
+              </tr>
+              <tr data-cat="auth">
+                <td>No permanent "Delete Account" button</td>
+                <td>Permanent deletion is intentionally not implemented to preserve audit and workspace history.</td>
+                <td>Ask a Platform Administrator to deactivate the account (<code>is_active=False</code>).</td>
+              </tr>
+              <tr data-cat="storage">
+                <td>Upload blocked: Quota Exceeded</td>
+                <td>Active files, versions, Chat attachments, Trash, or pending cleanup reached workspace limit.</td>
+                <td>Permanently empty Trash or switch large assets to 0 B external links; request quota upgrade if needed.</td>
+              </tr>
+              <tr data-cat="storage">
+                <td>Deleted file still consumes quota</td>
+                <td>Object is still in Trash or awaiting automated cleanup retry.</td>
+                <td>Purge from Trash; if still counted after retries, escalate to Platform Admin to inspect Storage Sync Audit.</td>
+              </tr>
+              <tr data-cat="collab">
+                <td><code>403 Forbidden</code> moving task to/from Sprint</td>
+                <td>Sprint allocation changes require Workspace Manager or Admin permission (<code>REL-08</code>).</td>
+                <td>Contributors can continue editing task fields/status; ask a Manager to change sprint assignment.</td>
+              </tr>
+              <tr data-cat="collab">
+                <td>Private DM call missing from Calendar / Meet Hub</td>
+                <td>By design, 1-on-1 private Chat calls are excluded from shared workspace listings (<code>REL-01</code>).</td>
+                <td>Check the Chat DM call card or Meet Hub History under <strong>My Chat Calls</strong>.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </article>
+
+      <!-- INTERNAL: ADMIN, STORAGE & RECOVERY -->
+      <article class="article" data-id="int-admin-recovery" data-audience="internal">
+        <div class="breadcrumb">Internal Engineering Docs / Operations &amp; Security / Admin, Storage &amp; Recovery</div>
+        <h1>Administration, Storage Recovery &amp; Account Lifecycle</h1>
+        <p class="lead">Plain-English operational guidance for Platform Administrators and engineers. Technical identifiers, constraints, and CLI commands are separated below.</p>
+        <div class="badges">
+          <span class="badge badge-conf">Confidential — Internal Only</span>
+          <span class="badge badge-ok">ADM-FIN-01–04 Owner Verified</span>
+          <span class="badge badge-ok">REL-02 Verified Live</span>
+        </div>
+
+        <div class="callout callout-conf">
+          <span class="callout-title">Access Control Boundary</span>
+          Served strictly at <code>/internal-docs/</code> requiring per-user <code>can_access_internal_docs</code> (or Platform Admin). Excluded from public search, sitemaps, and <code>/docs/</code>.
+        </div>
+
+        <h2 id="int-outbox">How Pending Storage Deletion Recovery Works</h2>
+        <p>When a file or attachment is deleted from the database, AetherSpace queues a deletion job in an outbox table so failed network requests never leave silent orphan objects or inaccurate quotas. If an object was already removed in Supabase Storage, Supabase may respond with <code>HTTP 400</code> containing <code>NoSuchKey</code> — AetherSpace verifies absence before marking the outbox record resolved.</p>
+
+        <div class="code-card">
+          <div class="code-head">
+            <span>bash — Safe outbox recovery workflow (dry-run first)</span>
+            <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+          </div>
+          <pre><code># 1. Always inspect due rows without deleting anything
+python -B manage.py process_pending_deletions --dry-run
+
+# 2. Execute recovery only after confirming unreferenced targets
+python -B manage.py process_pending_deletions --limit 10</code></pre>
+        </div>
+
+        <h2 id="int-deletion">Permanent User Account Deletion Audit (Read-Only)</h2>
+        <div class="callout callout-warn">
+          <span class="callout-title">Lifecycle Policy Guardrail</span>
+          Do <strong>not</strong> add hard user deletion without a separate anonymization, workspace ownership transfer, and storage outbox design.
+        </div>
+        <p>Across the custom Admin Panel, Django Admin (<code>accounts/admin.py</code> is empty), and Account Settings, <strong>zero permanent deletion endpoints exist</strong>. Of <strong>64</strong> foreign keys referencing <code>accounts.User</code>: <strong>1</strong> is <code>PROTECT</code> (<code>workspaces.Workspace.owner</code>), <strong>30</strong> are <code>SET_NULL</code>, and <strong>33</strong> are <code>CASCADE</code> (including <code>StoredFile</code>, <code>FileVersion</code>, <code>Message</code>, <code>TimeEntry</code>, and Meet Governance logs).</p>
+
+        <details class="tech-ref">
+          <summary>Technical Reference: Alerts, Constraints &amp; Recovery Files</summary>
+          <div class="tech-body">
+            <ul>
+              <li><strong>Storage Audit:</strong> <code>admin_panel/services.py:StorageSyncService.audit_storage_sync(limit=100)</code> probes <code>StoredFile</code>, <code>FileVersion</code>, and non-deleted <code>MessageAttachment</code> objects.</li>
+              <li><strong>Stuck Deletion Alert:</strong> <code>SystemHealthService.sync_dynamic_alerts()</code> maintains one workspace-scoped <code>WARNING</code> <code>AdminAlert</code> (<code>title__startswith='Pending storage deletions stuck'</code>) for unresolved rows with <code>attempts &gt;= 2</code>.</li>
+              <li><strong>Supabase HTTP 400 Check:</strong> <code>files/services.py:SupabaseStorageService._is_supabase_object_not_found()</code> checks JSON body (<code>statusCode=='404'</code>, <code>error=='not_found'</code>, <code>code=='NoSuchKey'</code>) or authenticated <code>object/info</code>.</li>
+              <li><strong>Recent Migrations:</strong> <code>files.0005_fileversion_unique_file_version_number</code> (<code>unique_file_version_number</code>), <code>timetracking.0004_alter_timeentry_description</code> (<code>text</code>).</li>
+            </ul>
+          </div>
+        </details>
+      </article>
+
+      <!-- INTERNAL: PROPOSED RESTRUCTURED ARCHITECTURE -->
+      <article class="article" data-id="int-architecture-plan" data-audience="internal">
+        <div class="breadcrumb">Internal Engineering Docs / Restructuring Plan / Target Architecture</div>
+        <h1>Proposed Documentation Architecture &amp; Audit Closure Plan</h1>
+        <p class="lead">Eliminates duplicate file numbering, separates closed records from pending proposals, removes stale baselines, and preserves every existing URL via <code>301</code> aliases.</p>
+
+        <h2 id="arch-fixes">Confirmed Audit Findings to Remediate</h2>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Finding</th><th>Current State</th><th>Proposed Fix</th></tr>
+            </thead>
+            <tbody>
+              <tr><td>Duplicate prefixes in <code>docs/</code></td><td><code>01_PRODUCT_OVERVIEW.md</code> + <code>01_UI_UX_DESIGN_SYSTEM.md</code>; <code>08_ERROR_HANDLERS.md</code> + <code>08_LOCAL_DEVELOPMENT_SETUP.md</code></td><td>Renumber cleanly (<code>01</code>–<code>18</code>) and register old paths in <code>INTERNAL_DOC_PATH_ALIASES</code> (<code>301</code> redirect).</td></tr>
+              <tr><td>Closed proposals labeled "Pending"</td><td><code>DJANGO_5_2_REMEDIATION.md</code> &amp; <code>PRIVACY_AND_TERMS_SYNC_PROPOSAL.md</code> sit under "Pending Governance &amp; Legal Proposals"</td><td>Rename group label to <strong>Implemented Proposals &amp; Remediation Records</strong>.</td></tr>
+              <tr><td>Stale handover &amp; tracker counts</td><td>Handover header cites <code>5ed0e6d</code>; tracker Section 2 totals are dated <code>2026-12-15</code></td><td>Reconcile counts and update handover pointer to latest verified state.</td></tr>
+              <tr><td>Missing recent feature docs</td><td><code>docs_public/</code> lacks <code>REL-01/03/05/06/08</code>, <code>ADM-FIN-02</code> breakdown, and no-permanent-delete note</td><td>Update public guides <code>07</code>, <code>10</code>, <code>11</code>, <code>13</code>, and <code>15</code> with verified claims.</td></tr>
+              <tr><td>Screenshot &amp; code-copy UX</td><td>No standardized screenshot placeholder frames or copy buttons in <code>templates/core/docs/</code></td><td>Add copy-code JS helper and styled figure/screenshot blocks in approved implementation phase.</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h2 id="arch-tree">Proposed Dual-Knowledge-Base Layout</h2>
+        <div class="code-card">
+          <div class="code-head">
+            <span>Target Structure (Existing files preserved until approved)</span>
+            <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+          </div>
+          <pre><code>docs_public/  (Public — /docs/ — Zero secrets or internal infra details)
+  01-getting-started.md ... 03-dashboards-and-navigation.md
+  04-tasks-sprints-and-backlog.md ... 07-time-tracking.md
+  08-team-chat-and-dms.md ... 11-files-and-quotas.md
+  12-profile-notifications-and-settings.md ... 13-workspace-administration-and-support.md
+  14-policies-and-acceptable-use.md
+  15-troubleshooting.md  (Symptom -> Cause -> Resolution -> Escalation)
+  16-shortcuts-and-faqs.md
+  17-integrations-and-self-hosting.md
+
+docs/  (Internal — /internal-docs/ — Per-user RBAC gated)
+  00_DOCUMENTATION_INDEX.md
+  01_PRODUCT_OVERVIEW.md  (02_SYSTEM_ARCHITECTURE, 03_UI_UX_DESIGN_SYSTEM, ...)
+  05_MODULES/00_MODULE_INDEX.md ... 13_SETTINGS_AND_THEMES.md
+  guides/01_SUPABASE ... 05_JITSI_AND_8X8_JAAS_SETUP.md
+  diagrams/*.mmd
+  decisions/ (ADRs &amp; Release Policy)
+  records/   (Closed remediation &amp; legal sync records)
+  17_STAGING_AND_LAUNCH_RUNBOOK.md
+  archive/   (Excluded from viewer; preserved historical drafts)</code></pre>
+        </div>
+      </article>
+    </main>
+
+    <aside class="toc" id="toc">
+      <div class="toc-title">On This Page</div>
+      <div id="toc-links"></div>
+    </aside>
+  </div>
+
+  <script>
+    const NAV_DATA = {
+      public: [
+        { group: 'Foundations', items: [
+          { id: 'pub-overview', label: 'Product Overview & Status' },
+        ]},
+        { group: 'Collaboration & Storage', items: [
+          { id: 'pub-files', label: 'Files, Versioning & Quotas' },
+        ]},
+        { group: 'Reference & Support', items: [
+          { id: 'pub-troubleshooting', label: 'Troubleshooting Playbooks' },
+        ]}
+      ],
+      internal: [
+        { group: 'Operations & Security', items: [
+          { id: 'int-admin-recovery', label: 'Admin, Storage & Recovery' },
+        ]},
+        { group: 'Restructuring Plan', items: [
+          { id: 'int-architecture-plan', label: 'Target Architecture & Audit' },
+        ]}
+      ]
+    };
+
+    let currentAudience = 'public';
+    let currentDocId = 'pub-overview';
+
+    function renderNav(filter = '') {
+      const q = filter.trim().toLowerCase();
+      const container = document.getElementById('nav-container');
+      container.innerHTML = '';
+      for (const group of NAV_DATA[currentAudience]) {
+        const items = group.items.filter(it => !q || it.label.toLowerCase().includes(q) || group.group.toLowerCase().includes(q));
+        if (!items.length) continue;
+        const wrap = document.createElement('div');
+        wrap.className = 'nav-group';
+        const label = document.createElement('div');
+        label.className = 'nav-group-label';
+        label.textContent = group.group;
+        wrap.appendChild(label);
+        for (const it of items) {
+          const btn = document.createElement('button');
+          btn.className = 'nav-item' + (it.id === currentDocId ? ' active' : '');
+          btn.textContent = it.label;
+          btn.onclick = () => openDoc(it.id);
+          wrap.appendChild(btn);
+        }
+        container.appendChild(wrap);
+      }
+      if (!container.children.length) {
+        const empty = document.createElement('p');
+        empty.style.fontSize = '13px';
+        empty.style.padding = '8px';
+        empty.textContent = 'No matching guides.';
+        container.appendChild(empty);
+      }
+    }
+
+    function switchAudience(aud) {
+      currentAudience = aud;
+      document.getElementById('btn-public').classList.toggle('active', aud === 'public');
+      document.getElementById('btn-internal').classList.toggle('active', aud === 'internal');
+      const firstId = NAV_DATA[aud][0].items[0].id;
+      openDoc(firstId);
+    }
+
+    function openDoc(id) {
+      currentDocId = id;
+      document.querySelectorAll('.article').forEach(a => a.classList.toggle('active', a.dataset.id === id));
+      renderNav(document.getElementById('doc-search').value);
+      buildToc();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    function buildToc() {
+      const toc = document.getElementById('toc-links');
+      toc.innerHTML = '';
+      const active = document.querySelector('.article.active');
+      if (!active) return;
+      active.querySelectorAll('h2[id]').forEach(h => {
+        const a = document.createElement('a');
+        a.href = '#' + h.id;
+        a.textContent = h.textContent;
+        toc.appendChild(a);
+      });
+    }
+
+    function filterNav(val) { renderNav(val); }
+
+    function filterTrouble(cat, btn) {
+      document.querySelectorAll('.filter-row .pill').forEach(p => p.classList.remove('active'));
+      btn.classList.add('active');
+      document.querySelectorAll('#trouble-rows tbody tr').forEach(tr => {
+        tr.style.display = (cat === 'all' || tr.dataset.cat === cat) ? '' : 'none';
+      });
+    }
+
+    function toggleTheme() {
+      const isDark = document.documentElement.classList.toggle('dark');
+      document.getElementById('theme-btn').textContent = isDark ? 'Light Mode' : 'Dark Mode';
+    }
+
+    function toggleSidebar() {
+      document.getElementById('shell').classList.toggle('sidebar-collapsed');
+    }
+
+    function copyCode(btn) {
+      const code = btn.closest('.code-card').querySelector('pre code').textContent;
+      navigator.clipboard.writeText(code).then(() => {
+        const prev = btn.textContent;
+        btn.textContent = 'Copied';
+        setTimeout(() => { btn.textContent = prev; }, 1400);
+      });
+    }
+
+    renderNav();
+    buildToc();
+  </script>
+</body>
+</html>

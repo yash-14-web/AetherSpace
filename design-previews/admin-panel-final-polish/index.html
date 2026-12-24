@@ -1,0 +1,447 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AetherSpace Admin Panel — ADM-FIN-01 to ADM-FIN-04 Design Preview</title>
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --surface: #ffffff;
+      --surface-sub: #f1f5f9;
+      --border: #e2e8f0;
+      --text: #0f172a;
+      --muted: #64748b;
+      --accent: #7c3aed;
+      --accent-soft: rgba(124, 58, 237, 0.1);
+      --accent-text: #6d28d9;
+      --blue: #2563eb;
+      --emerald: #059669;
+      --emerald-soft: rgba(16, 185, 129, 0.12);
+      --amber: #d97706;
+      --amber-soft: rgba(245, 158, 11, 0.14);
+      --rose: #e11d48;
+      --rose-soft: rgba(225, 29, 72, 0.12);
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --sans: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+    html.dark {
+      --bg: #09090b;
+      --surface: #18181b;
+      --surface-sub: #0f172a;
+      --border: #27272a;
+      --text: #f4f4f5;
+      --muted: #a1a1aa;
+      --accent: #7c3aed;
+      --accent-soft: rgba(124, 58, 237, 0.2);
+      --accent-text: #c4b5fd;
+      --emerald: #34d399;
+      --emerald-soft: rgba(16, 185, 129, 0.15);
+      --amber: #fbbf24;
+      --amber-soft: rgba(245, 158, 11, 0.16);
+      --rose: #fb7185;
+      --rose-soft: rgba(244, 63, 94, 0.16);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      font-size: 13px;
+      line-height: 1.5;
+    }
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 12px 24px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      position: sticky;
+      top: 0;
+      z-index: 20;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 14px; }
+    .pill {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600;
+      border: 1px solid var(--border);
+    }
+    .pill-purple { background: var(--accent-soft); color: var(--accent-text); border-color: rgba(124,58,237,.35); }
+    .pill-emerald { background: var(--emerald-soft); color: var(--emerald); border-color: rgba(16,185,129,.35); }
+    .pill-amber { background: var(--amber-soft); color: var(--amber); border-color: rgba(245,158,11,.35); }
+    .pill-rose { background: var(--rose-soft); color: var(--rose); border-color: rgba(244,63,94,.35); }
+    .wrap { max-width: 1140px; margin: 0 auto; padding: 20px 24px 48px; display: flex; flex-direction: column; gap: 18px; }
+    .tabs {
+      display: flex; flex-wrap: wrap; gap: 8px;
+      border-bottom: 1px solid var(--border); padding-bottom: 10px;
+    }
+    .tab-btn, .ctrl-btn {
+      font-family: inherit; font-size: 12px; font-weight: 600;
+      padding: 7px 13px; border-radius: 8px; cursor: pointer;
+      border: 1px solid var(--border); background: var(--surface); color: var(--muted);
+      transition: all .15s ease;
+    }
+    .tab-btn.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+    .ctrl-btn:hover, .tab-btn:hover:not(.active) { color: var(--text); background: var(--surface-sub); }
+    .ctrl-btn.active { background: var(--accent-soft); color: var(--accent-text); border-color: rgba(124,58,237,.45); }
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 18px 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .panel-head {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;
+      padding-bottom: 12px; border-bottom: 1px solid var(--border);
+    }
+    .title { font-size: 16px; font-weight: 700; margin: 0; }
+    .subtitle { font-size: 12px; color: var(--muted); margin: 2px 0 0; }
+    .kpi-strip {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px;
+    }
+    .kpi {
+      background: var(--surface-sub); border: 1px solid var(--border); border-radius: 10px;
+      padding: 10px 12px;
+    }
+    .kpi-label { font-size: 10.5px; text-transform: uppercase; letter-spacing: .04em; font-weight: 700; color: var(--muted); }
+    .kpi-val { font-size: 20px; font-weight: 800; font-family: var(--mono); margin-top: 2px; }
+    .kpi-sub { font-size: 11px; color: var(--muted); margin-top: 2px; }
+    .bar-wrap { height: 10px; width: 100%; border-radius: 999px; background: var(--surface-sub); border: 1px solid var(--border); overflow: hidden; display: flex; }
+    .bar-seg { height: 100%; transition: width .25s ease; }
+    table { width: 100%; border-collapse: collapse; font-size: 12px; }
+    th, td { padding: 9px 10px; text-align: left; border-bottom: 1px solid var(--border); }
+    th { font-size: 11px; text-transform: uppercase; letter-spacing: .03em; color: var(--muted); font-weight: 700; background: var(--surface-sub); }
+    tr:last-child td { border-bottom: 0; }
+    .mono { font-family: var(--mono); }
+    .text-right { text-align: right; }
+    .notice {
+      padding: 10px 14px; border-radius: 8px; border: 1px solid var(--border);
+      font-size: 12px; display: flex; align-items: flex-start; justify-content: space-between; gap: 12px;
+    }
+    .notice-amber { background: var(--amber-soft); border-color: rgba(245,158,11,.35); }
+    .notice-emerald { background: var(--emerald-soft); border-color: rgba(16,185,129,.35); }
+    .notice-rose { background: var(--rose-soft); border-color: rgba(244,63,94,.35); }
+    .pagination {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding-top: 10px; border-top: 1px solid var(--border); font-size: 12px; color: var(--muted);
+    }
+    .hidden { display: none; }
+    .swatch { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 6px; vertical-align: middle; }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span>AetherSpace Admin Console</span>
+      <span class="pill pill-purple">Design Preview · ADM-FIN-01–04</span>
+      <span class="pill pill-amber">Simulated Preview Data</span>
+    </div>
+    <div style="display:flex;align-items:center;gap:8px;">
+      <button class="ctrl-btn" id="themeBtn" type="button">Light / Dark</button>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <nav class="tabs" role="tablist">
+      <button class="tab-btn active" data-tab="storage" type="button">Storage &amp; Diagnostics (ADM-FIN-02 / 03)</button>
+      <button class="tab-btn" data-tab="governance" type="button">Meet Governance Counts (ADM-FIN-01)</button>
+      <button class="tab-btn" data-tab="alerts" type="button">Failed-Deletion Alerts (ADM-FIN-04)</button>
+    </nav>
+
+    <!-- TAB 1: STORAGE ACCOUNTING & DIAGNOSTICS -->
+    <section id="tab-storage" class="panel">
+      <div class="panel-head">
+        <div>
+          <h1 class="title">Storage &amp; File System Sync</h1>
+          <p class="subtitle">Centralized deduplicated quota breakdown across Files Hub, Versions, Chat Attachments, Trash, and Outbox. External links consume 0 B.</p>
+        </div>
+        <div style="display:flex;flex-wrap:wrap;gap:6px;">
+          <button class="ctrl-btn active" data-scenario="clean" type="button">Current Clean (235.3 KB)</button>
+          <button class="ctrl-btn" data-scenario="outbox" type="button">Stuck Outbox (4.6 MB)</button>
+          <button class="ctrl-btn" data-scenario="missing" type="button">Missing Chat Object</button>
+        </div>
+      </div>
+
+      <div id="storageAlertBanner" class="notice notice-emerald">
+        <div id="storageAlertText"><strong>Storage Sync Healthy:</strong> All checked StoredFile, FileVersion, and Chat MessageAttachment objects exist in Supabase Storage. Unresolved outbox count: 0.</div>
+        <span class="pill pill-emerald" id="storageAlertBadge">100% Synced</span>
+      </div>
+
+      <div class="kpi-strip">
+        <div class="kpi"><div class="kpi-label">Deduplicated Used</div><div class="kpi-val" id="kpiTotal">235.3 KB</div><div class="kpi-sub" id="kpiTotalBytes">240,919 / 52,428,800 B</div></div>
+        <div class="kpi"><div class="kpi-label">Files Hub (Active)</div><div class="kpi-val" id="kpiFiles">0 B</div><div class="kpi-sub" id="kpiFilesCnt">0 physical · 2 external (0 B)</div></div>
+        <div class="kpi"><div class="kpi-label">Historical Versions</div><div class="kpi-val" id="kpiVer">0 B</div><div class="kpi-sub">Deduplicated net bytes</div></div>
+        <div class="kpi"><div class="kpi-label">Chat Attachments</div><div class="kpi-val" id="kpiChat">235.3 KB</div><div class="kpi-sub" id="kpiChatCnt">1 object (aetherspace-private)</div></div>
+        <div class="kpi"><div class="kpi-label">Trash (Retained)</div><div class="kpi-val" id="kpiTrash">0 B</div><div class="kpi-sub">Counts until purged</div></div>
+        <div class="kpi"><div class="kpi-label">Pending Cleanup</div><div class="kpi-val" id="kpiPending">0 B</div><div class="kpi-sub" id="kpiPendingCnt">0 unresolved outbox rows</div></div>
+      </div>
+
+      <div class="bar-wrap" aria-label="Quota composition">
+        <div id="segFiles" class="bar-seg" style="width:0%;background:#7c3aed"></div>
+        <div id="segVer" class="bar-seg" style="width:0%;background:#6366f1"></div>
+        <div id="segChat" class="bar-seg" style="width:0.5%;background:#2563eb"></div>
+        <div id="segTrash" class="bar-seg" style="width:0%;background:#d97706"></div>
+        <div id="segPending" class="bar-seg" style="width:0%;background:#e11d48"></div>
+      </div>
+
+      <table>
+        <thead>
+          <tr>
+            <th>Quota Source</th>
+            <th>Bucket / Scope</th>
+            <th class="text-right">Count</th>
+            <th class="text-right">Deduplicated Bytes</th>
+            <th>Accounting Rule</th>
+          </tr>
+        </thead>
+        <tbody id="breakdownRows"></tbody>
+      </table>
+
+      <div class="panel-head" style="padding-top:6px;">
+        <div>
+          <h2 class="title" style="font-size:14px;">Storage Sync Audit Report (Includes Chat Attachments &amp; Outbox)</h2>
+          <p class="subtitle">Reuses <code>StorageSyncService.audit_storage_sync(limit=100)</code> within existing request budget.</p>
+        </div>
+        <span class="mono" style="font-size:11px;color:var(--muted);">Checked: 2026-12-20 13:55 UTC</span>
+      </div>
+      <div class="kpi-strip">
+        <div class="kpi"><div class="kpi-label">StoredFile Checked</div><div class="kpi-val" id="audFiles">0</div></div>
+        <div class="kpi"><div class="kpi-label">FileVersion Checked</div><div class="kpi-val" id="audVer">0</div></div>
+        <div class="kpi"><div class="kpi-label">Chat Attachments Checked</div><div class="kpi-val" id="audChat">1</div></div>
+        <div class="kpi"><div class="kpi-label">Missing Objects</div><div class="kpi-val" id="audMiss">0</div></div>
+        <div class="kpi"><div class="kpi-label">Unresolved Outbox</div><div class="kpi-val" id="audOutbox">0</div></div>
+      </div>
+    </section>
+
+    <!-- TAB 2: MEET GOVERNANCE ACCURATE COUNTS -->
+    <section id="tab-governance" class="panel hidden">
+      <div class="panel-head">
+        <div>
+          <h1 class="title">Meet Governance — Exact Counts &amp; Pagination (ADM-FIN-01)</h1>
+          <p class="subtitle">Pending KPI badges computed via unsliced <code>.filter(status='PENDING').count()</code> queries, never from <code>[:25]</code> slices.</p>
+        </div>
+        <span class="pill pill-purple">Platform Admin Only</span>
+      </div>
+
+      <div class="kpi-strip">
+        <div class="kpi"><div class="kpi-label">Open Violations (Exact DB)</div><div class="kpi-val">7</div><div class="kpi-sub">Total history: 38 (slice-bug would show 3)</div></div>
+        <div class="kpi"><div class="kpi-label">Pending Appeals (Exact DB)</div><div class="kpi-val">5</div><div class="kpi-sub">Total history: 31 (slice-bug would show 2)</div></div>
+        <div class="kpi"><div class="kpi-label">Active Restrictions</div><div class="kpi-val">2</div><div class="kpi-sub">31-day default policy preserved</div></div>
+        <div class="kpi"><div class="kpi-label">Governance Audit Logs</div><div class="kpi-val">44</div><div class="kpi-sub">Paginated 25 per page</div></div>
+      </div>
+
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button class="ctrl-btn active" data-gov="violations" type="button">Violations (38)</button>
+        <button class="ctrl-btn" data-gov="appeals" type="button">Appeals (31)</button>
+      </div>
+
+      <table>
+        <thead>
+          <tr><th>Reference</th><th>User</th><th>Status</th><th>Recorded</th></tr>
+        </thead>
+        <tbody id="govRows"></tbody>
+      </table>
+
+      <div class="pagination">
+        <span id="govRange">Showing 1–25 of 38</span>
+        <div style="display:flex;gap:6px;">
+          <button class="ctrl-btn" id="govPrev" type="button">Previous</button>
+          <button class="ctrl-btn" id="govNext" type="button">Next</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: FAILED-DELETION ALERTS -->
+    <section id="tab-alerts" class="panel hidden">
+      <div class="panel-head">
+        <div>
+          <h1 class="title">System Alerts — Failed Storage Deletions (ADM-FIN-04)</h1>
+          <p class="subtitle">Reuses <code>SystemHealthService.sync_dynamic_alerts()</code> with in-place deduplication (one active alert per workspace) and auto-resolution.</p>
+        </div>
+        <div style="display:flex;gap:6px;">
+          <button class="ctrl-btn active" data-alert="stuck" type="button">Simulate 3 Stuck Rows</button>
+          <button class="ctrl-btn" data-alert="sync" type="button">Re-sync (Verify No Duplicate)</button>
+          <button class="ctrl-btn" data-alert="clear" type="button">Simulate Cleared (Auto-Resolve)</button>
+        </div>
+      </div>
+
+      <div id="alertList"></div>
+      <div class="kpi-strip">
+        <div class="kpi"><div class="kpi-label">Active Storage Alerts</div><div class="kpi-val" id="alertActiveCnt">1</div><div class="kpi-sub">Scoped uniquely to workspace + category</div></div>
+        <div class="kpi"><div class="kpi-label">Sync Executions</div><div class="kpi-val" id="alertSyncCnt">1</div><div class="kpi-sub">Updated in place (0 duplicates)</div></div>
+        <div class="kpi"><div class="kpi-label">Auto-Resolved Alerts</div><div class="kpi-val" id="alertResCnt">0</div><div class="kpi-sub">Cleared when unresolved count = 0</div></div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const html = document.documentElement;
+    document.getElementById('themeBtn').addEventListener('click', () => html.classList.toggle('dark'));
+
+    document.querySelectorAll('.tab-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        ['storage', 'governance', 'alerts'].forEach(t => {
+          document.getElementById('tab-' + t).classList.toggle('hidden', t !== btn.dataset.tab);
+        });
+      });
+    });
+
+    const scenarios = {
+      clean: {
+        bannerCls: 'notice notice-emerald',
+        badgeCls: 'pill pill-emerald',
+        badge: '100% Synced',
+        banner: '<strong>Storage Sync Healthy:</strong> All checked StoredFile, FileVersion, and Chat MessageAttachment objects exist in Supabase Storage. Unresolved outbox count: 0.',
+        total: '235.3 KB', totalB: '240,919 / 52,428,800 B',
+        files: 0, ver: 0, chat: 240919, trash: 0, pending: 0,
+        filesCnt: '0 physical · 2 external (0 B)', chatCnt: '1 object (aetherspace-private)', pendingCnt: '0 unresolved outbox rows',
+        audFiles: 0, audVer: 0, audChat: 1, audMiss: 0, audOutbox: 0
+      },
+      outbox: {
+        bannerCls: 'notice notice-amber',
+        badgeCls: 'pill pill-amber',
+        badge: 'Outbox Warning',
+        banner: '<strong>Pending Cleanup Warning:</strong> 3 unresolved PendingStorageDeletion rows (attempts ≥ 2) are consuming 4.33 MB of reported quota until retried and confirmed absent/deleted.',
+        total: '4.6 MB', totalB: '4,781,334 / 52,428,800 B',
+        files: 0, ver: 0, chat: 240919, trash: 0, pending: 4540415,
+        filesCnt: '0 physical · 2 external (0 B)', chatCnt: '1 object (aetherspace-private)', pendingCnt: '3 unresolved outbox rows (attempts=2)',
+        audFiles: 0, audVer: 0, audChat: 1, audMiss: 0, audOutbox: 3
+      },
+      missing: {
+        bannerCls: 'notice notice-rose',
+        badgeCls: 'pill pill-rose',
+        badge: 'Anomaly Detected',
+        banner: '<strong>Storage Anomaly Detected:</strong> 1 Chat MessageAttachment record is missing its backing object in aetherspace-private.',
+        total: '2.1 MB', totalB: '2,202,009 / 52,428,800 B',
+        files: 1048576, ver: 524288, chat: 240919, trash: 388226, pending: 0,
+        filesCnt: '2 physical · 2 external (0 B)', chatCnt: '1 object (1 missing)', pendingCnt: '0 unresolved outbox rows',
+        audFiles: 2, audVer: 1, audChat: 1, audMiss: 1, audOutbox: 0
+      }
+    };
+
+    function fmt(b) {
+      if (b === 0) return '0 B';
+      if (b < 1024) return b + ' B';
+      if (b < 1048576) return (b / 1024).toFixed(1) + ' KB';
+      return (b / 1048576).toFixed(2) + ' MB';
+    }
+
+    function renderScenario(key) {
+      const s = scenarios[key];
+      document.getElementById('storageAlertBanner').className = s.bannerCls;
+      document.getElementById('storageAlertBadge').className = s.badgeCls;
+      document.getElementById('storageAlertBadge').textContent = s.badge;
+      document.getElementById('storageAlertText').innerHTML = s.banner;
+      document.getElementById('kpiTotal').textContent = s.total;
+      document.getElementById('kpiTotalBytes').textContent = s.totalB;
+      document.getElementById('kpiFiles').textContent = fmt(s.files);
+      document.getElementById('kpiFilesCnt').textContent = s.filesCnt;
+      document.getElementById('kpiVer').textContent = fmt(s.ver);
+      document.getElementById('kpiChat').textContent = fmt(s.chat);
+      document.getElementById('kpiChatCnt').textContent = s.chatCnt;
+      document.getElementById('kpiTrash').textContent = fmt(s.trash);
+      document.getElementById('kpiPending').textContent = fmt(s.pending);
+      document.getElementById('kpiPendingCnt').textContent = s.pendingCnt;
+      document.getElementById('audFiles').textContent = s.audFiles;
+      document.getElementById('audVer').textContent = s.audVer;
+      document.getElementById('audChat').textContent = s.audChat;
+      document.getElementById('audMiss').textContent = s.audMiss;
+      document.getElementById('audOutbox').textContent = s.audOutbox;
+
+      const cap = 52428800;
+      document.getElementById('segFiles').style.width = ((s.files / cap) * 100).toFixed(2) + '%';
+      document.getElementById('segVer').style.width = ((s.ver / cap) * 100).toFixed(2) + '%';
+      document.getElementById('segChat').style.width = ((s.chat / cap) * 100).toFixed(2) + '%';
+      document.getElementById('segTrash').style.width = ((s.trash / cap) * 100).toFixed(2) + '%';
+      document.getElementById('segPending').style.width = ((s.pending / cap) * 100).toFixed(2) + '%';
+
+      const rows = [
+        ['#7c3aed', 'Active Physical Files (StoredFile)', 'aetherspace-private', s.files ? 2 : 0, s.files, 'Counted once by (bucket, path)'],
+        ['#6366f1', 'Historical Versions (FileVersion)', 'aetherspace-private', s.ver ? 1 : 0, s.ver, 'Deduplicated against StoredFile'],
+        ['#2563eb', 'Chat Attachments (MessageAttachment)', 'aetherspace-private', 1, s.chat, 'Active non-deleted messages only'],
+        ['#d97706', 'Trash (StoredFile, is_trashed=True)', 'aetherspace-private', s.trash ? 1 : 0, s.trash, 'Counted until permanently purged'],
+        ['#e11d48', 'Pending Cleanup (PendingStorageDeletion)', 'Aether Space 1 / private', s.audOutbox, s.pending, 'Counted until resolved_at set'],
+        ['#64748b', 'External Cloud Links (StoredFile)', 'External URL', 2, 0, 'Explicitly excluded (0 B quota)']
+      ];
+      document.getElementById('breakdownRows').innerHTML = rows.map(r =>
+        `<tr><td><span class="swatch" style="background:${r[0]}"></span>${r[1]}</td><td class="mono">${r[2]}</td><td class="text-right mono">${r[3]}</td><td class="text-right mono">${r[4].toLocaleString()} B</td><td>${r[5]}</td></tr>`
+      ).join('');
+    }
+    document.querySelectorAll('[data-scenario]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('[data-scenario]').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        renderScenario(btn.dataset.scenario);
+      });
+    });
+    renderScenario('clean');
+
+    const govState = { kind: 'violations', page: 1 };
+    function makeGovData(kind) {
+      const total = kind === 'violations' ? 38 : 31;
+      const pendingIdxs = kind === 'violations' ? [2, 11, 20, 27, 29, 34, 37] : [4, 18, 26, 28, 30];
+      return Array.from({ length: total }, (_, i) => ({
+        ref: (kind === 'violations' ? 'VIO-' : 'APP-') + String(100 + i),
+        user: 'member' + ((i % 7) + 1) + '@aetherspace.dev',
+        status: pendingIdxs.includes(i + 1) ? 'PENDING' : 'RESOLVED',
+        date: '2026-12-' + String(Math.max(1, 20 - Math.floor(i / 2))).padStart(2, '0')
+      }));
+    }
+    function renderGov() {
+      const data = makeGovData(govState.kind);
+      const start = (govState.page - 1) * 25;
+      const slice = data.slice(start, start + 25);
+      document.getElementById('govRows').innerHTML = slice.map(r =>
+        `<tr><td class="mono">${r.ref}</td><td>${r.user}</td><td><span class="pill ${r.status === 'PENDING' ? 'pill-amber' : 'pill-emerald'}">${r.status}</span></td><td class="mono">${r.date}</td></tr>`
+      ).join('');
+      document.getElementById('govRange').textContent = `Showing ${start + 1}–${start + slice.length} of ${data.length}`;
+      document.getElementById('govPrev').disabled = govState.page === 1;
+      document.getElementById('govNext').disabled = start + 25 >= data.length;
+    }
+    document.querySelectorAll('[data-gov]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('[data-gov]').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        govState.kind = btn.dataset.gov;
+        govState.page = 1;
+        renderGov();
+      });
+    });
+    document.getElementById('govPrev').addEventListener('click', () => { if (govState.page > 1) { govState.page--; renderGov(); } });
+    document.getElementById('govNext').addEventListener('click', () => { govState.page++; renderGov(); });
+    renderGov();
+
+    let syncRuns = 1, activeAlerts = 1, resolvedAlerts = 0;
+    function renderAlerts(mode) {
+      const el = document.getElementById('alertList');
+      if (mode === 'clear') {
+        activeAlerts = 0; resolvedAlerts = 1;
+        el.innerHTML = `<div class="notice notice-emerald"><div><strong>Auto-Resolved:</strong> Storage Deletion Outbox Alert for <em>AetherSpace Core</em> resolved automatically after unresolved rows dropped to 0.</div><span class="pill pill-emerald">RESOLVED</span></div>`;
+      } else {
+        activeAlerts = 1; resolvedAlerts = 0;
+        if (mode === 'sync') syncRuns++;
+        el.innerHTML = `<div class="notice notice-amber"><div><strong>WARNING · Pending Storage Deletions Stuck (AetherSpace Core):</strong> 3 unresolved outbox entries (<code>attempts &ge; 2</code>, 4.33 MB retained in quota). Updated in place across sync run #${syncRuns} without duplicates.</div><span class="pill pill-amber">WARNING · ACTIVE</span></div>`;
+      }
+      document.getElementById('alertActiveCnt').textContent = activeAlerts;
+      document.getElementById('alertSyncCnt').textContent = syncRuns;
+      document.getElementById('alertResCnt').textContent = resolvedAlerts;
+    }
+    document.querySelectorAll('[data-alert]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('[data-alert]').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        renderAlerts(btn.dataset.alert);
+      });
+    });
+    renderAlerts('stuck');
+  </script>
+</body>
+</html>

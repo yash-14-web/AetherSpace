@@ -1,7 +1,9 @@
 {% extends 'base.html' %}
-{% load static rich_text %}
+{% load static rich_text static_assets %}
 
 {% block title %}{{ title }} — AetherSpace{% endblock %}
+
+{% block main_classes %}flex-1 min-w-0 relative overflow-y-auto focus:outline-none p-4 sm:p-6 lg:p-8{% endblock %}
 
 {% block content %}
 <style>
@@ -310,7 +312,7 @@
                                 </svg>
                                 <span>Log Time Manually</span>
                             </button>
-                            <button type="button" @click="timerMenuOpen = false; taskDropdownOpen = true; switchingTask = true"
+                            <button type="button" @click.stop="timerMenuOpen = false; taskDropdownOpen = true"
                                     data-testid="timer-menu-switch-task"
                                     class="w-full text-left px-3.5 py-2 text-slate-700 dark:text-zinc-200 hover:bg-slate-100 dark:hover:bg-[#1a2540] flex items-center space-x-2">
                                 <svg class="w-3.5 h-3.5 text-purple-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -342,16 +344,25 @@
             </div>
 
             <!-- Panel Content (Form on Left | Circular Timer on Right) -->
-            <div class="pt-5 flex flex-col md:flex-row items-center gap-6">
+            <div class="pt-5 flex flex-col sm:flex-row lg:flex-col xl:flex-row items-center gap-5 sm:gap-6">
                 <!-- Left Details Form -->
-                <div class="flex-1 w-full space-y-4">
+                <div class="flex-1 w-full min-w-0 space-y-4">
+                    <!-- Switch Feedback Banner -->
+                    <div x-show="switchFeedback" x-cloak x-transition
+                         class="px-3 py-2 rounded-xl bg-emerald-500/10 border border-emerald-500/25 text-emerald-700 dark:text-emerald-300 text-[11px] font-medium flex items-center justify-between gap-2">
+                        <span x-text="switchFeedback"></span>
+                        <button type="button" @click="switchFeedback = ''" class="text-emerald-500 hover:text-emerald-700 font-bold">&times;</button>
+                    </div>
                     <!-- Task / Work Item Selector Box -->
                     <div class="relative" @click.outside="taskDropdownOpen = false">
-                        <label class="block text-xs font-bold text-slate-600 dark:text-zinc-300 mb-1.5">Task / Work Item</label>
+                        <div class="flex items-center justify-between mb-1.5">
+                            <label class="block text-xs font-bold text-slate-600 dark:text-zinc-300">Task / Work Item</label>
+                            <span x-show="timerStatus !== 'idle'" x-cloak class="text-[10px] font-medium text-blue-500 dark:text-blue-400">Select item to switch</span>
+                        </div>
                         <div @click="taskDropdownOpen = !taskDropdownOpen"
                              data-testid="active-timer-task-selector"
-                             class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-zinc-800 bg-slate-50/50 dark:bg-[#0c1322] cursor-pointer hover:border-slate-300 dark:hover:border-zinc-700 transition flex items-center justify-between">
-                             <div class="flex items-center space-x-3 truncate">
+                             class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-zinc-800 bg-slate-50/50 dark:bg-[#0c1322] cursor-pointer hover:border-slate-300 dark:hover:border-zinc-700 transition flex items-center justify-between gap-2">
+                             <div class="flex items-center space-x-3 min-w-0 flex-1">
                                 <!-- Category / Item Icon Badge -->
                                 <div class="w-8 h-8 rounded-lg flex items-center justify-center shrink-0"
                                      :class="selectedBugCode ? 'bg-rose-500/20 text-rose-400' : (selectedTask ? 'bg-purple-500/20 text-purple-400' : 'bg-slate-500/20 text-slate-400')">
@@ -369,7 +380,7 @@
                                         <span class="text-xs">⚡</span>
                                     </template>
                                 </div>
-                                <div class="truncate">
+                                <div class="min-w-0 flex-1">
                                     <h4 class="text-xs sm:text-sm font-bold text-slate-900 dark:text-zinc-100 truncate"
                                         x-text="taskTitle || 'General Workspace Activity'"></h4>
                                     <p class="text-[11px] text-slate-400 dark:text-zinc-500 truncate"
@@ -408,13 +419,13 @@
                             </div>
 
                             <!-- Option 1: General Workspace Activity -->
-                            <div @click="clearActiveTask(); taskDropdownOpen = false"
+                            <div @click="selectActiveWorkItem('general', '', '', 'General Workspace Activity', '', 'Development')"
                                  data-testid="active-timer-option-general"
                                  x-show="!activeTimerSearch || 'general workspace activity'.includes(activeTimerSearch.toLowerCase())"
                                  :class="(!selectedTask && !selectedBugCode) ? 'bg-blue-50/70 dark:bg-blue-900/20' : 'hover:bg-slate-50 dark:hover:bg-[#1a2540]'"
                                  class="px-3.5 py-2.5 text-xs cursor-pointer flex items-center space-x-2.5 transition">
                                 <span class="w-7 h-7 rounded-lg bg-slate-500/20 text-slate-500 dark:text-slate-400 flex items-center justify-center shrink-0 text-xs font-bold">⚡</span>
-                                <div class="truncate">
+                                <div class="min-w-0 flex-1">
                                     <span class="font-bold text-slate-900 dark:text-zinc-100 block truncate"
                                           :class="(!selectedTask && !selectedBugCode) ? 'text-blue-600 dark:text-blue-400' : ''">General Workspace Activity</span>
                                     <span class="text-[10px] text-slate-500 dark:text-zinc-400 block truncate">Log time without attaching to a specific sprint task or defect</span>
@@ -432,7 +443,7 @@
                                      :class="selectedTask == '{{ t.id }}' ? 'bg-blue-50/70 dark:bg-blue-900/20' : 'hover:bg-slate-50 dark:hover:bg-[#1a2540]'"
                                      class="px-3.5 py-2 text-xs cursor-pointer flex items-center space-x-2.5 transition">
                                     <span class="w-7 h-7 rounded-lg bg-blue-500/20 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0 font-mono text-[10px] font-bold">#</span>
-                                    <div class="truncate">
+                                    <div class="min-w-0 flex-1">
                                         <span class="font-semibold text-slate-900 dark:text-zinc-100 block truncate"
                                               :class="selectedTask == '{{ t.id }}' ? 'text-blue-600 dark:text-blue-400 font-bold' : ''">#{{ t.task_code }} — {{ t.title }}</span>
                                         <span class="text-[10px] text-slate-500 dark:text-zinc-400 block truncate">{{ workspace.name }} • {{ t.sprint_ref.name|default:'Sprint 3' }} • Assigned to you</span>
@@ -453,7 +464,7 @@
                                      :class="selectedBugCode == '{{ b.bug_code }}' ? 'bg-rose-50/70 dark:bg-rose-950/30' : 'hover:bg-slate-50 dark:hover:bg-[#1a2540]'"
                                      class="px-3.5 py-2 text-xs cursor-pointer flex items-center space-x-2.5 transition">
                                     <span class="w-7 h-7 rounded-lg bg-rose-500/20 text-rose-500 dark:text-rose-400 flex items-center justify-center shrink-0 text-xs">🪲</span>
-                                    <div class="truncate">
+                                    <div class="min-w-0 flex-1">
                                         <span class="font-semibold text-slate-900 dark:text-zinc-100 block truncate"
                                               :class="selectedBugCode == '{{ b.bug_code }}' ? 'text-rose-600 dark:text-rose-400 font-bold' : ''">{{ b.bug_code }} — {{ b.title }}</span>
                                         <span class="text-[10px] text-rose-600 dark:text-rose-400/80 block truncate">{{ workspace.name }} • Bug Fix • {{ b.get_severity_display|default:'Medium' }} • Assigned to you</span>
@@ -532,7 +543,7 @@
                             </button>
                         </template>
 
-                        <!-- RUNNING: Stop Timer, Pause, Switch Task -->
+                        <!-- RUNNING: Stop Timer, Pause -->
                         <template x-if="timerStatus === 'running'">
                             <div class="flex items-center flex-wrap gap-2">
                                 <button type="button" @click="stopTimer()"
@@ -551,17 +562,10 @@
                                     </svg>
                                     <span>Pause</span>
                                 </button>
-                                <button type="button" @click="taskDropdownOpen = true; switchingTask = true"
-                                        class="px-3.5 py-2.5 rounded-xl bg-white dark:bg-[#131d33] hover:bg-slate-100 dark:hover:bg-[#1a2642] text-slate-700 dark:text-zinc-200 border border-slate-200 dark:border-zinc-800 font-semibold text-xs flex items-center space-x-1.5 transition">
-                                    <svg class="w-3.5 h-3.5 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/>
-                                    </svg>
-                                    <span>Switch Task</span>
-                                </button>
                             </div>
                         </template>
 
-                        <!-- PAUSED: Resume Timer, Stop Timer, Switch Task -->
+                        <!-- PAUSED: Resume Timer, Stop Timer -->
                         <template x-if="timerStatus === 'paused'">
                             <div class="flex items-center flex-wrap gap-2">
                                 <button type="button" @click="resumeTimer()"
@@ -579,13 +583,6 @@
                                         <rect x="4" y="4" width="12" height="12" rx="2"/>
                                     </svg>
                                     <span>Stop Timer</span>
-                                </button>
-                                <button type="button" @click="taskDropdownOpen = true; switchingTask = true"
-                                        class="px-3.5 py-2.5 rounded-xl bg-white dark:bg-[#131d33] hover:bg-slate-100 dark:hover:bg-[#1a2642] text-slate-700 dark:text-zinc-200 border border-slate-200 dark:border-zinc-800 font-semibold text-xs flex items-center space-x-1.5 transition">
-                                    <svg class="w-3.5 h-3.5 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/>
-                                    </svg>
-                                    <span>Switch Task</span>
                                 </button>
                             </div>
                         </template>
@@ -664,7 +661,7 @@
                 <!-- Timeline Bar Chart Area -->
                 <div class="relative pt-1 flex-1 flex flex-col justify-between">
                     <!-- Hours Axis -->
-                    <div class="flex items-center justify-between text-[10px] font-mono text-slate-400 dark:text-zinc-500 pb-2 border-b border-slate-100 dark:border-zinc-800/60">
+                    <div class="flex items-center justify-between gap-1 text-[9px] sm:text-[10px] font-mono text-slate-400 dark:text-zinc-500 pb-2 border-b border-slate-100 dark:border-zinc-800/60 overflow-hidden">
                         <span>09:00</span>
                         <span>10:00</span>
                         <span>11:00</span>
@@ -677,7 +674,7 @@
                     </div>
 
                     <!-- Recorded Session Bars: Lane-packed to eliminate overlaps -->
-                    <div class="py-2.5 space-y-1.5 flex-1 flex flex-col justify-center">
+                    <div class="py-2.5 space-y-1.5 flex-1 flex flex-col justify-center max-h-48 overflow-y-auto pr-1">
                         {% if timeline_lanes %}
                             {% for lane in timeline_lanes %}
                                 <div class="relative h-8 rounded-lg bg-slate-50/60 dark:bg-[#0c1322]/60 border border-slate-100/80 dark:border-zinc-800/40">
@@ -724,12 +721,14 @@
                     This Week Overview
                 </h3>
 
-                <div class="grid grid-cols-7 gap-2 items-end h-24 pt-2">
+                <div class="grid grid-cols-7 gap-2 items-end pt-2">
                     {% for day in week_days %}
-                        <div class="flex flex-col items-center justify-end h-full">
-                            <!-- Vertical Bar -->
-                            <div class="w-full max-w-[28px] rounded-t-md transition-all duration-300 {% if day.is_today %}bg-blue-600 shadow-sm shadow-blue-500/30{% elif day.has_hours %}bg-slate-300 dark:bg-zinc-700{% else %}bg-slate-100 dark:bg-zinc-800/50{% endif %}"
-                                 style="height: {{ day.height_pct }}%;"></div>
+                        <div class="flex flex-col items-center justify-end">
+                            <!-- Vertical Bar Track -->
+                            <div class="w-full h-16 flex items-end justify-center">
+                                <div class="w-full max-w-[28px] rounded-t-md transition-all duration-300 {% if day.is_today %}bg-blue-600 shadow-sm shadow-blue-500/30{% elif day.has_hours %}bg-slate-300 dark:bg-zinc-700{% else %}bg-slate-100 dark:bg-zinc-800/50{% endif %}"
+                                     style="height: {{ day.height_pct }}%;"></div>
+                            </div>
 
                             <!-- Day and Hours Label -->
                             <span class="text-[10px] font-bold mt-2 {% if day.is_today %}text-blue-500 font-extrabold{% else %}text-slate-500 dark:text-zinc-400{% endif %}">
@@ -1488,6 +1487,7 @@
     </div>
 </div>
 
+<script src="{% static 'js/vendor/purify.min.js' %}?v={% asset_version 'js/vendor/purify.min.js' %}"></script>
 <script>
 document.addEventListener('alpine:init', () => {
     Alpine.data('timeTrackerDashboard', () => ({
@@ -1511,6 +1511,7 @@ document.addEventListener('alpine:init', () => {
         activeTimerSearch: '',
         timerMenuOpen: false,
         switchingTask: false,
+        switchFeedback: '',
 
         // Manual / Edit Modal Form State
         modalDate: '{{ today|date:'Y-m-d' }}' || (new Date()).toISOString().split('T')[0],
@@ -1616,7 +1617,8 @@ document.addEventListener('alpine:init', () => {
             this.modalDurationFormatted = '0h 00m';
         },
 
-        selectActiveWorkItem(type, id, code, title, sprint, category) {
+        async selectActiveWorkItem(type, id, code, title, sprint, category) {
+            const wasActive = (this.timerStatus === 'running' || this.timerStatus === 'paused');
             if (type === 'task') {
                 this.selectedTask = id;
                 this.selectedBugCode = '';
@@ -1635,10 +1637,15 @@ document.addEventListener('alpine:init', () => {
                 this.clearActiveTask();
             }
             this.taskDropdownOpen = false;
+            this.switchingTask = false;
 
-            if (this.timerStatus === 'running' && this.switchingTask) {
-                this.startTimer();
-                this.switchingTask = false;
+            if (wasActive) {
+                const label = type === 'task' ? (`#${code}`) : (type === 'bug' ? code : 'General Workspace Activity');
+                const ok = await this.startTimer();
+                if (ok) {
+                    this.switchFeedback = `Saved previous entry and switched timer to ${label}.`;
+                    setTimeout(() => window.location.reload(), 650);
+                }
             }
         },
 
@@ -1684,10 +1691,12 @@ document.addEventListener('alpine:init', () => {
                     if (data.user_availability) {
                         window.dispatchEvent(new CustomEvent('aetherspace:status_updated', { detail: { status: data.user_availability } }));
                     }
+                    return true;
                 }
             } catch (e) {
                 console.error('Failed to start timer:', e);
             }
+            return false;
         },
 
         async pauseTimer() {
@@ -1812,7 +1821,7 @@ document.addEventListener('alpine:init', () => {
             this.$nextTick(() => {
                 const editor = document.getElementById('rich-text-editor');
                 if (editor) {
-                    editor.innerHTML = '';
+                    editor.replaceChildren();
                 }
             });
         },
@@ -1840,7 +1849,12 @@ document.addEventListener('alpine:init', () => {
             this.$nextTick(() => {
                 const editor = document.getElementById('rich-text-editor');
                 if (editor) {
-                    editor.innerHTML = this.modalDescription;
+                    // Sanitize stored rich text with the vendored DOMPurify before inserting it as DOM nodes.
+                    if (window.DOMPurify && typeof window.DOMPurify.sanitize === 'function') {
+                        editor.replaceChildren(window.DOMPurify.sanitize(this.modalDescription || '', { RETURN_DOM_FRAGMENT: true }));
+                    } else {
+                        editor.textContent = this.modalDescription || '';
+                    }
                     this.syncFromEditor();
                 }
             });

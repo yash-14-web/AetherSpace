@@ -56,7 +56,7 @@ class AccountsModelAndViewsTest(TestCase):
         url = reverse('accounts:login')
         response = self.client.get(url)
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "Welcome back!")
+        self.assertContains(response, 'name="contributor_id"')
 
     def test_login_view_post_success_with_remember_me(self):
         url = reverse('accounts:login')
@@ -162,7 +162,11 @@ class AccountsModelAndViewsTest(TestCase):
     def test_logout_view(self):
         self.client.login(username=self.test_email, password=self.test_password)
         url = reverse('accounts:logout')
-        response = self.client.get(url)
+        # SEC-03: GET logout must be rejected (405 Method Not Allowed)
+        get_response = self.client.get(url)
+        self.assertEqual(get_response.status_code, 405)
+        # POST logout succeeds and marks user offline
+        response = self.client.post(url)
         self.assertEqual(response.status_code, 302)
         self.assertRedirects(response, reverse('accounts:login'))
         self.user.refresh_from_db()
@@ -604,6 +608,8 @@ class EmailTokenExpirationAndSecurityTests(TestCase):
             self.assertFalse(account_verification_token.check_token(self.user, token))
 
     def test_register_dispatches_verification_email(self):
+        from django.core.cache import cache
+        cache.clear()
         mail.outbox = []
         resp = self.client.post(reverse('accounts:register'), {
             'full_name': 'New Member',
@@ -619,10 +625,12 @@ class EmailTokenExpirationAndSecurityTests(TestCase):
         self.assertNotIn('last_verify_url', self.client.session)
 
     def test_debug_links_hidden_when_debug_false_and_shown_when_debug_true(self):
+        from django.core.cache import cache
+        cache.clear()
         with override_settings(DEBUG=False):
             resp_reset = self.client.post(reverse('accounts:forgot_password'), {'email': self.user.email})
             self.assertEqual(resp_reset.status_code, 200)
-            self.assertIsNone(resp_reset.context[-1]['reset_url'])
+            self.assertNotIn('reset_url', resp_reset.context[-1])
             self.assertNotIn('last_reset_url', self.client.session)
             self.assertNotContains(resp_reset, 'Simulated Reset Link (Local Dev)')
             self.assertNotContains(resp_reset, '/auth/reset-password/')
@@ -635,11 +643,14 @@ class EmailTokenExpirationAndSecurityTests(TestCase):
             uidb64 = urlsafe_base64_encode(force_bytes(self.user.pk))
             self.assertNotContains(resp_verify, f'/auth/verify/{uidb64}/')
 
+        cache.clear()
         with override_settings(DEBUG=True):
+            # PRE-EML-01: Simulated password reset link is removed even in local dev
             resp_reset_dev = self.client.post(reverse('accounts:forgot_password'), {'email': self.user.email})
             self.assertEqual(resp_reset_dev.status_code, 200)
-            self.assertIsNotNone(resp_reset_dev.context[-1]['reset_url'])
-            self.assertContains(resp_reset_dev, 'Simulated Reset Link (Local Dev)')
+            self.assertNotIn('reset_url', resp_reset_dev.context[-1])
+            self.assertNotIn('last_reset_url', self.client.session)
+            self.assertNotContains(resp_reset_dev, 'Simulated Reset Link (Local Dev)')
 
             resp_verify_dev = self.client.post(reverse('accounts:verification'), {'email': self.user.email})
             self.assertEqual(resp_verify_dev.status_code, 200)

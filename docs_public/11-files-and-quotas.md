@@ -5,7 +5,7 @@ category: Collaboration & Storage
 description: Upload private files (20 MB cap), manage version history and folders, understand Trash and cleanup quota rules, and share zero-quota external links.
 order: 11
 icon: folder
-last_reviewed: 17 Dec 2026
+last_reviewed: 20 Dec 2026
 ---
 
 # Files, Versioning & Quotas
@@ -16,7 +16,7 @@ AetherSpace Files Hub gives workspaces structured document storage, historical r
 
 * **20 MB Per-File Limit:** Files Hub, Task attachments, Bug evidence, and Chat attachments enforce a consistent **20 MB per-file** upload limit.
 * **Authorized Private Access:** Workspace files and historical revisions are private to active members of that workspace and served on demand through authorized, short-lived access links.
-* **Folders, Versions & Comments:** Organize assets inside nested folders, upload new file versions without losing earlier revisions, star frequent documents, share with teammates, and discuss changes in file comment threads.
+* **Folders, Versions & Comments:** Organize assets inside nested folders, upload new file versions safely (concurrent uploads lock version numbering sequentially so earlier revisions are never overwritten), star frequent documents, share with teammates, and discuss changes in file comment threads.
 
 ## 2. How Workspace Storage Quota Works
 
@@ -24,10 +24,11 @@ Every workspace receives an allocated storage quota configured strictly by **Pla
 
 | Item Category | Counts Toward Quota? | Details |
 |---|:---:|---|
-| Active Files | Yes | Deduplicated accurately across references |
-| Historical File Versions | Yes | Counted alongside current versions without double-counting shared physical objects |
+| Active Files | Yes | Counted once per unique stored object across references |
+| Historical File Versions | Yes (Net) | Only unique version bytes beyond the active file count |
+| Chat Attachments | Yes | Active (non-deleted) DM and channel attachments |
 | Files in Trash | Yes | Trashed files continue consuming quota until permanently deleted |
-| Deleted Files Pending Physical Cleanup | Yes | Quota releases only after background cleanup completes physically |
+| Deleted Files Pending Cleanup | Yes | Temporary cleanup queue; quota releases once removal confirms object absence |
 | External Resource Links | **No (0 Bytes)** | Figma, Google Docs, GitHub, and Notion URLs consume zero storage |
 
 ## 3. Restoring & Permanently Deleting Files

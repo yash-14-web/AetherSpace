@@ -235,10 +235,10 @@ class WorkspaceRBACAndIsolationTest(TestCase):
         self.assertFalse(self.workspace1.is_seats_full)
 
     def test_admin_can_update_max_seats_in_settings(self):
-        """Workspace admin can increase max seats via workspace settings."""
+        """M1.5 Policy: Seat quotas are Platform Admin-only; Workspace Settings cannot alter max_seats."""
         self.client.login(email=self.admin_user.email, password=self.password)
         settings_url = reverse('workspaces:settings', kwargs={'slug': self.workspace1.slug})
-        
+
         response = self.client.post(settings_url, {
             'name': self.workspace1.name,
             'description': self.workspace1.description,
@@ -247,24 +247,22 @@ class WorkspaceRBACAndIsolationTest(TestCase):
         })
         self.assertEqual(response.status_code, 302)
         self.workspace1.refresh_from_db()
-        self.assertEqual(self.workspace1.max_seats, 30)
-        self.assertEqual(self.workspace1.seats_remaining, 27)
+        self.assertEqual(self.workspace1.max_seats, 15)
 
     def test_cannot_lower_seats_below_current_member_count(self):
-        """Admin cannot reduce seats below the count of active members."""
+        """M1.5 Policy: Workspace Settings POST with lower max_seats leaves seat limit untouched."""
         self.client.login(email=self.admin_user.email, password=self.password)
         settings_url = reverse('workspaces:settings', kwargs={'slug': self.workspace1.slug})
-        
-        # 3 active members, attempt to set max_seats to 2
+
         response = self.client.post(settings_url, {
             'name': self.workspace1.name,
             'description': self.workspace1.description,
             'status': self.workspace1.status,
             'max_seats': 2,
         })
-        self.assertEqual(response.status_code, 200)  # form re-rendered with error
+        self.assertEqual(response.status_code, 302)
         self.workspace1.refresh_from_db()
-        self.assertEqual(self.workspace1.max_seats, 15)  # unchanged
+        self.assertEqual(self.workspace1.max_seats, 15)
 
     def test_invite_blocked_when_seats_full(self):
         """Inviting members is blocked when all seats are allocated."""
@@ -344,7 +342,7 @@ class WorkspaceRBACAndIsolationTest(TestCase):
             meeting_code='meet-core-101',
             title='Daily Core Standup',
             host=self.admin_user,
-            scheduled_start=timezone.now() + timezone.timedelta(hours=1),
+            scheduled_start=timezone.now() + timezone.timedelta(minutes=5),
             status=MeetingStatus.SCHEDULED
         )
 
@@ -1258,7 +1256,7 @@ class MasterDashboardRedesignTests(TestCase):
             meeting_code="meet-alpha-99",
             title="Cross-Workspace Sync",
             host=self.admin,
-            scheduled_start=timezone.now() + timezone.timedelta(hours=1),
+            scheduled_start=timezone.now() + timezone.timedelta(minutes=5),
             status=MeetingStatus.SCHEDULED
         )
 

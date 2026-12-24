@@ -1,8 +1,8 @@
 ---
 title: Privacy Policy & Terms of Service Synchronization Record (LEGAL-01)
-category: Pending Governance & Legal Proposals
+category: Implemented Proposals & Remediation Records
 order: 1
-last_reviewed: 18 Dec 2026
+last_reviewed: 20 Dec 2026
 ---
 
 # Privacy Policy & Terms of Service Synchronization Record (`LEGAL-01` / `DOC-AUD-17`)

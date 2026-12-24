@@ -17,7 +17,7 @@ AetherSpace consolidates these mission-critical functions into a single, cohesiv
 ## 2. Core Capabilities Matrix
 
 | Module | Core Purpose | Verification Status |
-|---|---|---|---|
+|---|---|---|
 | **Workspaces & Membership** | Multi-tenant isolation for distinct initiatives and teams; active seat limits (15 default) and storage quotas managed by Platform Admins. | **Implemented (`M1.5` Platform Admin Quotas; Runtime Quota QA Pending)** |
 | **Dashboards** | Multi-tiered operational views: Master Dashboard (cross-workspace), Workspace Dashboard, and Admin Dashboard. | **Owner Accepted (Cross-User Staging QA Pending)** |
 | **Task Management** | Agile sprint planning, 6-digit task tracking (`######`), optional subtasks, activity logs, and independent PR code reviews (`CR-######`). | **Implemented (`M1.9`/`M2.1`/`M2.2` Staging QA Pending)** |

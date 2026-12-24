@@ -925,6 +925,7 @@ class SprintTaskAlignmentPhase2Tests(TestCase):
             password=self.password,
             full_name="Phase 2 Lead"
         )
+        self.alice = self.user
         self.workspace = Workspace.objects.create(
             name="Phase 2 Workspace",
             slug="phase2-workspace",
@@ -1353,6 +1354,12 @@ class TaskHubEnhancementTests(TestCase):
 
     def test_task_edit_persistence(self):
         """Verify successful edit saves all fields atomically and updates DB."""
+        sprint_02 = Sprint.objects.create(
+            workspace=self.workspace,
+            name='Sprint 02',
+            status=SprintStatus.ACTIVE,
+            created_by=self.alice,
+        )
         self.client.login(email="alice.hub@aetherspace.dev", password=self.password)
         edit_url = reverse('tasks:task_edit', kwargs={'slug': self.workspace.slug, 'task_code': self.task.task_code})
         new_due = str(timezone.now().date() + timedelta(days=10))
@@ -1363,7 +1370,7 @@ class TaskHubEnhancementTests(TestCase):
             'status': TaskStatus.TESTING,
             'priority': TaskPriority.URGENT,
             'assignee': str(self.bob.id),
-            'sprint': 'Sprint 02',
+            'sprint_ref': str(sprint_02.id),
             'due_date': new_due,
             'tags': 'Release, Critical',
             'estimated_hours': '8.5'
@@ -1486,11 +1493,15 @@ class TaskHubEnhancementTests(TestCase):
         """Verify valid status transitions and permission checks."""
         cr = create_code_review_request(
             task=self.task,
-            requester=self.alice,
+            requester=self.bob,
             title="Review Workflow",
             github_pr_url="https://github.com/aetherspace/aetherspace/pull/77"
         )
         self.assertEqual(cr.status, CodeReviewStatus.REQUESTED)
+
+        # Requester Bob cannot approve his own review (M2.2 separation of duties)
+        with self.assertRaises(PermissionDenied):
+            update_code_review_status(cr, actor=self.bob, new_status=CodeReviewStatus.APPROVED)
 
         # Transition to IN_REVIEW by manager/admin Alice
         update_code_review_status(cr, actor=self.alice, new_status=CodeReviewStatus.IN_REVIEW)
@@ -2924,6 +2935,7 @@ class TaskThreadedCommentsAndReactionsTests(TestCase):
 
     def test_single_backlog_activity(self):
         """Fix C: Moving task to Backlog produces exactly one STATUS_CHANGED activity."""
+        self.client.force_login(self.owner)
         self.task.status = TaskStatus.IN_PROGRESS
         self.task.sprint = 'Sprint 01'
         self.task.save()
@@ -3235,6 +3247,7 @@ class TaskThreadedCommentsAndReactionsTests(TestCase):
 
     def test_backlog_transition_system_comment(self):
         """Phase 4: Moving task to Backlog creates single activity and single system comment."""
+        self.client.force_login(self.owner)
         self.task.status = TaskStatus.IN_PROGRESS
         self.task.sprint = 'Sprint 01'
         self.task.save()
@@ -3634,15 +3647,16 @@ class TaskFormsAndCodeReviewRefinementTests(TestCase):
         )
 
     def test_task_form_all_ten_required_fields_validation(self):
-        """Verify all 10 fields on TaskForm are required and produce field-specific errors."""
+        """Verify all 9 required fields on TaskForm produce field-specific errors while subtasks remain optional."""
         form = TaskForm(data={}, workspace=self.workspace)
         self.assertFalse(form.is_valid())
         required_fields = [
             'title', 'description', 'assignee', 'status', 'sprint_ref',
-            'priority', 'due_date', 'estimated_hours', 'tags', 'subtasks_json'
+            'priority', 'due_date', 'estimated_hours', 'tags'
         ]
         for field in required_fields:
             self.assertIn(field, form.errors, f"Expected '{field}' to be in form errors")
+        self.assertNotIn('subtasks_json', form.errors)
 
     def test_task_form_sprint_ref_backlog_choice_accepted(self):
         """Verify choosing 'backlog' for sprint_ref is valid and maps to 'Backlog' sprint with sprint_ref=None."""
@@ -3701,10 +3715,10 @@ class TaskFormsAndCodeReviewRefinementTests(TestCase):
         self.assertIn('estimated_hours', form.errors)
 
     def test_task_form_subtasks_validation_empty_or_whitespace_rejected(self):
-        """Verify empty subtasks or subtasks with empty titles are rejected."""
+        """Owner-approved policy: subtasks are optional; whitespace-only subtask entries are ignored cleanly."""
         payload = {
-            'title': 'Empty Subtask Task',
-            'description': 'Testing empty subtasks',
+            'title': 'Optional Subtask Task',
+            'description': 'Testing optional subtasks',
             'assignee': str(self.bob.id),
             'status': TaskStatus.TODO,
             'sprint_ref': 'backlog',
@@ -3715,8 +3729,8 @@ class TaskFormsAndCodeReviewRefinementTests(TestCase):
             'subtasks_json': json.dumps([{'title': '   ', 'done': False}])
         }
         form = TaskForm(data=payload, workspace=self.workspace)
-        self.assertFalse(form.is_valid())
-        self.assertIn('subtasks_json', form.errors)
+        self.assertTrue(form.is_valid(), form.errors)
+        self.assertIsInstance(json.loads(form.cleaned_data.get('subtasks_json', '[]')), list)
 
     def test_task_form_assignee_must_be_workspace_member(self):
         """Verify non-workspace user cannot be set as assignee."""

@@ -263,6 +263,13 @@ class BugTrackingTests(TestCase):
 
     # 7. Bug Creation View (POST)
     def test_bug_create_view(self):
+        from tasks.models import Sprint, SprintStatus
+        Sprint.objects.create(
+            workspace=self.workspace1,
+            name='Sprint 02',
+            status=SprintStatus.ACTIVE,
+            created_by=self.admin_user,
+        )
         self.client.force_login(self.admin_user)
         url = reverse('bugs:bug_create', kwargs={'slug': self.workspace1.slug})
 
@@ -751,10 +758,10 @@ class BugDashboardAndUIRemediationPhase3Tests(TestCase):
             self.assertEqual(response.context['status_breakdown'][key]['count'], 0)
             self.assertEqual(response.context['status_breakdown'][key]['pct'], 0.0)
 
-        # HTML asserts: neutral circle rendered, no NaN or template syntax error
+        # HTML asserts: zero bugs rendered cleanly, no NaN% or template syntax error
         content = response.content.decode('utf-8')
-        self.assertIn('<span class="text-2xl font-black text-slate-900 dark:text-zinc-100">0</span>', content)
-        self.assertNotIn('NaN', content)
+        self.assertContains(response, '<span class="text-2xl font-black text-slate-900 dark:text-zinc-100 font-mono">0</span>', html=False)
+        self.assertNotIn('NaN%', content)
 
     def test_bug_dashboard_all_four_statuses_donut_segments(self):
         # Create 1 Open, 1 In Progress, 1 Resolved, 1 Closed (25% each)
@@ -1048,6 +1055,13 @@ class BugFormAndUIRefinementTests(TestCase):
 
     def test_bug_form_successful_valid_submission(self):
         """Valid form with all required and optional attributes passes validation."""
+        from tasks.models import Sprint, SprintStatus
+        Sprint.objects.create(
+            workspace=self.workspace,
+            name='Sprint 02',
+            status=SprintStatus.ACTIVE,
+            created_by=self.admin_user,
+        )
         form = BugForm(data={
             'title': 'WebSocket disconnect on network drop',
             'severity': BugSeverity.SEV2,

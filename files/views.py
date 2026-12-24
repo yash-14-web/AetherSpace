@@ -18,7 +18,8 @@ from django.http import (
 )
 from django.utils import timezone
 from django.core.paginator import Paginator
-from django.db.models import Q, Count, Sum
+from django.db import transaction
+from django.db.models import Q, Count, Sum, Max
 from django.contrib.auth import get_user_model
 
 from workspaces.permissions import (
@@ -956,35 +957,39 @@ def file_version_upload(request, slug, file_id):
             return redirect('files:file_detail', slug=workspace.slug, file_id=stored_file.id)
 
         note = (form.cleaned_data.get('note') or '').strip()
-        new_version_num = stored_file.versions.count() + 1
 
         if stored_file.is_external_link:
             cleaned_new_url = form.cleaned_data['external_url']
-            stored_file.external_url = cleaned_new_url
-            stored_file.save(update_fields=['external_url', 'updated_at'])
-            FileVersion.objects.create(
-                file=stored_file,
-                version_number=new_version_num,
-                external_url=cleaned_new_url,
-                size_bytes=0,
-                uploaded_by=request.user,
-                note=note or f"Updated link v{new_version_num}"
-            )
-            log_file_activity(stored_file, request.user, 'VERSION_ADDED', f"Updated link to v{new_version_num}")
+            with transaction.atomic():
+                locked_file = StoredFile.objects.select_for_update().get(pk=stored_file.pk, workspace=workspace)
+                max_ver = locked_file.versions.aggregate(max_v=Max('version_number'))['max_v'] or 0
+                new_version_num = max_ver + 1
+                locked_file.external_url = cleaned_new_url
+                locked_file.save(update_fields=['external_url', 'updated_at'])
+                FileVersion.objects.create(
+                    file=locked_file,
+                    version_number=new_version_num,
+                    external_url=cleaned_new_url,
+                    size_bytes=0,
+                    uploaded_by=request.user,
+                    note=note or f"Updated link v{new_version_num}"
+                )
+            log_file_activity(locked_file, request.user, 'VERSION_ADDED', f"Updated link to v{new_version_num}")
             messages.success(request, f"Updated to version {new_version_num}.")
         else:
             file_obj = form.cleaned_data['file']
             try:
-                store_private_workspace_file(
+                updated_file = store_private_workspace_file(
                     workspace=workspace,
                     uploaded_by=request.user,
                     file_obj=file_obj,
                     stored_file=stored_file,
-                    version_number=new_version_num,
-                    version_note=note or f"Uploaded version {new_version_num}",
+                    version_number=None,
+                    version_note=note,
                 )
-                log_file_activity(stored_file, request.user, 'VERSION_ADDED', f"Uploaded version {new_version_num}")
-                messages.success(request, f"New version {new_version_num} uploaded successfully.")
+                allocated_ver = getattr(updated_file, '_last_version_number', None) or 1
+                log_file_activity(updated_file, request.user, 'VERSION_ADDED', f"Uploaded version {allocated_ver}")
+                messages.success(request, f"New version {allocated_ver} uploaded successfully.")
             except ValidationError as exc:
                 messages.error(request, "; ".join(exc.messages) if hasattr(exc, 'messages') else str(exc))
             except PrivateStorageUploadError:

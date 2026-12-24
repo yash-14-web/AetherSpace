@@ -4,8 +4,15 @@
 Provides platform-level governance, user registration approval queues, immutable security audit logging (`AuditLog`), actionable system alerts, module feature gating, and database backup exports.
 
 ## 2. Implementation Status
-* **Status**: **Owner Accepted (Live Staging Checks Pending)**
-* **Evidence**: `admin_panel/models.py`, `admin_panel/views.py`, `admin_panel/backup_service.py`, `admin_panel/tests.py`.
+* **Status**: **Owner Accepted (`ADM-PHASE-A/B`); `ADM-FIN-01`–`04` Owner Verified (`20 Dec 2026`)**
+* **Evidence**: `admin_panel/models.py`, `admin_panel/views.py`, `admin_panel/services.py`, `admin_panel/backup_service.py`, `admin_panel/tests.py`, `design-previews/admin-panel-final-polish/index.html`.
+* **Final Pre-Launch Polish (`ADM-FIN-01`–`04`, `20 Dec 2026`)**:
+  - **`ADM-FIN-01`**: Exact unsliced Meet Governance pending counts (`open_violations_count`, `pending_appeals_count`) and independent pagination (`hpage`, `vpage`, `apage`, `mpage`, `gpage`, 25/page) across Violations, Appeals, MAU Alerts, Restriction History, and Governance Audit Logs.
+  - **`ADM-FIN-02`**: Deduplicated `(bucket, path)` storage breakdown in `StorageSyncService.get_storage_metrics()` matching `files/services.py:get_workspace_storage_metrics()` — surfacing Active Files, Historical Versions (net), Chat Attachments, Trash, Pending Cleanup, and `0 B` external links in `storage_files.html`.
+  - **`ADM-FIN-03`**: `StorageSyncService.audit_storage_sync(limit=100)` now probes non-deleted `chat.MessageAttachment` objects (deduplicated, private-bucket fail-closed) and surfaces `chat_audited_count`, `unresolved_outbox_count`, and `unresolved_outbox_bytes`.
+  - **`ADM-FIN-04`**: `SystemHealthService.sync_dynamic_alerts()` manages a single workspace-scoped `WARNING` `AdminAlert` (`category=STORAGE`, `title__startswith='Pending storage deletions stuck'`) for unresolved `PendingStorageDeletion` rows with `attempts >= 2`, auto-resolving when cleared without colliding with quota alerts.
+  - **Deferred**: `ADM-FIN-05` and `ADM-FUT-01`–`03`.
+  - **User Account Deletion Audit (`20 Dec 2026`, Read-Only)**: No permanent account deletion endpoint exists in Admin Panel, Django Admin (`accounts/admin.py` empty), or Account Settings; deactivation (`is_active=False`) is used instead. Of `64` FK relations to `User`, `1` is `PROTECT` (`workspaces.Workspace.owner`), `30` are `SET_NULL`, and `33` are `CASCADE`.
 
 ## 3. Main User Workflows
 1. **User Management & Approval Queue (`/admin-panel/users/` & `/admin-panel/users/<uuid:user_id>/`)**:

@@ -480,14 +480,15 @@ class Phase18GapAuditTests(TestCase):
         """Verify scheduling a meeting automatically generates in-app notifications and emails."""
         mail.outbox = []
         scheduled_time = timezone.now() + timedelta(days=1)
-        meeting = schedule_meeting(
-            workspace=self.ws_a,
-            title='Sprint Retro & Planning',
-            host=self.manager,
-            scheduled_start=scheduled_time,
-            duration_minutes=45,
-            invitees=[self.contributor_a]
-        )
+        with self.captureOnCommitCallbacks(execute=True):
+            meeting = schedule_meeting(
+                workspace=self.ws_a,
+                title='Sprint Retro & Planning',
+                host=self.manager,
+                scheduled_start=scheduled_time,
+                duration_minutes=45,
+                invitees=[self.contributor_a]
+            )
 
         # Check in-app notification created
         notif = Notification.objects.filter(
@@ -514,14 +515,16 @@ class Phase18GapAuditTests(TestCase):
             created_by=self.manager
         )
 
+        from unittest.mock import patch
         test_file = SimpleUploadedFile("chat_patch.diff", b"diff --git a/test b/test", content_type="text/plain")
 
-        msg = post_channel_message(
-            channel=channel,
-            sender=self.manager,
-            content=f"Hey @{self.contributor_a.username}, check out this patch!",
-            files=[test_file]
-        )
+        with patch('files.services.SupabaseStorageService.upload_file', side_effect=lambda *a, **kw: kw.get('storage_path') or 'mock/chat_patch.diff'):
+            msg = post_channel_message(
+                channel=channel,
+                sender=self.manager,
+                content=f"Hey @{self.contributor_a.username}, check out this patch!",
+                files=[test_file]
+            )
 
         # Verify message created and attachment stored
         self.assertEqual(msg.channel, channel)

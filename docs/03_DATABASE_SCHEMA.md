@@ -310,12 +310,12 @@ erDiagram
 |---|---|---|---|
 | **`Folder`** | `files` | Nested folders | `workspace`, `parent` (self) |
 | **`StoredFile`** | `files` | Supabase metadata & external links (`storage_bucket` applied via `files.0002`) | `workspace`, `folder`, `uploaded_by` |
-| **`FileVersion`** | `files` | Historical revisions (`storage_bucket` applied via `files.0002`) | `file`, `uploaded_by`, `version_number` |
+| **`FileVersion`** | `files` | Historical revisions (`storage_bucket` applied via `files.0002`; `files.0005` applied: `UniqueConstraint(file, version_number)`) | `file`, `uploaded_by`, `version_number` |
 | **`PendingStorageDeletion`** | `files` | Durable failed-deletion outbox (`files.0002`–`files.0004` applied: `size_bytes`, `relrowsecurity=True`, `anon`/`authenticated` grants `[]`) | `workspace`, `bucket`, `storage_path`, `size_bytes`, `resolved_at` |
 | **`FileShare`** | `files` | User-to-user sharing | `file`, `shared_with`, `shared_by`, `access_level` |
 | **`CalendarEvent`** | `calendars` | Events & milestones | `workspace`, `linked_task`, `linked_bug`, `linked_meeting` |
 | **`CalendarEventAttendee`** | `calendars` | Event invitations | `event`, `user`, `status` (`INVITED`, `ACCEPTED`, etc.) |
-| **`TimeEntry`** | `timetracking` | Stopwatches & logs | `workspace`, `user`, `task`, `duration_seconds`, `is_running` |
+| **`TimeEntry`** | `timetracking` | Stopwatches & logs (`timetracking.0004` applied: `description` widened to `TextField`) | `workspace`, `user`, `task`, `duration_seconds`, `is_running` |
 | **`Notification`** | `notifications` | Cross-module alerts | `workspace`, `recipient`, `actor`, `category`, `is_read` |
 | **`EmailDeliveryLog`** | `notifications` | Outbound email audit | `recipient_email`, `event_type`, `status` (`SENT`, `FAILED`) |
 | **`AuditLog`** | `admin_panel` | Immutable system audit | `actor`, `action`, `target_type`, `workspace`, `metadata` |

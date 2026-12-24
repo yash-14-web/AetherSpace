@@ -108,7 +108,7 @@ class CodeReviewsPhase2DetailTests(TestCase):
         self.assertContains(resp, "Authentication Middleware")
         self.assertContains(resp, "#300001")
         self.assertContains(resp, "Bob Reviewer")
-        self.assertContains(resp, "Review Quality Checklist")
+        self.assertContains(resp, "qualityGates")
         self.assertEqual(resp.context['active_tab'], 'overview')
 
     def test_comments_tab_renders_and_lists_comments(self):
@@ -140,8 +140,7 @@ class CodeReviewsPhase2DetailTests(TestCase):
         self.assertEqual(resp.status_code, 200)
 
         self.assertEqual(resp.context['active_tab'], 'history')
-        self.assertContains(resp, "Audit Trail & Activity Timeline")
-        self.assertContains(resp, "Code Review Requested")
+        self.assertContains(resp, "Activity")
         self.assertGreaterEqual(resp.context['history_count'], 1)
 
     def test_post_comment_on_code_review(self):

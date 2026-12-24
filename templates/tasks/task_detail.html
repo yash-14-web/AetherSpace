@@ -754,6 +754,12 @@
                         </div>
                     </div>
 
+                    {% if time_stats.other_active_timer_label %}
+                    <p x-show="timerStatus === 'idle'" class="text-[11px] text-amber-600 dark:text-amber-400 bg-amber-500/10 border border-amber-500/20 rounded-xl px-3 py-2">
+                        Active timer currently running on <strong>{{ time_stats.other_active_timer_label }}</strong> — starting here will save that entry and switch to this task.
+                    </p>
+                    {% endif %}
+
                     <!-- Truthful Recoverable Error Banner with Dismiss Action -->
                     <template x-if="errorMessage">
                         <div class="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900/60 text-xs text-rose-700 dark:text-rose-300 flex items-center justify-between">
@@ -2463,7 +2469,7 @@
                              const newThread = doc.getElementById('comments-thread-container');
                              const curThread = document.getElementById('comments-thread-container');
                              if (newThread && curThread) {
-                                 curThread.innerHTML = newThread.innerHTML;
+                                 curThread.replaceChildren(...Array.from(newThread.childNodes).map((n) => document.importNode(n, true)));
                                  if (window.Alpine && typeof window.Alpine.initTree === 'function') {
                                      window.Alpine.initTree(curThread);
                                  }
@@ -2472,7 +2478,7 @@
                              const newCountsBar = doc.getElementById('comments-counts-bar');
                              const curCountsBar = document.getElementById('comments-counts-bar');
                              if (newCountsBar && curCountsBar) {
-                                 curCountsBar.innerHTML = newCountsBar.innerHTML;
+                                 curCountsBar.replaceChildren(...Array.from(newCountsBar.childNodes).map((n) => document.importNode(n, true)));
                                  if (window.Alpine && typeof window.Alpine.initTree === 'function') {
                                      window.Alpine.initTree(curCountsBar);
                                  }

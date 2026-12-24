@@ -656,9 +656,14 @@ def task_detail_view(request, slug, task_code, extra_context=None):
             return f"{int(val)}h"
         return f"{val:.1f}h"
 
+    other_active_timer_label = None
+    if active_timer and not is_current_task_timer:
+        other_active_timer_label = f"#{active_timer.task.task_code}" if active_timer.task else "General Workspace Activity"
+
     time_stats = {
         'can_track': can_track_time,
         'is_current_timer': is_current_task_timer,
+        'other_active_timer_label': other_active_timer_label,
         'timer_status': timer_status_str,
         'elapsed_seconds': timer_elapsed_seconds,
         'estimated_hours': estimated_hours,
@@ -794,8 +799,15 @@ def task_edit_view(request, slug, task_code):
             try:
                 from django.db import transaction
                 with transaction.atomic():
-                    sprint_ref = form.cleaned_data.get('sprint_ref')
-                    sprint_name = form.cleaned_data.get('sprint') or (sprint_ref.name if sprint_ref else 'Backlog')
+                    can_allocate_sprint = can_user_perform_action(
+                        request.user, workspace, 'sprint.manage', membership=membership
+                    )
+                    if can_allocate_sprint:
+                        sprint_ref = form.cleaned_data.get('sprint_ref')
+                        sprint_name = form.cleaned_data.get('sprint') or (sprint_ref.name if sprint_ref else 'Backlog')
+                    else:
+                        sprint_ref = task.sprint_ref
+                        sprint_name = task.sprint
                     updated_task = update_task(
                         task=task,
                         actor=request.user,
@@ -837,7 +849,7 @@ def task_edit_view(request, slug, task_code):
                         raise ValueError("Persistence verification failed for assignee.")
                     if updated_task.due_date != form.cleaned_data.get('due_date'):
                         raise ValueError("Persistence verification failed for due date.")
-                    if updated_task.sprint_ref != form.cleaned_data.get('sprint_ref'):
+                    if updated_task.sprint_ref != sprint_ref:
                         raise ValueError("Persistence verification failed for sprint.")
 
                 messages.success(request, f"Task #{updated_task.task_code} was successfully updated.")
@@ -2162,6 +2174,11 @@ def task_status_update_view(request, slug, task_code):
 
     new_status = request.POST.get('status', '').strip()
     if new_status == 'BACKLOG':
+        if not can_user_perform_action(request.user, workspace, 'sprint.manage', membership=request.membership):
+            denial_msg = 'Permission denied. Only workspace Admins and Managers can move tasks to Backlog.'
+            if is_ajax:
+                return JsonResponse({'success': False, 'message': denial_msg}, status=403)
+            raise PermissionDenied(denial_msg)
         try:
             old_sprint_display = task.sprint_display
             old_status = task.status
@@ -2247,6 +2264,11 @@ def task_status_update_view(request, slug, task_code):
         return HttpResponseBadRequest("Invalid task status.")
 
     if new_status == TaskStatus.TODO and task.sprint_display == 'Backlog':
+        if not can_user_perform_action(request.user, workspace, 'sprint.manage', membership=request.membership):
+            denial_msg = 'Permission denied. Only workspace Admins and Managers can promote Backlog tasks into a sprint.'
+            if is_ajax:
+                return JsonResponse({'success': False, 'message': denial_msg}, status=403)
+            raise PermissionDenied(denial_msg)
         active_sprint = Sprint.objects.filter(workspace=workspace, status=SprintStatus.ACTIVE).first()
         if active_sprint:
             task.sprint_ref = active_sprint
@@ -3865,13 +3887,8 @@ def sprint_move_task_view(request, slug):
     workspace = request.workspace
     membership = request.membership
 
-    # Enforce RBAC: Only Admins and Managers can move tasks and allocate sprint work
-    can_manage = (
-        membership.is_admin or
-        membership.is_manager or
-        request.user.is_superuser or
-        getattr(request.user, 'is_admin_role', False)
-    )
+    # Enforce RBAC via centralized permission helper: Only Admins/Managers (or active sprint.manage grant) can allocate sprint work
+    can_manage = can_user_perform_action(request.user, workspace, 'sprint.manage', membership=membership)
     if not can_manage:
         if request.headers.get('X-Requested-With') == 'XMLHttpRequest' or request.POST.get('ajax') == '1':
             return JsonResponse({'status': 'error', 'message': 'Permission denied. Only workspace Admins and Managers can allocate sprint work.'}, status=403)

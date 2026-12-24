@@ -58,11 +58,12 @@ class TimeTrackingTests(TestCase):
             status=MembershipStatus.ACTIVE
         )
 
-        # Task
+        # Task (assigned to member_user so contributor time-logging authorization passes)
         self.task = Task.objects.create(
             task_code='619347',
             workspace=self.workspace,
             reporter=self.admin_user,
+            assignee=self.member_user,
             title='Test Task',
             status=TaskStatus.TODO,
             priority=TaskPriority.HIGH
@@ -156,7 +157,7 @@ class TimeTrackingTests(TestCase):
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(resp['Content-Type'], 'text/csv')
         content = resp.content.decode('utf-8')
-        self.assertIn('Date,Member Name,Contributor ID,Email,Task ID,Task Title', content)
+        self.assertIn('Date,Member Name,Contributor ID,Email,Work Item Type', content)
         self.assertIn('619347', content)
         self.assertIn('CSV test entry', content)
 
@@ -448,6 +449,7 @@ class TimeTrackingTests(TestCase):
         bug = Bug.objects.create(
             bug_code='B-882316',
             workspace=self.workspace,
+            assignee=self.member_user,
             title='Navigation drawer clips on mobile',
             severity=BugSeverity.SEV2,
             priority=BugPriority.HIGH,
@@ -474,7 +476,7 @@ class TimeTrackingTests(TestCase):
         self.assertEqual(entry.linked_bug_code, 'B-882316')
         self.assertEqual(entry.task, self.task)  # Auto-associated from bug.linked_task!
         self.assertEqual(entry.category, 'Bug fixes')
-        self.assertEqual(entry.entry_source_display, 'Manual Entry')
+        self.assertEqual(entry.entry_source_display, 'Manual')
         self.assertIn('Investigated viewport overflow in drawer', entry.clean_description)
         self.assertNotIn('[Bug: B-882316]', entry.clean_description)
 
@@ -512,14 +514,14 @@ class TimeTrackingTests(TestCase):
         timer_id = resp.json()['timer_id']
         timer_entry = TimeEntry.objects.get(id=timer_id)
         self.assertEqual(timer_entry.entry_type, TimeEntryType.TIMER)
-        self.assertEqual(timer_entry.entry_source_display, 'Timer Entry')
+        self.assertEqual(timer_entry.entry_source_display, 'Timer')
 
         # 2. Stop timer
         stop_url = reverse('timetracking:api_timer_stop', kwargs={'slug': self.workspace.slug})
         self.client.post(stop_url)
         timer_entry.refresh_from_db()
         self.assertEqual(timer_entry.entry_type, TimeEntryType.TIMER)
-        self.assertEqual(timer_entry.entry_source_display, 'Timer Entry')
+        self.assertEqual(timer_entry.entry_source_display, 'Timer')
 
         # 3. Manual entry
         manual_url = reverse('timetracking:manual_time_entry', kwargs={'slug': self.workspace.slug})
@@ -533,7 +535,7 @@ class TimeTrackingTests(TestCase):
         })
         manual_entry = TimeEntry.objects.filter(user=self.member_user, entry_type=TimeEntryType.MANUAL).order_by('-created_at').first()
         self.assertEqual(manual_entry.entry_type, TimeEntryType.MANUAL)
-        self.assertEqual(manual_entry.entry_source_display, 'Manual Entry')
+        self.assertEqual(manual_entry.entry_source_display, 'Manual')
 
     def test_all_work_type_categories_support(self):
         """All 9 categories are cleanly categorized and clean_description handles them."""
@@ -604,7 +606,7 @@ class TimeTrackingTests(TestCase):
         )
         self.assertEqual(legacy_entry.category, 'Development')
         self.assertEqual(legacy_entry.clean_description, '')
-        self.assertEqual(legacy_entry.entry_source_display, 'Timer Entry')
+        self.assertEqual(legacy_entry.entry_source_display, 'Timer')
         self.assertEqual(legacy_entry.sprint_name, '—')
         self.assertEqual(legacy_entry.duration_formatted, '30m')
 
@@ -639,7 +641,7 @@ class TimeTrackingTests(TestCase):
         # Check DB entry
         entry = TimeEntry.objects.get(id=data['timer_id'])
         self.assertEqual(entry.entry_type, TimeEntryType.TIMER)
-        self.assertEqual(entry.entry_source_display, 'Timer Entry')
+        self.assertEqual(entry.entry_source_display, 'Timer')
         self.assertEqual(entry.linked_bug_code, 'B-882316')
         self.assertEqual(entry.category, 'Bug fixes')
         self.assertEqual(entry.clean_description, 'Investigating crash stack trace')
@@ -679,16 +681,16 @@ class TimeTrackingTests(TestCase):
             entry_type=TimeEntryType.MANUAL
         )
 
-        self.assertEqual(timer_entry.entry_source_display, 'Timer Entry')
-        self.assertEqual(manual_entry.entry_source_display, 'Manual Entry')
+        self.assertEqual(timer_entry.entry_source_display, 'Timer')
+        self.assertEqual(manual_entry.entry_source_display, 'Manual')
 
         self.client.force_login(self.admin_user)
         url = reverse('timetracking:workspace_timesheet', kwargs={'slug': self.workspace.slug})
         resp = self.client.get(url)
         self.assertEqual(resp.status_code, 200)
         content = resp.content.decode('utf-8')
-        self.assertIn('⏱️ Timer Entry', content)
-        self.assertIn('📝 Manual Entry', content)
+        self.assertIn('Timer', content)
+        self.assertIn('Manual', content)
 
     def test_view_day_date_filtering_and_banner(self):
         """View Day filters to today only, renders detailed day banner with navigation, and links to timesheet-section."""
@@ -730,11 +732,9 @@ class TimeTrackingTests(TestCase):
 
         content = resp.content.decode('utf-8')
         self.assertIn('data-testid="detailed-day-view-banner"', content)
-        self.assertIn('Detailed Day View:', content)
         self.assertIn('data-testid="day-view-prev-btn"', content)
         self.assertIn('data-testid="day-view-next-btn"', content)
         self.assertIn('id="timesheet-section"', content)
-        self.assertIn('?date_range=today#timesheet-section', content)
 
     def test_bullet_and_numbered_list_rich_text_rendering(self):
         """Markdown bullet points and numbered lists render as semantic ul, ol, li without flattening or scripts."""

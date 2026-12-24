@@ -19,15 +19,17 @@ chat.routing.websocket_urlpatterns + meetings.routing.websocket_urlpatterns
 * **Purpose**: Universal real-time incoming call signaling, ringing modal dispatch, and call state transitions across *any* active page of the platform.
 * **Channel Group**: `user_calls_<uuid:user_id>`
 * **Handled Client Actions**:
-  | Action | Payload Fields | Description | Server Response / Broadcast |
-  |---|---|---|---|
-  | `initiate` | `recipient_id`, `call_mode` ('AUDIO'/'VIDEO'), `workspace_slug` | Starts a 1-on-1 call session. | Emits `call_outgoing` to caller, `call_incoming` to recipient. |
-  | `accept` | `call_id` | Recipient accepts ringing call. | Updates DB status to `ACCEPTED`; broadcasts `call_accepted` with `room_url`. |
-  | `decline` | `call_id` | Recipient declines ringing call. | Updates DB status to `DECLINED`; broadcasts `call_declined` to caller. |
-  | `cancel` | `call_id` | Caller cancels unanswered call. | Updates DB status to `CANCELLED`; broadcasts `call_cancelled` to callee. |
-  | `timeout` | `call_id` | Ringing expires without answer. | Updates DB status to `MISSED`; broadcasts `call_missed` to both peers. |
-  | `connected`| `call_id` | Both peers entered meeting room. | Updates DB status to `CONNECTED`. |
-  | `end` | `call_id` | Either peer hangs up call. | Updates DB status to `ENDED`; broadcasts `call_ended`. |
+
+| Action | Payload Fields | Description | Server Response / Broadcast |
+|---|---|---|---|
+| `initiate` | `recipient_id`, `call_mode` ('AUDIO'/'VIDEO'), `workspace_slug` | Starts a 1-on-1 call session. | Emits `call_outgoing` to caller, `call_incoming` to recipient. |
+| `accept` | `call_id` | Recipient accepts ringing call. | Updates DB status to `ACCEPTED`; broadcasts `call_accepted` with `room_url`. |
+| `decline` | `call_id` | Recipient declines ringing call. | Updates DB status to `DECLINED`; broadcasts `call_declined` to caller. |
+| `cancel` | `call_id` | Caller cancels unanswered call. | Updates DB status to `CANCELLED`; broadcasts `call_cancelled` to callee. |
+| `timeout` | `call_id` | Ringing expires without answer. | Updates DB status to `MISSED`; broadcasts `call_missed` to both peers. |
+| `connected`| `call_id` | Both peers entered meeting room. | Updates DB status to `CONNECTED`. |
+| `end` | `call_id` | Either peer hangs up call. | Updates DB status to `ENDED`; broadcasts `call_ended`. |
+
 * **Server Broadcast Events**:
   - `call_incoming`: Plays the unmodified `static/audio/Ready_State.mp3` loop in a single lock-holding browser tab (via `localStorage` + `BroadcastChannel`, muting in DND with autoplay-unlock fallback) and renders the incoming call modal globally.
   - `call_accepted`: Closes ringing modal and redirects the single call-owning tab to the room URL.

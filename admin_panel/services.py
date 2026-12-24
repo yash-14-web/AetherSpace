@@ -93,6 +93,7 @@ class StorageSyncService:
         """Aggregate real deduplicated storage statistics across all workspaces and Supabase buckets."""
         from files.models import FileVersion, PendingStorageDeletion
         from files.services import get_workspaces_storage_bytes_map
+        from chat.models import MessageAttachment
 
         total_files = StoredFile.objects.filter(is_trashed=False).count()
         physical_files_count = StoredFile.objects.filter(is_trashed=False, is_external_link=False).count()
@@ -100,7 +101,65 @@ class StorageSyncService:
         total_external_links = StoredFile.objects.filter(is_trashed=False, is_external_link=True).count()
         total_folders = Folder.objects.count()
         pending_deletions_count = PendingStorageDeletion.objects.filter(resolved_at__isnull=True).count()
-        versions_count = FileVersion.objects.count()
+        versions_count = FileVersion.objects.filter(file__is_external_link=False).count()
+        chat_attachments_count = MessageAttachment.objects.filter(message__is_deleted=False).count()
+
+        # Deduplicated per-source byte accounting matching files.services.get_workspace_storage_metrics (ADM-FIN-02)
+        default_bucket = SupabaseStorageService.get_public_bucket()
+        seen_objects = {}
+        active_files_bytes = 0
+        trashed_bytes = 0
+        versions_net_bytes = 0
+        chat_attachments_bytes = 0
+        pending_cleanup_bytes = 0
+
+        def _norm_key(bucket_val, path_val, fallback_id=''):
+            b = (bucket_val or '').strip() or default_bucket
+            p = (path_val or '').lstrip('/') or fallback_id
+            return (b, p)
+
+        for sf in StoredFile.objects.filter(is_external_link=False).values(
+            'id', 'storage_bucket', 'storage_path', 'size_bytes', 'is_trashed'
+        ):
+            key = _norm_key(sf['storage_bucket'], sf['storage_path'], f"__unbacked__:{sf['id']}")
+            if key not in seen_objects:
+                sz = int(sf['size_bytes'] or 0)
+                seen_objects[key] = sz
+                if sf['is_trashed']:
+                    trashed_bytes += sz
+                else:
+                    active_files_bytes += sz
+
+        for fv in FileVersion.objects.filter(file__is_external_link=False).exclude(storage_path='').values(
+            'storage_bucket', 'storage_path', 'size_bytes', 'file__is_trashed'
+        ):
+            key = _norm_key(fv['storage_bucket'], fv['storage_path'])
+            if key not in seen_objects:
+                sz = int(fv['size_bytes'] or 0)
+                seen_objects[key] = sz
+                if fv['file__is_trashed']:
+                    trashed_bytes += sz
+                else:
+                    versions_net_bytes += sz
+
+        for ma in MessageAttachment.objects.filter(message__is_deleted=False).values(
+            'id', 'storage_bucket', 'storage_path', 'file', 'file_size'
+        ):
+            path_val = ma['storage_path'] or ma['file'] or f"__chat__:{ma['id']}"
+            key = _norm_key(ma['storage_bucket'], path_val)
+            if key not in seen_objects:
+                sz = int(ma['file_size'] or 0)
+                seen_objects[key] = sz
+                chat_attachments_bytes += sz
+
+        for pd in PendingStorageDeletion.objects.filter(resolved_at__isnull=True).values(
+            'bucket', 'storage_path', 'size_bytes'
+        ):
+            key = _norm_key(pd['bucket'], pd['storage_path'])
+            if key not in seen_objects:
+                sz = int(pd['size_bytes'] or 0)
+                seen_objects[key] = sz
+                pending_cleanup_bytes += sz
 
         workspaces = list(Workspace.objects.all())
         ws_ids = [ws.id for ws in workspaces]
@@ -172,9 +231,20 @@ class StorageSyncService:
             'trashed_files_count': trashed_files_count,
             'pending_deletions_count': pending_deletions_count,
             'versions_count': versions_count,
+            'chat_attachments_count': chat_attachments_count,
             'total_external_links': total_external_links,
             'total_bytes': total_bytes,
             'formatted_total_bytes': cls.format_bytes(total_bytes),
+            'active_files_bytes': active_files_bytes,
+            'formatted_active_files_bytes': cls.format_bytes(active_files_bytes),
+            'versions_net_bytes': versions_net_bytes,
+            'formatted_versions_net_bytes': cls.format_bytes(versions_net_bytes),
+            'chat_attachments_bytes': chat_attachments_bytes,
+            'formatted_chat_attachments_bytes': cls.format_bytes(chat_attachments_bytes),
+            'trashed_bytes': trashed_bytes,
+            'formatted_trashed_bytes': cls.format_bytes(trashed_bytes),
+            'pending_cleanup_bytes': pending_cleanup_bytes,
+            'formatted_pending_cleanup_bytes': cls.format_bytes(pending_cleanup_bytes),
             'total_folders': total_folders,
             'workspaces': workspace_data,
             'largest_files': largest_files,
@@ -211,6 +281,7 @@ class StorageSyncService:
         private_audited_count = 0
         public_audited_count = 0
         version_audited_count = 0
+        chat_audited_count = 0
         missing_files = []
 
         private_bucket_name = SupabaseStorageService.get_private_bucket()
@@ -302,6 +373,47 @@ class StorageSyncService:
                         'uploaded_by': fv.uploaded_by.email if fv.uploaded_by else 'Unknown',
                     })
 
+        # Audit non-deleted Chat MessageAttachment objects within remaining budget (ADM-FIN-03)
+        remaining_budget = max(0, limit - (len(files_to_check) + version_audited_count))
+        if remaining_budget > 0:
+            from chat.models import MessageAttachment
+            chat_qs = (
+                MessageAttachment.objects.filter(message__is_deleted=False)
+                .select_related('message', 'message__workspace', 'message__sender')[:remaining_budget]
+            )
+            seen_chat_paths = {(f.storage_bucket, f.storage_path) for f in files_to_check}
+            for ma in chat_qs:
+                rel_path = ma.storage_path or (ma.file.name if ma.file else '')
+                if not rel_path or (ma.storage_bucket, rel_path) in seen_chat_paths:
+                    continue
+                seen_chat_paths.add((ma.storage_bucket, rel_path))
+                bucket, allow_local_fallback, _ = SupabaseStorageService.resolve_bucket_and_fallbacks(ma.storage_bucket)
+                if bucket == private_bucket_name:
+                    private_audited_count += 1
+                else:
+                    public_audited_count += 1
+                chat_audited_count += 1
+                exists, reason = _probe_remote(bucket, rel_path, allow_local_fallback)
+                if exists:
+                    synced_count += 1
+                else:
+                    missing_count += 1
+                    missing_files.append({
+                        'id': str(ma.id),
+                        'name': f"Chat: {getattr(ma, 'original_name', '') or os.path.basename(rel_path)}",
+                        'bucket': bucket,
+                        'storage_path': rel_path,
+                        'reason': reason,
+                        'workspace': ma.message.workspace.name if ma.message and ma.message.workspace else 'Unknown',
+                        'size_formatted': cls.format_bytes(ma.file_size),
+                        'uploaded_by': ma.message.sender.email if ma.message and ma.message.sender else 'Unknown',
+                    })
+
+        from files.models import PendingStorageDeletion
+        unresolved_outbox_qs = PendingStorageDeletion.objects.filter(resolved_at__isnull=True)
+        unresolved_outbox_count = unresolved_outbox_qs.count()
+        unresolved_outbox_bytes = unresolved_outbox_qs.aggregate(total=Sum('size_bytes'))['total'] or 0
+
         total_audited = synced_count + missing_count
         sync_percent = round((synced_count / total_audited) * 100, 1) if total_audited > 0 else 100.0
 
@@ -309,9 +421,13 @@ class StorageSyncService:
             'total_audited': total_audited,
             'synced_count': synced_count,
             'missing_count': missing_count,
+            'stored_files_audited_count': len(files_to_check),
             'private_audited_count': private_audited_count,
             'public_audited_count': public_audited_count,
             'version_audited_count': version_audited_count,
+            'chat_audited_count': chat_audited_count,
+            'unresolved_outbox_count': unresolved_outbox_count,
+            'unresolved_outbox_bytes': unresolved_outbox_bytes,
             'sync_percent': sync_percent,
             'missing_files': missing_files,
             'is_healthy': missing_count == 0,
@@ -704,7 +820,7 @@ class SystemHealthService:
                         workspace=ws,
                         category=AlertCategory.STORAGE,
                         is_resolved=False
-                    ).first()
+                    ).exclude(title__startswith='Pending storage deletions stuck').first()
 
                     if existing_alert:
                         # Update in place without creating duplicate
@@ -722,12 +838,12 @@ class SystemHealthService:
                             workspace=ws
                         )
                 else:
-                    # Usage is under 80% — auto-resolve any active storage alert for this workspace
+                    # Usage is under 80% — auto-resolve any active storage quota alert for this workspace
                     AdminAlert.objects.filter(
                         workspace=ws,
                         category=AlertCategory.STORAGE,
                         is_resolved=False
-                    ).update(is_resolved=True, resolved_at=now)
+                    ).exclude(title__startswith='Pending storage deletions stuck').update(is_resolved=True, resolved_at=now)
 
         # -----------------------------------------------------------------
         # 2. Critical SEV-1 Bugs (Workspace-Scoped & System-Wide)
@@ -910,6 +1026,62 @@ class SystemHealthService:
                 category=AlertCategory.ACCESS,
                 is_resolved=False
             ).update(is_resolved=True, resolved_at=now)
+
+        # -----------------------------------------------------------------
+        # 6. Stuck PendingStorageDeletion Outbox Alerts (ADM-FIN-04)
+        # -----------------------------------------------------------------
+        from files.models import PendingStorageDeletion
+        stuck_rows = list(
+            PendingStorageDeletion.objects.filter(resolved_at__isnull=True, attempts__gte=2)
+            .values('workspace_id')
+            .annotate(c=Count('id'), total_bytes=Sum('size_bytes'))
+        )
+        ws_map = {ws.id: ws for ws in all_workspaces}
+        active_stuck_ws_ids = set()
+        for row in stuck_rows:
+            ws_id = row['workspace_id']
+            active_stuck_ws_ids.add(ws_id)
+            ws_obj = ws_map.get(ws_id) if ws_id else None
+            ws_label = ws_obj.name if ws_obj else 'Unscoped'
+            cnt = row['c']
+            sz_fmt = StorageSyncService.format_bytes(row['total_bytes'] or 0)
+            s_title = f"Pending storage deletions stuck ({ws_label})"
+            s_msg = (
+                f"{cnt} unresolved PendingStorageDeletion record(s) have failed retry "
+                f"(attempts >= 2, {sz_fmt} retained in quota) until cleared."
+            )
+            existing_stuck = AdminAlert.objects.filter(
+                workspace=ws_obj,
+                category=AlertCategory.STORAGE,
+                title__startswith='Pending storage deletions stuck',
+                is_resolved=False,
+            ).first()
+            if existing_stuck:
+                if existing_stuck.title != s_title or existing_stuck.message != s_msg:
+                    existing_stuck.title = s_title
+                    existing_stuck.message = s_msg
+                    existing_stuck.severity = AlertSeverity.WARNING
+                    existing_stuck.save(update_fields=['title', 'message', 'severity'])
+            else:
+                AdminAlert.objects.create(
+                    severity=AlertSeverity.WARNING,
+                    title=s_title,
+                    message=s_msg,
+                    category=AlertCategory.STORAGE,
+                    workspace=ws_obj,
+                )
+
+        # Auto-resolve stuck outbox alerts whose workspace no longer has stuck rows
+        stale_stuck_qs = AdminAlert.objects.filter(
+            category=AlertCategory.STORAGE,
+            title__startswith='Pending storage deletions stuck',
+            is_resolved=False,
+        )
+        for alert in stale_stuck_qs:
+            if alert.workspace_id not in active_stuck_ws_ids:
+                alert.is_resolved = True
+                alert.resolved_at = now
+                alert.save(update_fields=['is_resolved', 'resolved_at'])
 
 
 class DataExportService:
