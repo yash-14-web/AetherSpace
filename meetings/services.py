@@ -77,19 +77,22 @@ def user_can_access_meeting(meeting: Meeting, user):
     if not is_member:
         return False, "You are not an active member of this workspace."
 
-    # 1-on-1 CallSession calls are strictly private to caller & recipient
+    # 1-on-1 CallSession calls are strictly private to designated caller & recipient
     sessions = CallSession.objects.filter(meeting=meeting)
     if sessions.exists():
-        is_participant = (
-            meeting.host_id == user.id or
-            sessions.filter(Q(caller=user) | Q(recipient=user)).exists()
-        )
+        is_participant = sessions.filter(Q(caller=user) | Q(recipient=user)).exists()
         if not is_participant:
             return False, "This is a private 1-on-1 call."
 
     # Channel calls are restricted to members of that channel
     if meeting.channel_id and not meeting.channel.has_member(user):
         return False, "You do not have access to this channel call."
+
+    # Legacy/fallback CHAT_CALL meetings without channel or CallSession fail closed:
+    # never grant access solely from a MeetingParticipant attendance record.
+    if meeting.meeting_type == MeetingType.CHAT_CALL and not meeting.channel_id and not sessions.exists():
+        if meeting.host_id != user.id:
+            return False, "This is a private 1-on-1 call."
 
     return True, ""
 
@@ -270,21 +273,32 @@ def sync_meeting_to_calendar(meeting: Meeting):
     event_status = status_map.get(meeting.status, EventStatus.UPCOMING)
     meeting_link = f"/meetings/room/{meeting.meeting_code}/"
 
-    event, _ = CalendarEvent.objects.update_or_create(
-        linked_meeting=meeting,
-        defaults={
-            'workspace': meeting.workspace,
-            'title': meeting.title,
-            'description': meeting.description or '',
-            'event_type': CalendarEventType.MEETING,
-            'calendar_category': CalendarCategory.WORKSPACE,
-            'start_at': meeting.scheduled_start,
-            'end_at': meeting.scheduled_end,
-            'status': event_status,
-            'meeting_link': meeting_link,
-            'created_by': meeting.host,
-        }
-    )
+    defaults = {
+        'workspace': meeting.workspace,
+        'title': meeting.title,
+        'description': meeting.description or '',
+        'event_type': CalendarEventType.MEETING,
+        'calendar_category': CalendarCategory.WORKSPACE,
+        'start_at': meeting.scheduled_start,
+        'end_at': meeting.scheduled_end,
+        'status': event_status,
+        'meeting_link': meeting_link,
+        'created_by': meeting.host,
+    }
+    with transaction.atomic():
+        Meeting.objects.select_for_update().filter(pk=meeting.pk).first()
+        event = (
+            CalendarEvent.objects
+            .filter(linked_meeting=meeting)
+            .order_by('created_at')
+            .first()
+        )
+        if event is not None:
+            for field_name, field_val in defaults.items():
+                setattr(event, field_name, field_val)
+            event.save(update_fields=list(defaults.keys()) + ['updated_at'])
+        else:
+            event = CalendarEvent.objects.create(linked_meeting=meeting, **defaults)
 
     invite_user_ids = set(meeting.invites.values_list('user_id', flat=True))
     if meeting.host_id:
@@ -444,6 +458,7 @@ def broadcast_user_presence(user_or_id):
 
 
 @transaction.atomic
+@transaction.atomic
 def end_call_session_for_meeting(meeting, user=None, reason=CallEndedReason.NORMAL):
     """
     Finds any active CallSessions associated with this meeting and transitions them to ENDED.
@@ -468,6 +483,7 @@ def end_call_session_for_meeting(meeting, user=None, reason=CallEndedReason.NORM
         broadcast_user_presence(uid)
 
 
+@transaction.atomic
 def end_meeting(meeting: Meeting, user=None) -> Meeting:
     """
     End a live meeting and close all participant sessions.
@@ -568,33 +584,35 @@ def record_participant_join(meeting: Meeting, user, role=ParticipantRole.ATTENDE
     if meeting.host == user:
         role = ParticipantRole.HOST
 
-    participant = meeting.participants.filter(user=user).order_by('-joined_at').first()
-    if participant:
-        participant.left_at = None
-        participant.is_removed = False
-        p_fields = ['left_at', 'is_removed']
-        if role and role != participant.role:
-            participant.role = role
+    active_participant = meeting.participants.filter(user=user, left_at__isnull=True).order_by('-joined_at').first()
+    if active_participant:
+        p_fields = []
+        if active_participant.is_removed:
+            active_participant.is_removed = False
+            p_fields.append('is_removed')
+        if role and role != active_participant.role:
+            active_participant.role = role
             p_fields.append('role')
         if client_meta:
             new_b = client_meta.get('client_browser', '')
             new_o = client_meta.get('client_os', '')
             new_d = client_meta.get('client_device_type', '')
-            if new_b and (not participant.client_browser or (participant.client_browser == 'Unknown' and new_b != 'Unknown')):
-                participant.client_browser = new_b[:32]
+            if new_b and (not active_participant.client_browser or (active_participant.client_browser == 'Unknown' and new_b != 'Unknown')):
+                active_participant.client_browser = new_b[:32]
                 p_fields.append('client_browser')
-            if new_o and (not participant.client_os or (participant.client_os == 'Unknown' and new_o != 'Unknown')):
-                participant.client_os = new_o[:32]
+            if new_o and (not active_participant.client_os or (active_participant.client_os == 'Unknown' and new_o != 'Unknown')):
+                active_participant.client_os = new_o[:32]
                 p_fields.append('client_os')
-            if new_d and (not participant.client_device_type or (participant.client_device_type == 'Unknown' and new_d != 'Unknown')):
-                participant.client_device_type = new_d[:16]
+            if new_d and (not active_participant.client_device_type or (active_participant.client_device_type == 'Unknown' and new_d != 'Unknown')):
+                active_participant.client_device_type = new_d[:16]
                 p_fields.append('client_device_type')
-        participant.save(update_fields=p_fields)
-        # Cleanup any stray duplicate records for this user in this meeting
-        meeting.participants.filter(user=user).exclude(id=participant.id).delete()
+        if p_fields:
+            active_participant.save(update_fields=p_fields)
         broadcast_user_presence(user.id)
-        return participant
+        return active_participant
 
+    # Create a new attendance session row on initial join or rejoin after leaving,
+    # preserving historical joined_at/left_at durations accurately (REL-07).
     participant = MeetingParticipant.objects.create(
         meeting=meeting,
         user=user,
@@ -610,6 +628,7 @@ def record_participant_join(meeting: Meeting, user, role=ParticipantRole.ATTENDE
     return participant
 
 
+@transaction.atomic
 @transaction.atomic
 def record_participant_leave(meeting: Meeting, user, start_grace_if_empty: bool = True) -> bool:
     """

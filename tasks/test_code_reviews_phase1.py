@@ -129,8 +129,8 @@ class CodeReviewsPhase1Tests(TestCase):
         self.assertIn('REJECTED', dict(CodeReviewStatus.choices))
         self.assertEqual(CodeReviewStatus.REJECTED, 'REJECTED')
 
-        # Update status to REJECTED
-        update_code_review_status(self.cr_1, actor=self.alice, new_status=CodeReviewStatus.REJECTED)
+        # Update status to REJECTED (using independent reviewer actor per M2.2 separation of duties)
+        update_code_review_status(self.cr_1, actor=self.bob, new_status=CodeReviewStatus.REJECTED)
         self.cr_1.refresh_from_db()
         self.assertEqual(self.cr_1.status, CodeReviewStatus.REJECTED)
         self.assertFalse(self.cr_1.is_open)

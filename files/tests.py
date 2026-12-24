@@ -129,22 +129,24 @@ class FilesModuleTests(TestCase):
         self.assertEqual(parent_folder.subfolders.count(), 1)
 
     def test_file_upload_direct_and_local_fallback(self):
-        """Test uploading a file directly with SHA-256 calculation and version creation."""
+        """Test uploading a file directly with SHA-256 calculation and version creation (M3.1 private storage)."""
+        from unittest.mock import patch
         self.client.force_login(self.contributor)
         file_content = b"Hello, AetherSpace file management!"
         upload_file = SimpleUploadedFile("readme.txt", file_content, content_type="text/plain")
 
-        response = self.client.post(
-            reverse('files:file_upload', kwargs={'slug': self.workspace_a.slug}),
-            {
-                'upload_type': 'file',
-                'file': upload_file,
-                'name': 'Custom Readme',
-                'description': 'Important guidelines',
-                'tags': 'guide, docs'
-            },
-            follow=True
-        )
+        with patch('files.services.SupabaseStorageService.upload_file', side_effect=lambda *a, **kw: kw.get('storage_path') or 'mock/readme.txt'):
+            response = self.client.post(
+                reverse('files:file_upload', kwargs={'slug': self.workspace_a.slug}),
+                {
+                    'upload_type': 'file',
+                    'file': upload_file,
+                    'name': 'Custom Readme',
+                    'description': 'Important guidelines',
+                    'tags': 'guide, docs'
+                },
+                follow=True
+            )
 
         self.assertEqual(response.status_code, 200)
         stored = StoredFile.objects.filter(workspace=self.workspace_a, name='Custom Readme').first()

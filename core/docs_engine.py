@@ -83,7 +83,7 @@ _INTERNAL_META_GROUP_LABELS = {
     'guides': 'Service Integration Guides',
     'decisions': 'Architecture Decisions & Governance',
     'diagrams': 'Architecture Diagrams',
-    'proposals': 'Pending Governance & Legal Proposals',
+    'proposals': 'Implemented Proposals & Remediation Records',
     'archive': 'Archived Blueprint Drafts (05-09-2026)',
 }
 _EXCLUDED_INTERNAL_DIRS = {'CHAT_TRANSFER', 'archive'}
@@ -112,7 +112,10 @@ PUBLIC_DOC_SLUG_ALIASES = {
     'shortcuts-and-faq': 'shortcuts-and-faqs',
 }
 
-INTERNAL_DOC_PATH_ALIASES = {}
+INTERNAL_DOC_PATH_ALIASES = {
+    '15_DOCUMENTATION_AUDIT.md': '00_DOCUMENTATION_INDEX.md',
+    '16_DEVELOPMENT_AND_ENHANCEMENT_TRACKER.md': '00_DOCUMENTATION_INDEX.md',
+}
 
 
 @dataclass
@@ -670,7 +673,7 @@ def get_internal_docs(query: str = '') -> list:
             'Service Integration Guides': 2,
             'Architecture Decisions & Governance': 3,
             'Architecture Diagrams': 4,
-            'Pending Governance & Legal Proposals': 5,
+            'Implemented Proposals & Remediation Records': 5,
             'Archived Blueprint Drafts (05-09-2026)': 6,
         }.get(doc.category, 7)
         return (group_rank, doc.order, doc.rel_path)

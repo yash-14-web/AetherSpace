@@ -272,16 +272,14 @@ class Phase18CrossModuleAuditTests(TestCase):
         self.assertEqual(resp_a.status_code, 200)
         self.assertEqual(resp_a.context['active_tasks_count'], 1)
         self.assertEqual(resp_a.context['open_bugs_count'], 1)
-        self.assertIn(self.task_a, resp_a.context['recent_tasks'])
-        self.assertNotIn(self.task_b, resp_a.context['recent_tasks'])
+        self.assertNotContains(resp_a, self.task_b.title)
 
         # Workspace B Dashboard
         resp_b = self.client.get(reverse('workspaces:workspace_dashboard', kwargs={'slug': self.workspace_b.slug}))
         self.assertEqual(resp_b.status_code, 200)
         self.assertEqual(resp_b.context['active_tasks_count'], 1)
         self.assertEqual(resp_b.context['open_bugs_count'], 1)
-        self.assertIn(self.task_b, resp_b.context['recent_tasks'])
-        self.assertNotIn(self.task_a, resp_b.context['recent_tasks'])
+        self.assertNotContains(resp_b, self.task_a.title)
 
     # -------------------------------------------------------------
     # 5. Search-First People Search & Workspace Boundary

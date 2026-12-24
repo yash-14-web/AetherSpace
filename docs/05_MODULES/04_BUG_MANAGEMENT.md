@@ -78,11 +78,7 @@ Provides defect tracking, severity triage, reproduction steps documentation, env
 * Accessing non-existent bug code -> `404 Not Found`.
 
 ## 12. Tests & Verification Evidence
-* `bugs/tests.py`: 46 automated unit and integration tests passing (100% passing):
-  - `BugTrackingTests` (19 tests): B-prefix generation, status transitions, workspace isolation, deletion RBAC, comments, dashboard metrics.
-  - `BugMentionReDoSSecurityTests` (2 tests): Hardened deterministic mention parsing and ReDoS resistance.
-  - `BugDashboardAndUIRemediationPhase3Tests` (4 tests): Zero-state handling, donut segments, badge distinctions.
-  - `BugFormAndUIRefinementTests` (21 tests): Underline widget styling, required field validation (severity, environment, title), whitespace rejection, assignee and reporter preservation on validation error, active membership validation for assignee and reporter, searchable selector rendering, cross-workspace linked-task rejection, Task Hub defect linking, Contributor edit RBAC restriction verification (`BUG-01`), sprint default backlog empty string (`BUG-03`), and attachment upload dangerous extension rejection (`BUG-04`).
+* `bugs/tests.py`: 54+ automated unit and integration tests passing (`BugTrackingTests`, `BugMentionReDoSSecurityTests`, `BugDashboardAndUIRemediationPhase3Tests`, `BugFormAndUIRefinementTests`, `BUGEST01BugEstimationTests`), plus `PreReleaseBlockersRegressionTests.test_blk02_bug_create_view_rbac_for_contributor_manager_and_admin` verifying `BLK-02` (`bug_create_view` `final_sprint` fix + centralized `sprint.manage` RBAC for Contributor, Manager, and Admin).
 
 </details>
 

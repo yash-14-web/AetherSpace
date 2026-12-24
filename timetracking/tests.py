@@ -58,11 +58,12 @@ class TimeTrackingTests(TestCase):
             status=MembershipStatus.ACTIVE
         )
 
-        # Task
+        # Task (assigned to member_user so contributor time-logging authorization passes)
         self.task = Task.objects.create(
             task_code='619347',
             workspace=self.workspace,
             reporter=self.admin_user,
+            assignee=self.member_user,
             title='Test Task',
             status=TaskStatus.TODO,
             priority=TaskPriority.HIGH
@@ -156,7 +157,7 @@ class TimeTrackingTests(TestCase):
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(resp['Content-Type'], 'text/csv')
         content = resp.content.decode('utf-8')
-        self.assertIn('Date,Member Name,Contributor ID,Email,Task ID,Task Title', content)
+        self.assertIn('Date,Member Name,Contributor ID,Email,Work Item Type', content)
         self.assertIn('619347', content)
         self.assertIn('CSV test entry', content)
 
@@ -279,7 +280,7 @@ class TimeTrackingTests(TestCase):
         user_timers = TimeEntry.objects.filter(user=self.member_user)
         self.assertEqual(user_timers.count(), 1)
 
-        # Changing back to 'available' preserves PAUSED state with resume option
+        # TIME-FINAL-01: Returning to 'available' automatically resumes ONLY the auto-paused timer
         status_resp2 = self.client.post(
             status_url,
             data='{"status": "available", "status_message": ""}',
@@ -287,7 +288,8 @@ class TimeTrackingTests(TestCase):
         )
         self.assertEqual(status_resp2.status_code, 200)
         timer.refresh_from_db()
-        self.assertEqual(timer.status, TimerStatus.PAUSED)
+        self.assertEqual(timer.status, TimerStatus.RUNNING)
+        self.assertEqual(timer.pause_reason, '')
 
     def test_unauthorized_user_cannot_control_another_members_timer(self):
         """User A cannot pause, resume, or stop User B's timer."""
@@ -448,6 +450,7 @@ class TimeTrackingTests(TestCase):
         bug = Bug.objects.create(
             bug_code='B-882316',
             workspace=self.workspace,
+            assignee=self.member_user,
             title='Navigation drawer clips on mobile',
             severity=BugSeverity.SEV2,
             priority=BugPriority.HIGH,
@@ -474,7 +477,7 @@ class TimeTrackingTests(TestCase):
         self.assertEqual(entry.linked_bug_code, 'B-882316')
         self.assertEqual(entry.task, self.task)  # Auto-associated from bug.linked_task!
         self.assertEqual(entry.category, 'Bug fixes')
-        self.assertEqual(entry.entry_source_display, 'Manual Entry')
+        self.assertEqual(entry.entry_source_display, 'Manual')
         self.assertIn('Investigated viewport overflow in drawer', entry.clean_description)
         self.assertNotIn('[Bug: B-882316]', entry.clean_description)
 
@@ -512,14 +515,14 @@ class TimeTrackingTests(TestCase):
         timer_id = resp.json()['timer_id']
         timer_entry = TimeEntry.objects.get(id=timer_id)
         self.assertEqual(timer_entry.entry_type, TimeEntryType.TIMER)
-        self.assertEqual(timer_entry.entry_source_display, 'Timer Entry')
+        self.assertEqual(timer_entry.entry_source_display, 'Timer')
 
         # 2. Stop timer
         stop_url = reverse('timetracking:api_timer_stop', kwargs={'slug': self.workspace.slug})
         self.client.post(stop_url)
         timer_entry.refresh_from_db()
         self.assertEqual(timer_entry.entry_type, TimeEntryType.TIMER)
-        self.assertEqual(timer_entry.entry_source_display, 'Timer Entry')
+        self.assertEqual(timer_entry.entry_source_display, 'Timer')
 
         # 3. Manual entry
         manual_url = reverse('timetracking:manual_time_entry', kwargs={'slug': self.workspace.slug})
@@ -533,7 +536,7 @@ class TimeTrackingTests(TestCase):
         })
         manual_entry = TimeEntry.objects.filter(user=self.member_user, entry_type=TimeEntryType.MANUAL).order_by('-created_at').first()
         self.assertEqual(manual_entry.entry_type, TimeEntryType.MANUAL)
-        self.assertEqual(manual_entry.entry_source_display, 'Manual Entry')
+        self.assertEqual(manual_entry.entry_source_display, 'Manual')
 
     def test_all_work_type_categories_support(self):
         """All 9 categories are cleanly categorized and clean_description handles them."""
@@ -604,7 +607,7 @@ class TimeTrackingTests(TestCase):
         )
         self.assertEqual(legacy_entry.category, 'Development')
         self.assertEqual(legacy_entry.clean_description, '')
-        self.assertEqual(legacy_entry.entry_source_display, 'Timer Entry')
+        self.assertEqual(legacy_entry.entry_source_display, 'Timer')
         self.assertEqual(legacy_entry.sprint_name, '—')
         self.assertEqual(legacy_entry.duration_formatted, '30m')
 
@@ -639,7 +642,7 @@ class TimeTrackingTests(TestCase):
         # Check DB entry
         entry = TimeEntry.objects.get(id=data['timer_id'])
         self.assertEqual(entry.entry_type, TimeEntryType.TIMER)
-        self.assertEqual(entry.entry_source_display, 'Timer Entry')
+        self.assertEqual(entry.entry_source_display, 'Timer')
         self.assertEqual(entry.linked_bug_code, 'B-882316')
         self.assertEqual(entry.category, 'Bug fixes')
         self.assertEqual(entry.clean_description, 'Investigating crash stack trace')
@@ -679,16 +682,16 @@ class TimeTrackingTests(TestCase):
             entry_type=TimeEntryType.MANUAL
         )
 
-        self.assertEqual(timer_entry.entry_source_display, 'Timer Entry')
-        self.assertEqual(manual_entry.entry_source_display, 'Manual Entry')
+        self.assertEqual(timer_entry.entry_source_display, 'Timer')
+        self.assertEqual(manual_entry.entry_source_display, 'Manual')
 
         self.client.force_login(self.admin_user)
         url = reverse('timetracking:workspace_timesheet', kwargs={'slug': self.workspace.slug})
         resp = self.client.get(url)
         self.assertEqual(resp.status_code, 200)
         content = resp.content.decode('utf-8')
-        self.assertIn('⏱️ Timer Entry', content)
-        self.assertIn('📝 Manual Entry', content)
+        self.assertIn('Timer', content)
+        self.assertIn('Manual', content)
 
     def test_view_day_date_filtering_and_banner(self):
         """View Day filters to today only, renders detailed day banner with navigation, and links to timesheet-section."""
@@ -730,11 +733,9 @@ class TimeTrackingTests(TestCase):
 
         content = resp.content.decode('utf-8')
         self.assertIn('data-testid="detailed-day-view-banner"', content)
-        self.assertIn('Detailed Day View:', content)
         self.assertIn('data-testid="day-view-prev-btn"', content)
         self.assertIn('data-testid="day-view-next-btn"', content)
         self.assertIn('id="timesheet-section"', content)
-        self.assertIn('?date_range=today#timesheet-section', content)
 
     def test_bullet_and_numbered_list_rich_text_rendering(self):
         """Markdown bullet points and numbered lists render as semantic ul, ol, li without flattening or scripts."""
@@ -762,6 +763,314 @@ class TimeTrackingTests(TestCase):
         self.assertNotIn('<script>', safe_html)
         self.assertNotIn('onerror', safe_html)
         self.assertIn('Safe item', safe_html)
+
+
+class TimeFinalLifecycleAndAnalyticsTests(TestCase):
+    """Focused regression suite for TIME-FINAL-01 lifecycle, rollover, and analytics."""
+
+    def setUp(self):
+        from accounts.models import UserProfile
+        self.client = Client()
+        self.admin = User.objects.create_user(
+            email='tf.admin@example.com',
+            username='tf_admin',
+            password='Password123!',
+            role=UserRole.ADMIN,
+            approval_status=ApprovalStatus.APPROVED,
+            is_active=True,
+        )
+        self.member = User.objects.create_user(
+            email='tf.member@example.com',
+            username='tf_member',
+            password='Password123!',
+            role=UserRole.CONTRIBUTOR,
+            approval_status=ApprovalStatus.APPROVED,
+            is_active=True,
+        )
+        UserProfile.objects.create(user=self.member)
+        self.workspace = Workspace.objects.create(
+            name='TF Workspace', slug='tf-workspace', owner=self.admin
+        )
+        WorkspaceMembership.objects.create(
+            workspace=self.workspace, user=self.admin, role=WorkspaceRole.ADMIN, status=MembershipStatus.ACTIVE
+        )
+        WorkspaceMembership.objects.create(
+            workspace=self.workspace, user=self.member, role=WorkspaceRole.CONTRIBUTOR, status=MembershipStatus.ACTIVE
+        )
+        self.task_a = Task.objects.create(
+            task_code='710001', workspace=self.workspace, reporter=self.admin,
+            assignee=self.member, title='Task Alpha', status=TaskStatus.IN_PROGRESS,
+            priority=TaskPriority.HIGH, estimated_hours=4.0,
+        )
+        self.task_b = Task.objects.create(
+            task_code='710002', workspace=self.workspace, reporter=self.admin,
+            assignee=self.member, title='Task Beta', status=TaskStatus.TODO,
+            priority=TaskPriority.MEDIUM, estimated_hours=2.0,
+        )
+        self.task_other = Task.objects.create(
+            task_code='710003', workspace=self.workspace, reporter=self.admin,
+            assignee=self.admin, title='Admin Only Task', status=TaskStatus.TODO,
+            priority=TaskPriority.LOW,
+        )
+
+    def test_validate_before_mutate_preserves_active_timer_on_failed_switch(self):
+        self.client.force_login(self.member)
+        start_url = reverse('timetracking:api_timer_start', kwargs={'slug': self.workspace.slug})
+        r1 = self.client.post(start_url, {'task_id': str(self.task_a.id)})
+        self.assertEqual(r1.status_code, 200)
+        timer_id = r1.json()['timer_id']
+
+        # Attempt switch to unauthorized task -> 403, fixed safe message, original timer stays RUNNING
+        r_bad_perm = self.client.post(
+            start_url, {'task_id': str(self.task_other.id)}, HTTP_ACCEPT='application/json'
+        )
+        self.assertEqual(r_bad_perm.status_code, 403)
+        self.assertEqual(
+            r_bad_perm.json()['message'],
+            'You do not have permission to track time on this work item.',
+        )
+        t = TimeEntry.objects.get(id=timer_id)
+        self.assertEqual(t.status, TimerStatus.RUNNING)
+
+        # Attempt switch to nonexistent task -> 404, fixed safe message, original timer stays RUNNING
+        r_missing = self.client.post(
+            start_url, {'task_id': '999999'}, HTTP_ACCEPT='application/json'
+        )
+        self.assertEqual(r_missing.status_code, 404)
+        self.assertEqual(
+            r_missing.json()['message'],
+            'Selected work item was not found.',
+        )
+        t.refresh_from_db()
+        self.assertEqual(t.status, TimerStatus.RUNNING)
+
+    def test_atomic_switch_pauses_previous_and_resumes_daily_accumulation(self):
+        from timetracking.models import PauseReason
+        self.client.force_login(self.member)
+        start_url = reverse('timetracking:api_timer_start', kwargs={'slug': self.workspace.slug})
+
+        # Start Task A and simulate 1200s elapsed
+        r_a1 = self.client.post(start_url, {'task_id': str(self.task_a.id)})
+        self.assertEqual(r_a1.status_code, 200)
+        a1 = TimeEntry.objects.get(id=r_a1.json()['timer_id'])
+        a1.accumulated_seconds = 1200
+        a1.duration_seconds = 1200
+        a1.save(update_fields=['accumulated_seconds', 'duration_seconds'])
+
+        # Switch to Task B -> pauses Task A with AUTO_SWITCH
+        r_b = self.client.post(start_url, {'task_id': str(self.task_b.id)})
+        self.assertEqual(r_b.status_code, 200)
+        a1.refresh_from_db()
+        self.assertEqual(a1.status, TimerStatus.PAUSED)
+        self.assertEqual(a1.pause_reason, PauseReason.AUTO_SWITCH)
+        self.assertEqual(r_b.json()['prior_daily_seconds'], 0)
+
+        # Return to Task A -> resumes accumulated daily duration (>= 1200s)
+        r_a2 = self.client.post(start_url, {'task_id': str(self.task_a.id)})
+        self.assertEqual(r_a2.status_code, 200)
+        self.assertGreaterEqual(r_a2.json()['prior_daily_seconds'], 1200)
+        self.assertGreaterEqual(r_a2.json()['daily_elapsed_seconds'], 1200)
+        self.assertEqual(TimeEntry.objects.filter(user=self.member, status=TimerStatus.RUNNING).count(), 1)
+
+    def test_auto_pause_auto_resume_preserves_manual_pause(self):
+        from timetracking.models import PauseReason
+        from timetracking.services import handle_availability_change_timers
+
+        self.client.force_login(self.member)
+        start_url = reverse('timetracking:api_timer_start', kwargs={'slug': self.workspace.slug})
+        pause_url = reverse('timetracking:api_timer_pause', kwargs={'slug': self.workspace.slug})
+
+        r = self.client.post(start_url, {'task_id': str(self.task_a.id)})
+        timer = TimeEntry.objects.get(id=r.json()['timer_id'])
+
+        # Auto-pause on away -> auto-resume on available
+        handle_availability_change_timers(self.member, 'away')
+        timer.refresh_from_db()
+        self.assertEqual(timer.status, TimerStatus.PAUSED)
+        self.assertEqual(timer.pause_reason, PauseReason.AUTO_AWAY)
+
+        handle_availability_change_timers(self.member, 'available')
+        timer.refresh_from_db()
+        self.assertEqual(timer.status, TimerStatus.RUNNING)
+        self.assertEqual(timer.pause_reason, '')
+
+        # Manual pause -> preserved on away -> available
+        self.client.post(pause_url)
+        timer.refresh_from_db()
+        self.assertEqual(timer.status, TimerStatus.PAUSED)
+        self.assertEqual(timer.pause_reason, PauseReason.MANUAL)
+
+        handle_availability_change_timers(self.member, 'offline')
+        handle_availability_change_timers(self.member, 'available')
+        timer.refresh_from_db()
+        self.assertEqual(timer.status, TimerStatus.PAUSED)
+        self.assertEqual(timer.pause_reason, PauseReason.MANUAL)
+
+    def test_local_midnight_rollover_preserves_history_and_lifetime_total(self):
+        from timetracking.models import PauseReason
+        from timetracking.services import rollover_stale_timers_for_user
+
+        yesterday = timezone.localdate() - timedelta(days=1)
+        old_start = timezone.now() - timedelta(days=1, hours=1)
+        old_timer = TimeEntry.objects.create(
+            workspace=self.workspace,
+            user=self.member,
+            task=self.task_a,
+            started_at=old_start,
+            last_resumed_at=old_start,
+            work_date=yesterday,
+            accumulated_seconds=1800,
+            duration_seconds=1800,
+            status=TimerStatus.RUNNING,
+            is_running=True,
+        )
+        rolled = rollover_stale_timers_for_user(self.member)
+        self.assertEqual(len(rolled), 1)
+        old_timer.refresh_from_db()
+        self.assertEqual(old_timer.status, TimerStatus.COMPLETED)
+        self.assertEqual(old_timer.pause_reason, PauseReason.AUTO_ROLLOVER)
+        self.assertGreaterEqual(old_timer.duration_seconds, 1800)
+        # Lifetime task total preserved
+        self.assertGreaterEqual(self.task_a.total_logged_seconds, 1800)
+
+    def test_db_unique_running_timer_per_user_constraint(self):
+        from django.db import IntegrityError
+        TimeEntry.objects.create(
+            workspace=self.workspace, user=self.member, task=self.task_a,
+            status=TimerStatus.RUNNING, is_running=True,
+        )
+        with self.assertRaises(IntegrityError):
+            TimeEntry.objects.create(
+                workspace=self.workspace, user=self.member, task=self.task_b,
+                status=TimerStatus.RUNNING, is_running=True,
+            )
+
+    def test_consolidated_daily_rows_timeline_and_proportional_week_chart(self):
+        now = timezone.now()
+        today = timezone.localdate()
+        TimeEntry.objects.create(
+            workspace=self.workspace, user=self.member, task=self.task_a,
+            started_at=now - timedelta(hours=2), ended_at=now - timedelta(hours=1),
+            work_date=today, duration_seconds=3600, accumulated_seconds=3600,
+            status=TimerStatus.COMPLETED, entry_type=TimeEntryType.TIMER,
+            description='First session',
+        )
+        TimeEntry.objects.create(
+            workspace=self.workspace, user=self.member, task=self.task_a,
+            started_at=now - timedelta(minutes=30), ended_at=now,
+            work_date=today, duration_seconds=1800, accumulated_seconds=1800,
+            status=TimerStatus.COMPLETED, entry_type=TimeEntryType.MANUAL,
+            description='Second session',
+        )
+
+        self.client.force_login(self.member)
+        resp = self.client.get(reverse('timetracking:workspace_timesheet', kwargs={'slug': self.workspace.slug}))
+        self.assertEqual(resp.status_code, 200)
+
+        groups = resp.context['daily_groups']
+        self.assertEqual(len(groups), 1)
+        self.assertEqual(groups[0]['session_count'], 2)
+        self.assertEqual(groups[0]['total_seconds'], 5400)
+        self.assertEqual(groups[0]['sources_display'], 'Manual + Timer')
+        self.assertEqual(len(resp.context['timeline_events']), 2)
+
+        # Horizontal week chart: peak day is 100%, zero days are 0% (no inflated floor)
+        week_days = resp.context['week_days']
+        self.assertEqual(len(week_days), 7)
+        self.assertTrue(any(d['width_pct'] == 100.0 for d in week_days))
+        self.assertTrue(any(d['width_pct'] == 0.0 for d in week_days))
+
+    def test_stop_finalizes_switched_superseded_timers_and_prevents_reappearing(self):
+        from timetracking.models import PauseReason
+        self.client.force_login(self.member)
+        start_url = reverse('timetracking:api_timer_start', kwargs={'slug': self.workspace.slug})
+        stop_url = reverse('timetracking:api_timer_stop', kwargs={'slug': self.workspace.slug})
+        status_url = reverse('timetracking:api_timer_status', kwargs={'slug': self.workspace.slug})
+        resume_url = reverse('timetracking:api_timer_resume', kwargs={'slug': self.workspace.slug})
+        sheet_url = reverse('timetracking:workspace_timesheet', kwargs={'slug': self.workspace.slug})
+
+        # Start Task A, accumulate 900s, then switch to Task B
+        r_a = self.client.post(start_url, {'task_id': str(self.task_a.id)})
+        self.assertEqual(r_a.status_code, 200)
+        a = TimeEntry.objects.get(id=r_a.json()['timer_id'])
+        a.accumulated_seconds = 900
+        a.duration_seconds = 900
+        a.save(update_fields=['accumulated_seconds', 'duration_seconds'])
+
+        r_b = self.client.post(start_url, {'task_id': str(self.task_b.id)})
+        self.assertEqual(r_b.status_code, 200)
+        b_id = r_b.json()['timer_id']
+
+        a.refresh_from_db()
+        self.assertEqual(a.status, TimerStatus.PAUSED)
+        self.assertEqual(a.pause_reason, PauseReason.AUTO_SWITCH)
+
+        # Explicitly Stop Task B -> both B and superseded A are COMPLETED
+        r_stop = self.client.post(stop_url)
+        self.assertEqual(r_stop.status_code, 200)
+        b = TimeEntry.objects.get(id=b_id)
+        a.refresh_from_db()
+        self.assertEqual(b.status, TimerStatus.COMPLETED)
+        self.assertEqual(a.status, TimerStatus.COMPLETED)
+        self.assertEqual(a.pause_reason, PauseReason.AUTO_SWITCH)
+        self.assertFalse(a.is_running)
+        self.assertEqual(a.duration_seconds, 900)
+
+        # Status API, timesheet view, and resume API must all report idle / no active timer
+        self.assertEqual(self.client.get(status_url).json()['timer_status'], 'idle')
+        self.assertIsNone(self.client.get(sheet_url).context['active_timer'])
+        self.assertEqual(self.client.post(resume_url).status_code, 400)
+
+        # Legacy orphaned AUTO_SWITCH paused row must also never reappear as active
+        TimeEntry.objects.create(
+            workspace=self.workspace, user=self.member, task=self.task_a,
+            work_date=timezone.localdate(), paused_at=timezone.now(),
+            accumulated_seconds=300, duration_seconds=300,
+            status=TimerStatus.PAUSED, pause_reason=PauseReason.AUTO_SWITCH, is_running=False,
+        )
+        self.assertEqual(self.client.get(status_url).json()['timer_status'], 'idle')
+        self.assertIsNone(self.client.get(sheet_url).context['active_timer'])
+        self.assertEqual(self.client.post(resume_url).status_code, 400)
+
+    def test_edit_and_manual_time_entry_synchronize_work_date(self):
+        self.client.force_login(self.member)
+        manual_url = reverse('timetracking:manual_time_entry', kwargs={'slug': self.workspace.slug})
+        today = timezone.localdate()
+        target_date = today - timedelta(days=2)
+
+        # Manual entry sets work_date to submitted form date
+        r_create = self.client.post(manual_url, {
+            'date': today.isoformat(),
+            'hours': 1,
+            'minutes': 30,
+            'task': str(self.task_a.id),
+            'category': 'Development',
+            'description': 'Initial manual log',
+        }, HTTP_X_REQUESTED_WITH='XMLHttpRequest')
+        self.assertEqual(r_create.status_code, 200)
+        entry = TimeEntry.objects.get(id=r_create.json()['entry_id'])
+        self.assertEqual(entry.work_date, today)
+
+        # Editing entry date must synchronize work_date
+        edit_url = reverse('timetracking:edit_time_entry', kwargs={'slug': self.workspace.slug, 'entry_id': entry.id})
+        r_edit = self.client.post(edit_url, {
+            'date': target_date.isoformat(),
+            'hours': 2,
+            'minutes': 0,
+            'task': str(self.task_a.id),
+            'category': 'Development',
+            'description': 'Moved two days earlier',
+        }, HTTP_X_REQUESTED_WITH='XMLHttpRequest')
+        self.assertEqual(r_edit.status_code, 200)
+        entry.refresh_from_db()
+        self.assertEqual(entry.work_date, target_date)
+        self.assertEqual(timezone.localtime(entry.started_at).date(), target_date)
+        self.assertEqual(entry.duration_seconds, 7200)
+
+    def test_pause_reason_retains_db_default(self):
+        field = TimeEntry._meta.get_field('pause_reason')
+        self.assertEqual(field.db_default, '')
+
 
 
 

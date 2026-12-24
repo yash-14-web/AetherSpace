@@ -7,6 +7,7 @@ import logging
 from urllib.parse import urlparse
 from django.conf import settings
 from django.db import transaction
+from django.db.models import Max
 from django.utils import timezone
 from django.core.files.storage import default_storage
 from django.core.files.base import ContentFile
@@ -421,11 +422,32 @@ class SupabaseStorageService:
         return None, None
 
     @classmethod
+    def _is_supabase_object_not_found(cls, resp):
+        """Return True only when a Supabase response explicitly confirms the object does not exist."""
+        if resp is None:
+            return False
+        if resp.status_code == 404:
+            return True
+        if resp.status_code != 400:
+            return False
+        try:
+            payload = resp.json()
+        except ValueError:
+            return False
+        if not isinstance(payload, dict):
+            return False
+        code = str(payload.get('code') or '').strip()
+        status_code = str(payload.get('statusCode') or '').strip()
+        err = str(payload.get('error') or '').strip().lower()
+        return code == 'NoSuchKey' or (status_code == '404' and err == 'not_found')
+
+    @classmethod
     def delete_file(cls, storage_path, bucket=None, allow_local=True, workspace=None, enqueue_on_failure=True):
         """
         Delete file from target storage bucket (and optionally local fallback).
-        Returns True if deletion succeeded or object was already absent, False on failure
-        while logging recoverable bucket/path metadata and enqueueing durable retry outbox.
+        Returns True if deletion succeeded or object was conclusively confirmed absent,
+        False on failure while logging recoverable bucket/path metadata and enqueueing
+        durable retry outbox.
         """
         if not storage_path:
             return True
@@ -440,17 +462,24 @@ class SupabaseStorageService:
                 base_url = settings.SUPABASE_URL.rstrip('/')
                 encoded_bucket = urllib.parse.quote(target_bucket)
                 encoded_path = urllib.parse.quote(storage_path.lstrip('/'), safe='/')
+                headers = cls._auth_headers(prefer_secret=True)
                 api_url = f"{base_url}/storage/v1/object/{encoded_bucket}/{encoded_path}"
-                resp = requests.delete(api_url, headers=cls._auth_headers(prefer_secret=True), timeout=10)
-                if resp.status_code not in (200, 204, 404):
-                    cloud_ok = False
-                    last_error = f"HTTP {resp.status_code}"
-                    logger.error(
-                        "Recoverable cloud delete failure bucket='%s' path='%s' status=%s",
-                        target_bucket,
-                        storage_path,
-                        resp.status_code,
-                    )
+                resp = requests.delete(api_url, headers=headers, timeout=10)
+                if resp.status_code not in (200, 204):
+                    absent_confirmed = cls._is_supabase_object_not_found(resp)
+                    if not absent_confirmed and resp.status_code == 400:
+                        info_url = f"{base_url}/storage/v1/object/info/authenticated/{encoded_bucket}/{encoded_path}"
+                        info_resp = requests.get(info_url, headers=headers, timeout=10)
+                        absent_confirmed = cls._is_supabase_object_not_found(info_resp)
+                    if not absent_confirmed:
+                        cloud_ok = False
+                        last_error = f"HTTP {resp.status_code}"
+                        logger.error(
+                            "Recoverable cloud delete failure bucket='%s' path='%s' status=%s",
+                            target_bucket,
+                            storage_path,
+                            resp.status_code,
+                        )
             except Exception as e:
                 cloud_ok = False
                 last_error = str(e)
@@ -926,171 +955,6 @@ def process_pending_storage_deletions(limit=50, dry_run=False):
                 stats['skipped_referenced'] += 1
         return stats
 
-
-def store_private_workspace_file(
-    workspace,
-    uploaded_by,
-    file_obj,
-    folder=None,
-    name=None,
-    description='',
-    tags='',
-    stored_file=None,
-    version_number=1,
-    version_note='',
-):
-    """
-    Centralized fail-closed private upload for Files Hub, Task Hub, and Bug Management.
-    Enforces validate_uploaded_file(), transactional lock_workspace_for_quota(), deterministic
-    private-bucket paths, SHA-256 checksums, and FileVersion creation without quota double-counting.
-    """
-    import mimetypes
-    from django.core.exceptions import ValidationError
-    from .models import StoredFile, FileVersion
-
-    is_valid, clean_name, mime_type, err_msg = validate_uploaded_file(
-        file_obj,
-        workspace=workspace,
-        current_file_size=0,
-    )
-    if not is_valid:
-        raise ValidationError(err_msg)
-
-    private_bucket = SupabaseStorageService.get_private_bucket()
-    size_bytes = int(getattr(file_obj, 'size', 0) or 0)
-    checksum = compute_sha256(file_obj)
-    guessed_type, _ = mimetypes.guess_type(clean_name)
-    resolved_mime = mime_type or guessed_type or getattr(file_obj, 'content_type', None) or 'application/octet-stream'
-    category = detect_file_category(clean_name, resolved_mime)
-    display_name = (name or '').strip() or clean_name
-
-    target_file_id = stored_file.id if stored_file else uuid.uuid4()
-    deterministic_path = f"workspaces/{workspace.id}/{target_file_id}/v{version_number}_{clean_name}"
-
-    with transaction.atomic():
-        lock_workspace_for_quota(workspace.id)
-        # Re-check quota inside the workspace lock to prevent concurrent race overruns
-        metrics = get_workspace_storage_metrics(workspace)
-        if size_bytes > metrics['remaining_bytes']:
-            raise ValidationError(
-                f"Upload exceeds workspace storage quota ({metrics['quota_label']} limit; "
-                f"{metrics['formatted_used']} used)."
-            )
-
-        storage_path = SupabaseStorageService.upload_file(
-            file_obj=file_obj,
-            workspace_id=workspace.id,
-            filename=clean_name,
-            content_type=resolved_mime,
-            bucket=private_bucket,
-            storage_path=deterministic_path,
-            allow_local_fallback=False,
-        )
-
-        try:
-            if stored_file is None:
-                stored_file = StoredFile.objects.create(
-                    id=target_file_id,
-                    workspace=workspace,
-                    folder=folder,
-                    uploaded_by=uploaded_by,
-                    name=display_name,
-                    original_name=clean_name,
-                    storage_path=storage_path,
-                    storage_bucket=private_bucket,
-                    is_external_link=False,
-                    mime_type=resolved_mime,
-                    category=category,
-                    size_bytes=size_bytes,
-                    checksum=checksum,
-                    description=description,
-                    tags=tags,
-                )
-            else:
-                stored_file.storage_path = storage_path
-                stored_file.storage_bucket = private_bucket
-                stored_file.size_bytes = size_bytes
-                stored_file.checksum = checksum
-                stored_file.mime_type = resolved_mime
-                stored_file.category = category
-                stored_file.save(update_fields=[
-                    'storage_path', 'storage_bucket', 'size_bytes',
-                    'checksum', 'mime_type', 'category', 'updated_at',
-                ])
-
-            FileVersion.objects.create(
-                file=stored_file,
-                version_number=version_number,
-                storage_path=storage_path,
-                storage_bucket=private_bucket,
-                size_bytes=size_bytes,
-                uploaded_by=uploaded_by,
-                checksum=checksum,
-                note=version_note or ('Initial upload' if version_number == 1 else f'Uploaded version {version_number}'),
-            )
-        except Exception:
-            SupabaseStorageService.delete_file(
-                storage_path,
-                bucket=private_bucket,
-                allow_local=False,
-                workspace=workspace,
-                enqueue_on_failure=True,
-            )
-            raise
-
-    return stored_file
-
-
-def delete_stored_file_permanently(stored_file):
-    """
-    Permanently delete a StoredFile and all FileVersion rows inside one atomic transaction,
-    enqueueing every distinct (bucket, storage_path) in PendingStorageDeletion and triggering
-    post-commit cleanup.
-    """
-    if not stored_file:
-        return
-
-    with transaction.atomic():
-        workspace = stored_file.workspace
-        targets = {}
-        if not stored_file.is_external_link and stored_file.storage_path:
-            bucket, _, _ = SupabaseStorageService.resolve_bucket_and_fallbacks(stored_file.storage_bucket)
-            targets[(bucket, stored_file.storage_path)] = int(stored_file.size_bytes or 0)
-
-        for ver in stored_file.versions.all():
-            if ver.storage_path:
-                v_bucket, _, _ = SupabaseStorageService.resolve_bucket_and_fallbacks(ver.storage_bucket)
-                key = (v_bucket, ver.storage_path)
-                targets[key] = max(targets.get(key, 0), int(ver.size_bytes or 0))
-
-        stored_file.delete()
-
-        for (target_bucket, target_path), obj_size in targets.items():
-            enqueue_pending_storage_deletion(
-                bucket=target_bucket,
-                storage_path=target_path,
-                workspace=workspace,
-                schedule_cleanup=True,
-                size_bytes=obj_size,
-            )
-
-
-def cleanup_unreferenced_attachment_file(stored_file):
-    """
-    After removing a TaskAttachment or BugAttachment, permanently clean up its underlying
-    StoredFile (if it was created purely as an attachment outside Files folders and has no
-    remaining TaskAttachment, BugAttachment, or CalendarEventAttachment references).
-    """
-    if not stored_file or stored_file.folder_id is not None:
-        return False
-    if stored_file.task_attachments.exists() or stored_file.bug_attachments.exists():
-        return False
-    if hasattr(stored_file, 'calendar_attachments') and stored_file.calendar_attachments.exists():
-        return False
-
-    delete_stored_file_permanently(stored_file)
-    return True
-
     with transaction.atomic():
         due_items = list(
             PendingStorageDeletion.objects.select_for_update(skip_locked=True)
@@ -1141,7 +1005,8 @@ def store_private_workspace_file(
 ):
     """
     Centralized fail-closed private upload for Files Hub, Task Hub, and Bug Management.
-    Enforces validate_uploaded_file(), transactional lock_workspace_for_quota(), deterministic
+    Enforces validate_uploaded_file(), transactional lock_workspace_for_quota(), serialized
+    version allocation under StoredFile row lock (when version_number is None), deterministic
     private-bucket paths, SHA-256 checksums, and FileVersion creation without quota double-counting.
     """
     import mimetypes
@@ -1164,11 +1029,21 @@ def store_private_workspace_file(
     category = detect_file_category(clean_name, resolved_mime)
     display_name = (name or '').strip() or clean_name
 
-    target_file_id = stored_file.id if stored_file else uuid.uuid4()
-    deterministic_path = f"workspaces/{workspace.id}/{target_file_id}/v{version_number}_{clean_name}"
-
     with transaction.atomic():
         lock_workspace_for_quota(workspace.id)
+        if stored_file is not None:
+            stored_file = StoredFile.objects.select_for_update().get(pk=stored_file.pk, workspace=workspace)
+            target_file_id = stored_file.id
+            if version_number is None:
+                max_ver = stored_file.versions.aggregate(max_v=Max('version_number'))['max_v'] or 0
+                version_number = max_ver + 1
+        else:
+            target_file_id = uuid.uuid4()
+            if version_number is None:
+                version_number = 1
+
+        deterministic_path = f"workspaces/{workspace.id}/{target_file_id}/v{version_number}_{clean_name}"
+
         # Re-check quota inside the workspace lock to prevent concurrent race overruns
         metrics = get_workspace_storage_metrics(workspace)
         if size_bytes > metrics['remaining_bytes']:
@@ -1185,6 +1060,7 @@ def store_private_workspace_file(
             bucket=private_bucket,
             storage_path=deterministic_path,
             allow_local_fallback=False,
+            upsert=False,
         )
 
         try:
@@ -1238,6 +1114,7 @@ def store_private_workspace_file(
             )
             raise
 
+    stored_file._last_version_number = version_number
     return stored_file
 
 

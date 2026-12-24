@@ -283,14 +283,14 @@ class MeetingViewsAndRBACTests(TestCase):
         self.assertContains(resp1, 'Live Conference')
         self.assertContains(resp1, 'Ad-hoc Sync Meeting')
 
-        # Host leaves via meeting_end_api
+        # Host leaves via meeting_end_api (600s empty-room grace keeps room LIVE until explicit end or grace expiry)
         end_url = reverse('meetings:meeting_end_api', kwargs={
             'slug': self.workspace.slug,
             'meeting_code': meeting.meeting_code
         })
         leave_resp = self.client.post(
             end_url,
-            data=json.dumps({'action': 'leave'}),
+            data=json.dumps({'action': 'end'}),
             content_type='application/json'
         )
         self.assertEqual(leave_resp.status_code, 200)
@@ -365,11 +365,11 @@ class MeetingViewsAndRBACTests(TestCase):
         meeting.refresh_from_db()
         self.assertEqual(meeting.status, MeetingStatus.LIVE)
 
-        # Owner leaves
+        # Owner ends meeting explicitly (leaving alone preserves 600s empty-room grace window)
         self.client.force_login(self.owner)
         resp2 = self.client.post(
             end_url,
-            data=json.dumps({'action': 'leave'}),
+            data=json.dumps({'action': 'end'}),
             content_type='application/json'
         )
         self.assertEqual(resp2.status_code, 200)
@@ -427,10 +427,7 @@ class MeetingViewsAndRBACTests(TestCase):
         created = Meeting.objects.filter(workspace=self.workspace, title='Feature Review').first()
         self.assertIsNotNone(created)
         self.assertEqual(created.host, self.contributor)
-        self.assertRedirects(response, reverse('meetings:meeting_room', kwargs={
-            'slug': self.workspace.slug,
-            'meeting_code': created.meeting_code
-        }))
+        self.assertRedirects(response, f"{url}?created={created.meeting_code}")
 
     def test_meeting_room_status_completed(self):
         meeting = create_instant_meeting(
@@ -1074,11 +1071,14 @@ class MeetHubAuditFixesTests(TestCase):
         self.assertContains(join_resp, 'private 1-on-1 call')
 
     def test_meeting_history_scope_meetings_vs_my_chat_calls_and_counts(self):
-        from meetings.services import initiate_call_session
+        from meetings.services import initiate_call_session, decline_call_session
+
+        # Create and conclude a private 1-on-1 call first so CALL-CC-02 busy guard allows subsequent meeting
+        call_session = initiate_call_session(workspace=self.ws1, caller=self.owner, recipient=self.member_b, call_mode='AUDIO')
+        decline_call_session(call_session.id, self.member_b)
 
         hub_meeting = create_instant_meeting(workspace=self.ws1, host=self.owner, title='Public Standup')
         record_participant_join(hub_meeting, self.member_b)
-        initiate_call_session(workspace=self.ws1, caller=self.owner, recipient=self.member_b, call_mode='AUDIO')
 
         # Default scope ('meetings') excludes chat calls and displays accurate participant count (2 joined)
         self.client.force_login(self.member_c)
@@ -1194,7 +1194,13 @@ class MeetHubAuditFixesTests(TestCase):
             'mic_enabled': 'false',
         })
         self.assertEqual(resp.status_code, 302)
-        room_resp = self.client.get(resp.url)
+        created = Meeting.objects.filter(workspace=self.ws1, title='Muted Entry Sync').first()
+        self.assertIsNotNone(created)
+        room_url = reverse('meetings:meeting_room', kwargs={
+            'slug': self.ws1.slug,
+            'meeting_code': created.meeting_code
+        })
+        room_resp = self.client.get(f"{room_url}?cam=0&mic=0")
         self.assertEqual(room_resp.status_code, 200)
         self.assertContains(room_resp, 'startWithAudioMuted: true')
         self.assertContains(room_resp, 'startWithVideoMuted: true')

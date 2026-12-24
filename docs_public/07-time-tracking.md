@@ -5,7 +5,7 @@ category: Engineering Execution
 description: Track real work effort with persistent circular stopwatches, overnight manual entries, 9 work categories, Day View navigation, and CSV exports.
 order: 7
 icon: clock
-last_reviewed: 17 Dec 2026
+last_reviewed: 20 Dec 2026
 ---
 
 # Time Tracking & Effort Logs
@@ -36,7 +36,9 @@ Forgot to start a timer earlier? Open **Log Time Manually**, select the date, st
 
 ## 3. Day View & CSV Timesheet Export
 
-Navigate backward or forward day-by-day in **Detailed Day View** to inspect logged hours against estimated task hours, or export filtered workspace time logs cleanly to **CSV**.
+Navigate backward or forward day-by-day in **Detailed Day View** to inspect logged hours against estimated task hours, or export filtered workspace time logs cleanly to **CSV**. Notes support up to **1,000 characters** (backed by unbounded text storage so metadata tags like `[Category]`, `[Bug: B-######]`, or `[Billable]` never truncate entries).
+
+> **Verification Status Notice:** Expanded note storage is applied and active; owner manual verification of long-note submission remains **pending**.
 
 ---
 

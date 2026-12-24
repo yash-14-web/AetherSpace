@@ -12,7 +12,7 @@ from django.core.paginator import Paginator
 from workspaces.models import Workspace, WorkspaceMembership, MembershipStatus, WorkspaceStatus, WorkspaceRole
 from workspaces.permissions import workspace_member_required
 from tasks.models import Task, TaskStatus
-from .models import TimeEntry, TimeEntryType, TimerStatus
+from .models import PauseReason, TimeEntry, TimeEntryType, TimerStatus
 from .forms import ManualTimeEntryForm
 
 
@@ -186,12 +186,32 @@ def workspace_timesheet(request, slug):
         status=MembershipStatus.ACTIVE
     ).count()
 
-    # Active running or paused timer for current user
+    # Active running or paused timer for current user (with local midnight rollover safeguard)
+    from .services import (
+        get_local_date_for_dt,
+        get_prior_daily_seconds,
+        rollover_stale_timers_for_user,
+        work_item_key_for_entry,
+    )
+    from .models import PauseReason
+
+    rollover_stale_timers_for_user(request.user)
+
     active_timer = TimeEntry.objects.filter(
         workspace=workspace,
         user=request.user,
-        status__in=[TimerStatus.RUNNING, TimerStatus.PAUSED]
+        status=TimerStatus.RUNNING
     ).select_related('task', 'task__sprint_ref').first()
+
+    if not active_timer:
+        active_timer = TimeEntry.objects.filter(
+            workspace=workspace,
+            user=request.user,
+            status=TimerStatus.PAUSED,
+            work_date=today,
+        ).exclude(
+            pause_reason=PauseReason.AUTO_SWITCH,
+        ).select_related('task', 'task__sprint_ref').order_by('-paused_at', '-updated_at').first()
 
     if not active_timer:
         active_timer = TimeEntry.objects.filter(
@@ -199,6 +219,19 @@ def workspace_timesheet(request, slug):
             user=request.user,
             is_running=True
         ).select_related('task', 'task__sprint_ref').first()
+
+    active_timer_prior_daily_seconds = 0
+    active_timer_daily_seconds = 0
+    if active_timer:
+        active_timer_prior_daily_seconds = get_prior_daily_seconds(
+            workspace,
+            request.user,
+            active_timer.work_date or today,
+            task_id=active_timer.task_id,
+            bug_code=active_timer.linked_bug_code,
+            exclude_entry_id=active_timer.id,
+        )
+        active_timer_daily_seconds = active_timer_prior_daily_seconds + active_timer.current_duration_seconds
 
     # Tasks & Defects query with contributor vs manager filtering
     from bugs.models import Bug, BugStatus
@@ -249,22 +282,38 @@ def workspace_timesheet(request, slug):
     min_window_m = 540   # 9:00 AM
     max_window_m = 1020  # 17:00 (5:00 PM)
     for e in today_entries_qs:
-        e_sm = e.started_at.hour * 60 + e.started_at.minute
-        e_dur_m = max(15, e.duration_seconds // 60)
+        local_start = timezone.localtime(e.started_at) if timezone.is_aware(e.started_at) else e.started_at
+        e_sm = local_start.hour * 60 + local_start.minute
+        e_dur_m = max(15, e.current_duration_seconds // 60)
         min_window_m = min(min_window_m, e_sm)
         max_window_m = max(max_window_m, e_sm + e_dur_m)
 
     window_span_m = max(480, max_window_m - min_window_m)
 
-    # Prepare timeline items with details
+    # Prepare timeline items with LOCAL timestamps (chronological + lane-packed)
     timeline_items_raw = []
+    timeline_events = []
+    tz_label = timezone.localtime(timezone.now()).tzname() or 'Local'
     for e in today_entries_qs:
-        e_sm = e.started_at.hour * 60 + e.started_at.minute
-        e_dur_m = max(12, e.duration_seconds // 60)
+        local_start = timezone.localtime(e.started_at) if timezone.is_aware(e.started_at) else e.started_at
+        if e.ended_at:
+            local_end = timezone.localtime(e.ended_at) if timezone.is_aware(e.ended_at) else e.ended_at
+            end_str = local_end.strftime('%H:%M')
+        elif e.status == TimerStatus.RUNNING or e.is_running:
+            end_str = 'Now'
+        elif e.paused_at:
+            local_pause = timezone.localtime(e.paused_at) if timezone.is_aware(e.paused_at) else e.paused_at
+            end_str = local_pause.strftime('%H:%M')
+        else:
+            end_str = local_start.strftime('%H:%M')
+
+        e_sm = local_start.hour * 60 + local_start.minute
+        e_dur_secs = e.current_duration_seconds
+        e_dur_m = max(12, e_dur_secs // 60)
         e_em = e_sm + e_dur_m
         left_pct = round(max(0.0, min(92.0, (e_sm - min_window_m) / float(window_span_m) * 100.0)), 1)
         width_pct = round(max(8.0, min(100.0 - left_pct, e_dur_m / float(window_span_m) * 100.0)), 1)
-        is_short = (e.duration_seconds < 25 * 60 or width_pct < 14.0)
+        is_short = (e_dur_secs < 25 * 60 or width_pct < 14.0)
 
         if e.linked_bug:
             item_type = 'bug'
@@ -279,13 +328,28 @@ def workspace_timesheet(request, slug):
         else:
             item_type = 'general'
             item_code = '⚡'
-            item_title = e.clean_description or 'General Activity'
+            item_title = e.clean_description or 'General Workspace Activity'
             item_extra = 'General Effort'
 
-        timeline_items_raw.append({
+        is_live = (e.status == TimerStatus.RUNNING or e.is_running)
+        is_paused = (e.status == TimerStatus.PAUSED)
+        if is_live:
+            status_label = 'Running'
+            status_kind = 'running'
+        elif is_paused:
+            status_label = 'Paused' if e.pause_reason == PauseReason.MANUAL else 'Auto-Paused'
+            status_kind = 'paused'
+        else:
+            status_label = e.entry_source_display
+            status_kind = 'saved'
+
+        item_dict = {
             'entry': e,
             'start_m': e_sm,
             'end_m': e_em,
+            'start_str': local_start.strftime('%H:%M'),
+            'end_str': end_str,
+            'tz_label': tz_label,
             'title': item_title,
             'item_code': item_code,
             'item_type': item_type,
@@ -296,7 +360,16 @@ def workspace_timesheet(request, slug):
             'is_short': is_short,
             'category_info': e.category_info,
             'source_display': e.entry_source_display,
-        })
+            'status_label': status_label,
+            'status_kind': status_kind,
+            'is_live': is_live,
+            'is_paused': is_paused,
+        }
+        timeline_items_raw.append(item_dict)
+        timeline_events.append(item_dict)
+
+    # Newest-first chronological activity timeline
+    timeline_events.sort(key=lambda x: x['entry'].started_at, reverse=True)
 
     # Lane Packing Algorithm (Interval Scheduling) so overlapping sessions never collide
     timeline_lanes = []
@@ -338,33 +411,43 @@ def workspace_timesheet(request, slug):
             elif e.entry_type == TimeEntryType.MANUAL:
                 day_manual_secs += dur
 
-    # This Week Overview Calculation (7 Days)
+    # This Week Overview Calculation (7 Days — proportional to highest recorded day, NO min floor or 8h target)
     week_days = []
     day_abbrs = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
     day_secs_list = []
-    max_day_secs = 1
+    peak_day_secs = 0
+    week_overview_total_secs = 0
     for i in range(7):
         d_date = start_of_week + timedelta(days=i)
-        d_secs = user_qs.filter(started_at__date=d_date).aggregate(s=Sum('duration_seconds'))['s'] or 0
+        d_secs = user_qs.filter(
+            Q(work_date=d_date) | Q(work_date__isnull=True, started_at__date=d_date)
+        ).aggregate(s=Sum('duration_seconds'))['s'] or 0
+        # Include live elapsed seconds of currently running entry on its local day
+        if active_timer and (active_timer.status == TimerStatus.RUNNING or active_timer.is_running):
+            if (active_timer.work_date or today) == d_date:
+                d_secs = max(0, d_secs - active_timer.duration_seconds) + active_timer.current_duration_seconds
         day_secs_list.append((d_date, d_secs))
-        if d_secs > max_day_secs:
-            max_day_secs = d_secs
+        week_overview_total_secs += d_secs
+        if d_secs > peak_day_secs:
+            peak_day_secs = d_secs
 
     for i, (d_date, d_secs) in enumerate(day_secs_list):
         dh = d_secs // 3600
         dm = (d_secs % 3600) // 60
         is_curr_today = (d_date == today)
-        height_pct = min(100, max(12, int((d_secs / float(max(max_day_secs, 8 * 3600))) * 100))) if d_secs > 0 else 8
+        height_pct = round((d_secs / float(peak_day_secs)) * 100.0, 2) if (peak_day_secs > 0 and d_secs > 0) else 0.0
         week_days.append({
             'abbr': day_abbrs[i],
             'date': d_date,
-            'formatted': f"{dh}h {dm:02d}m" if dh > 0 else (f"{dm}m" if dm > 0 else "0h 0m"),
+            'secs': d_secs,
+            'formatted': f"{dh}h {dm:02d}m" if (dh > 0 and dm > 0) else (f"{dh}h" if dh > 0 else (f"{dm}m" if dm > 0 else "0h")),
             'is_today': is_curr_today,
             'height_pct': height_pct,
+            'width_pct': height_pct,
             'has_hours': d_secs > 0,
         })
 
-    # Pagination
+    # Pagination (retain logs_page intact for backward compatibility & existing tests)
     paginator = Paginator(qs, 20)
     page_number = request.GET.get('page', 1)
     logs_page = paginator.get_page(page_number)
@@ -391,6 +474,97 @@ def workspace_timesheet(request, slug):
         code = entry.linked_bug_code
         entry._cached_bug = page_bugs_by_code.get(code) if code else None
 
+    # Consolidated Daily Rows: 1 row per (user, workspace, work_item, local_date) with expandable session history
+    from collections import OrderedDict
+    daily_groups_map = OrderedDict()
+    for entry in logs_page:
+        w_date = entry.work_date or get_local_date_for_dt(entry.started_at)
+        wi_key = work_item_key_for_entry(entry)
+        group_key = (str(entry.user_id), str(entry.workspace_id), wi_key, w_date)
+        local_start = timezone.localtime(entry.started_at) if timezone.is_aware(entry.started_at) else entry.started_at
+        if entry.ended_at:
+            local_end = timezone.localtime(entry.ended_at) if timezone.is_aware(entry.ended_at) else entry.ended_at
+            entry.local_end_str = local_end.strftime('%H:%M')
+        elif entry.status == TimerStatus.RUNNING or entry.is_running:
+            entry.local_end_str = 'Now'
+        elif entry.paused_at:
+            local_pause = timezone.localtime(entry.paused_at) if timezone.is_aware(entry.paused_at) else entry.paused_at
+            entry.local_end_str = local_pause.strftime('%H:%M')
+        else:
+            entry.local_end_str = local_start.strftime('%H:%M')
+        entry.local_start_str = local_start.strftime('%H:%M')
+        entry.local_date_str = w_date.strftime('%b %d, %Y')
+
+        if group_key not in daily_groups_map:
+            daily_groups_map[group_key] = {
+                'group_id': f"{wi_key}-{w_date.isoformat()}-{str(entry.user_id)[:8]}",
+                'user': entry.user,
+                'workspace_member': entry.workspace_member,
+                'work_date': w_date,
+                'work_date_str': w_date.strftime('%b %d, %Y'),
+                'wi_key': wi_key,
+                'work_item_type': entry.work_item_type,
+                'task': entry.task,
+                'linked_bug': entry.linked_bug,
+                'linked_bug_code': entry.linked_bug_code,
+                'category_info': entry.category_info,
+                'project_name': entry.project_name,
+                'sprint_name': entry.sprint_name,
+                'total_seconds': 0,
+                'sources': [],
+                'sessions': [],
+                'has_running': False,
+                'has_paused': False,
+                'has_auto_switch': False,
+                'pause_reason': '',
+            }
+        g = daily_groups_map[group_key]
+        g['sessions'].append(entry)
+        g['total_seconds'] += entry.current_duration_seconds
+        src = entry.entry_source_display
+        if src not in g['sources']:
+            g['sources'].append(src)
+        if entry.status == TimerStatus.RUNNING or entry.is_running:
+            g['has_running'] = True
+        elif entry.status == TimerStatus.PAUSED:
+            g['has_paused'] = True
+            if entry.pause_reason == PauseReason.AUTO_SWITCH:
+                g['has_auto_switch'] = True
+            g['pause_reason'] = entry.pause_reason
+
+    # Compute lifetime totals for tasks referenced in daily_groups (1 batched query, zero N+1)
+    group_task_ids = {g['task'].id for g in daily_groups_map.values() if g['task']}
+    lifetime_by_task = {}
+    if group_task_ids:
+        for row in TimeEntry.objects.filter(task_id__in=group_task_ids).values('task_id').annotate(s=Sum('duration_seconds')):
+            lifetime_by_task[row['task_id']] = int(row['s'] or 0)
+
+    daily_groups = []
+    for g in daily_groups_map.values():
+        g['session_count'] = len(g['sessions'])
+        g['total_formatted'] = format_duration_h_m(g['total_seconds'])
+        g['sources_display'] = ' + '.join(g['sources'])
+        if g['task'] and g['task'].estimated_hours:
+            life_h = round(lifetime_by_task.get(g['task'].id, 0) / 3600.0, 1)
+            est_h = float(g['task'].estimated_hours)
+            g['lifetime_display'] = f"{life_h}h / {est_h:g}h"
+        elif g['task']:
+            life_h = round(lifetime_by_task.get(g['task'].id, 0) / 3600.0, 1)
+            g['lifetime_display'] = f"{life_h}h logged"
+        else:
+            g['lifetime_display'] = '—'
+
+        if g['has_running']:
+            g['status_label'] = 'Running'
+            g['status_kind'] = 'running'
+        elif g['has_paused']:
+            g['status_label'] = 'Resumable' if g['has_auto_switch'] else ('Paused' if g['pause_reason'] == PauseReason.MANUAL else 'Auto-Paused')
+            g['status_kind'] = 'resumable' if g['has_auto_switch'] else 'paused'
+        else:
+            g['status_label'] = 'Saved'
+            g['status_kind'] = 'saved'
+        daily_groups.append(g)
+
     manual_form = ManualTimeEntryForm(workspace=workspace, user=request.user, is_privileged=is_privileged)
 
     context = {
@@ -400,7 +574,11 @@ def workspace_timesheet(request, slug):
         'membership': membership,
         'is_privileged': is_privileged,
         'logs_page': logs_page,
+        'daily_groups': daily_groups,
         'active_timer': active_timer,
+        'active_timer_prior_daily_seconds': active_timer_prior_daily_seconds,
+        'active_timer_daily_seconds': active_timer_daily_seconds,
+        'tz_label': tz_label,
         'assigned_tasks': assigned_tasks,
         'other_tasks': other_tasks,
         'assigned_bugs': assigned_bugs,
@@ -431,6 +609,7 @@ def workspace_timesheet(request, slug):
         'team_members_count': team_members_count,
         # Visual widgets & daily view metrics
         'timeline_entries': timeline_entries,
+        'timeline_events': timeline_events,
         'timeline_lanes': timeline_lanes,
         'day_total_formatted': format_duration_h_m(day_total_secs),
         'day_task_formatted': format_duration_h_m(day_task_secs),
@@ -440,6 +619,9 @@ def workspace_timesheet(request, slug):
         'day_manual_formatted': format_duration_h_m(day_manual_secs),
         'day_total_secs': day_total_secs,
         'week_days': week_days,
+        'week_overview_total_secs': week_overview_total_secs,
+        'week_overview_total_formatted': format_duration_h_m(week_overview_total_secs),
+        'peak_day_secs': peak_day_secs,
         # Legacy fields for test compatibility
         'today_hours': round(today_secs / 3600.0, 1),
         'week_hours': round(week_secs / 3600.0, 1),
@@ -454,10 +636,13 @@ def workspace_timesheet(request, slug):
 @workspace_member_required
 def api_timer_start(request, slug):
     """
-    Starts a live stopwatch timer for the current user in this workspace.
-    Stops any previously active (running or paused) timer first.
-    Enforces server-side task & bug assignment authorization.
+    Starts or atomically switches a live stopwatch timer for the current user.
+    Validates destination task/bug and RBAC BEFORE mutating any active timer.
+    Pauses any previously RUNNING timer (`AUTO_SWITCH`) and preserves accumulated daily duration.
     """
+    from django.core.exceptions import PermissionDenied, ValidationError
+    from .services import start_or_switch_timer
+
     workspace = request.workspace
     membership = request.membership
     is_privileged = (
@@ -467,88 +652,42 @@ def api_timer_start(request, slug):
         getattr(request.user, 'is_admin_role', False)
     )
 
-    # Stop any existing running or paused timer for this user
-    open_timers = TimeEntry.objects.filter(
-        user=request.user,
-        status__in=[TimerStatus.RUNNING, TimerStatus.PAUSED]
-    )
-    for t in open_timers:
-        t.stop()
-
-    # Legacy is_running cleanup
-    legacy_running = TimeEntry.objects.filter(user=request.user, is_running=True)
-    for t in legacy_running:
-        t.stop()
-
     task_id = request.POST.get('task_id', '').strip()
     bug_code = request.POST.get('bug_code', '').strip()
     category = request.POST.get('category', '').strip()
     description = request.POST.get('description', '').strip()
 
-    task = None
-    if task_id:
-        import uuid as _uuid
-        try:
-            _uuid.UUID(str(task_id))
-            task = Task.objects.filter(workspace=workspace, id=task_id).first()
-        except (ValueError, TypeError, AttributeError):
-            task = Task.objects.filter(workspace=workspace, task_code=task_id).first()
+    try:
+        entry, prior_daily_seconds, previous_timer, user_availability = start_or_switch_timer(
+            workspace,
+            request.user,
+            task_id=task_id,
+            bug_code=bug_code,
+            category=category,
+            description=description,
+            is_privileged=is_privileged,
+        )
+    except ValidationError:
+        return JsonResponse(
+            {'status': 'error', 'message': 'Selected work item was not found.'},
+            status=404,
+        )
+    except PermissionDenied:
+        return JsonResponse(
+            {'status': 'error', 'message': 'You do not have permission to track time on this work item.'},
+            status=403,
+        )
 
-        if not task:
-            return JsonResponse({'status': 'error', 'message': 'Selected task was not found.'}, status=404)
-        if not is_privileged and task.assignee and task.assignee != request.user:
-            return JsonResponse({'status': 'error', 'message': 'You can only track time on tasks assigned to you.'}, status=403)
-
-    tags = []
-    validated_bug = None
-    if bug_code:
-        from bugs.models import Bug
-        validated_bug = Bug.objects.filter(workspace=workspace, bug_code=bug_code).first()
-        if not validated_bug:
-            return JsonResponse({'status': 'error', 'message': 'Selected defect was not found.'}, status=404)
-        if not is_privileged and validated_bug.assignee and validated_bug.assignee != request.user:
-            return JsonResponse({'status': 'error', 'message': 'You can only track time on bugs assigned to you.'}, status=403)
-
-        if not task and validated_bug.linked_task:
-            task = validated_bug.linked_task
-        tags.append(f"[Bug: {validated_bug.bug_code}]")
-        if not category or category == 'Development':
-            category = 'Bug fixes'
-
-    if category:
-        tags.append(f"[{category}]")
-
-    if tags:
-        full_description = f"{' '.join(tags)} {description}".strip()
+    linked_bug_code = entry.linked_bug_code or ''
+    display_code = f"#{entry.task.task_code}" if entry.task else (linked_bug_code or "")
+    display_title = entry.task.title if entry.task else (entry.clean_description or "General Workspace Activity")
+    if previous_timer:
+        switched_from = (
+            f"#{previous_timer.task.task_code}" if previous_timer.task
+            else (previous_timer.linked_bug_code or "General Workspace Activity")
+        )
     else:
-        full_description = description
-
-    now = timezone.now()
-    entry = TimeEntry.objects.create(
-        workspace=workspace,
-        user=request.user,
-        task=task,
-        description=full_description,
-        started_at=now,
-        last_resumed_at=now,
-        status=TimerStatus.RUNNING,
-        is_running=True,
-        entry_type=TimeEntryType.TIMER
-    )
-
-    # When starting tracking, if user's availability status is away/ooo/offline, automatically switch to available
-    user_availability = getattr(request.user, 'availability_status', 'available')
-    if user_availability in ['away', 'ooo', 'offline']:
-        profile = getattr(request.user, 'profile', None)
-        if profile:
-            pref = profile.preferences or {}
-            pref['status'] = 'available'
-            profile.preferences = pref
-            profile.save(update_fields=['preferences', 'updated_at'])
-            user_availability = 'available'
-
-    display_code = f"#{entry.task.task_code}" if entry.task else (validated_bug.bug_code if validated_bug else "")
-    display_title = entry.task.title if entry.task else (validated_bug.title if validated_bug else "")
+        switched_from = ""
 
     return JsonResponse({
         'status': 'ok',
@@ -557,10 +696,15 @@ def api_timer_start(request, slug):
         'timer_id': str(entry.id),
         'task_code': display_code,
         'task_title': display_title,
-        'bug_code': validated_bug.bug_code if validated_bug else "",
+        'bug_code': linked_bug_code,
         'category': entry.category,
+        'work_date': entry.work_date.isoformat() if entry.work_date else '',
         'started_at': entry.started_at.isoformat(),
         'elapsed_seconds': 0,
+        'prior_daily_seconds': prior_daily_seconds,
+        'daily_elapsed_seconds': prior_daily_seconds,
+        'switched_from': switched_from,
+        'pause_reason': '',
         'user_availability': user_availability,
     })
 
@@ -569,33 +713,29 @@ def api_timer_start(request, slug):
 @workspace_member_required
 def api_timer_pause(request, slug):
     """
-    Pauses active live timer for current user.
+    Atomically pauses active live timer for current user with explicit MANUAL pause_reason.
     Preserves accumulated duration without finalizing the entry.
     """
-    workspace = request.workspace
-    active_timer = TimeEntry.objects.filter(
-        workspace=workspace,
-        user=request.user,
-        status=TimerStatus.RUNNING
-    ).first()
+    from .models import PauseReason
+    from .services import pause_active_timer
 
-    if not active_timer:
-        active_timer = TimeEntry.objects.filter(
-            workspace=workspace,
-            user=request.user,
-            is_running=True
-        ).first()
+    workspace = request.workspace
+    active_timer, prior_daily_seconds = pause_active_timer(
+        workspace, request.user, reason=PauseReason.MANUAL
+    )
 
     if not active_timer:
         return JsonResponse({'status': 'error', 'message': 'No running timer found to pause.'}, status=400)
 
-    active_timer.pause()
     return JsonResponse({
         'status': 'ok',
         'timer_status': 'paused',
         'is_running': False,
         'timer_id': str(active_timer.id),
+        'pause_reason': active_timer.pause_reason,
         'elapsed_seconds': active_timer.current_duration_seconds,
+        'prior_daily_seconds': prior_daily_seconds,
+        'daily_elapsed_seconds': prior_daily_seconds + active_timer.current_duration_seconds,
         'duration_formatted': active_timer.duration_formatted,
     })
 
@@ -604,31 +744,16 @@ def api_timer_pause(request, slug):
 @workspace_member_required
 def api_timer_resume(request, slug):
     """
-    Resumes a paused timer for current user.
-    Continues elapsed duration from preserved accumulated seconds.
+    Atomically resumes a same-day paused timer for current user.
+    Continues elapsed duration from preserved accumulated daily seconds.
     """
+    from .services import resume_paused_timer
+
     workspace = request.workspace
-    paused_timer = TimeEntry.objects.filter(
-        workspace=workspace,
-        user=request.user,
-        status=TimerStatus.PAUSED
-    ).first()
+    paused_timer, prior_daily_seconds, user_availability = resume_paused_timer(workspace, request.user)
 
     if not paused_timer:
         return JsonResponse({'status': 'error', 'message': 'No paused timer found to resume.'}, status=400)
-
-    paused_timer.resume()
-
-    # When user resumes tracking, automatically switch availability from away/ooo/offline to available
-    user_availability = getattr(request.user, 'availability_status', 'available')
-    if user_availability in ['away', 'ooo', 'offline']:
-        profile = getattr(request.user, 'profile', None)
-        if profile:
-            pref = profile.preferences or {}
-            pref['status'] = 'available'
-            profile.preferences = pref
-            profile.save(update_fields=['preferences', 'updated_at'])
-            user_availability = 'available'
 
     return JsonResponse({
         'status': 'ok',
@@ -638,7 +763,10 @@ def api_timer_resume(request, slug):
         'task_code': f"#{paused_timer.task.task_code}" if paused_timer.task else "",
         'task_title': paused_timer.task.title if paused_timer.task else "",
         'elapsed_seconds': paused_timer.current_duration_seconds,
+        'prior_daily_seconds': prior_daily_seconds,
+        'daily_elapsed_seconds': prior_daily_seconds + paused_timer.current_duration_seconds,
         'duration_formatted': paused_timer.duration_formatted,
+        'pause_reason': '',
         'user_availability': user_availability,
     })
 
@@ -647,59 +775,72 @@ def api_timer_resume(request, slug):
 @workspace_member_required
 def api_timer_stop(request, slug):
     """
-    Stops the active live timer (running or paused) and finalizes elapsed duration.
+    Atomically stops the active live timer (running or paused) and finalizes elapsed duration.
     """
-    workspace = request.workspace
-    active_timer = TimeEntry.objects.filter(
-        workspace=workspace,
-        user=request.user,
-        status__in=[TimerStatus.RUNNING, TimerStatus.PAUSED]
-    ).first()
+    from .services import stop_active_timer
 
-    if not active_timer:
-        active_timer = TimeEntry.objects.filter(
-            workspace=workspace,
-            user=request.user,
-            is_running=True
-        ).first()
+    workspace = request.workspace
+    active_timer = stop_active_timer(workspace, request.user)
 
     if not active_timer:
         return JsonResponse({'status': 'error', 'message': 'No active timer found to stop.'}, status=400)
 
-    active_timer.stop()
     return JsonResponse({
         'status': 'ok',
         'timer_status': 'completed',
         'is_running': False,
         'duration_seconds': active_timer.duration_seconds,
         'duration_formatted': active_timer.duration_formatted,
-        'hours_decimal': active_timer.hours_decimal
+        'hours_decimal': active_timer.hours_decimal,
     })
 
 
 @workspace_member_required
 def api_timer_status(request, slug):
     """
-    Returns active timer state (idle, running, paused) for live synchronization.
+    Returns active timer state (idle, running, paused) with daily accumulation for live synchronization.
     """
+    from .services import get_local_today, get_prior_daily_seconds, rollover_stale_timers_for_user
+
     workspace = request.workspace
+    rollover_stale_timers_for_user(request.user)
+    today = get_local_today()
+
     active_timer = TimeEntry.objects.filter(
         workspace=workspace,
         user=request.user,
-        status__in=[TimerStatus.RUNNING, TimerStatus.PAUSED]
+        status=TimerStatus.RUNNING,
     ).select_related('task').first()
 
     if not active_timer:
         active_timer = TimeEntry.objects.filter(
             workspace=workspace,
             user=request.user,
-            is_running=True
+            status=TimerStatus.PAUSED,
+            work_date=today,
+        ).exclude(
+            pause_reason=PauseReason.AUTO_SWITCH,
+        ).select_related('task').order_by('-paused_at', '-updated_at').first()
+
+    if not active_timer:
+        active_timer = TimeEntry.objects.filter(
+            workspace=workspace,
+            user=request.user,
+            is_running=True,
         ).select_related('task').first()
 
     if not active_timer:
         return JsonResponse({'status': 'idle', 'timer_status': 'idle', 'is_running': False})
 
     is_paused = (active_timer.status == TimerStatus.PAUSED)
+    prior_daily_seconds = get_prior_daily_seconds(
+        workspace,
+        request.user,
+        active_timer.work_date or today,
+        task_id=active_timer.task_id,
+        bug_code=active_timer.linked_bug_code,
+        exclude_entry_id=active_timer.id,
+    )
     display_code = f"#{active_timer.task.task_code}" if active_timer.task else (active_timer.linked_bug_code or "")
     display_title = active_timer.task.title if active_timer.task else ""
 
@@ -712,8 +853,12 @@ def api_timer_status(request, slug):
         'task_title': display_title,
         'bug_code': active_timer.linked_bug_code or "",
         'category': active_timer.category,
+        'pause_reason': active_timer.pause_reason,
+        'work_date': active_timer.work_date.isoformat() if active_timer.work_date else '',
         'started_at': active_timer.started_at.isoformat(),
         'elapsed_seconds': active_timer.current_duration_seconds,
+        'prior_daily_seconds': prior_daily_seconds,
+        'daily_elapsed_seconds': prior_daily_seconds + active_timer.current_duration_seconds,
     })
 
 
@@ -782,6 +927,7 @@ def manual_time_entry(request, slug):
             description=full_description,
             started_at=started_at,
             ended_at=ended_at,
+            work_date=date,
             duration_seconds=total_seconds,
             accumulated_seconds=total_seconds,
             status=TimerStatus.COMPLETED,
@@ -884,6 +1030,7 @@ def edit_time_entry(request, slug, entry_id):
         entry.description = full_description
         entry.started_at = started_at
         entry.ended_at = ended_at
+        entry.work_date = date
         entry.duration_seconds = total_seconds
         entry.accumulated_seconds = total_seconds
         entry.save()

@@ -27,6 +27,8 @@ class MeetingWebRTCSignalingTests(TransactionTestCase):
     """
 
     def setUp(self):
+        from core.models import ModuleStatus
+        ModuleStatus.objects.filter(module_key='meetings').update(status=ModuleStatus.STATUS_AVAILABLE)
         # Create Host User (Alice)
         self.host = User.objects.create_user(
             email="alice@aetherspace.dev",
@@ -81,7 +83,7 @@ class MeetingWebRTCSignalingTests(TransactionTestCase):
     async def test_websocket_unauthenticated_connection_rejected(self):
         """Unauthenticated WebSocket connection is closed with 4001."""
         path = f"/ws/meetings/{self.workspace.slug}/{self.meeting.meeting_code}/"
-        communicator = WebsocketCommunicator(application, path)
+        communicator = WebsocketCommunicator(application, path, headers=[(b"origin", b"http://localhost")])
         connected, close_code = await communicator.connect()
         self.assertFalse(connected)
         self.assertEqual(close_code, 4001)
@@ -89,7 +91,7 @@ class MeetingWebRTCSignalingTests(TransactionTestCase):
     async def test_websocket_unauthorized_user_rejected(self):
         """User who is not a member of the workspace is rejected with 4003."""
         path = f"/ws/meetings/{self.workspace.slug}/{self.meeting.meeting_code}/"
-        communicator = WebsocketCommunicator(application, path)
+        communicator = WebsocketCommunicator(application, path, headers=[(b"origin", b"http://localhost")])
         communicator.scope["user"] = self.unauthorized_user
         connected, close_code = await communicator.connect()
         self.assertFalse(connected)
@@ -98,7 +100,7 @@ class MeetingWebRTCSignalingTests(TransactionTestCase):
     async def test_websocket_authenticated_member_connects_and_receives_room_state(self):
         """Authenticated workspace member connects, receives initial room_state payload."""
         path = f"/ws/meetings/{self.workspace.slug}/{self.meeting.meeting_code}/"
-        communicator = WebsocketCommunicator(application, path)
+        communicator = WebsocketCommunicator(application, path, headers=[(b"origin", b"http://localhost")])
         communicator.scope["user"] = self.host
         connected, _ = await communicator.connect()
         self.assertTrue(connected)
@@ -124,7 +126,7 @@ class MeetingWebRTCSignalingTests(TransactionTestCase):
         path = f"/ws/meetings/{self.workspace.slug}/{self.meeting.meeting_code}/"
 
         # 1. Alice connects
-        alice_comm = WebsocketCommunicator(application, path)
+        alice_comm = WebsocketCommunicator(application, path, headers=[(b"origin", b"http://localhost")])
         alice_comm.scope["user"] = self.host
         alice_connected, _ = await alice_comm.connect()
         self.assertTrue(alice_connected)
@@ -132,7 +134,7 @@ class MeetingWebRTCSignalingTests(TransactionTestCase):
         self.assertEqual(alice_state["type"], "room_state")
 
         # 2. Bob connects
-        bob_comm = WebsocketCommunicator(application, path)
+        bob_comm = WebsocketCommunicator(application, path, headers=[(b"origin", b"http://localhost")])
         bob_comm.scope["user"] = self.attendee
         bob_connected, _ = await bob_comm.connect()
         self.assertTrue(bob_connected)
@@ -196,12 +198,12 @@ class MeetingWebRTCSignalingTests(TransactionTestCase):
         """
         path = f"/ws/meetings/{self.workspace.slug}/{self.meeting.meeting_code}/"
 
-        alice_comm = WebsocketCommunicator(application, path)
+        alice_comm = WebsocketCommunicator(application, path, headers=[(b"origin", b"http://localhost")])
         alice_comm.scope["user"] = self.host
         await alice_comm.connect()
         await alice_comm.receive_json_from() # room_state
 
-        bob_comm = WebsocketCommunicator(application, path)
+        bob_comm = WebsocketCommunicator(application, path, headers=[(b"origin", b"http://localhost")])
         bob_comm.scope["user"] = self.attendee
         await bob_comm.connect()
         await bob_comm.receive_json_from() # room_state
@@ -262,14 +264,14 @@ class MeetingWebRTCSignalingTests(TransactionTestCase):
         path = f"/ws/meetings/{self.workspace.slug}/{self.meeting.meeting_code}/"
 
         # Alice opens Tab 1
-        alice_tab1 = WebsocketCommunicator(application, path)
+        alice_tab1 = WebsocketCommunicator(application, path, headers=[(b"origin", b"http://localhost")])
         alice_tab1.scope["user"] = self.host
         connected1, _ = await alice_tab1.connect()
         self.assertTrue(connected1)
         await alice_tab1.receive_json_from()  # room_state
 
         # Bob connects
-        bob_comm = WebsocketCommunicator(application, path)
+        bob_comm = WebsocketCommunicator(application, path, headers=[(b"origin", b"http://localhost")])
         bob_comm.scope["user"] = self.attendee
         connected_bob, _ = await bob_comm.connect()
         self.assertTrue(connected_bob)
@@ -277,7 +279,7 @@ class MeetingWebRTCSignalingTests(TransactionTestCase):
         await alice_tab1.receive_json_from()  # peer_joined (bob)
 
         # Alice opens duplicate Tab 2 (Pop-out)
-        alice_tab2 = WebsocketCommunicator(application, path)
+        alice_tab2 = WebsocketCommunicator(application, path, headers=[(b"origin", b"http://localhost")])
         alice_tab2.scope["user"] = self.host
         connected2, _ = await alice_tab2.connect()
         self.assertTrue(connected2)

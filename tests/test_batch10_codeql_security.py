@@ -312,3 +312,125 @@ class Batch10FrontendHardeningAssertionsTest(TestCase):
         sprint_tpl = (BASE_DIR / "templates" / "tasks" / "sprint_planning.html").read_text(encoding="utf-8")
         self.assertNotIn("window.location.href='?sprint=' + this.value", sprint_tpl)
         self.assertIn("encodeURIComponent(cleanId)", sprint_tpl)
+
+
+class PreReleaseBlockersRegressionTests(TestCase):
+    """Targeted regression tests for BLK-01, BLK-02, and BLK-03."""
+
+    def setUp(self):
+        from tasks.models import Sprint, SprintStatus
+        self.admin = User.objects.create_user(
+            email="blk_admin@example.com",
+            password="StrongPassword123!",
+            full_name="BLK Admin",
+            role="CONTRIBUTOR",
+            is_active=True,
+            is_verified=True,
+            approval_status="APPROVED",
+        )
+        self.manager = User.objects.create_user(
+            email="blk_manager@example.com",
+            password="StrongPassword123!",
+            full_name="BLK Manager",
+            role="CONTRIBUTOR",
+            is_active=True,
+            is_verified=True,
+            approval_status="APPROVED",
+        )
+        self.contributor = User.objects.create_user(
+            email="blk_contrib@example.com",
+            password="StrongPassword123!",
+            full_name="BLK Contributor",
+            role="CONTRIBUTOR",
+            is_active=True,
+            is_verified=True,
+            approval_status="APPROVED",
+        )
+        self.workspace = Workspace.objects.create(
+            name="BLK Workspace",
+            slug="blk-ws",
+            owner=self.admin,
+        )
+        WorkspaceMembership.objects.create(
+            workspace=self.workspace, user=self.admin, role=WorkspaceRole.ADMIN, status=MembershipStatus.ACTIVE
+        )
+        WorkspaceMembership.objects.create(
+            workspace=self.workspace, user=self.manager, role=WorkspaceRole.MANAGER, status=MembershipStatus.ACTIVE
+        )
+        WorkspaceMembership.objects.create(
+            workspace=self.workspace, user=self.contributor, role=WorkspaceRole.CONTRIBUTOR, status=MembershipStatus.ACTIVE
+        )
+        self.sprint = Sprint.objects.create(
+            workspace=self.workspace,
+            name="Sprint 10",
+            status=SprintStatus.ACTIVE,
+        )
+
+    def test_blk01_purify_vendor_has_no_dangling_sourcemap(self):
+        purify_js = (BASE_DIR / "static" / "js" / "vendor" / "purify.min.js").read_text(encoding="utf-8")
+        self.assertNotIn("sourceMappingURL=purify.min.js.map", purify_js)
+
+    def test_blk02_bug_create_view_rbac_for_contributor_manager_and_admin(self):
+        from bugs.models import Bug
+        create_url = reverse("bugs:bug_create", kwargs={"slug": self.workspace.slug})
+        base_payload = {
+            "description": "Repro description",
+            "steps_to_reproduce": "1. Open page",
+            "expected_result": "Works",
+            "actual_result": "Crashes",
+            "status": "OPEN",
+            "priority": "HIGH",
+            "severity": "SEV2",
+            "environment": "STAGING",
+            "sprint": self.sprint.name,
+        }
+
+        # Contributor: bug creates cleanly (no NameError 500), sprint allocation stripped server-side
+        c_client = Client()
+        c_client.force_login(self.contributor)
+        r_c = c_client.post(create_url, {**base_payload, "title": "Contrib Bug"})
+        self.assertEqual(r_c.status_code, 302)
+        c_bug = Bug.objects.get(workspace=self.workspace, title="Contrib Bug")
+        self.assertEqual(c_bug.sprint, "")
+
+        # Manager: bug creates cleanly and sprint assignment persists
+        m_client = Client()
+        m_client.force_login(self.manager)
+        r_m = m_client.post(create_url, {**base_payload, "title": "Manager Bug"})
+        self.assertEqual(r_m.status_code, 302)
+        m_bug = Bug.objects.get(workspace=self.workspace, title="Manager Bug")
+        self.assertEqual(m_bug.sprint, self.sprint.name)
+
+        # Admin: bug creates cleanly and sprint assignment persists
+        a_client = Client()
+        a_client.force_login(self.admin)
+        r_a = a_client.post(create_url, {**base_payload, "title": "Admin Bug"})
+        self.assertEqual(r_a.status_code, 302)
+        a_bug = Bug.objects.get(workspace=self.workspace, title="Admin Bug")
+        self.assertEqual(a_bug.sprint, self.sprint.name)
+
+    def test_blk03_mermaid_sanitization_without_domparser_preserves_labels(self):
+        mermaid_tpl = (BASE_DIR / "templates" / "core" / "docs" / "_mermaid_scripts.html").read_text(encoding="utf-8")
+        self.assertNotIn("DOMParser", mermaid_tpl)
+        self.assertIn("DOMPurify.sanitize", mermaid_tpl)
+        self.assertIn("replaceSanitizedForeignObjectsWithSvgText", mermaid_tpl)
+        self.assertIn("htmlLabels: false", mermaid_tpl)
+        self.assertIn("if (svgRoot.querySelector('foreignObject, foreignobject'))", mermaid_tpl)
+
+    def test_legacy_inner_html_sinks_replaced_with_safe_dom_apis(self):
+        """Six legacy .innerHTML assignments replaced by DOM APIs / DOMPurify (no weakened scan)."""
+        tpl = BASE_DIR / "templates"
+        meeting = (tpl / "meetings" / "meeting_room.html").read_text(encoding="utf-8")
+        kanban = (tpl / "tasks" / "kanban_board.html").read_text(encoding="utf-8")
+        detail = (tpl / "tasks" / "task_detail.html").read_text(encoding="utf-8")
+        sheet = (tpl / "timetracking" / "timesheet.html").read_text(encoding="utf-8")
+        for name, body in (("meeting", meeting), ("kanban", kanban), ("detail", detail), ("sheet", sheet)):
+            self.assertIsNone(re.search(r"\.innerHTML\s*=", body), name)
+        self.assertIn("container.replaceChildren()", meeting)
+        self.assertIn("menuContainer.replaceChildren(...nodes)", kanban)
+        self.assertIn("document.createElement('form')", kanban)
+        self.assertIn("btn.textContent = s.label", kanban)
+        self.assertIn("document.importNode", detail)
+        self.assertIn("js/vendor/purify.min.js", sheet)
+        self.assertIn("RETURN_DOM_FRAGMENT: true", sheet)
+        self.assertIn("editor.replaceChildren()", sheet)

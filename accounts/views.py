@@ -140,10 +140,11 @@ def logout_view(request):
 
 
 def _build_verification_url(request, user):
-    """Build an absolute one-time email verification URL (expires via PASSWORD_RESET_TIMEOUT)."""
+    """Build an absolute one-time email verification URL from canonical SITE_URL."""
+    from notifications.email_service import build_canonical_email_url
     token = account_verification_token.make_token(user)
     uidb64 = urlsafe_base64_encode(force_bytes(user.pk))
-    return request.build_absolute_uri(
+    return build_canonical_email_url(
         reverse('accounts:verify_email_confirm', kwargs={'uidb64': uidb64, 'token': token})
     )
 
@@ -251,19 +252,14 @@ def forgot_password_view(request):
             email = form.cleaned_data['email']
             user = User.objects.filter(email=email).first()
             if user:
+                from notifications.email_service import build_canonical_email_url, send_password_reset_email
                 token = default_token_generator.make_token(user)
                 uidb64 = urlsafe_base64_encode(force_bytes(user.pk))
-                reset_url = request.build_absolute_uri(
+                reset_url = build_canonical_email_url(
                     reverse('accounts:reset_password_confirm', kwargs={'uidb64': uidb64, 'token': token})
                 )
-                if settings.DEBUG:
-                    logger.info("Password reset link generated for %s: %s", user.email, reset_url)
-                    request.session['last_reset_url'] = reset_url
-                else:
-                    logger.info("Password reset requested for %s", user.email)
-                    request.session.pop('last_reset_url', None)
+                logger.info("Password reset requested for %s", user.email)
                 try:
-                    from notifications.email_service import send_password_reset_email
                     send_password_reset_email(user, reset_url)
                 except Exception as e:
                     logger.error("Failed to send password reset email: %s", e)
@@ -274,7 +270,6 @@ def forgot_password_view(request):
     return render(request, 'accounts/forgot_password.html', {
         'form': form,
         'submitted': submitted,
-        'reset_url': (reset_url or request.session.get('last_reset_url')) if settings.DEBUG else None,
         'title': 'Forgot Password — AetherSpace',
     })
 
@@ -300,7 +295,6 @@ def reset_password_confirm_view(request, uidb64, token):
             new_password = form.cleaned_data['password']
             user.set_password(new_password)
             user.save()
-            request.session.pop('last_reset_url', None)
             messages.success(request, "Your password has been reset successfully. Please sign in.")
             return redirect('accounts:login')
     else:
@@ -1074,24 +1068,11 @@ def update_availability_status(request):
     except Exception:
         pass
 
-    # Time Tracking: Away, Out of Office, and Offline automatically transition running timers to PAUSED
-    if status in ['away', 'ooo', 'offline']:
+    # Time Tracking (TIME-FINAL-01): Auto-pause on Away/OOO/Offline; auto-resume ONLY auto-paused timer on Available
+    if status in ['away', 'ooo', 'offline', 'available']:
         try:
-            from timetracking.models import TimeEntry, TimerStatus
-            running_timers = TimeEntry.objects.filter(
-                user=request.user,
-                status=TimerStatus.RUNNING
-            )
-            for timer in running_timers:
-                timer.pause()
-
-            # Legacy is_running check
-            legacy_running = TimeEntry.objects.filter(
-                user=request.user,
-                is_running=True
-            ).exclude(status=TimerStatus.PAUSED)
-            for timer in legacy_running:
-                timer.pause()
+            from timetracking.services import handle_availability_change_timers
+            handle_availability_change_timers(request.user, status)
         except Exception:
             pass
 

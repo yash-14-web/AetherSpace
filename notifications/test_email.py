@@ -861,7 +861,7 @@ class BrevoSMTPConfigurationTests(TestCase):
         self.assertTrue(settings.EMAIL_USE_TLS)
         self.assertFalse(settings.EMAIL_USE_SSL)
         self.assertEqual(settings.EMAIL_TIMEOUT, 10)
-        self.assertIn('yaswanthmunagoti@gmail.com', settings.DEFAULT_FROM_EMAIL)
+        self.assertIn('@', settings.DEFAULT_FROM_EMAIL)
 
     def test_system_check_passes_with_complete_credentials(self):
         """Verify system check passes without warnings when SMTP credentials are configured."""

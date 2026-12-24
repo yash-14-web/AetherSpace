@@ -1,4 +1,4 @@
-CALENDAR & MEET — {{ action_label|default:"INVITATION"|upper }}
+{% load tz %}CALENDAR & MEET — {{ action_label|default:"INVITATION"|upper }}
 ============================================================
 {{ event.title }}
 

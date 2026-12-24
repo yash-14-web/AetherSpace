@@ -322,6 +322,17 @@
             <p class="py-3 text-slate-500 dark:text-zinc-400">No violations logged.</p>
             {% endfor %}
         </div>
+        {% if violations.paginator.count %}
+        <div class="flex items-center justify-between pt-1 text-[11px] text-slate-500 dark:text-zinc-400">
+            <span>Showing {{ violations.start_index }}–{{ violations.end_index }} of {{ violations.paginator.count }}</span>
+            {% if violations.has_other_pages %}
+            <div class="flex items-center gap-2">
+                {% if violations.has_previous %}<a href="?tab=violations&amp;vpage={{ violations.previous_page_number }}" class="px-2.5 py-1 rounded border border-slate-200 dark:border-zinc-700 hover:bg-slate-100 dark:hover:bg-zinc-800">Previous</a>{% endif %}
+                {% if violations.has_next %}<a href="?tab=violations&amp;vpage={{ violations.next_page_number }}" class="px-2.5 py-1 rounded border border-slate-200 dark:border-zinc-700 hover:bg-slate-100 dark:hover:bg-zinc-800">Next</a>{% endif %}
+            </div>
+            {% endif %}
+        </div>
+        {% endif %}
     </section>
 
     <!-- APPEALS TAB -->
@@ -354,6 +365,17 @@
             <p class="py-3 text-slate-500 dark:text-zinc-400">No Meet access appeals recorded.</p>
             {% endfor %}
         </div>
+        {% if appeals.paginator.count %}
+        <div class="flex items-center justify-between pt-1 text-[11px] text-slate-500 dark:text-zinc-400">
+            <span>Showing {{ appeals.start_index }}–{{ appeals.end_index }} of {{ appeals.paginator.count }}</span>
+            {% if appeals.has_other_pages %}
+            <div class="flex items-center gap-2">
+                {% if appeals.has_previous %}<a href="?tab=appeals&amp;apage={{ appeals.previous_page_number }}" class="px-2.5 py-1 rounded border border-slate-200 dark:border-zinc-700 hover:bg-slate-100 dark:hover:bg-zinc-800">Previous</a>{% endif %}
+                {% if appeals.has_next %}<a href="?tab=appeals&amp;apage={{ appeals.next_page_number }}" class="px-2.5 py-1 rounded border border-slate-200 dark:border-zinc-700 hover:bg-slate-100 dark:hover:bg-zinc-800">Next</a>{% endif %}
+            </div>
+            {% endif %}
+        </div>
+        {% endif %}
     </section>
 
     <!-- MAU USAGE TAB -->
@@ -420,6 +442,17 @@
                 <p class="py-2.5 text-slate-500 dark:text-zinc-400">No MAU threshold alerts triggered yet.</p>
                 {% endfor %}
             </div>
+            {% if mau_alerts.paginator.count %}
+            <div class="flex items-center justify-between pt-1 text-[11px] text-slate-500 dark:text-zinc-400">
+                <span>Showing {{ mau_alerts.start_index }}–{{ mau_alerts.end_index }} of {{ mau_alerts.paginator.count }}</span>
+                {% if mau_alerts.has_other_pages %}
+                <div class="flex items-center gap-2">
+                    {% if mau_alerts.has_previous %}<a href="?tab=usage&amp;mpage={{ mau_alerts.previous_page_number }}" class="px-2.5 py-1 rounded border border-slate-200 dark:border-zinc-700 hover:bg-slate-100 dark:hover:bg-zinc-800">Previous</a>{% endif %}
+                    {% if mau_alerts.has_next %}<a href="?tab=usage&amp;mpage={{ mau_alerts.next_page_number }}" class="px-2.5 py-1 rounded border border-slate-200 dark:border-zinc-700 hover:bg-slate-100 dark:hover:bg-zinc-800">Next</a>{% endif %}
+                </div>
+                {% endif %}
+            </div>
+            {% endif %}
         </div>
     </section>
 
@@ -446,6 +479,20 @@
             <p class="py-3 text-slate-500 dark:text-zinc-400">No historical governance events yet.</p>
             {% endif %}
         </div>
+        {% if restriction_history.paginator.count or governance_audit_logs.paginator.count %}
+        <div class="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px] text-slate-500 dark:text-zinc-400">
+            <span>
+                Restrictions: {% if restriction_history.paginator.count %}{{ restriction_history.start_index }}–{{ restriction_history.end_index }} of {{ restriction_history.paginator.count }}{% else %}0{% endif %}
+                • Audit logs: {% if governance_audit_logs.paginator.count %}{{ governance_audit_logs.start_index }}–{{ governance_audit_logs.end_index }} of {{ governance_audit_logs.paginator.count }}{% else %}0{% endif %}
+            </span>
+            <div class="flex items-center gap-2">
+                {% if restriction_history.has_previous %}<a href="?tab=history&amp;hpage={{ restriction_history.previous_page_number }}&amp;gpage={{ governance_audit_logs.number }}" class="px-2.5 py-1 rounded border border-slate-200 dark:border-zinc-700 hover:bg-slate-100 dark:hover:bg-zinc-800">Prev Restrictions</a>{% endif %}
+                {% if restriction_history.has_next %}<a href="?tab=history&amp;hpage={{ restriction_history.next_page_number }}&amp;gpage={{ governance_audit_logs.number }}" class="px-2.5 py-1 rounded border border-slate-200 dark:border-zinc-700 hover:bg-slate-100 dark:hover:bg-zinc-800">Next Restrictions</a>{% endif %}
+                {% if governance_audit_logs.has_previous %}<a href="?tab=history&amp;hpage={{ restriction_history.number }}&amp;gpage={{ governance_audit_logs.previous_page_number }}" class="px-2.5 py-1 rounded border border-slate-200 dark:border-zinc-700 hover:bg-slate-100 dark:hover:bg-zinc-800">Prev Logs</a>{% endif %}
+                {% if governance_audit_logs.has_next %}<a href="?tab=history&amp;hpage={{ restriction_history.number }}&amp;gpage={{ governance_audit_logs.next_page_number }}" class="px-2.5 py-1 rounded border border-slate-200 dark:border-zinc-700 hover:bg-slate-100 dark:hover:bg-zinc-800">Next Logs</a>{% endif %}
+            </div>
+        </div>
+        {% endif %}
     </section>
 
 </div>

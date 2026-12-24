@@ -395,6 +395,12 @@ class FileVersion(models.Model):
 
     class Meta:
         ordering = ['-version_number']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['file', 'version_number'],
+                name='unique_file_version_number',
+            ),
+        ]
         indexes = [
             models.Index(fields=['storage_bucket', 'storage_path'], name='files_fv_bucket_path_idx'),
         ]

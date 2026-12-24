@@ -5,7 +5,7 @@ category: Reference & Governance
 description: Step-by-step Error -> Cause -> Resolution -> Escalation playbooks for cooldowns, maintenance, quotas, chat connections, calendar sync, ringtones, and support.
 order: 15
 icon: life-buoy
-last_reviewed: 18 Dec 2026
+last_reviewed: 20 Dec 2026
 ---
 
 # Troubleshooting Guide
@@ -30,6 +30,8 @@ Diagnose common errors quickly using **Error -> Verified Cause -> Resolution -> 
 | **Upload or Restore Rejected: Quota Exceeded** | Active files, historical versions, **Trash items**, Chat attachments, and items awaiting cleanup reached the workspace allocation. | Permanently empty **Trash**, delete unused versions, or replace heavy assets with zero-quota external links (Figma, Google Docs, GitHub). | Ask your Workspace Admin to request a storage expansion from a **Platform Administrator**. |
 | **Upload Rejected: File Too Large** | Individual upload exceeds the centralized **20 MB** per-file limit. | Compress the file, split large archives, or attach via an approved external cloud URL. | No per-file override is available above 20 MB; escalate workflow alternatives to your **Workspace Admin**. |
 | **Cannot Approve Code Review (`CR-######`)** | Self-approval protection prevents requesters and parent-task assignees from approving their own review regardless of role. | Assign a different active workspace member as reviewer so approval advances the task cleanly. | Ask your **Workspace Manager** or **Workspace Admin** to reassign peer review coverage. |
+| **`403 Forbidden` Moving Task to/from Sprint** | Changing sprint or backlog allocation requires **Workspace Manager** or **Workspace Admin** permission. | Contributors can continue editing task details and advancing status within their current sprint; ask a Manager to change sprint assignment. | Ask your **Workspace Admin** if your workspace role needs updating. |
+| **Deleted File Still Consumes Quota** | File is still in **Trash** or awaiting automated cleanup retry. | Empty the item from **Trash**; if quota does not release after automated retry, escalate cleanly. | Ask a **Platform Administrator** to inspect **Storage Sync Audit** and pending cleanup alerts. |
 
 ## 3. Chat, Calendar & Meet Hub Issues
 

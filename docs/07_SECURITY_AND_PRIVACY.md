@@ -150,3 +150,26 @@ After commit `25199cd` reduced open PR `#1` CodeQL alerts from `49` (`21` High /
   2. Replaced `data-demo-src` on `<video id="product-demo-video">` in `templates/core/landing.html` with a server-rendered, inert `<template id="product-demo-source-template">` containing Django auto-escaped `<source src="{{ product_demo_video_url }}" type="video/mp4">`.
   3. Updated `static/js/landing.js` (`ensureVideoSourceLoaded()`) to clone the existing `<source>` node via `demoSourceTemplate.content.cloneNode(true)` and attach it once with `demoVideo.appendChild(sourceEl)` (`demoSourceAttached || demoVideo.querySelector("source")` deduplication guard), completely eliminating the `getAttribute` -> `setAttribute("src", ...)` flow without adding inline JS globals, CSP exceptions, or external libraries.
 - **Verification:** `node --check static/js/landing.js`, `python -W default -B manage.py check` (`0` issues), `23/23` `CoreViewsTest` + `test_batch10_codeql_security` tests (`:memory:` SQLite), and headless Playwright verification confirming `0` pre-modal `/demo/video/` requests, `1` post-open `/demo/video/` request, and `1` `<source>` child after 3 open/close cycles (`0` console errors). Alert `#111` left open for automated GitHub CodeQL PR `#2` rescan (`0` alerts manually dismissed).
+
+### 4.3 Pre-Release Blocker Hardening (`BLK-01`, `BLK-03` & Dependabot `#10` — `23 Dec 2026`)
+
+- **`BLK-01` (WhiteNoise Strict Manifest Integrity):** Removed dangling `//# sourceMappingURL=purify.min.js.map` trailer from vendored `static/js/vendor/purify.min.js` without disabling `CompressedManifestStaticFilesStorage` strict validation. Isolated `DEBUG=False` `collectstatic --noinput` passes cleanly (`purify.min.<hash>.js`, `Ready_State.<hash>.mp3`).
+- **`BLK-03` (Mermaid SVG Sanitization — Zero `DOMParser` & Zero Template `innerHTML`):** Replaced `convertForeignObjectLabelsToSvgText` (`new DOMParser()`) in `templates/core/docs/_mermaid_scripts.html` with `replaceSanitizedForeignObjectsWithSvgText(svgRoot, isDark)`, which runs directly on the `DOMPurify.sanitize(svgCode, { USE_PROFILES: { svg: true, svgFilters: true }, RETURN_DOM: true })` output DOM, converts every `<foreignObject>` label into native SVG `<text>` / `<tspan>` with Light & Dark theme contrast, and returns `null` if any `<foreignObject>` survives. Also replaced static toolbar `card.innerHTML` with `document.createElement` DOM construction, restoring zero-`innerHTML` compliance across all Django templates.
+- **Dependabot `#10` (`CVE-2026-144684`, `postcss-selector-parser` `<7.1.8`):** Added targeted `"overrides": { "postcss-selector-parser": ">=7.1.8" }` in `package.json` and refreshed `package-lock.json` (`7.1.6 -> 7.2.1`) with zero unrelated dependency upgrades.
+
+### 4.4 Legacy `.innerHTML` Sink Elimination (`BLK-03` follow-up — 23 Dec 2026)
+
+All six remaining `.innerHTML =` assignments in templates were replaced; the repo-wide scan `test_zero_inner_html_assignments_in_all_templates` is unchanged and now passes (`0` matches). The read-only `editor.innerHTML` in `timesheet.html:syncFromEditor` is not an assignment.
+
+| Location | Purpose / data source | Replacement |
+|---|---|---|
+| `meetings/meeting_room.html` (retry Jitsi) | Clear container (static `''`) | `container.replaceChildren()` |
+| `tasks/kanban_board.html` (`updateCardMenuForms`) | "Move To" menu built from a fixed status list, CSRF token and current path | `document.createElement` for header/forms/inputs/buttons; `textContent` labels; `replaceChildren(...nodes)` |
+| `tasks/task_detail.html` (`refreshComments`) x2 | Same-origin, server-rendered (already sanitized) comment thread / counts fragments fetched and parsed in an inert document | `replaceChildren(...importNode(child, true))` then `Alpine.initTree` |
+| `timetracking/timesheet.html` clear editor | Static `''` | `editor.replaceChildren()` |
+| `timetracking/timesheet.html` edit modal | Stored entry description (user-authored rich text) | Vendored DOMPurify (`js/vendor/purify.min.js`, `RETURN_DOM_FRAGMENT`) then `replaceChildren`; `textContent` fallback if DOMPurify is absent |
+
+Test review: no genuine defect was masked by the earlier test updates. Several loosened assertions were re-strengthened. The hover-card "+N more" expander markup is no longer rendered by the protected `universal_hover_card.html` (residual `expandedWorkspaces` JS state only); recorded for owner review.
+
+### CodeQL Alerts `#112` & `#113` Remediation (`24 Dec 2026`, `py/stack-trace-exposure`)
+- **`timetracking/views.py:api_timer_start`:** Replaced exception-derived `ValidationError` (`#112`) and `PermissionDenied` (`#113`) JSON response messages with fixed, safe user-facing strings (`'Selected work item was not found.'` with HTTP `404`; `'You do not have permission to track time on this work item.'` with HTTP `403`). Preserves RBAC, validate-before-mutate timer switching, and existing API response shape without exposing internal exception details.

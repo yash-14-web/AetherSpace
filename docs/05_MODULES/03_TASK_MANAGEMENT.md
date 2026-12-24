@@ -19,7 +19,7 @@ Provides agile backlog management, sprint execution, 6-digit task tracking (`###
 
 ## 4. User Roles & Permissions
 * **Workspace Admin & Manager**: Full control over all tasks, sprint planning, task creation, reassignment, and deletion.
-* **Workspace Contributor**: Can edit tasks assigned to or reported by them, update subtasks, transition status, and log work hours. Task creation (`task.create`) and deletion (`task.delete`) require an active `TemporaryAccessGrant` via `GlobalAccessRequest`.
+* **Workspace Contributor**: Can edit tasks assigned to or reported by them, update subtasks, transition status, and log work hours. Task creation (`task.create`), deletion (`task.delete`), and sprint/backlog allocation (`sprint.manage`, enforced under `REL-08` across `sprint_move_task_view`, `task_status_update_view`, `task_edit_view`, and `bugs/views.py:bug_edit_view` `20 Dec 2026`) require an active `ADMIN`/`MANAGER` role or an active `TemporaryAccessGrant` via `GlobalAccessRequest`.
 
 <details markdown="1">
 <summary>Technical Reference: Task Templates, URLs, Services, Business Rules & Hardening (`M2.1`/`M2.2`/`M2.5`)</summary>

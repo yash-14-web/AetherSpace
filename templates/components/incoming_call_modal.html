@@ -355,7 +355,12 @@ function globalCallManager() {
                 const raw = localStorage.getItem(this.ringtoneStorageKey);
                 if (raw) {
                     const parsed = JSON.parse(raw);
-                    if (parsed && parsed.tabId !== this.tabId && (now - (parsed.ts || 0)) < 50000) {
+                    if (
+                        parsed &&
+                        parsed.tabId !== this.tabId &&
+                        String(parsed.callId) === targetId &&
+                        (now - (parsed.ts || 0)) < 50000
+                    ) {
                         return false;
                     }
                 }
@@ -392,6 +397,9 @@ function globalCallManager() {
 
             const activeId = callId || (this.incomingData && this.incomingData.call_id) || '';
             if (!forceFromGesture && !this.tryAcquireRingtoneLock(activeId)) {
+                if (!document.hidden) {
+                    this.audioBlocked = true;
+                }
                 return;
             }
             if (forceFromGesture && activeId) {
@@ -418,12 +426,14 @@ function globalCallManager() {
                         this.audioBlocked = false;
                     }).catch(() => {
                         this.audioBlocked = true;
+                        this.releaseRingtoneLock(activeId);
                     });
                 } else {
                     this.audioBlocked = false;
                 }
             } catch (err) {
                 this.audioBlocked = true;
+                this.releaseRingtoneLock(activeId);
             }
         },
 

@@ -1,4 +1,4 @@
-MEET HUB — {{ status_str|default:"SCHEDULED"|upper }}
+{% load tz %}MEET HUB — {{ status_str|default:"SCHEDULED"|upper }}
 ============================================================
 {{ meeting.title }}
 

@@ -31,8 +31,8 @@ def get_unified_schedule_items(workspace, start_date, end_date, categories=None,
 
     active_cats = categories if categories is not None else ['events', 'tasks', 'bugs', 'meetings', 'milestones']
 
-    # 1. Calendar Events (Events & Milestones)
-    if 'events' in active_cats or 'milestones' in active_cats:
+    # 1. Calendar Events (Events, Milestones, and Meeting-linked CalendarEvents)
+    if 'events' in active_cats or 'milestones' in active_cats or 'meetings' in active_cats:
         events_qs = CalendarEvent.objects.filter(
             workspace=workspace,
             start_at__lte=dt_end,
@@ -44,19 +44,28 @@ def get_unified_schedule_items(workspace, start_date, end_date, categories=None,
 
         for ev in events_qs:
             is_milestone = (ev.event_type == CalendarEventType.MILESTONE)
-            if is_milestone and 'milestones' not in active_cats:
-                continue
-            if not is_milestone and 'events' not in active_cats:
-                continue
+            is_meeting_event = (ev.event_type == CalendarEventType.MEETING or ev.linked_meeting_id is not None)
+            if is_milestone:
+                if 'milestones' not in active_cats:
+                    continue
+                category = 'milestone'
+                color = 'amber'
+            elif is_meeting_event:
+                if 'meetings' not in active_cats:
+                    continue
+                category = 'meeting'
+                color = 'purple'
+            else:
+                if 'events' not in active_cats:
+                    continue
+                category = 'event'
+                color = 'blue'
 
             local_start = ev.start_at.astimezone(current_tz)
             local_end = ev.end_at.astimezone(current_tz)
 
             time_str = "All day" if ev.is_all_day else f"{local_start.strftime('%I:%M %p')} - {local_end.strftime('%I:%M %p')}"
             short_time = "All day" if ev.is_all_day else local_start.strftime('%I:%M %p')
-
-            category = 'milestone' if is_milestone else 'event'
-            color = 'amber' if is_milestone else 'blue'
 
             items.append({
                 'id': f"event-{ev.id}",
@@ -68,7 +77,7 @@ def get_unified_schedule_items(workspace, start_date, end_date, categories=None,
                 'time_display': time_str,
                 'is_all_day': ev.is_all_day,
                 'category': category,
-                'category_label': 'Milestone' if is_milestone else 'Event',
+                'category_label': 'Milestone' if is_milestone else ('Meeting' if is_meeting_event else 'Event'),
                 'color': color,
                 'code': '',
                 'priority': '',
@@ -148,14 +157,14 @@ def get_unified_schedule_items(workspace, start_date, end_date, categories=None,
                 'dt_sort': timezone.make_aware(datetime.combine(b.due_date, time(17, 0, 0)), current_tz)
             })
 
-    # 4. Meetings (excluding any Meeting already represented by a linked CalendarEvent to avoid duplicates)
+    # 4. Meetings (excluding private Chat calls & any Meeting already represented by a linked CalendarEvent)
     if 'meetings' in active_cats:
+        from meetings.services import get_meethub_meetings_base_queryset
         linked_meeting_ids = CalendarEvent.objects.filter(
             workspace=workspace,
             linked_meeting__isnull=False
         ).values_list('linked_meeting_id', flat=True)
-        meets_qs = Meeting.objects.filter(
-            workspace=workspace,
+        meets_qs = get_meethub_meetings_base_queryset(workspace=workspace).filter(
             scheduled_start__lte=dt_end,
             scheduled_start__gte=dt_start
         ).exclude(status=MeetingStatus.CANCELLED).exclude(id__in=linked_meeting_ids).select_related('host')
@@ -390,8 +399,8 @@ def get_upcoming_schedule_items(workspace, limit=6, categories=None, member_id=N
     active_cats = categories if categories is not None else ['events', 'tasks', 'bugs', 'meetings', 'milestones']
     items = []
 
-    # 1. Calendar Events (General / Milestone)
-    if 'events' in active_cats or 'milestones' in active_cats:
+    # 1. Calendar Events (Events, Milestones, and Meeting-linked CalendarEvents)
+    if 'events' in active_cats or 'milestones' in active_cats or 'meetings' in active_cats:
         events_qs = CalendarEvent.objects.filter(
             workspace=workspace,
             end_at__gte=now,
@@ -404,9 +413,12 @@ def get_upcoming_schedule_items(workspace, limit=6, categories=None, member_id=N
 
         for ev in events_qs:
             is_milestone = (ev.event_type == CalendarEventType.MILESTONE)
+            is_meeting_event = (ev.event_type == CalendarEventType.MEETING or ev.linked_meeting_id is not None)
             if is_milestone and 'milestones' not in active_cats:
                 continue
-            if not is_milestone and 'events' not in active_cats:
+            if is_meeting_event and 'meetings' not in active_cats:
+                continue
+            if not is_milestone and not is_meeting_event and 'events' not in active_cats:
                 continue
 
             local_start = ev.start_at.astimezone(current_tz)
@@ -430,23 +442,22 @@ def get_upcoming_schedule_items(workspace, limit=6, categories=None, member_id=N
                 'start_time': short_time,
                 'time_display': time_str,
                 'is_all_day': ev.is_all_day,
-                'category': 'milestone' if is_milestone else 'event',
-                'category_label': 'Milestone' if is_milestone else 'Event',
-                'color': 'amber' if is_milestone else 'blue',
+                'category': 'milestone' if is_milestone else ('meeting' if is_meeting_event else 'event'),
+                'category_label': 'Milestone' if is_milestone else ('Meeting' if is_meeting_event else 'Event'),
+                'color': 'amber' if is_milestone else ('purple' if is_meeting_event else 'blue'),
                 'detail_url': reverse('calendars:event_detail', kwargs={'slug': workspace.slug, 'event_id': ev.id}),
                 'dt_sort': ev.start_at,
                 'is_live': (ev.start_at <= now <= ev.end_at),
             })
 
-    # 2. Meetings: strictly future or live ongoing (excluding ended, cancelled, passed, or already CalendarEvent-linked)
+    # 2. Meetings: strictly future or live Meet Hub conferences (excluding private Chat calls, ended, cancelled, passed, or CalendarEvent-linked)
     if 'meetings' in active_cats:
+        from meetings.services import get_meethub_meetings_base_queryset
         linked_meeting_ids = CalendarEvent.objects.filter(
             workspace=workspace,
             linked_meeting__isnull=False
         ).values_list('linked_meeting_id', flat=True)
-        meets_qs = Meeting.objects.filter(
-            workspace=workspace
-        ).exclude(
+        meets_qs = get_meethub_meetings_base_queryset(workspace=workspace).exclude(
             status__in=[MeetingStatus.ENDED, MeetingStatus.CANCELLED]
         ).exclude(
             id__in=linked_meeting_ids
@@ -470,7 +481,8 @@ def get_upcoming_schedule_items(workspace, limit=6, categories=None, member_id=N
             if m.status != MeetingStatus.LIVE and m.scheduled_end and m.scheduled_end < now:
                 continue
 
-            local_start = m.scheduled_start.astimezone(current_tz)
+            start_dt = m.scheduled_start or m.actual_start or m.created_at
+            local_start = start_dt.astimezone(current_tz)
             local_end = m.scheduled_end.astimezone(current_tz) if m.scheduled_end else local_start + timedelta(minutes=30)
             time_str = f"{local_start.strftime('%I:%M %p')} - {local_end.strftime('%I:%M %p')}"
             short_time = local_start.strftime('%I:%M %p')
@@ -496,7 +508,7 @@ def get_upcoming_schedule_items(workspace, limit=6, categories=None, member_id=N
                 'color': 'purple',
                 'code': m.meeting_code,
                 'detail_url': reverse('meetings:meeting_detail', kwargs={'slug': workspace.slug, 'meeting_code': m.meeting_code}),
-                'dt_sort': m.scheduled_start,
+                'dt_sort': start_dt,
                 'is_live': (m.status == MeetingStatus.LIVE),
             })
 
@@ -923,14 +935,19 @@ def verify_email_rsvp_token(token, max_age=RSVP_TOKEN_MAX_AGE_SECONDS):
 
 def build_email_rsvp_links(user, workspace_slug, target_type, target_id, site_url=''):
     """
-    Build signed Yes / Maybe / No RSVP landing URLs for a specific recipient.
+    Build signed Yes / Maybe / No RSVP landing URLs for a specific recipient
+    using the canonical configured SITE_URL.
     """
-    base = (site_url or '').rstrip('/')
+    if site_url:
+        base = str(site_url).strip().rstrip('/')
+    else:
+        from notifications.email_service import get_canonical_site_url
+        base = get_canonical_site_url()
     links = {}
     for key, decision in (('yes_url', 'ACCEPTED'), ('maybe_url', 'TENTATIVE'), ('no_url', 'DECLINED')):
         token = generate_email_rsvp_token(user.id, workspace_slug, target_type, target_id, decision)
         path = reverse('calendars:email_rsvp', kwargs={'token': token})
-        links[key] = f"{base}{path}" if base else path
+        links[key] = f"{base}{path}"
     return links
 
 

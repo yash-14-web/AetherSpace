@@ -123,9 +123,9 @@ class CodeReviewsPhase3DecisionTests(TestCase):
         self.cr.refresh_from_db()
         self.assertEqual(self.cr.status, CodeReviewStatus.APPROVED)
 
-        # Verify linked task is NOT marked done automatically
+        # Verify linked task moves to TESTING (never DONE automatically) per M2.2 workflow
         self.task_1.refresh_from_db()
-        self.assertEqual(self.task_1.status, TaskStatus.IN_PROGRESS)
+        self.assertEqual(self.task_1.status, TaskStatus.TESTING)
 
     def test_reviewer_can_request_changes(self):
         """Assigned reviewer can request revisions with feedback message."""
@@ -332,12 +332,14 @@ class CodeReviewsPhase3DecisionTests(TestCase):
         )
         initial_notif_count = Notification.objects.filter(recipient=self.manager).count()
 
-        submit_code_review_decision(
-            code_review_id=manager_cr.id,
-            actor=self.manager,
-            decision=CodeReviewStatus.APPROVED,
-            message="Self-approved as workspace manager."
-        )
+        from django.core.exceptions import PermissionDenied
+        with self.assertRaises(PermissionDenied):
+            submit_code_review_decision(
+                code_review_id=manager_cr.id,
+                actor=self.manager,
+                decision=CodeReviewStatus.APPROVED,
+                message="Self-approved as workspace manager."
+            )
 
         # Notification count should not have increased
         new_notif_count = Notification.objects.filter(recipient=self.manager).count()

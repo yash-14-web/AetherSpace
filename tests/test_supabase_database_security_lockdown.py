@@ -136,9 +136,9 @@ class SupabaseDatabaseSecurityLockdownTests(TestCase):
         lockdown_migration.disable_rls_and_restore_access(apps, schema_editor)
 
     def test_10_production_schema_names_supported(self):
-        """10. Verify actual production schema tables (58 tables) are properly resolved."""
+        """10. Verify actual production schema tables (64 tables) are properly resolved."""
         tables = get_target_public_tables(apps, connection)
-        self.assertEqual(len(tables), 58, f"Expected exactly 58 production tables, found {len(tables)}: {tables}")
+        self.assertEqual(len(tables), 64, f"Expected exactly 64 production tables, found {len(tables)}: {tables}")
 
         actual_production_tables = [
             'accounts_user',
@@ -177,11 +177,17 @@ class SupabaseDatabaseSecurityLockdownTests(TestCase):
             'files_fileshare',
             'files_fileversion',
             'files_folder',
+            'files_pendingstoragedeletion',
             'files_storedfile',
             'meetings_callsession',
+            'meetings_meetaccessappeal',
+            'meetings_meetaccessrestriction',
             'meetings_meeting',
             'meetings_meetinginvite',
             'meetings_meetingparticipant',
+            'meetings_meetusagealertlog',
+            'meetings_meetviolationlog',
+            'chat_messagereceipt',
             'notifications_emaildeliverylog',
             'notifications_notification',
             'tasks_codereviewrequest',

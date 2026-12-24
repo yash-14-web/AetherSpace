@@ -2,6 +2,7 @@ import html
 import logging
 import re
 from datetime import timedelta
+from urllib.parse import urlsplit, urlunsplit
 import bleach
 from bs4 import BeautifulSoup
 from django.conf import settings
@@ -14,6 +15,74 @@ from django.utils import timezone
 from .models import EmailDeliveryLog, EmailDeliveryStatus, EmailEventType
 
 logger = logging.getLogger(__name__)
+
+_LOOPBACK_HOSTS = {'localhost', '127.0.0.1', '0.0.0.0', '::1'}
+
+
+def get_canonical_site_url(*, require_https=False):
+    """
+    Return the single validated canonical base URL from settings.SITE_URL.
+    Never falls back to localhost, request hosts, or hardcoded domains.
+    Enforces HTTPS and non-loopback hosts in production (not DEBUG) or when require_https=True.
+    """
+    raw = str(getattr(settings, 'SITE_URL', '') or '').strip().rstrip('/')
+    if not raw:
+        raise ImproperlyConfigured("SITE_URL must be configured for outbound email links.")
+    if any(ch in raw for ch in ('\r', '\n', '\t', ' ', '"', "'", '*')):
+        raise ImproperlyConfigured("SITE_URL contains invalid characters.")
+
+    parsed = urlsplit(raw)
+    if parsed.scheme not in ('http', 'https') or not parsed.netloc or not parsed.hostname:
+        raise ImproperlyConfigured("SITE_URL must be a valid http(s) URL with a hostname.")
+    if parsed.username or parsed.password:
+        raise ImproperlyConfigured("SITE_URL must not contain embedded credentials.")
+
+    host = parsed.hostname.lower()
+    is_real_smtp = 'smtp' in str(getattr(settings, 'EMAIL_BACKEND', '')).lower()
+    must_be_hosted_https = require_https or (not settings.DEBUG and is_real_smtp) or (not settings.DEBUG)
+    if must_be_hosted_https:
+        if parsed.scheme != 'https':
+            raise ImproperlyConfigured("SITE_URL must use https:// when DEBUG=False.")
+        if host in _LOOPBACK_HOSTS:
+            raise ImproperlyConfigured("SITE_URL must not point to a localhost/loopback address when DEBUG=False.")
+
+    return urlunsplit((parsed.scheme, parsed.netloc, '', '', '')).rstrip('/')
+
+
+def build_canonical_email_url(raw_url):
+    """
+    Build a canonical outbound email URL from SITE_URL.
+    - Relative paths are prefixed with get_canonical_site_url().
+    - Both http:// and https:// loopback URLs are rewritten to get_canonical_site_url(),
+      preserving path, signed tokens, query parameters, and fragments.
+    - Legitimate external http(s) URLs are preserved unchanged.
+    """
+    if not raw_url:
+        return ''
+    value = str(raw_url).strip()
+    if value == '#' or value.startswith('#'):
+        return value
+
+    parsed = urlsplit(value)
+    if not parsed.scheme and not parsed.netloc:
+        base = get_canonical_site_url()
+        rel = value if value.startswith('/') else f'/{value}'
+        return f"{base}{rel}"
+
+    if parsed.scheme not in ('http', 'https'):
+        return ''
+
+    if parsed.hostname and parsed.hostname.lower() in _LOOPBACK_HOSTS:
+        base = get_canonical_site_url()
+        return urlunsplit((
+            urlsplit(base).scheme,
+            urlsplit(base).netloc,
+            parsed.path or '/',
+            parsed.query,
+            parsed.fragment,
+        ))
+
+    return value
 
 # Mandatory transactional events that cannot be suppressed by user preferences
 MANDATORY_TRANSACTIONAL_EVENTS = {
@@ -154,14 +223,19 @@ def send_notification_email(recipient_user, event_type, subject, template_name, 
         )
         return False
 
-    # Build context with centralized SITE_URL configuration
-    site_url = getattr(settings, 'SITE_URL', 'http://127.0.0.1:8000').rstrip('/')
+    # Build context with centralized validated SITE_URL (no localhost fallback)
+    site_url = get_canonical_site_url()
+    normalized_context = dict(context or {})
+    for url_key in ('action_url', 'cta_url', 'reset_url', 'verify_url'):
+        if normalized_context.get(url_key):
+            normalized_context[url_key] = build_canonical_email_url(normalized_context[url_key])
+
     ctx = {
         'user': recipient_user,
         'app_name': 'AetherSpace',
         'site_url': site_url,
         'year': timezone.now().year,
-        **context
+        **normalized_context
     }
 
     try:
@@ -306,7 +380,7 @@ def _build_rsvp_context(recipient, workspace_slug, target_type, target_id, inclu
         return {}
     try:
         from calendars.services import build_email_rsvp_links
-        site_url = getattr(settings, 'SITE_URL', 'http://127.0.0.1:8000').rstrip('/')
+        site_url = get_canonical_site_url()
         return {'rsvp_links': build_email_rsvp_links(recipient, workspace_slug, target_type, target_id, site_url=site_url)}
     except Exception:
         return {}
@@ -558,19 +632,8 @@ def send_bug_assigned_email(bug, assignee, actor=None):
 
 
 def _apply_configured_site_url(raw_url):
-    """Rewrite localhost URLs to configured SITE_URL when running behind a tunnel or public domain."""
-    if not raw_url:
-        return raw_url
-    site_url = getattr(settings, 'SITE_URL', 'http://127.0.0.1:8000').rstrip('/')
-    is_custom_site = site_url and not site_url.startswith(('http://127.0.0.1', 'http://localhost'))
-    if is_custom_site and raw_url.startswith(('http://127.0.0.1', 'http://localhost')):
-        from urllib.parse import urlparse
-        parsed = urlparse(raw_url)
-        rebuilt = f"{site_url}{parsed.path}"
-        if parsed.query:
-            rebuilt += f"?{parsed.query}"
-        return rebuilt
-    return raw_url
+    """Backward-compatible wrapper delegating to build_canonical_email_url()."""
+    return build_canonical_email_url(raw_url)
 
 
 def send_password_reset_email(user, reset_url):

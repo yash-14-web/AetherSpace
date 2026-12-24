@@ -315,7 +315,8 @@ class MeetHubCallingTests(TestCase):
             call_mode='VIDEO'
         )
 
-        success, msg = timeout_call_session(session.id)
+        with self.captureOnCommitCallbacks(execute=True):
+            success, msg = timeout_call_session(session.id)
         self.assertTrue(success)
 
         session.refresh_from_db()

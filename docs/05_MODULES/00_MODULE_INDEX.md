@@ -17,9 +17,9 @@ This index registers all operational and collaboration modules in AetherSpace, t
 | **07** | [07_CALENDAR_AND_EVENTS.md](07_CALENDAR_AND_EVENTS.md) | `calendars` | **Implemented (`M3.4` & `EML-01`–`04` Staging E2E Pending)** | `workspaces`, `tasks`, `bugs`, `meetings` |
 | **08** | [08_FILES_AND_ATTACHMENTS.md](08_FILES_AND_ATTACHMENTS.md) | `files` | **Owner Verified (`M3.1` Closed; `M1.5` Quota Runtime Checks Pending)** | `workspaces`, Supabase Storage |
 | **09** | [09_NOTIFICATIONS.md](09_NOTIFICATIONS.md) | `notifications` | **Implemented (Brevo Staging Delivery Pending)** | `accounts`, `workspaces` |
-| **10** | [10_TIME_TRACKING.md](10_TIME_TRACKING.md) | `timetracking` | **Implemented & 100% E2E Verified** | `workspaces`, `tasks`, `accounts` |
+| **10** | [10_TIME_TRACKING.md](10_TIME_TRACKING.md) | `timetracking` | **Implemented (`REL-03` Notes Widening Owner Verification Pending)** | `workspaces`, `tasks`, `accounts` |
 | **11** | [11_PROFILE_AND_PEOPLE.md](11_PROFILE_AND_PEOPLE.md) | `accounts` | **Implemented (`M3.7` Single-User Verified; Cross-User Pending)** | `accounts`, `workspaces` |
-| **12** | [12_ADMINISTRATION.md](12_ADMINISTRATION.md) | `admin_panel` | **Owner Accepted (Live Staging Checks Pending)** | `accounts`, `core`, all apps |
+| **12** | [12_ADMINISTRATION.md](12_ADMINISTRATION.md) | `admin_panel` | **Owner Accepted (`ADM-FIN-01`–`04` Owner Verified; Live Staging Checks Pending)** | `accounts`, `core`, all apps |
 | **13** | [13_SETTINGS_AND_THEMES.md](13_SETTINGS_AND_THEMES.md) | `user_settings` | **Implemented and Tested** | `accounts` |
 
 ---

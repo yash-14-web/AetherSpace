@@ -40,14 +40,14 @@ flowchart LR
 | `06_API_AND_WEBSOCKETS.md` – `14_GLOSSARY.md` & `17_STAGING_AND_LAUNCH_RUNBOOK.md` | Endpoints, security/privacy, local dev, deployment, QA, troubleshooting, env vars, glossary & staging launch runbook |
 | `guides/` (`01_` – `05_`) | Verified Free vs. Paid setup guides (`18 Dec 2026`: Supabase, Render, Upstash Redis, Brevo SMTP, 8x8 JaaS) |
 | `diagrams/` (`*.mmd`) | Interactive Mermaid system, component, deployment, sequence, and ER diagrams |
-| `decisions/` & `proposals/` | ADRs, Release Verification Policy, the owner-approved legal sync record (`LEGAL-01` closed `18 Dec 2026`) and the [Django 5.2.20 LTS remediation record](proposals/DJANGO_5_2_REMEDIATION.md) (`staging/meet-hub-test` implemented; `main` merge/deploy pending) |
+| `proposals/` | Closed remediation & legal sync records (labeled **Implemented Proposals & Remediation Records** in the internal viewer): `DJANGO_5_2_REMEDIATION.md` and `PRIVACY_AND_TERMS_SYNC_PROPOSAL.md` (`LEGAL-01` closed `18 Dec 2026`) |
 | `docs_public/*.md` | Curated **17-guide** public user knowledge base served at `/docs/` (including troubleshooting & public integrations overview) |
 
 ---
 
 ## Key System Facts & Authoritative Tech Stack
 
-* **Backend Framework**: Django 5.2 LTS (`requirements.txt` updated to `>=5.2.20,<6.0.0` on `staging/meet-hub-test`; verified in an isolated Python 3.13.2 virtual environment) / Django Channels 4. See the [Django 5.2 remediation record](proposals/DJANGO_5_2_REMEDIATION.md) for remaining deployment and `main`-branch alert closure gates.
+* **Backend Framework**: Django 5.2 LTS (`requirements.txt` updated to `>=5.2.20,<6.0.0` on `staging/meet-hub-test`; verified in both isolated `.venv_dj52` and synchronized global Python `3.13.2`) / Django Channels 4. See the [Django 5.2 remediation record](proposals/DJANGO_5_2_REMEDIATION.md) for remaining deployment and `main`-branch alert closure gates.
 * **ASGI Server**: Daphne 4.x (HTTP + WebSockets, single worker while `REDIS_CHANNEL_LAYER_ENABLED=False`)
 * **Authoritative Database**: PostgreSQL 15+ hosted on Supabase Cloud Mumbai (`DATABASE_URL`, Row-Level Security enabled on outbox & Meet Governance tables)
 * **File Storage**: Two-bucket Supabase Object Storage: private workspace bucket `aetherspace-private` (`20 MB` cap, short-lived signed URLs, `PendingStorageDeletion` outbox) + public branding bucket `'Aether Space 1'` (`SUPABASE_STORAGE_BUCKET`, logos & avatars)

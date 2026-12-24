@@ -1,0 +1,98 @@
+# AetherSpace Pending Storage Deletions Cleanup (PRE-ACTIVATION — MANUAL DRY-RUN ONLY)
+#
+# Repository visibility: PUBLIC (yash-14-web/AetherSpace)
+# - NO `schedule:` trigger is configured. Do NOT enable scheduled runs without owner approval.
+# - `--dry-run` is enforced in this pre-activation workflow so NO live remote deletions can occur.
+# - NO raw log artifacts are uploaded (artifacts on public repos are readable by signed-in users).
+# - Uses GitHub Environment `production-cleanup` (supported on GitHub Free for public repos)
+#   to scope minimal secrets and allow required reviewers.
+
+name: Pending Storage Deletions (Dry-Run Only)
+
+on:
+  workflow_dispatch:
+    inputs:
+      limit:
+        description: 'Max outbox rows to inspect in dry-run mode (1-200)'
+        required: true
+        type: string
+        default: '50'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pending-deletions-cleanup
+  cancel-in-progress: false
+
+jobs:
+  dry-run-cleanup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: production-cleanup
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.13
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+          cache: 'pip'
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Verify target project identity (no secrets printed)
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          EXPECTED_DB_HOST: ${{ vars.EXPECTED_DB_HOST }}
+          EXPECTED_SUPABASE_HOST: ${{ vars.EXPECTED_SUPABASE_HOST }}
+          SUPABASE_PRIVATE_BUCKET: ${{ vars.SUPABASE_PRIVATE_BUCKET }}
+          LIMIT_INPUT: ${{ inputs.limit }}
+        run: |
+          python - <<'PY'
+          import os, sys
+          from urllib.parse import urlparse
+
+          db_host = urlparse(os.environ.get('DATABASE_URL', '')).hostname or ''
+          supa_host = urlparse(os.environ.get('SUPABASE_URL', '')).hostname or ''
+          expected_db = (os.environ.get('EXPECTED_DB_HOST') or '').strip()
+          expected_supa = (os.environ.get('EXPECTED_SUPABASE_HOST') or '').strip()
+          bucket = (os.environ.get('SUPABASE_PRIVATE_BUCKET') or '').strip()
+          limit_raw = (os.environ.get('LIMIT_INPUT') or '').strip()
+
+          if not expected_db or db_host != expected_db:
+              print('ABORT: DATABASE_URL host mismatch or EXPECTED_DB_HOST unset.', file=sys.stderr)
+              sys.exit(1)
+          if not expected_supa or supa_host != expected_supa:
+              print('ABORT: SUPABASE_URL host mismatch or EXPECTED_SUPABASE_HOST unset.', file=sys.stderr)
+              sys.exit(1)
+          if bucket != 'aetherspace-private':
+              print('ABORT: SUPABASE_PRIVATE_BUCKET must equal aetherspace-private.', file=sys.stderr)
+              sys.exit(1)
+          if not limit_raw.isdigit() or not (1 <= int(limit_raw) <= 200):
+              print('ABORT: limit must be an integer between 1 and 200.', file=sys.stderr)
+              sys.exit(1)
+          print('Target project identity and input bounds verified.')
+          PY
+
+      - name: Run process_pending_deletions in MANDATORY --dry-run mode
+        env:
+          DJANGO_DEBUG: 'False'
+          DJANGO_SECRET_KEY: ${{ secrets.DJANGO_SECRET_KEY }}
+          ALLOWED_HOSTS: ${{ vars.ALLOWED_HOSTS }}
+          CSRF_TRUSTED_ORIGINS: ${{ vars.CSRF_TRUSTED_ORIGINS }}
+          DEFAULT_FROM_EMAIL: ${{ vars.DEFAULT_FROM_EMAIL }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+          SUPABASE_PRIVATE_BUCKET: ${{ vars.SUPABASE_PRIVATE_BUCKET }}
+          SUPABASE_STORAGE_BUCKET: ${{ vars.SUPABASE_STORAGE_BUCKET }}
+          REDIS_CACHE_ENABLED: 'False'
+          REDIS_CHANNEL_LAYER_ENABLED: 'False'
+        run: |
+          python -B manage.py process_pending_deletions --limit "${{ inputs.limit }}" --dry-run

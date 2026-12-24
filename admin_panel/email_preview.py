@@ -85,7 +85,8 @@ class MockMeeting:
 
 def get_preview_catalog():
     """Returns metadata for all previewable AetherSpace emails."""
-    site_url = getattr(settings, 'SITE_URL', 'http://127.0.0.1:8000').rstrip('/')
+    from notifications.email_service import get_canonical_site_url
+    site_url = get_canonical_site_url()
     now = timezone.now()
 
     return {

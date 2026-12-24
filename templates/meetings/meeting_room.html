@@ -533,7 +533,7 @@ function aetherMeetRoomState() {
 
             const container = document.getElementById('jitsi-meet-container');
             if (container) {
-                container.innerHTML = '';
+                container.replaceChildren();
             }
 
             this.$nextTick(() => {

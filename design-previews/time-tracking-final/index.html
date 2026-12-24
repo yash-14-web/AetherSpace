@@ -1,0 +1,944 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AetherSpace Core — Time Tracking &amp; Logs (Design Preview)</title>
+<style>
+  :root {
+    --bg: #f8fafc;
+    --shell: #ffffff;
+    --card: #ffffff;
+    --card-inner: #f8fafc;
+    --card-hover: #f1f5f9;
+    --border: #e2e8f0;
+    --border-soft: #eef2f6;
+    --text: #0f172a;
+    --text-2: #334155;
+    --muted: #64748b;
+    --subtle: #94a3b8;
+    --blue: #2563eb;
+    --blue-soft: rgba(37,99,235,0.10);
+    --emerald: #059669;
+    --emerald-soft: rgba(5,150,105,0.12);
+    --amber: #d97706;
+    --amber-soft: rgba(217,119,6,0.12);
+    --rose: #e11d48;
+    --rose-soft: rgba(225,29,72,0.12);
+    --purple: #7c3aed;
+    --purple-soft: rgba(124,58,237,0.12);
+    --ring-track: #e2e8f0;
+    --bar-idle: #e2e8f0;
+    --bar-past: #94a3b8;
+  }
+  html.dark {
+    --bg: #080d18;
+    --shell: #0b1120;
+    --card: #10192d;
+    --card-inner: #0c1322;
+    --card-hover: #17223a;
+    --border: #1e293b;
+    --border-soft: rgba(30,41,59,0.7);
+    --text: #f4f4f5;
+    --text-2: #cbd5e1;
+    --muted: #94a3b8;
+    --subtle: #64748b;
+    --blue: #3b82f6;
+    --blue-soft: rgba(59,130,246,0.14);
+    --emerald: #10b981;
+    --emerald-soft: rgba(16,185,129,0.12);
+    --amber: #f59e0b;
+    --amber-soft: rgba(245,158,11,0.12);
+    --rose: #fb7185;
+    --rose-soft: rgba(244,63,94,0.14);
+    --purple: #a78bfa;
+    --purple-soft: rgba(147,51,234,0.15);
+    --ring-track: #18233d;
+    --bar-idle: rgba(30,41,59,0.65);
+    --bar-past: #3f4a5c;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg); color: var(--text); font-size: 13px; line-height: 1.45;
+  }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  .app-shell { display: flex; flex-direction: column; min-height: 100vh; }
+
+  /* Global Top Header (matches production header.html) */
+  .global-header {
+    height: 54px; background: var(--shell); border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 0 16px; position: sticky; top: 0; z-index: 40;
+  }
+  .gh-left, .gh-right { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .logo { display: flex; align-items: center; gap: 8px; font-weight: 800; font-size: 14px; white-space: nowrap; }
+  .logo-mark {
+    width: 26px; height: 26px; border-radius: 7px; background: linear-gradient(135deg,#2563eb,#6366f1);
+    color: #fff; display: grid; place-items: center; font-weight: 900; font-size: 13px;
+  }
+  .ws-pill {
+    font-size: 11px; font-weight: 600; color: var(--text-2); background: var(--card-inner);
+    border: 1px solid var(--border); padding: 4px 10px; border-radius: 8px; white-space: nowrap;
+  }
+  .gh-search {
+    flex: 1; max-width: 340px; background: var(--card-inner); border: 1px solid var(--border);
+    border-radius: 9px; padding: 6px 12px; font-size: 12px; color: var(--muted);
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  @media (max-width: 900px) { .gh-search { display: none; } }
+  .status-select {
+    font-size: 11px; font-weight: 700; padding: 5px 10px; border-radius: 999px;
+    border: 1px solid rgba(16,185,129,0.35); background: var(--emerald-soft); color: var(--emerald);
+    cursor: pointer; outline: none;
+  }
+  .status-select.away, .status-select.ooo { border-color: rgba(245,158,11,0.35); background: var(--amber-soft); color: var(--amber); }
+  .status-select.offline { border-color: var(--border); background: var(--card-inner); color: var(--muted); }
+  .icon-btn {
+    width: 32px; height: 32px; border-radius: 9px; border: 1px solid var(--border);
+    background: var(--card-inner); color: var(--text-2); display: grid; place-items: center;
+    cursor: pointer; font-size: 13px;
+  }
+  .avatar {
+    width: 30px; height: 30px; border-radius: 50%; background: #2563eb; color: #fff;
+    display: grid; place-items: center; font-weight: 800; font-size: 11px;
+  }
+
+  /* Main area + left rail (matches unified CHAT-UI-01 shell) */
+  .app-body { display: flex; flex: 1; min-width: 0; }
+  .rail {
+    width: 56px; flex-shrink: 0; background: var(--shell); border-right: 1px solid var(--border);
+    display: flex; flex-direction: column; align-items: center; padding: 12px 0; gap: 10px;
+  }
+  @media (max-width: 720px) { .rail { display: none; } }
+  .rail-item {
+    width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center;
+    color: var(--muted); font-size: 15px; border: 1px solid transparent;
+  }
+  .rail-item.active { background: var(--blue-soft); color: var(--blue); border-color: rgba(59,130,246,0.28); }
+  .content { flex: 1; min-width: 0; padding: 24px 28px 64px; }
+  @media (max-width: 720px) { .content { padding: 16px 14px 64px; } }
+  .container { max-width: 1280px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px; }
+
+  /* Generic controls */
+  .btn {
+    border: 1px solid var(--border); background: var(--card); color: var(--text);
+    padding: 7px 12px; border-radius: 11px; font-size: 12px; font-weight: 600;
+    cursor: pointer; display: inline-flex; align-items: center; gap: 6px; transition: 0.15s;
+    white-space: nowrap;
+  }
+  .btn:hover { background: var(--card-hover); }
+  .btn.primary { background: #2563eb; border-color: #2563eb; color: #fff; box-shadow: 0 4px 12px rgba(37,99,235,0.25); }
+  .btn.primary:hover { background: #1d4ed8; }
+  .btn.danger { background: #e11d48; border-color: #e11d48; color: #fff; }
+  .btn.success { background: #059669; border-color: #059669; color: #fff; }
+  .btn.sm { padding: 4px 8px; font-size: 11px; border-radius: 8px; }
+  .badge {
+    display: inline-flex; align-items: center; gap: 5px; padding: 2px 9px; border-radius: 999px;
+    font-size: 11px; font-weight: 600; border: 1px solid var(--border); background: var(--card-inner); color: var(--muted);
+    white-space: nowrap;
+  }
+  .badge.blue { background: var(--blue-soft); color: var(--blue); border-color: rgba(59,130,246,0.3); }
+  .badge.ok { background: var(--emerald-soft); color: var(--emerald); border-color: rgba(16,185,129,0.28); }
+  .badge.warn { background: var(--amber-soft); color: var(--amber); border-color: rgba(245,158,11,0.28); }
+  .badge.err { background: var(--rose-soft); color: var(--rose); border-color: rgba(244,63,94,0.28); }
+  .badge.purple { background: var(--purple-soft); color: var(--purple); border-color: rgba(167,139,250,0.28); }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; display: inline-block; }
+  .dot.pulse { animation: pulse 1.4s infinite; }
+  @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.35; } }
+
+  /* Section A: Header */
+  .page-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 16px; }
+  .breadcrumb { font-size: 11px; color: var(--muted); margin-bottom: 4px; }
+  .breadcrumb strong { color: var(--text-2); }
+  .page-title-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .page-title { margin: 0; font-size: 26px; font-weight: 800; letter-spacing: -0.02em; }
+  .page-sub { margin: 4px 0 0; font-size: 12px; color: var(--muted); }
+  .head-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .ctrl-pill {
+    background: var(--card); border: 1px solid var(--border); border-radius: 11px;
+    padding: 7px 12px; font-size: 12px; font-weight: 600; color: var(--text-2);
+    display: inline-flex; align-items: center; gap: 6px;
+  }
+
+  /* Section B: 4 Summary KPI Cards (UNCHANGED production structure) */
+  .kpi-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
+  @media (max-width: 1000px) { .kpi-grid { grid-template-columns: repeat(2, 1fr); } }
+  @media (max-width: 540px) { .kpi-grid { grid-template-columns: 1fr; } }
+  .kpi-card {
+    background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 18px 20px;
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  }
+  .kpi-label { font-size: 12px; color: var(--muted); font-weight: 500; }
+  .kpi-val-row { display: flex; align-items: center; gap: 8px; margin: 4px 0; }
+  .kpi-val { font-size: 28px; font-weight: 900; letter-spacing: -0.02em; line-height: 1.1; }
+  .kpi-sub { font-size: 11px; color: var(--subtle); }
+  .kpi-icon {
+    width: 46px; height: 46px; border-radius: 12px; display: grid; place-items: center;
+    font-size: 20px; flex-shrink: 0;
+  }
+
+  /* Section C: Middle 12-col Grid (Left 7 Active Timer | Right 5 Timeline + Week) */
+  .mid-grid { display: grid; grid-template-columns: 7fr 5fr; gap: 20px; align-items: stretch; }
+  @media (max-width: 1100px) { .mid-grid { grid-template-columns: 1fr; } }
+  .card {
+    background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 20px 22px;
+  }
+  .card-head {
+    display: flex; align-items: flex-start; justify-content: space-between; gap: 12px;
+    padding-bottom: 14px; border-bottom: 1px solid var(--border-soft); margin-bottom: 16px;
+  }
+  .card-title { margin: 0; font-size: 15px; font-weight: 700; display: flex; align-items: center; gap: 8px; }
+  .card-sub { margin: 2px 0 0; font-size: 11px; color: var(--muted); }
+
+  /* Active Timer Inner Layout (Preserved Circular Ring) */
+  .timer-body { display: flex; align-items: center; gap: 24px; }
+  @media (max-width: 680px) { .timer-body { flex-direction: column; } }
+  .timer-form { flex: 1; min-width: 0; width: 100%; display: flex; flex-direction: column; gap: 14px; }
+  .field-label { font-size: 11px; font-weight: 700; color: var(--text-2); margin-bottom: 5px; display: flex; justify-content: space-between; align-items: center; }
+  .work-select, .desc-box {
+    width: 100%; background: var(--card-inner); border: 1px solid var(--border); color: var(--text);
+    border-radius: 11px; padding: 10px 12px; font-size: 12px; font-family: inherit; outline: none;
+  }
+  .work-select { font-weight: 600; cursor: pointer; }
+  .desc-box { resize: none; height: 64px; }
+  .ring-wrap { position: relative; width: 196px; height: 196px; flex-shrink: 0; display: grid; place-items: center; }
+  .ring-wrap svg { width: 100%; height: 100%; transform: rotate(-90deg); }
+  .ring-center { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
+  .ring-time { font-size: 24px; font-weight: 800; letter-spacing: 0.04em; }
+  .ring-label { font-size: 9px; font-weight: 700; letter-spacing: 0.14em; color: var(--subtle); text-transform: uppercase; margin-top: 4px; }
+  .feedback {
+    display: none; padding: 9px 12px; border-radius: 10px; font-size: 11px; font-weight: 600;
+    align-items: center; justify-content: space-between; gap: 8px;
+  }
+  .feedback.show { display: flex; }
+  .feedback.ok { background: var(--emerald-soft); border: 1px solid rgba(16,185,129,0.3); color: var(--emerald); }
+  .feedback.warn { background: var(--amber-soft); border: 1px solid rgba(245,158,11,0.3); color: var(--amber); }
+  .feedback.err { background: var(--rose-soft); border: 1px solid rgba(244,63,94,0.3); color: var(--rose); }
+  .feedback.info { background: var(--blue-soft); border: 1px solid rgba(59,130,246,0.3); color: var(--blue); }
+
+  /* Right Column Stack */
+  .right-stack { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
+
+  /* REDESIGNED: Compact Chronological Today's Timeline */
+  .chrono-list {
+    display: flex; flex-direction: column; max-height: 224px; overflow-y: auto; padding-right: 4px;
+  }
+  .chrono-item {
+    display: grid; grid-template-columns: 78px 18px 1fr auto; gap: 10px; align-items: start;
+    padding: 8px 6px; border-radius: 10px; transition: 0.12s;
+  }
+  .chrono-item:hover { background: var(--card-inner); }
+  .chrono-time { font-size: 10px; color: var(--muted); text-align: right; line-height: 1.35; padding-top: 2px; }
+  .chrono-rail { display: flex; flex-direction: column; align-items: center; align-self: stretch; }
+  .chrono-dot { width: 9px; height: 9px; border-radius: 50%; margin-top: 4px; flex-shrink: 0; }
+  .chrono-dot.task { background: #3b82f6; }
+  .chrono-dot.bug { background: #f43f5e; }
+  .chrono-dot.general { background: #64748b; }
+  .chrono-dot.live { background: #10b981; box-shadow: 0 0 0 4px rgba(16,185,129,0.2); }
+  .chrono-line { width: 1px; flex: 1; background: var(--border); margin-top: 4px; min-height: 18px; }
+  .chrono-item:last-child .chrono-line { display: none; }
+  .chrono-title { font-size: 12px; font-weight: 700; color: var(--text); line-height: 1.3; }
+  .chrono-meta { font-size: 10px; color: var(--muted); margin-top: 2px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .chrono-right { text-align: right; display: flex; flex-direction: column; align-items: flex-end; gap: 3px; }
+  .chrono-dur { font-size: 11px; font-weight: 800; color: var(--text); }
+
+  /* REDESIGNED: Compact Horizontal This Week Overview */
+  .week-hlist { display: flex; flex-direction: column; gap: 7px; padding-top: 4px; }
+  .wh-row { display: grid; grid-template-columns: 34px 1fr 56px; align-items: center; gap: 10px; }
+  .wh-day { font-size: 11px; font-weight: 700; color: var(--muted); }
+  .wh-day.today { color: var(--blue); font-weight: 800; }
+  .wh-track {
+    width: 100%; height: 9px; border-radius: 999px; background: var(--card-inner);
+    overflow: hidden; border: 1px solid var(--border-soft);
+  }
+  .wh-bar {
+    height: 100%; border-radius: 999px; background: var(--bar-past);
+    transition: width 0.25s ease;
+  }
+  .wh-bar.today { background: #2563eb; box-shadow: 0 0 8px rgba(37,99,235,0.4); }
+  .wh-val { font-size: 10px; color: var(--muted); text-align: right; white-space: nowrap; }
+  .wh-val.today { color: var(--blue); font-weight: 800; }
+
+  /* Section D: Consolidated Daily Time Entries (retains production controls bar) */
+  .entries-card { background: var(--card); border: 1px solid var(--border); border-radius: 16px; overflow: hidden; }
+  .entries-toolbar {
+    padding: 16px 20px; border-bottom: 1px solid var(--border-soft);
+    display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px;
+  }
+  .range-pills { display: inline-flex; padding: 3px; background: var(--card-inner); border-radius: 10px; gap: 2px; }
+  .r-pill {
+    padding: 5px 11px; border-radius: 8px; font-size: 11px; font-weight: 600; color: var(--muted);
+    cursor: pointer; border: 0; background: transparent;
+  }
+  .r-pill.active { background: #2563eb; color: #fff; }
+  .filter-select, .search-input {
+    background: var(--card-inner); border: 1px solid var(--border); color: var(--text);
+    padding: 6px 10px; border-radius: 9px; font-size: 11px; font-weight: 500;
+  }
+  .table-wrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 12px; min-width: 900px; }
+  thead { background: var(--card-inner); }
+  th {
+    text-align: left; font-size: 10px; text-transform: uppercase; letter-spacing: 0.05em;
+    color: var(--muted); padding: 12px 14px; border-bottom: 1px solid var(--border);
+  }
+  td { padding: 12px 14px; border-bottom: 1px solid var(--border-soft); vertical-align: middle; }
+  tr.parent-row { cursor: pointer; }
+  tr.parent-row:hover { background: var(--card-hover); }
+  .exp-btn {
+    width: 22px; height: 22px; border-radius: 6px; border: 1px solid var(--border);
+    background: var(--card-inner); color: var(--muted); font-weight: 800; font-size: 12px; cursor: pointer;
+    display: inline-grid; place-items: center;
+  }
+  .wi-flex { display: flex; align-items: center; gap: 10px; }
+  .wi-badge {
+    width: 26px; height: 26px; border-radius: 7px; display: grid; place-items: center;
+    font-size: 11px; font-weight: 800; flex-shrink: 0;
+  }
+  .wi-badge.task { background: var(--blue-soft); color: var(--blue); }
+  .wi-badge.bug { background: var(--rose-soft); color: var(--rose); }
+  .wi-badge.general { background: var(--card-inner); color: var(--muted); border: 1px solid var(--border); }
+  .sessions-row td { background: var(--card-inner); padding: 0; }
+  .sessions-box { padding: 10px 18px 12px 52px; display: flex; flex-direction: column; gap: 6px; }
+  .sess-line {
+    display: grid; grid-template-columns: 140px 76px 1fr 80px 110px; gap: 10px; align-items: center;
+    background: var(--card); border: 1px solid var(--border); border-radius: 9px; padding: 8px 12px; font-size: 11px;
+  }
+  @media (max-width: 780px) { .sess-line { grid-template-columns: 1fr 1fr; } }
+
+  /* Unobtrusive Preview-Only Bar (bottom footer, NOT part of production UI) */
+  .preview-bar {
+    position: fixed; bottom: 0; left: 0; right: 0; z-index: 50;
+    background: var(--shell); border-top: 1px solid var(--border);
+    padding: 8px 18px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
+    font-size: 11px; color: var(--muted);
+  }
+</style>
+</head>
+<body>
+<div class="app-shell">
+  <!-- GLOBAL HEADER (Production baseline) -->
+  <header class="global-header">
+    <div class="gh-left">
+      <div class="logo"><span class="logo-mark">A</span><span>AetherSpace</span></div>
+      <span class="ws-pill">AetherSpace Core ▾</span>
+    </div>
+    <div class="gh-search"><span>Search tasks (619347), bugs (B-...), files...</span><span class="mono" style="font-size:10px;">⌘K</span></div>
+    <div class="gh-right">
+      <button class="icon-btn" id="themeToggle" title="Toggle Light / Dark theme" type="button">◐</button>
+      <select class="status-select" id="availabilitySelect" aria-label="User availability status">
+        <option value="available">● Available</option>
+        <option value="away">● Away</option>
+        <option value="offline">● Offline</option>
+        <option value="ooo">● Out of Office</option>
+      </select>
+      <button class="btn primary sm" type="button">+ Create</button>
+      <button class="icon-btn" type="button" title="Notifications">🔔</button>
+      <div class="avatar" title="Yaswanth M">YM</div>
+    </div>
+  </header>
+
+  <div class="app-body">
+    <!-- GLOBAL RAIL (Production baseline) -->
+    <nav class="rail" aria-label="Global Navigation">
+      <div class="rail-item" title="Dashboard">⌂</div>
+      <div class="rail-item active" title="Time Tracking">◷</div>
+      <div class="rail-item" title="Calendar">▤</div>
+      <div class="rail-item" title="Files">◫</div>
+      <div class="rail-item" title="Meet Hub">◎</div>
+      <div class="rail-item" title="Chat">◈</div>
+      <div class="rail-item" title="Notifications">◔</div>
+      <div class="rail-item" title="Profile">◯</div>
+      <div class="rail-item" title="Settings">⚙</div>
+    </nav>
+
+    <!-- MAIN CONTENT -->
+    <main class="content">
+      <div class="container">
+
+        <!-- SECTION A: Header & Navigation Controls (UNCHANGED production baseline) -->
+        <section class="page-head">
+          <div>
+            <div class="breadcrumb">AetherSpace Core / <strong>Time Tracking</strong></div>
+            <div class="page-title-row">
+              <h1 class="page-title">Time Tracking &amp; Logs</h1>
+              <span class="badge blue">Time Tracker</span>
+            </div>
+            <p class="page-sub">Track your work, log time against tasks, and review productivity across projects and sprints.</p>
+          </div>
+          <div class="head-controls">
+            <span class="ctrl-pill">Week ▾</span>
+            <span class="ctrl-pill">‹ &nbsp;|&nbsp; ›</span>
+            <span class="ctrl-pill" id="rangeBadge">Dec 21 – Dec 27, 2026</span>
+            <button class="btn primary" type="button" id="manualBtn">+ Log Time Manually</button>
+            <button class="btn" type="button" id="csvBtn">↓ Export CSV</button>
+          </div>
+        </section>
+
+        <!-- SECTION B: 4 Summary KPI Cards (UNCHANGED production baseline) -->
+        <section class="kpi-grid">
+          <div class="kpi-card">
+            <div>
+              <div class="kpi-label">Today's Hours</div>
+              <div class="kpi-val-row">
+                <span class="kpi-val" id="kpiToday">3h 20m</span>
+                <span class="badge ok">↑ 12%</span>
+              </div>
+              <div class="kpi-sub" id="kpiTodaySub">Across 3 work items</div>
+            </div>
+            <div class="kpi-icon" style="background:var(--blue-soft);color:var(--blue);">◷</div>
+          </div>
+          <div class="kpi-card">
+            <div>
+              <div class="kpi-label">This Week</div>
+              <div class="kpi-val-row">
+                <span class="kpi-val" id="kpiWeek">18h 50m</span>
+                <span class="badge ok">↑ 8%</span>
+              </div>
+              <div class="kpi-sub">Total logged time</div>
+            </div>
+            <div class="kpi-icon" style="background:var(--emerald-soft);color:var(--emerald);">▤</div>
+          </div>
+          <div class="kpi-card">
+            <div>
+              <div class="kpi-label">This Month</div>
+              <div class="kpi-val-row">
+                <span class="kpi-val" id="kpiMonth">62h 15m</span>
+                <span class="badge ok">↑ 15%</span>
+              </div>
+              <div class="kpi-sub">Calendar month total</div>
+            </div>
+            <div class="kpi-icon" style="background:var(--purple-soft);color:var(--purple);">▥</div>
+          </div>
+          <div class="kpi-card">
+            <div>
+              <div class="kpi-label">Workspace Team ›</div>
+              <div class="kpi-val-row">
+                <span class="kpi-val" id="kpiTeam">148h 40m</span>
+              </div>
+              <div class="kpi-sub">Across 6 members</div>
+            </div>
+            <div class="kpi-icon" style="background:var(--blue-soft);color:var(--blue);">◎</div>
+          </div>
+        </section>
+
+        <!-- SECTION C: Middle 12-col Grid -->
+        <section class="mid-grid">
+          <!-- LEFT: Existing Circular Active Timer Card (PRESERVED visual baseline) -->
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <h2 class="card-title"><span class="dot" id="headDot" style="color:var(--emerald);"></span>Active Timer</h2>
+                <p class="card-sub">Track time against an assigned task or log general workspace activity.</p>
+              </div>
+              <div style="display:flex;align-items:center;gap:8px;">
+                <span id="timerStateBadge" class="badge ok"><span class="dot pulse"></span>Running</span>
+                <span id="pauseReasonTag" class="badge warn" style="display:none;"></span>
+              </div>
+            </div>
+
+            <div class="feedback" id="feedbackBanner" role="status">
+              <span id="feedbackText"></span>
+              <button class="btn sm" type="button" onclick="document.getElementById('feedbackBanner').classList.remove('show')">×</button>
+            </div>
+
+            <div class="timer-body" style="margin-top:10px;">
+              <div class="timer-form">
+                <div>
+                  <label class="field-label" for="workItemSelect">
+                    <span>Task / Work Item</span>
+                    <span style="color:var(--blue);font-weight:600;font-size:10px;">Select item to switch</span>
+                  </label>
+                  <select id="workItemSelect" class="work-select">
+                    <option value="task-619347">#619347 — API Rate Limiting</option>
+                    <option value="task-619348">#619348 — Sprint Capacity Sync</option>
+                    <option value="bug-882316">B-882316 — Safari Ringtone Block</option>
+                    <option value="general">⚡ General Workspace Activity</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label class="field-label" for="descInput"><span>Work Description</span><span class="mono" style="color:var(--subtle);font-weight:500;">0/500</span></label>
+                  <textarea id="descInput" class="desc-box" placeholder="Add notes about what you're working on..."></textarea>
+                </div>
+
+                <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+                  <button class="btn danger" id="stopBtn" type="button">■ Stop Timer</button>
+                  <button class="btn" id="toggleRunBtn" type="button">⏸ Pause</button>
+                </div>
+                <div style="font-size:11px;color:var(--muted);" id="timerHint">
+                  Switching pauses the current task and resumes the target task's daily accumulated time.
+                </div>
+              </div>
+
+              <!-- Preserved Glowing Circular Ring -->
+              <div class="ring-wrap">
+                <svg viewBox="0 0 160 160">
+                  <defs>
+                    <linearGradient id="timerGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                      <stop offset="0%" stop-color="#06b6d4"/>
+                      <stop offset="50%" stop-color="#2563eb"/>
+                      <stop offset="100%" stop-color="#9333ea"/>
+                    </linearGradient>
+                  </defs>
+                  <circle cx="80" cy="80" r="68" stroke="var(--ring-track)" stroke-width="7" fill="none"/>
+                  <circle id="ringProgress" cx="80" cy="80" r="68" stroke="url(#timerGrad)" stroke-width="7" stroke-linecap="round" fill="none" stroke-dasharray="427" stroke-dashoffset="160"/>
+                </svg>
+                <div class="ring-center">
+                  <div class="mono ring-time" id="ringClock">01:35:00</div>
+                  <div class="ring-label" id="ringSub">Daily Elapsed</div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- RIGHT: Redesigned Today's Timeline + Proportional This Week Overview -->
+          <div class="right-stack">
+            <!-- REDESIGNED 1: Chronological Today's Timeline -->
+            <div class="card" style="padding:18px 20px;">
+              <div class="card-head" style="margin-bottom:10px;padding-bottom:10px;">
+                <div>
+                  <h2 class="card-title" style="font-size:14px;">Today's Timeline</h2>
+                  <p class="card-sub">Local timestamps (IST, UTC+05:30) · Chronological activity</p>
+                </div>
+                <span class="badge blue mono" id="timelineDayLabel">Thu, Dec 24</span>
+              </div>
+              <div class="chrono-list" id="chronoList"></div>
+            </div>
+
+            <!-- REDESIGNED 2: Compact Horizontal This Week Overview -->
+            <div class="card" style="padding:18px 20px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+                <h2 class="card-title" style="font-size:13px;">This Week Overview</h2>
+                <span class="badge blue mono" style="font-size:10px;padding:2px 8px;" id="weekTotalBadge">Week: 0h</span>
+              </div>
+              <div class="week-hlist" id="weekHList"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- SECTION D: Consolidated Daily Time Entries (retains production filters & actions) -->
+        <section class="entries-card">
+          <div class="entries-toolbar">
+            <div style="display:flex;flex-wrap:wrap;align-items:center;gap:12px;">
+              <strong style="font-size:14px;">Time Entries</strong>
+              <div class="range-pills">
+                <button class="r-pill" type="button">Today</button>
+                <button class="r-pill active" type="button">This Week</button>
+                <button class="r-pill" type="button">This Month</button>
+                <button class="r-pill" type="button">All Time</button>
+              </div>
+              <span class="badge ok mono" id="dailyNoDupBadge">Consolidated Daily · No Duplicate Counting</span>
+            </div>
+            <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;">
+              <select class="filter-select" aria-label="Filter by project"><option>All Projects</option><option>AetherSpace Core</option></select>
+              <select class="filter-select" aria-label="Filter by task"><option>All Tasks</option><option>#619347 — API Rate Limiting</option><option>#619348 — Sprint Capacity Sync</option></select>
+              <select class="filter-select" aria-label="Filter by member"><option>All Members</option><option>Yaswanth M</option></select>
+              <input class="search-input" type="text" placeholder="Search entries..." aria-label="Search entries">
+            </div>
+          </div>
+
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th style="width:40px;"></th>
+                  <th>Date</th>
+                  <th>Work Item</th>
+                  <th>Category</th>
+                  <th>Sessions</th>
+                  <th>Sources</th>
+                  <th>Daily Total</th>
+                  <th>Lifetime / Est.</th>
+                  <th>Contributor</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody id="entriesBody"></tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <!-- UNOBTRUSIVE PREVIEW-ONLY CONTROLS -->
+  <div class="preview-bar">
+    <span><strong>Design Preview Controls</strong> (Preview only — excluded from production UI) · Archived days: <strong id="archiveCount">0</strong></span>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;">
+      <button class="btn sm" id="failSwitchBtn" type="button">Simulate Failed Switch (403)</button>
+      <button class="btn sm" id="midnightBtn" type="button">Simulate Local Midnight Rollover</button>
+      <button class="btn sm" id="resetBtn" type="button">Reset Preview</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const ITEMS = {
+  "task-619347": { key: "task-619347", type: "task", code: "#619347", title: "API Rate Limiting", category: "API Integration", estSec: 8*3600, priorSec: 4*3600+55*60 },
+  "task-619348": { key: "task-619348", type: "task", code: "#619348", title: "Sprint Capacity Sync", category: "Development", estSec: 6*3600, priorSec: 2*3600 },
+  "bug-882316":  { key: "bug-882316",  type: "bug",  code: "B-882316", title: "Safari Ringtone Block", category: "Bug Fix", estSec: 3*3600, priorSec: 3600 },
+  "general":     { key: "general",     type: "general", code: "⚡", title: "General Workspace Activity", category: "Meeting", estSec: 0, priorSec: 0 }
+};
+
+function makeInitialState() {
+  return {
+    dayLabel: "Thu, Dec 24",
+    dayShort: "Dec 24, 2026",
+    dayIndex: 3,
+    availability: "available",
+    activeKey: "task-619347",
+    status: "RUNNING", // RUNNING | PAUSED | IDLE
+    pauseReason: null, // MANUAL | AUTO_AWAY | AUTO_OFFLINE | AUTO_OOO | AUTO_SWITCH
+    expanded: { "task-619347": true },
+    archivedDays: 0,
+    weekPrior: [6*3600+30*60, 5*3600+10*60, 3*3600+50*60, 0, 0, 0, 0],
+    daily: {
+      "task-619347": {
+        pausedReason: null,
+        sessions: [
+          { start: "09:15", end: "10:15", secs: 3600, source: "Timer", desc: "Implemented token-bucket limiter middleware & unit tests." },
+          { start: "14:35", end: "Now",   secs: 2100, source: "Timer", desc: "Tuning Redis atomic counter fallback on Upstash." }
+        ]
+      },
+      "task-619348": {
+        pausedReason: "AUTO_SWITCH",
+        sessions: [
+          { start: "10:30", end: "11:15", secs: 2700, source: "Timer", desc: "Aligned Bug estimated_hours into Sprint Planning capacity." }
+        ]
+      },
+      "bug-882316": {
+        pausedReason: null,
+        sessions: [
+          { start: "11:30", end: "12:10", secs: 2400, source: "Manual", desc: "Verified Safari autoplay unlock & single-tab ringtone lock." }
+        ]
+      },
+      "general": {
+        pausedReason: "AUTO_SWITCH",
+        sessions: [
+          { start: "13:30", end: "13:50", secs: 1200, source: "Timer", desc: "Daily standup & PR #3 review sync." }
+        ]
+      }
+    }
+  };
+}
+let state = makeInitialState();
+
+function fmtClock(secs) {
+  const h = Math.floor(secs/3600), m = Math.floor((secs%3600)/60), s = secs%60;
+  return `${String(h).padStart(2,'0')}:${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}`;
+}
+function fmtHM(secs) {
+  if (secs <= 0) return "0h";
+  const h = Math.floor(secs/3600), m = Math.floor((secs%3600)/60);
+  if (h > 0 && m > 0) return `${h}h ${String(m).padStart(2,'0')}m`;
+  if (h > 0) return `${h}h`;
+  return `${m}m`;
+}
+function itemDailySecs(k) { return (state.daily[k]?.sessions || []).reduce((a,s) => a + s.secs, 0); }
+function totalTodaySecs() { return Object.keys(state.daily).reduce((a,k) => a + itemDailySecs(k), 0); }
+function showMsg(kind, text) {
+  const el = document.getElementById("feedbackBanner");
+  el.className = `feedback show ${kind}`;
+  document.getElementById("feedbackText").textContent = text;
+}
+
+function render() {
+  const av = document.getElementById("availabilitySelect");
+  av.value = state.availability;
+  av.className = `status-select ${state.availability}`;
+  document.getElementById("workItemSelect").value = state.activeKey;
+  document.getElementById("timelineDayLabel").textContent = state.dayLabel;
+  document.getElementById("archiveCount").textContent = state.archivedDays;
+
+  // KPI cards
+  const todaySecs = totalTodaySecs();
+  const wkVals = state.weekPrior.slice();
+  wkVals[state.dayIndex] = todaySecs;
+  const weekSum = wkVals.reduce((a,b)=>a+b,0);
+  document.getElementById("kpiToday").textContent = fmtHM(todaySecs);
+  const activeCount = Object.keys(state.daily).filter(k => state.daily[k].sessions.length > 0).length;
+  document.getElementById("kpiTodaySub").textContent = `Across ${activeCount} work item${activeCount===1?'':'s'}`;
+  document.getElementById("kpiWeek").textContent = fmtHM(weekSum);
+
+  // Active timer ring & badges
+  const curSecs = itemDailySecs(state.activeKey);
+  document.getElementById("ringClock").textContent = fmtClock(curSecs);
+  const ring = document.getElementById("ringProgress");
+  ring.setAttribute("stroke-dashoffset", state.status === "IDLE" ? "427" : String(Math.max(0, 427 - 427 * ((curSecs % 3600) / 3600))));
+
+  const sb = document.getElementById("timerStateBadge");
+  const pr = document.getElementById("pauseReasonTag");
+  const hd = document.getElementById("headDot");
+  const btn = document.getElementById("toggleRunBtn");
+  const rLabels = {
+    MANUAL: "Manual Pause",
+    AUTO_AWAY: "Auto-Paused (Away)",
+    AUTO_OFFLINE: "Auto-Paused (Offline)",
+    AUTO_OOO: "Auto-Paused (OOO)",
+    AUTO_SWITCH: "Auto-Paused (Switched)"
+  };
+
+  if (state.status === "RUNNING") {
+    sb.className = "badge ok"; sb.innerHTML = `<span class="dot pulse"></span>Running`;
+    pr.style.display = "none"; hd.style.color = "var(--emerald)";
+    btn.textContent = "⏸ Pause"; btn.className = "btn";
+    document.getElementById("ringSub").textContent = "Daily Elapsed";
+  } else if (state.status === "PAUSED") {
+    sb.className = "badge warn"; sb.innerHTML = `<span class="dot"></span>Paused`;
+    pr.style.display = "inline-flex"; pr.textContent = rLabels[state.pauseReason] || state.pauseReason;
+    hd.style.color = "var(--amber)";
+    btn.textContent = "▶ Resume"; btn.className = "btn success";
+    document.getElementById("ringSub").textContent = "Paused · Saved";
+  } else {
+    sb.className = "badge"; sb.innerHTML = `<span class="dot"></span>Ready`;
+    pr.style.display = "none"; hd.style.color = "var(--subtle)";
+    btn.textContent = "▶ Start Timer"; btn.className = "btn primary";
+    document.getElementById("ringSub").textContent = "Idle";
+  }
+
+  // REDESIGNED 1: Compact Chronological Today's Timeline (Local IST)
+  const chrono = document.getElementById("chronoList");
+  chrono.replaceChildren();
+  const events = [];
+  for (const [k, rec] of Object.entries(state.daily)) {
+    const it = ITEMS[k];
+    rec.sessions.forEach(s => {
+      const isLive = (k === state.activeKey && s.end === "Now" && state.status === "RUNNING");
+      const isPaused = (k === state.activeKey && s.end === "Now" && state.status === "PAUSED");
+      events.push({ ...s, it, isLive, isPaused, pauseReason: isPaused ? state.pauseReason : rec.pausedReason });
+    });
+  }
+  events.sort((a,b) => b.start.localeCompare(a.start));
+  if (!events.length) {
+    const empty = document.createElement("div");
+    empty.style.cssText = "padding:28px 12px;text-align:center;color:var(--muted);font-size:12px;";
+    empty.textContent = "No sessions recorded for this local day yet.";
+    chrono.appendChild(empty);
+  } else {
+    events.forEach(ev => {
+      const row = document.createElement("div");
+      row.className = "chrono-item";
+      const badgeHtml = ev.isLive
+        ? `<span class="badge ok" style="font-size:9px;padding:1px 6px;">Running</span>`
+        : ev.isPaused
+          ? `<span class="badge warn" style="font-size:9px;padding:1px 6px;">${ev.pauseReason === 'MANUAL' ? 'Paused' : 'Auto-Paused'}</span>`
+          : `<span class="badge" style="font-size:9px;padding:1px 6px;">${ev.source}</span>`;
+      row.innerHTML = `
+        <div class="chrono-time mono"><strong>${ev.start}</strong><br>${ev.end} IST</div>
+        <div class="chrono-rail"><span class="chrono-dot ${ev.isLive ? 'live' : ev.it.type}"></span><span class="chrono-line"></span></div>
+        <div style="min-width:0;">
+          <div class="chrono-title">${ev.it.code} — ${ev.it.title}</div>
+          <div class="chrono-meta"><span>${ev.it.category}</span></div>
+        </div>
+        <div class="chrono-right"><span class="chrono-dur mono">${fmtHM(ev.secs)}</span>${badgeHtml}</div>`;
+      chrono.appendChild(row);
+    });
+  }
+
+  // REDESIGNED 2: Compact Horizontal This Week Overview (proportional to highest recorded day)
+  const days = ["Mon","Tue","Wed","Thu","Fri","Sat","Sun"];
+  const peakSec = Math.max(0, ...wkVals);
+  document.getElementById("weekTotalBadge").textContent = `Total: ${fmtHM(weekSum)}`;
+
+  const wh = document.getElementById("weekHList");
+  wh.replaceChildren();
+  wkVals.forEach((sec, i) => {
+    const isToday = i === state.dayIndex;
+    const pct = (peakSec > 0 && sec > 0) ? (sec / peakSec) * 100 : 0;
+
+    const row = document.createElement("div");
+    row.className = "wh-row";
+    row.title = `${days[i]}: ${fmtHM(sec)}`;
+
+    const dn = document.createElement("span");
+    dn.className = `wh-day${isToday ? ' today' : ''}`;
+    dn.textContent = days[i];
+
+    const track = document.createElement("div");
+    track.className = "wh-track";
+    const bar = document.createElement("div");
+    bar.className = `wh-bar${isToday ? ' today' : ''}`;
+    bar.style.width = `${pct.toFixed(2)}%`;
+    track.appendChild(bar);
+
+    const dv = document.createElement("span");
+    dv.className = `wh-val mono${isToday ? ' today' : ''}`;
+    dv.textContent = fmtHM(sec);
+
+    row.append(dn, track, dv);
+    wh.appendChild(row);
+  });
+
+  // REDESIGNED 3: Consolidated Daily Time Entries
+  const tbody = document.getElementById("entriesBody");
+  tbody.replaceChildren();
+  const keys = Object.keys(state.daily).filter(k => state.daily[k].sessions.length > 0);
+  if (!keys.length) {
+    const tr = document.createElement("tr");
+    tr.innerHTML = `<td colspan="10" style="text-align:center;padding:28px;color:var(--muted);">New local day started — daily total reset to 0h. Previous days remain safely preserved in history.</td>`;
+    tbody.appendChild(tr);
+    return;
+  }
+
+  keys.forEach(k => {
+    const it = ITEMS[k];
+    const rec = state.daily[k];
+    const secs = itemDailySecs(k);
+    const srcs = [...new Set(rec.sessions.map(s => s.source))].join(" + ");
+    const isExp = !!state.expanded[k];
+    const isAct = (k === state.activeKey);
+
+    const tr = document.createElement("tr");
+    tr.className = "parent-row";
+    tr.onclick = () => { state.expanded[k] = !state.expanded[k]; render(); };
+    const stHtml = (isAct && state.status === "RUNNING")
+      ? `<span class="badge ok">Running</span>`
+      : (isAct && state.status === "PAUSED")
+        ? `<span class="badge warn">Paused</span>`
+        : rec.pausedReason === "AUTO_SWITCH"
+          ? `<span class="badge blue">Resumable</span>`
+          : `<span class="badge">Saved</span>`;
+    const life = it.estSec ? `${((it.priorSec + secs)/3600).toFixed(1)}h / ${(it.estSec/3600).toFixed(1)}h` : "—";
+
+    tr.innerHTML = `
+      <td><button class="exp-btn" type="button" aria-label="Expand sessions">${isExp ? '−' : '+'}</button></td>
+      <td style="white-space:nowrap;"><strong>${state.dayShort}</strong><br><span style="font-size:10px;color:var(--subtle);">Local IST</span></td>
+      <td><div class="wi-flex"><span class="wi-badge ${it.type}">${it.type==='bug'?'B':(it.type==='task'?'#':'⚡')}</span><div><strong>${it.code}</strong><div style="font-size:11px;color:var(--muted);">${it.title}</div></div></div></td>
+      <td><span class="badge">${it.category}</span></td>
+      <td class="mono">${rec.sessions.length} session${rec.sessions.length>1?'s':''}</td>
+      <td>${srcs}</td>
+      <td class="mono" style="font-weight:800;">${fmtHM(secs)}</td>
+      <td class="mono" style="color:var(--muted);">${life}</td>
+      <td>Yaswanth M</td>
+      <td>${stHtml}</td>`;
+    tbody.appendChild(tr);
+
+    if (isExp) {
+      const str = document.createElement("tr");
+      str.className = "sessions-row";
+      const td = document.createElement("td");
+      td.colSpan = 10;
+      const box = document.createElement("div");
+      box.className = "sessions-box";
+      rec.sessions.forEach((s, idx) => {
+        const line = document.createElement("div");
+        line.className = "sess-line";
+        line.innerHTML = `
+          <span class="mono" style="font-weight:700;">${s.start} – ${s.end} IST</span>
+          <span class="mono" style="font-weight:800;">${fmtHM(s.secs)}</span>
+          <span>${s.desc}</span>
+          <span><span class="badge">${s.source}</span></span>
+          <span style="display:flex;gap:6px;justify-content:flex-end;">
+            <button class="btn sm" type="button" onclick="event.stopPropagation(); showMsg('info','Edit session #${idx+1} preserves RBAC & individual description.');">Edit</button>
+            <button class="btn sm" type="button" onclick="event.stopPropagation(); showMsg('warn','Delete session #${idx+1} recalculates daily total without altering other sessions.');">Delete</button>
+          </span>`;
+        box.appendChild(line);
+      });
+      td.appendChild(box);
+      str.appendChild(td);
+      tbody.appendChild(str);
+    }
+  });
+}
+
+// Live clock tick
+setInterval(() => {
+  if (state.status === "RUNNING") {
+    const rec = state.daily[state.activeKey];
+    const last = rec?.sessions[rec.sessions.length - 1];
+    if (last && last.end === "Now") last.secs += 1;
+    render();
+  }
+}, 1000);
+
+// Events
+document.getElementById("themeToggle").onclick = () => document.documentElement.classList.toggle("dark");
+
+document.getElementById("availabilitySelect").onchange = (e) => {
+  const next = e.target.value;
+  state.availability = next;
+  if (["away","offline","ooo"].includes(next)) {
+    if (state.status === "RUNNING") {
+      state.status = "PAUSED"; state.pauseReason = `AUTO_${next.toUpperCase()}`;
+      showMsg("warn", `Auto-paused ${ITEMS[state.activeKey].code} on ${next.toUpperCase()}. Returning to Available will auto-resume it.`);
+    } else if (state.status === "PAUSED" && state.pauseReason === "MANUAL") {
+      showMsg("info", `Manual pause preserved while status changed to ${next.toUpperCase()}.`);
+    }
+  } else {
+    if (state.status === "PAUSED" && state.pauseReason?.startsWith("AUTO_")) {
+      state.status = "RUNNING"; state.pauseReason = null;
+      showMsg("ok", `Returned to Available — auto-resumed ${ITEMS[state.activeKey].code} from preserved daily duration.`);
+    } else if (state.status === "PAUSED" && state.pauseReason === "MANUAL") {
+      showMsg("info", `Returned to Available — manual pause on ${ITEMS[state.activeKey].code} intentionally preserved.`);
+    }
+  }
+  render();
+};
+
+document.getElementById("toggleRunBtn").onclick = () => {
+  if (state.status === "RUNNING") {
+    state.status = "PAUSED"; state.pauseReason = "MANUAL";
+    showMsg("warn", `Manually paused ${ITEMS[state.activeKey].code}. Returning to Available will NOT auto-resume it.`);
+  } else if (state.status === "PAUSED") {
+    state.status = "RUNNING"; state.pauseReason = null;
+    showMsg("ok", `Resumed ${ITEMS[state.activeKey].code} at ${fmtClock(itemDailySecs(state.activeKey))}.`);
+  } else {
+    state.status = "RUNNING"; state.pauseReason = null;
+    if (!state.daily[state.activeKey]) state.daily[state.activeKey] = { pausedReason: null, sessions: [] };
+    state.daily[state.activeKey].sessions.push({ start: "15:10", end: "Now", secs: 0, source: "Timer", desc: "Started live session." });
+    showMsg("ok", `Started timer on ${ITEMS[state.activeKey].code}.`);
+  }
+  render();
+};
+
+document.getElementById("stopBtn").onclick = () => {
+  if (state.status !== "IDLE") {
+    const last = state.daily[state.activeKey]?.sessions.at(-1);
+    if (last && last.end === "Now") last.end = "15:10";
+    state.status = "IDLE"; state.pauseReason = null;
+    showMsg("ok", `Stopped & saved ${ITEMS[state.activeKey].code}. Daily total retained at ${fmtHM(itemDailySecs(state.activeKey))}.`);
+    render();
+  }
+};
+
+document.getElementById("workItemSelect").onchange = (e) => {
+  const next = e.target.value, prev = state.activeKey;
+  if (next === prev) return;
+  if (state.status !== "IDLE" && state.daily[prev]) {
+    const last = state.daily[prev].sessions.at(-1);
+    if (last && last.end === "Now") last.end = "15:10";
+    state.daily[prev].pausedReason = "AUTO_SWITCH";
+  }
+  state.activeKey = next;
+  if (!state.daily[next]) state.daily[next] = { pausedReason: null, sessions: [] };
+  state.daily[next].sessions.push({ start: "15:10", end: "Now", secs: 0, source: "Timer", desc: `Switched atomically from ${ITEMS[prev].code}.` });
+  state.daily[next].pausedReason = null;
+  state.status = "RUNNING"; state.pauseReason = null; state.expanded[next] = true;
+  showMsg("ok", `Paused ${ITEMS[prev].code} (${fmtHM(itemDailySecs(prev))} kept) and resumed ${ITEMS[next].code} from daily total (${fmtClock(itemDailySecs(next))}).`);
+  render();
+};
+
+document.getElementById("failSwitchBtn").onclick = () => {
+  showMsg("err", `Switch rejected (403 Forbidden: Task #999999 is not assigned to you). Destination validated BEFORE mutation — ${ITEMS[state.activeKey].code} remains ${state.status} untouched.`);
+};
+
+document.getElementById("midnightBtn").onclick = () => {
+  state.weekPrior[state.dayIndex] = totalTodaySecs();
+  state.dayIndex = (state.dayIndex + 1) % 7;
+  state.dayLabel = "Fri, Dec 25"; state.dayShort = "Dec 25, 2026";
+  state.archivedDays += 1; state.daily = {}; state.status = "IDLE"; state.pauseReason = null; state.expanded = {};
+  showMsg("info", "Local midnight rollover complete: Thu, Dec 24 archived intact (lifetime task totals preserved). Fri, Dec 25 starts at 0h.");
+  render();
+};
+
+document.getElementById("manualBtn").onclick = () => showMsg("info", "Log Time Manually modal preserved unchanged from production timesheet.html.");
+document.getElementById("csvBtn").onclick = () => showMsg("info", "Export CSV outputs individual sessions (zero duplicate counting) unchanged.");
+document.getElementById("resetBtn").onclick = () => { state = makeInitialState(); showMsg("info", "Preview reset to Thu, Dec 24, 2026."); render(); };
+
+render();
+</script>
+</body>
+</html>

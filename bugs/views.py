@@ -7,7 +7,7 @@ from django.db.models import Q, Count
 from django.core.paginator import Paginator, EmptyPage, PageNotAnInteger
 from django.core.exceptions import PermissionDenied
 
-from workspaces.permissions import workspace_member_required
+from workspaces.permissions import workspace_member_required, can_user_perform_action
 from core.utils import safe_redirect
 from workspaces.models import Workspace, WorkspaceMembership, MembershipStatus, WorkspaceRole, WorkspaceModule
 from accounts.models import User
@@ -466,6 +466,10 @@ def bug_create_view(request, slug):
 
         if form.is_valid():
             final_reporter = form.cleaned_data.get('reporter') or request.user
+            can_allocate_sprint = can_user_perform_action(
+                request.user, workspace, 'sprint.manage', membership=membership
+            )
+            final_sprint = form.cleaned_data.get('sprint', '') if can_allocate_sprint else ''
             bug = create_bug(
                 workspace=workspace,
                 reporter=final_reporter,
@@ -481,7 +485,7 @@ def bug_create_view(request, slug):
                 module=form.cleaned_data.get('module'),
                 linked_task=form.cleaned_data.get('linked_task'),
                 browser_device=form.cleaned_data.get('browser_device', ''),
-                sprint=form.cleaned_data.get('sprint', ''),
+                sprint=final_sprint,
                 assignee=form.cleaned_data.get('assignee'),
                 due_date=form.cleaned_data.get('due_date'),
                 estimated_hours=form.cleaned_data.get('estimated_hours'),
@@ -598,6 +602,10 @@ def bug_edit_view(request, slug, bug_code):
 
         if form.is_valid():
             final_reporter = form.cleaned_data.get('reporter') or bug.reporter
+            can_allocate_sprint = can_user_perform_action(
+                request.user, workspace, 'sprint.manage', membership=membership
+            )
+            final_sprint = form.cleaned_data.get('sprint', '') if can_allocate_sprint else (bug.sprint or '')
             update_bug(
                 bug=bug,
                 actor=request.user,
@@ -614,7 +622,7 @@ def bug_edit_view(request, slug, bug_code):
                 module=form.cleaned_data.get('module'),
                 linked_task=form.cleaned_data.get('linked_task'),
                 browser_device=form.cleaned_data.get('browser_device', ''),
-                sprint=form.cleaned_data.get('sprint', ''),
+                sprint=final_sprint,
                 assignee=form.cleaned_data.get('assignee'),
                 due_date=form.cleaned_data.get('due_date'),
                 estimated_hours=form.cleaned_data.get('estimated_hours'),
