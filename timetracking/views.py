@@ -667,11 +667,16 @@ def api_timer_start(request, slug):
             description=description,
             is_privileged=is_privileged,
         )
-    except ValidationError as exc:
-        msg = exc.messages[0] if getattr(exc, 'messages', None) else str(exc)
-        return JsonResponse({'status': 'error', 'message': msg}, status=404)
-    except PermissionDenied as exc:
-        return JsonResponse({'status': 'error', 'message': str(exc)}, status=403)
+    except ValidationError:
+        return JsonResponse(
+            {'status': 'error', 'message': 'Selected work item was not found.'},
+            status=404,
+        )
+    except PermissionDenied:
+        return JsonResponse(
+            {'status': 'error', 'message': 'You do not have permission to track time on this work item.'},
+            status=403,
+        )
 
     linked_bug_code = entry.linked_bug_code or ''
     display_code = f"#{entry.task.task_code}" if entry.task else (linked_bug_code or "")

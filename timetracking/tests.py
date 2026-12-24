@@ -820,15 +820,27 @@ class TimeFinalLifecycleAndAnalyticsTests(TestCase):
         self.assertEqual(r1.status_code, 200)
         timer_id = r1.json()['timer_id']
 
-        # Attempt switch to unauthorized task -> 403, original timer stays RUNNING
-        r_bad_perm = self.client.post(start_url, {'task_id': str(self.task_other.id)})
+        # Attempt switch to unauthorized task -> 403, fixed safe message, original timer stays RUNNING
+        r_bad_perm = self.client.post(
+            start_url, {'task_id': str(self.task_other.id)}, HTTP_ACCEPT='application/json'
+        )
         self.assertEqual(r_bad_perm.status_code, 403)
+        self.assertEqual(
+            r_bad_perm.json()['message'],
+            'You do not have permission to track time on this work item.',
+        )
         t = TimeEntry.objects.get(id=timer_id)
         self.assertEqual(t.status, TimerStatus.RUNNING)
 
-        # Attempt switch to nonexistent task -> 404, original timer stays RUNNING
-        r_missing = self.client.post(start_url, {'task_id': '999999'})
+        # Attempt switch to nonexistent task -> 404, fixed safe message, original timer stays RUNNING
+        r_missing = self.client.post(
+            start_url, {'task_id': '999999'}, HTTP_ACCEPT='application/json'
+        )
         self.assertEqual(r_missing.status_code, 404)
+        self.assertEqual(
+            r_missing.json()['message'],
+            'Selected work item was not found.',
+        )
         t.refresh_from_db()
         self.assertEqual(t.status, TimerStatus.RUNNING)
 

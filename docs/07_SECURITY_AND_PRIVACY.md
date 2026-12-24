@@ -170,3 +170,6 @@ All six remaining `.innerHTML =` assignments in templates were replaced; the rep
 | `timetracking/timesheet.html` edit modal | Stored entry description (user-authored rich text) | Vendored DOMPurify (`js/vendor/purify.min.js`, `RETURN_DOM_FRAGMENT`) then `replaceChildren`; `textContent` fallback if DOMPurify is absent |
 
 Test review: no genuine defect was masked by the earlier test updates. Several loosened assertions were re-strengthened. The hover-card "+N more" expander markup is no longer rendered by the protected `universal_hover_card.html` (residual `expandedWorkspaces` JS state only); recorded for owner review.
+
+### CodeQL Alerts `#112` & `#113` Remediation (`24 Dec 2026`, `py/stack-trace-exposure`)
+- **`timetracking/views.py:api_timer_start`:** Replaced exception-derived `ValidationError` (`#112`) and `PermissionDenied` (`#113`) JSON response messages with fixed, safe user-facing strings (`'Selected work item was not found.'` with HTTP `404`; `'You do not have permission to track time on this work item.'` with HTTP `403`). Preserves RBAC, validate-before-mutate timer switching, and existing API response shape without exposing internal exception details.
