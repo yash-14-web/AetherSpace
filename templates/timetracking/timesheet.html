@@ -74,8 +74,41 @@
     .dark #rich-text-editor:empty:before {
         color: #64748b;
     }
+
+    /* Scoped TIME-FINAL-01 layout rules (no rebuild of protected styles.css needed) */
+    .tt-mid-grid {
+        align-items: start;
+    }
+    .tt-timeline-list {
+        max-height: 210px;
+        overflow-y: auto;
+    }
+    .tt-timeline-row {
+        display: grid;
+        grid-template-columns: 58px 14px minmax(0, 1fr) auto;
+        align-items: center;
+        gap: 8px;
+    }
+    .tt-week-row {
+        display: grid;
+        grid-template-columns: 34px minmax(0, 1fr) 56px;
+        align-items: center;
+        gap: 10px;
+    }
+    .tt-session-row {
+        display: grid;
+        grid-template-columns: 112px 72px minmax(0, 1fr) 76px 68px;
+        align-items: center;
+        gap: 10px;
+    }
+    @media (max-width: 767px) {
+        .tt-session-row {
+            grid-template-columns: 1fr auto;
+            gap: 6px;
+        }
+    }
 </style>
-<div class="space-y-6 max-w-7xl mx-auto pb-16" x-data="timeTrackerDashboard()">
+<div class="space-y-4 max-w-7xl mx-auto pb-8" x-data="timeTrackerDashboard()">
 
     <!-- SECTION A: Header & Navigation Controls -->
     <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
@@ -256,11 +289,11 @@
     </div>
 
     <!-- SECTION C: Middle Grid (Left: Active Timer | Right: Timeline & Weekly Overview) -->
-    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        <!-- LEFT: Active Timer Card (Columns 1-7) -->
-        <div class="lg:col-span-6 xl:col-span-7 rounded-2xl p-6 sm:p-7 bg-white dark:bg-[#10192d] border border-slate-200/80 dark:border-zinc-800/80 shadow-xs flex flex-col gap-4">
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 tt-mid-grid">
+        <!-- LEFT: Active Timer Card (Columns 1-7, strictly content-driven height) -->
+        <div class="lg:col-span-6 xl:col-span-7 rounded-2xl p-5 bg-white dark:bg-[#10192d] border border-slate-200/80 dark:border-zinc-800/80 shadow-xs flex flex-col gap-3">
             <!-- Panel Header -->
-            <div class="flex items-center justify-between pb-4 border-b border-slate-100 dark:border-zinc-800/60">
+            <div class="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-zinc-800/60">
                 <div>
                     <div class="flex items-center space-x-2">
                         <span class="w-2.5 h-2.5 rounded-full"
@@ -628,13 +661,18 @@
         </div>
 
         <!-- RIGHT: Today's Timeline & This Week Overview (Columns 8-12) -->
-        <div class="lg:col-span-6 xl:col-span-5 flex flex-col gap-5">
-            <!-- Top: Today's Timeline -->
-            <div class="rounded-2xl p-5 bg-white dark:bg-[#10192d] border border-slate-200/80 dark:border-zinc-800/80 shadow-xs flex-1 flex flex-col">
-                <div class="flex items-center justify-between mb-3">
-                    <h3 class="text-sm font-bold text-slate-900 dark:text-zinc-100">
-                        Today's Timeline
-                    </h3>
+        <div class="lg:col-span-6 xl:col-span-5 flex flex-col gap-4">
+            <!-- Top: Today's Timeline (Compact Chronological Activity Timeline — Local Time) -->
+            <div class="rounded-2xl p-4 bg-white dark:bg-[#10192d] border border-slate-200/80 dark:border-zinc-800/80 shadow-xs flex flex-col">
+                <div class="flex items-center justify-between mb-2">
+                    <div>
+                        <h3 class="text-sm font-bold text-slate-900 dark:text-zinc-100">
+                            Today's Timeline
+                        </h3>
+                        <p class="text-[11px] text-slate-400 dark:text-zinc-500">
+                            Local timestamps ({{ tz_label }}) &middot; Chronological activity
+                        </p>
+                    </div>
                     <a href="?date_range=today#timesheet-section"
                        id="view-day-btn"
                        data-testid="view-day-btn"
@@ -650,7 +688,7 @@
                                window.location.href = '?date_range=today#timesheet-section';
                            }
                        "
-                       class="group flex items-center space-x-1 text-xs font-semibold text-blue-500 hover:text-blue-400 transition" title="View Detailed Day View">
+                       class="group flex items-center space-x-1 text-xs font-semibold text-blue-500 hover:text-blue-400 transition shrink-0" title="View Detailed Day View">
                         <span>View Day</span>
                         <svg class="w-3.5 h-3.5 text-blue-500 group-hover:translate-x-0.5 transition" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/>
@@ -658,83 +696,76 @@
                     </a>
                 </div>
 
-                <!-- Timeline Bar Chart Area -->
-                <div class="relative pt-1 flex-1 flex flex-col justify-between">
-                    <!-- Hours Axis -->
-                    <div class="flex items-center justify-between gap-1 text-[9px] sm:text-[10px] font-mono text-slate-400 dark:text-zinc-500 pb-2 border-b border-slate-100 dark:border-zinc-800/60 overflow-hidden">
-                        <span>09:00</span>
-                        <span>10:00</span>
-                        <span>11:00</span>
-                        <span>12:00</span>
-                        <span>13:00</span>
-                        <span>14:00</span>
-                        <span>15:00</span>
-                        <span>16:00</span>
-                        <span>17:00</span>
-                    </div>
-
-                    <!-- Recorded Session Bars: Lane-packed to eliminate overlaps -->
-                    <div class="py-2.5 space-y-1.5 flex-1 flex flex-col justify-center max-h-48 overflow-y-auto pr-1">
-                        {% if timeline_lanes %}
-                            {% for lane in timeline_lanes %}
-                                <div class="relative h-8 rounded-lg bg-slate-50/60 dark:bg-[#0c1322]/60 border border-slate-100/80 dark:border-zinc-800/40">
-                                    {% for item in lane %}
-                                        <div class="absolute top-0.5 bottom-0.5 rounded-md px-2 py-0.5 shadow-xs text-xs transition-all flex items-center justify-between {{ item.category_info.timeline_color }} group cursor-pointer overflow-hidden select-none"
-                                             style="left: {{ item.left_pct }}%; width: {{ item.width_pct }}%; min-width: 28px;"
-                                             title="{{ item.item_code }} — {{ item.title }} ({{ item.duration_formatted }}) [{{ item.source_display }}]">
-                                            <!-- Short Entry Mode -->
-                                            {% if item.is_short %}
-                                                <div class="w-full flex items-center justify-center font-bold text-[10px] truncate" title="{{ item.item_code }} — {{ item.title }} ({{ item.duration_formatted }})">
-                                                    {% if item.item_type == 'bug' %}🪲 {{ item.item_code }}{% elif item.item_type == 'task' %}{{ item.item_code }}{% else %}⚡{% endif %}
-                                                </div>
-                                            {% else %}
-                                                <div class="flex items-center space-x-1.5 truncate text-[11px] font-semibold pr-1 min-w-0">
-                                                    <span class="opacity-80 text-[10px] shrink-0">
-                                                        {% if item.item_type == 'bug' %}🪲{% elif item.item_type == 'task' %}#{% else %}⚡{% endif %}
-                                                    </span>
-                                                    <span class="truncate">{{ item.title }}</span>
-                                                </div>
-                                                <span class="text-[9px] opacity-90 font-mono shrink-0 font-bold ml-1">{{ item.duration_formatted }}</span>
-                                            {% endif %}
-                                        </div>
-                                    {% endfor %}
+                <!-- Compact Chronological Activity List -->
+                <div class="tt-timeline-list pr-1 divide-y divide-slate-100/70 dark:divide-zinc-800/50">
+                    {% if timeline_events %}
+                        {% for item in timeline_events %}
+                            <div class="tt-timeline-row py-1.5 px-1 rounded-lg hover:bg-slate-50 dark:hover:bg-[#0c1322]/70 transition">
+                                <div class="text-right font-mono text-[10px] leading-tight text-slate-500 dark:text-zinc-400">
+                                    <span class="font-bold text-slate-700 dark:text-zinc-200 block">{{ item.start_str }}</span>
+                                    <span>{{ item.end_str }}</span>
                                 </div>
-                            {% endfor %}
-                        {% else %}
-                            <div class="py-4 flex-1 flex flex-col items-center justify-center text-center text-slate-400 dark:text-zinc-500 space-y-1.5">
-                                <div class="w-8 h-8 rounded-full bg-slate-100 dark:bg-zinc-800/80 flex items-center justify-center text-slate-400 dark:text-zinc-400 mb-0.5">
-                                    <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/>
-                                    </svg>
+                                <div class="flex items-center justify-center">
+                                    <span class="w-2 h-2 rounded-full shrink-0 {% if item.is_live %}bg-emerald-500 animate-pulse{% elif item.item_type == 'bug' %}bg-rose-500{% elif item.item_type == 'task' %}bg-blue-500{% else %}bg-slate-400 dark:bg-zinc-500{% endif %}"></span>
                                 </div>
-                                <span class="text-xs font-semibold text-slate-700 dark:text-zinc-300">No recorded sessions today</span>
-                                <span class="text-[10px] text-slate-400 dark:text-zinc-500">Start the timer or log manual effort to plot your day</span>
+                                <div class="min-w-0">
+                                    <p class="text-xs font-semibold text-slate-900 dark:text-zinc-100 truncate" title="{% if item.item_type == 'task' or item.item_type == 'bug' %}{{ item.item_code }} — {% endif %}{{ item.title }}">
+                                        {% if item.item_type == 'task' or item.item_type == 'bug' %}{{ item.item_code }} — {% endif %}{{ item.title }}
+                                    </p>
+                                    <p class="text-[10px] text-slate-400 dark:text-zinc-500 truncate">
+                                        {{ item.category_info.name }}
+                                    </p>
+                                </div>
+                                <div class="flex items-center gap-1.5 shrink-0">
+                                    <span class="font-mono text-[11px] font-bold text-slate-900 dark:text-zinc-100 whitespace-nowrap">{{ item.duration_formatted }}</span>
+                                    {% if item.status_kind == 'running' %}
+                                        <span class="px-1.5 py-0.5 rounded-full text-[9px] font-bold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 whitespace-nowrap">Running</span>
+                                    {% elif item.status_kind == 'paused' %}
+                                        <span class="px-1.5 py-0.5 rounded-full text-[9px] font-bold bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20 whitespace-nowrap">{{ item.status_label }}</span>
+                                    {% else %}
+                                        <span class="px-1.5 py-0.5 rounded-full text-[9px] font-semibold bg-slate-100 dark:bg-zinc-800 text-slate-500 dark:text-zinc-400 border border-slate-200 dark:border-zinc-700 whitespace-nowrap">{{ item.status_label }}</span>
+                                    {% endif %}
+                                </div>
                             </div>
-                        {% endif %}
-                    </div>
+                        {% endfor %}
+                    {% else %}
+                        <div class="py-4 flex flex-col items-center justify-center text-center text-slate-400 dark:text-zinc-500 space-y-1">
+                            <span class="text-xs font-semibold text-slate-700 dark:text-zinc-300">No recorded sessions today</span>
+                            <span class="text-[10px] text-slate-400 dark:text-zinc-500">Start the timer or log manual effort to plot your day</span>
+                        </div>
+                    {% endif %}
                 </div>
             </div>
 
-            <!-- Bottom: This Week Overview (7 Bars) -->
-            <div class="rounded-2xl p-5 bg-white dark:bg-[#10192d] border border-slate-200/80 dark:border-zinc-800/80 shadow-xs">
-                <h3 class="text-xs font-bold text-slate-700 dark:text-zinc-300 mb-3">
-                    This Week Overview
-                </h3>
+            <!-- Bottom: This Week Overview (Compact Horizontal Proportional Bar Chart — Single Row Per Day) -->
+            <div class="rounded-2xl p-4 bg-white dark:bg-[#10192d] border border-slate-200/80 dark:border-zinc-800/80 shadow-xs">
+                <div class="flex items-center justify-between mb-2">
+                    <h3 class="text-xs font-bold text-slate-700 dark:text-zinc-300">
+                        This Week Overview
+                    </h3>
+                    <span class="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20"
+                          id="week-overview-total">
+                        Total: {{ week_overview_total_formatted }}
+                    </span>
+                </div>
 
-                <div class="grid grid-cols-7 gap-2 items-end pt-2">
+                <div class="space-y-1.5" id="week-horizontal-chart">
                     {% for day in week_days %}
-                        <div class="flex flex-col items-center justify-end">
-                            <!-- Vertical Bar Track -->
-                            <div class="w-full h-16 flex items-end justify-center">
-                                <div class="w-full max-w-[28px] rounded-t-md transition-all duration-300 {% if day.is_today %}bg-blue-600 shadow-sm shadow-blue-500/30{% elif day.has_hours %}bg-slate-300 dark:bg-zinc-700{% else %}bg-slate-100 dark:bg-zinc-800/50{% endif %}"
-                                     style="height: {{ day.height_pct }}%;"></div>
-                            </div>
-
-                            <!-- Day and Hours Label -->
-                            <span class="text-[10px] font-bold mt-2 {% if day.is_today %}text-blue-500 font-extrabold{% else %}text-slate-500 dark:text-zinc-400{% endif %}">
+                        <div class="tt-week-row"
+                             data-week-day="{{ day.abbr }}"
+                             data-is-today="{{ day.is_today|yesno:'true,false' }}"
+                             data-base-secs="{{ day.secs }}"
+                             title="{{ day.abbr }} ({{ day.date|date:'M d' }}): {{ day.formatted }}">
+                            <span class="text-[11px] font-bold {% if day.is_today %}text-blue-600 dark:text-blue-400 font-extrabold{% else %}text-slate-500 dark:text-zinc-400{% endif %}">
                                 {{ day.abbr }}
                             </span>
-                            <span class="text-[9px] font-mono {% if day.is_today %}text-blue-400 font-bold{% else %}text-slate-400 dark:text-zinc-500{% endif %}">
+                            <div class="w-full h-2 rounded-full bg-slate-100 dark:bg-[#0c1322] border border-slate-200/60 dark:border-zinc-800/70 overflow-hidden">
+                                <div class="h-full rounded-full transition-all duration-300 {% if day.is_today %}bg-blue-600 shadow-xs shadow-blue-500/40{% else %}bg-slate-400 dark:bg-zinc-600{% endif %}"
+                                     data-week-bar
+                                     style="width: {{ day.width_pct }}%;"></div>
+                            </div>
+                            <span class="text-[10px] font-mono text-right whitespace-nowrap {% if day.is_today %}text-blue-600 dark:text-blue-400 font-bold{% else %}text-slate-500 dark:text-zinc-400{% endif %}"
+                                  data-week-label>
                                 {{ day.formatted }}
                             </span>
                         </div>
@@ -892,191 +923,181 @@
             </form>
         </div>
 
-        <!-- Table Content -->
+        <!-- Table Content (Consolidated Daily Rows with Expandable Session History) -->
         <div class="overflow-x-auto">
             <table class="w-full text-left text-xs">
                 <thead class="bg-slate-50 dark:bg-[#0c1322] text-slate-500 dark:text-zinc-400 uppercase text-[10px] tracking-wider border-b border-slate-100 dark:border-zinc-800">
                     <tr>
-                        <th class="py-3.5 px-5">Date & Time</th>
+                        <th class="py-3.5 px-3 w-10"></th>
+                        <th class="py-3.5 px-4">Date</th>
                         <th class="py-3.5 px-4">Work Item</th>
                         <th class="py-3.5 px-4">Category</th>
+                        <th class="py-3.5 px-4">Sessions</th>
                         <th class="py-3.5 px-4">Source</th>
-                        <th class="py-3.5 px-4">Project</th>
-                        <th class="py-3.5 px-4">Description</th>
-                        <th class="py-3.5 px-4">Duration</th>
+                        <th class="py-3.5 px-4">Daily Total</th>
+                        <th class="py-3.5 px-4">Lifetime / Est.</th>
                         <th class="py-3.5 px-4">Contributor</th>
-                        <th class="py-3.5 px-5 text-right">Actions</th>
+                        <th class="py-3.5 px-4 text-right">Status</th>
                     </tr>
                 </thead>
                 <tbody class="divide-y divide-slate-100 dark:divide-zinc-800/60">
-                    {% for entry in logs_page %}
-                        <tr class="hover:bg-slate-50/50 dark:hover:bg-[#131d33]/50 transition-colors">
-                            <!-- Date & Time -->
-                            <td class="py-3.5 px-5 whitespace-nowrap">
-                                <span class="font-semibold text-slate-900 dark:text-zinc-100 block">{{ entry.started_at|date:"M d, Y" }}</span>
-                                <span class="text-[11px] text-slate-400 dark:text-zinc-500">{{ entry.started_at|date:"H:i" }}{% if entry.ended_at %} - {{ entry.ended_at|date:"H:i" }}{% endif %}</span>
+                    {% for group in daily_groups %}
+                        <tr class="hover:bg-slate-50/50 dark:hover:bg-[#131d33]/50 transition-colors cursor-pointer"
+                            @click="expandedGroups['{{ group.group_id }}'] = !expandedGroups['{{ group.group_id }}']">
+                            <td class="py-3.5 px-3">
+                                <button type="button"
+                                        class="w-6 h-6 rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-[#0c1322] text-slate-500 dark:text-zinc-400 font-bold text-xs flex items-center justify-center"
+                                        :aria-expanded="!!expandedGroups['{{ group.group_id }}']"
+                                        aria-label="Toggle session history">
+                                    <span x-text="expandedGroups['{{ group.group_id }}'] ? '−' : '+'">+</span>
+                                </button>
                             </td>
 
-                            <!-- Work Item with colored icon badge -->
                             <td class="py-3.5 px-4 whitespace-nowrap">
+                                <span class="font-semibold text-slate-900 dark:text-zinc-100 block">{{ group.work_date_str }}</span>
+                                <span class="text-[10px] text-slate-400 dark:text-zinc-500">{{ tz_label }}</span>
+                            </td>
+
+                            <td class="py-3.5 px-4 whitespace-nowrap" @click.stop>
                                 <div class="flex items-center space-x-2.5">
-                                    <div class="w-7 h-7 rounded-lg flex items-center justify-center shrink-0 {{ entry.category_info.badge_bg }}">
-                                        {% if entry.category_info.icon == 'bug' %}
-                                            <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/>
-                                            </svg>
-                                        {% elif entry.category_info.icon == 'database' %}
-                                            <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4m0 5c0 2.21-3.582 4-8 4s-8-1.79-8-4"/>
-                                            </svg>
-                                        {% elif entry.category_info.icon == 'palette' %}
-                                            <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 21a4 4 0 01-4-4 5 5 0 013-4.5 7 7 0 0110-2c3.5 0 6 2.5 6 6a5 5 0 01-5 5 3 3 0 01-3-3v-1a2 2 0 00-2-2h-1a2 2 0 00-2 2v1a4 4 0 01-2 2z"/>
-                                            </svg>
-                                        {% elif entry.category_info.icon == 'code-review' %}
-                                            <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
-                                            </svg>
+                                    <div class="w-7 h-7 rounded-lg flex items-center justify-center shrink-0 {{ group.category_info.badge_bg }}">
+                                        {% if group.work_item_type == 'bug' %}
+                                            <span class="text-xs font-bold">B</span>
+                                        {% elif group.work_item_type == 'task' %}
+                                            <span class="font-mono text-xs font-bold">#</span>
                                         {% else %}
-                                            <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 20l4-16m4 4l4 4-4 4M6 16l-4-4 4-4"/>
-                                            </svg>
+                                            <span class="text-xs">⚡</span>
                                         {% endif %}
                                     </div>
-                                    <div class="truncate max-w-[220px]">
-                                        {% if entry.task %}
-                                            <div class="flex items-center space-x-1.5 truncate">
-                                                <span class="inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-bold bg-blue-500/15 text-blue-500 dark:text-blue-400 border border-blue-500/30 shrink-0">TASK</span>
-                                                <a href="{% url 'tasks:task_detail' slug=workspace.slug task_code=entry.task.task_code %}"
-                                                   class="font-semibold text-slate-900 dark:text-zinc-100 hover:text-blue-500 transition truncate"
-                                                   title="#{{ entry.task.task_code }} — {{ entry.task.title }}">
-                                                    #{{ entry.task.task_code }} — {{ entry.task.title }}
-                                                </a>
-                                            </div>
-                                        {% elif entry.linked_bug_code %}
-                                            <div class="truncate">
-                                                <div class="flex items-center space-x-1.5 truncate">
-                                                    <span class="inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-bold bg-rose-500/15 text-rose-500 dark:text-rose-400 border border-rose-500/30 shrink-0">DEFECT</span>
-                                                    <a href="{% url 'bugs:bug_detail' slug=workspace.slug bug_code=entry.linked_bug_code %}"
-                                                       class="font-semibold text-rose-500 dark:text-rose-400 hover:underline transition truncate"
-                                                       title="{{ entry.linked_bug_code }}{% if entry.linked_bug %} — {{ entry.linked_bug.title }}{% endif %}">
-                                                        {{ entry.linked_bug_code }}{% if entry.linked_bug %} — {{ entry.linked_bug.title }}{% endif %}
-                                                    </a>
-                                                </div>
-                                                {% if entry.linked_bug and entry.linked_bug.severity %}
-                                                    <span class="text-[10px] text-rose-400/80 block mt-0.5 truncate">{{ entry.linked_bug.get_severity_display|default:entry.linked_bug.severity }}</span>
-                                                {% endif %}
-                                            </div>
+                                    <div class="truncate max-w-[240px]">
+                                        {% if group.task %}
+                                            <a href="{% url 'tasks:task_detail' slug=workspace.slug task_code=group.task.task_code %}"
+                                               class="font-semibold text-slate-900 dark:text-zinc-100 hover:text-blue-500 transition truncate block"
+                                               title="#{{ group.task.task_code }} — {{ group.task.title }}">
+                                                #{{ group.task.task_code }} — {{ group.task.title }}
+                                            </a>
+                                        {% elif group.linked_bug_code %}
+                                            <a href="{% url 'bugs:bug_detail' slug=workspace.slug bug_code=group.linked_bug_code %}"
+                                               class="font-semibold text-rose-500 dark:text-rose-400 hover:underline transition truncate block"
+                                               title="{{ group.linked_bug_code }}{% if group.linked_bug %} — {{ group.linked_bug.title }}{% endif %}">
+                                                {{ group.linked_bug_code }}{% if group.linked_bug %} — {{ group.linked_bug.title }}{% endif %}
+                                            </a>
                                         {% else %}
-                                            <div class="flex items-center space-x-1.5 truncate">
-                                                <span class="inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-bold bg-slate-500/15 text-slate-400 border border-slate-500/30 shrink-0">GENERAL</span>
-                                                <span class="font-semibold text-slate-700 dark:text-zinc-300 truncate">General Workspace Effort</span>
-                                            </div>
+                                            <span class="font-semibold text-slate-700 dark:text-zinc-300 truncate block">General Workspace Effort</span>
                                         {% endif %}
+                                        <span class="text-[10px] text-slate-400 dark:text-zinc-500 block truncate">{{ group.project_name }}{% if group.sprint_name and group.sprint_name != '—' %} &middot; {{ group.sprint_name }}{% endif %}</span>
                                     </div>
                                 </div>
                             </td>
 
-                            <!-- Category / Work Type -->
                             <td class="py-3.5 px-4 whitespace-nowrap">
-                                <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold border {{ entry.category_info.bg }}">
-                                    <span class="w-1.5 h-1.5 rounded-full {{ entry.category_info.dot }} mr-1.5"></span>
-                                    {{ entry.category_info.name }}
+                                <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold border {{ group.category_info.bg }}">
+                                    <span class="w-1.5 h-1.5 rounded-full {{ group.category_info.dot }} mr-1.5"></span>
+                                    {{ group.category_info.name }}
                                 </span>
                             </td>
 
-                            <!-- Entry Source (Timer vs Manual vs Legacy) -->
-                            <td class="py-3.5 px-4 whitespace-nowrap">
-                                {% if entry.entry_source_display == 'Timer' %}
-                                    <span class="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20" title="Created by active live stopwatch timer">
-                                        ⏱️ Timer
-                                    </span>
-                                {% elif entry.entry_source_display == 'Manual' %}
-                                    <span class="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-bold bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20" title="Created by manual time log modal">
-                                        📝 Manual
-                                    </span>
-                                {% else %}
-                                    <span class="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-bold bg-slate-500/10 text-slate-400 border border-slate-500/20" title="Legacy timesheet entry">
-                                        📋 Legacy
-                                    </span>
-                                {% endif %}
+                            <td class="py-3.5 px-4 whitespace-nowrap font-mono text-slate-600 dark:text-zinc-300">
+                                {{ group.session_count }} session{{ group.session_count|pluralize }}
                             </td>
 
-                            <!-- Project & Sprint -->
-                            <td class="py-3.5 px-4 whitespace-nowrap text-slate-700 dark:text-zinc-300">
-                                <div class="truncate max-w-[140px]">
-                                    <div class="flex items-center space-x-1.5">
-                                        <span class="w-4 h-4 rounded bg-blue-600/20 text-blue-400 font-extrabold flex items-center justify-center text-[10px]">A</span>
-                                        <span class="font-semibold text-slate-800 dark:text-zinc-200 truncate">{{ entry.project_name }}</span>
-                                    </div>
-                                    {% if entry.sprint_name and entry.sprint_name != '—' %}
-                                        <span class="text-[10px] text-slate-400 dark:text-zinc-500 block truncate ml-5.5">{{ entry.sprint_name }}</span>
-                                    {% endif %}
-                                </div>
+                            <td class="py-3.5 px-4 whitespace-nowrap text-slate-600 dark:text-zinc-300">
+                                {{ group.sources_display }}
                             </td>
 
-                            <!-- Description (Safe Rich-Text Rendered) -->
-                            <td class="py-3.5 px-4 max-w-xs text-slate-600 dark:text-zinc-300">
-                                <div class="rich-text-content text-xs leading-relaxed max-w-xs break-words space-y-1" title="{{ entry.clean_description }}">
-                                    {{ entry.clean_description|render_rich_text|default:"—" }}
-                                </div>
-                            </td>
-
-                            <!-- Duration -->
                             <td class="py-3.5 px-4 whitespace-nowrap font-mono font-bold text-slate-900 dark:text-zinc-100">
-                                {{ entry.duration_formatted }}
+                                {{ group.total_formatted }}
+                            </td>
+
+                            <td class="py-3.5 px-4 whitespace-nowrap font-mono text-slate-500 dark:text-zinc-400">
+                                {{ group.lifetime_display }}
                             </td>
 
                             <!-- Contributor Avatar & Name (Reusable People Hover Card) -->
-                            <td class="py-3.5 px-4 whitespace-nowrap">
-                                {% include 'components/people_hover_card.html' with target_user=entry.user workspace=workspace workspace_slug=workspace.slug target_member=entry.workspace_member show_name=True avatar_size='w-7 h-7' %}
+                            <td class="py-3.5 px-4 whitespace-nowrap" @click.stop>
+                                {% include 'components/people_hover_card.html' with target_user=group.user workspace=workspace workspace_slug=workspace.slug target_member=group.workspace_member show_name=True avatar_size='w-7 h-7' %}
                             </td>
 
-                            <!-- Actions -->
-                            <td class="py-3.5 px-5 whitespace-nowrap text-right">
-                                {% if entry.user == user or is_privileged %}
-                                    <div class="flex items-center justify-end space-x-1.5">
-                                        <!-- Edit Action Button -->
-                                        <button type="button"
-                                                @click="openEditModal({
-                                                    id: '{{ entry.id }}',
-                                                    date: '{{ entry.started_at|date:'Y-m-d' }}',
-                                                    startTime: '{{ entry.started_at|date:'h:i A' }}',
-                                                    endTime: '{{ entry.ended_at|date:'h:i A'|default:'12:00 PM' }}',
-                                                    durationFormatted: '{{ entry.duration_formatted }}',
-                                                    taskId: '{{ entry.task_id|default:'' }}',
-                                                    taskCode: '{{ entry.task.task_code|default:'' }}',
-                                                    taskTitle: '{{ entry.task.title|default:''|escapejs }}',
-                                                    taskSprint: '{{ entry.sprint_name|default:''|escapejs }}',
-                                                    bugCode: '{{ entry.linked_bug_code|default:''|escapejs }}',
-                                                    category: '{{ entry.category|default:'Development'|escapejs }}',
-                                                    billable: {{ entry.is_billable|yesno:'true,false' }},
-                                                    description: '{{ entry.clean_description|default:''|escapejs }}'
-                                                })"
-                                                class="p-1 rounded text-slate-400 hover:text-blue-500 transition"
-                                                title="Edit Time Log">
-                                            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/>
-                                            </svg>
-                                        </button>
-
-                                        <!-- Delete Action Button -->
-                                        <form method="POST" action="{% url 'timetracking:delete_time_entry' slug=workspace.slug entry_id=entry.id %}"
-                                              onsubmit="return confirm('Are you sure you want to delete this time entry?');" class="inline-block">
-                                            {% csrf_token %}
-                                            <button type="submit" class="p-1 rounded text-slate-400 hover:text-rose-500 transition" title="Delete Time Log">
-                                                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/>
-                                                </svg>
-                                            </button>
-                                        </form>
-                                    </div>
+                            <td class="py-3.5 px-4 whitespace-nowrap text-right">
+                                {% if group.status_kind == 'running' %}
+                                    <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">Running</span>
+                                {% elif group.status_kind == 'resumable' %}
+                                    <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20">Resumable</span>
+                                {% elif group.status_kind == 'paused' %}
+                                    <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20">{{ group.status_label }}</span>
+                                {% else %}
+                                    <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-100 dark:bg-zinc-800 text-slate-500 dark:text-zinc-400 border border-slate-200 dark:border-zinc-700">Saved</span>
                                 {% endif %}
+                            </td>
+                        </tr>
+
+                        <!-- Expandable Individual Session History -->
+                        <tr x-show="expandedGroups['{{ group.group_id }}']" x-cloak class="bg-slate-50/70 dark:bg-[#0c1322]/70">
+                            <td colspan="10" class="py-2.5 px-4 sm:pl-14">
+                                <div class="space-y-2">
+                                    {% for entry in group.sessions %}
+                                        <div class="tt-session-row bg-white dark:bg-[#10192d] border border-slate-200/80 dark:border-zinc-800 rounded-xl px-3.5 py-2">
+                                            <span class="font-mono text-[11px] font-semibold text-slate-700 dark:text-zinc-200 whitespace-nowrap">
+                                                {{ entry.local_start_str }} – {{ entry.local_end_str }}
+                                            </span>
+                                            <span class="font-mono text-[11px] font-bold text-slate-900 dark:text-zinc-100 whitespace-nowrap">
+                                                {{ entry.duration_formatted }}
+                                            </span>
+                                            <div class="rich-text-content text-xs text-slate-600 dark:text-zinc-300 break-words min-w-0">
+                                                {{ entry.clean_description|render_rich_text|default:"—" }}
+                                            </div>
+                                            <div class="whitespace-nowrap">
+                                                {% if entry.entry_source_display == 'Timer' %}
+                                                    <span class="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">Timer</span>
+                                                {% elif entry.entry_source_display == 'Manual' %}
+                                                    <span class="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-bold bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20">Manual</span>
+                                                {% else %}
+                                                    <span class="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-bold bg-slate-500/10 text-slate-400 border border-slate-500/20">Legacy</span>
+                                                {% endif %}
+                                            </div>
+                                            <div class="flex items-center justify-end space-x-1.5">
+                                                {% if entry.user == user or is_privileged %}
+                                                    <button type="button"
+                                                            @click.stop="openEditModal({
+                                                                id: '{{ entry.id }}',
+                                                                date: '{{ entry.work_date|default:entry.started_at|date:'Y-m-d' }}',
+                                                                startTime: '{{ entry.local_start_str }}',
+                                                                endTime: '{{ entry.local_end_str }}',
+                                                                durationFormatted: '{{ entry.duration_formatted }}',
+                                                                taskId: '{{ entry.task_id|default:'' }}',
+                                                                taskCode: '{{ entry.task.task_code|default:'' }}',
+                                                                taskTitle: '{{ entry.task.title|default:''|escapejs }}',
+                                                                taskSprint: '{{ entry.sprint_name|default:''|escapejs }}',
+                                                                bugCode: '{{ entry.linked_bug_code|default:''|escapejs }}',
+                                                                category: '{{ entry.category|default:'Development'|escapejs }}',
+                                                                billable: {{ entry.is_billable|yesno:'true,false' }},
+                                                                description: '{{ entry.clean_description|default:''|escapejs }}'
+                                                            })"
+                                                            class="p-1 rounded text-slate-400 hover:text-blue-500 transition"
+                                                            title="Edit Time Log">
+                                                        <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/>
+                                                        </svg>
+                                                    </button>
+                                                    <form method="POST" action="{% url 'timetracking:delete_time_entry' slug=workspace.slug entry_id=entry.id %}"
+                                                          onsubmit="return confirm('Are you sure you want to delete this time entry?');" class="inline-block" @click.stop>
+                                                        {% csrf_token %}
+                                                        <button type="submit" class="p-1 rounded text-slate-400 hover:text-rose-500 transition" title="Delete Time Log">
+                                                            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/>
+                                                            </svg>
+                                                        </button>
+                                                    </form>
+                                                {% endif %}
+                                            </div>
+                                        </div>
+                                    {% endfor %}
+                                </div>
                             </td>
                         </tr>
                     {% empty %}
                         <tr>
-                            <td colspan="9" class="py-12 text-center text-slate-400 dark:text-zinc-500">
+                            <td colspan="10" class="py-12 text-center text-slate-400 dark:text-zinc-500">
                                 <svg class="w-10 h-10 mx-auto mb-2 text-slate-300 dark:text-zinc-700" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/>
                                 </svg>
@@ -1495,10 +1516,11 @@ document.addEventListener('alpine:init', () => {
         editModalOpen: false,
         editingEntryId: null,
 
-        // Active Timer State
+        // Active Timer State (TIME-FINAL-01: displays daily accumulated seconds)
         timerStatus: '{{ active_timer.status|lower|default:'idle' }}',
         timerId: '{{ active_timer.id|default:'' }}',
-        elapsedSeconds: {{ active_timer.current_duration_seconds|default:0 }},
+        elapsedSeconds: {{ active_timer_daily_seconds|default:0 }},
+        expandedGroups: {},
         timerInterval: null,
         selectedTask: '{{ active_timer.task_id|default:'' }}',
         selectedBugCode: '{{ active_timer.linked_bug_code|default:'' }}',
@@ -1557,10 +1579,12 @@ document.addEventListener('alpine:init', () => {
                 }, 200);
             }
 
-            // Listen for availability changes to Away or Out of Office
+            // Server-side update_availability_status handles AUTO_AWAY/AUTO_OFFLINE/AUTO_OOO atomically;
+            // only reflect the paused UI state here so we never overwrite AUTO_* with MANUAL pause.
             window.addEventListener('aetherspace:status_changed_away', () => {
                 if (this.timerStatus === 'running') {
-                    this.pauseTimer();
+                    this.timerStatus = 'paused';
+                    this.stopTicker();
                 }
             });
 
@@ -1568,10 +1592,54 @@ document.addEventListener('alpine:init', () => {
             this.calculateModalDuration();
         },
 
+        liveAddedSecs: 0,
+
+        formatHM(totalSecs) {
+            if (totalSecs <= 0) return '0h';
+            const h = Math.floor(totalSecs / 3600);
+            const m = Math.floor((totalSecs % 3600) / 60);
+            if (h > 0 && m > 0) return `${h}h ${String(m).padStart(2, '0')}m`;
+            if (h > 0) return `${h}h`;
+            return `${m}m`;
+        },
+
+        updateWeekChartLive() {
+            const chart = document.getElementById('week-horizontal-chart');
+            if (!chart) return;
+            const rows = Array.from(chart.querySelectorAll('[data-week-day]'));
+            let peak = 0;
+            let total = 0;
+            const vals = rows.map((row) => {
+                const base = parseInt(row.getAttribute('data-base-secs') || '0', 10);
+                const isToday = row.getAttribute('data-is-today') === 'true';
+                const secs = base + (isToday ? this.liveAddedSecs : 0);
+                if (secs > peak) peak = secs;
+                total += secs;
+                return { row, secs };
+            });
+            vals.forEach(({ row, secs }) => {
+                const bar = row.querySelector('[data-week-bar]');
+                const label = row.querySelector('[data-week-label]');
+                if (bar) {
+                    const pct = (peak > 0 && secs > 0) ? ((secs / peak) * 100).toFixed(2) : '0';
+                    bar.style.width = `${pct}%`;
+                }
+                if (label) {
+                    label.textContent = this.formatHM(secs);
+                }
+            });
+            const badge = document.getElementById('week-overview-total');
+            if (badge) {
+                badge.textContent = `Total: ${this.formatHM(total)}`;
+            }
+        },
+
         startTicker() {
             clearInterval(this.timerInterval);
             this.timerInterval = setInterval(() => {
                 this.elapsedSeconds++;
+                this.liveAddedSecs++;
+                this.updateWeekChartLive();
             }, 1000);
         },
 
@@ -1686,7 +1754,7 @@ document.addEventListener('alpine:init', () => {
                         this.selectedBugCode = data.bug_code;
                         this.taskCategory = data.category || 'Bug fixes';
                     }
-                    this.elapsedSeconds = 0;
+                    this.elapsedSeconds = (data.daily_elapsed_seconds !== undefined) ? data.daily_elapsed_seconds : 0;
                     this.startTicker();
                     if (data.user_availability) {
                         window.dispatchEvent(new CustomEvent('aetherspace:status_updated', { detail: { status: data.user_availability } }));

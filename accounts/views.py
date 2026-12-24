@@ -1068,24 +1068,11 @@ def update_availability_status(request):
     except Exception:
         pass
 
-    # Time Tracking: Away, Out of Office, and Offline automatically transition running timers to PAUSED
-    if status in ['away', 'ooo', 'offline']:
+    # Time Tracking (TIME-FINAL-01): Auto-pause on Away/OOO/Offline; auto-resume ONLY auto-paused timer on Available
+    if status in ['away', 'ooo', 'offline', 'available']:
         try:
-            from timetracking.models import TimeEntry, TimerStatus
-            running_timers = TimeEntry.objects.filter(
-                user=request.user,
-                status=TimerStatus.RUNNING
-            )
-            for timer in running_timers:
-                timer.pause()
-
-            # Legacy is_running check
-            legacy_running = TimeEntry.objects.filter(
-                user=request.user,
-                is_running=True
-            ).exclude(status=TimerStatus.PAUSED)
-            for timer in legacy_running:
-                timer.pause()
+            from timetracking.services import handle_availability_change_timers
+            handle_availability_change_timers(request.user, status)
         except Exception:
             pass
 

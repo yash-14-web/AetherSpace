@@ -1,5 +1,6 @@
 import uuid
 from django.db import models
+from django.db.models import Q
 from django.conf import settings
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
@@ -10,6 +11,15 @@ class TimerStatus(models.TextChoices):
     RUNNING = 'RUNNING', _('Running')
     PAUSED = 'PAUSED', _('Paused')
     COMPLETED = 'COMPLETED', _('Completed')
+
+
+class PauseReason(models.TextChoices):
+    MANUAL = 'MANUAL', _('Manual Pause')
+    AUTO_AWAY = 'AUTO_AWAY', _('Auto-Paused (Away)')
+    AUTO_OFFLINE = 'AUTO_OFFLINE', _('Auto-Paused (Offline)')
+    AUTO_OOO = 'AUTO_OOO', _('Auto-Paused (Out of Office)')
+    AUTO_SWITCH = 'AUTO_SWITCH', _('Auto-Paused (Switched Work Item)')
+    AUTO_ROLLOVER = 'AUTO_ROLLOVER', _('Auto-Closed (Local Midnight Rollover)')
 
 
 class TimeEntryType(models.TextChoices):
@@ -59,6 +69,19 @@ class TimeEntry(models.Model):
         default=TimerStatus.COMPLETED,
         db_index=True
     )
+    pause_reason = models.CharField(
+        max_length=20,
+        choices=PauseReason.choices,
+        blank=True,
+        default='',
+        help_text=_("Distinguishes manual pauses from automatic availability, switch, or midnight rollover pauses.")
+    )
+    work_date = models.DateField(
+        null=True,
+        blank=True,
+        db_index=True,
+        help_text=_("Contributor's local calendar date for exact daily accumulation and midnight rollover.")
+    )
     is_running = models.BooleanField(default=False, db_index=True)
     entry_type = models.CharField(
         max_length=10,
@@ -72,10 +95,18 @@ class TimeEntry(models.Model):
         ordering = ['-started_at']
         indexes = [
             models.Index(fields=['workspace', 'user', '-started_at']),
+            models.Index(fields=['workspace', 'user', 'work_date']),
             models.Index(fields=['workspace', 'status']),
             models.Index(fields=['user', 'status']),
             models.Index(fields=['workspace', 'is_running']),
             models.Index(fields=['user', 'is_running']),
+        ]
+        constraints = [
+            models.UniqueConstraint(
+                fields=['user'],
+                condition=Q(status='RUNNING'),
+                name='uniq_running_timer_per_user',
+            ),
         ]
 
     def save(self, *args, **kwargs):
@@ -84,6 +115,12 @@ class TimeEntry(models.Model):
                 self.status = TimerStatus.RUNNING
             if not self.last_resumed_at:
                 self.last_resumed_at = self.started_at
+        if self.work_date is None and self.started_at is not None:
+            ref = self.started_at
+            if timezone.is_aware(ref):
+                self.work_date = timezone.localtime(ref).date()
+            else:
+                self.work_date = ref.date()
         super().save(*args, **kwargs)
 
     def __str__(self):
@@ -330,8 +367,8 @@ class TimeEntry(models.Model):
         return mapping.get(cat, mapping['Development'])
 
 
-    def pause(self):
-        """Pause running timer without finalizing. Preserves accumulated duration."""
+    def pause(self, reason=PauseReason.MANUAL):
+        """Pause running timer without finalizing. Preserves accumulated duration and pause reason."""
         if self.status == TimerStatus.RUNNING or self.is_running:
             now = timezone.now()
             resumed_ref = self.last_resumed_at or self.started_at
@@ -340,8 +377,9 @@ class TimeEntry(models.Model):
             self.duration_seconds = self.accumulated_seconds
             self.paused_at = now
             self.status = TimerStatus.PAUSED
+            self.pause_reason = reason or PauseReason.MANUAL
             self.is_running = False
-            self.save(update_fields=['accumulated_seconds', 'duration_seconds', 'paused_at', 'status', 'is_running', 'updated_at'])
+            self.save(update_fields=['accumulated_seconds', 'duration_seconds', 'paused_at', 'status', 'pause_reason', 'is_running', 'updated_at'])
             return True
         return False
 
@@ -351,13 +389,14 @@ class TimeEntry(models.Model):
             now = timezone.now()
             self.last_resumed_at = now
             self.paused_at = None
+            self.pause_reason = ''
             self.status = TimerStatus.RUNNING
             self.is_running = True
-            self.save(update_fields=['last_resumed_at', 'paused_at', 'status', 'is_running', 'updated_at'])
+            self.save(update_fields=['last_resumed_at', 'paused_at', 'pause_reason', 'status', 'is_running', 'updated_at'])
             return True
         return False
 
-    def stop(self):
+    def stop(self, reason=''):
         """Stop running or paused timer and finalize duration."""
         if self.status in [TimerStatus.RUNNING, TimerStatus.PAUSED] or self.is_running:
             now = timezone.now()
@@ -368,7 +407,9 @@ class TimeEntry(models.Model):
             self.ended_at = now
             self.duration_seconds = max(1, self.accumulated_seconds)
             self.status = TimerStatus.COMPLETED
+            if reason:
+                self.pause_reason = reason
             self.is_running = False
-            self.save(update_fields=['ended_at', 'accumulated_seconds', 'duration_seconds', 'status', 'is_running', 'updated_at'])
+            self.save(update_fields=['ended_at', 'accumulated_seconds', 'duration_seconds', 'status', 'pause_reason', 'is_running', 'updated_at'])
             return True
         return False

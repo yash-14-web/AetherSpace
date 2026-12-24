@@ -315,7 +315,7 @@ erDiagram
 | **`FileShare`** | `files` | User-to-user sharing | `file`, `shared_with`, `shared_by`, `access_level` |
 | **`CalendarEvent`** | `calendars` | Events & milestones | `workspace`, `linked_task`, `linked_bug`, `linked_meeting` |
 | **`CalendarEventAttendee`** | `calendars` | Event invitations | `event`, `user`, `status` (`INVITED`, `ACCEPTED`, etc.) |
-| **`TimeEntry`** | `timetracking` | Stopwatches & logs (`timetracking.0004` applied: `description` widened to `TextField`) | `workspace`, `user`, `task`, `duration_seconds`, `is_running` |
+| **`TimeEntry`** | `timetracking` | Stopwatches & logs (`timetracking.0004` applied: `description` widened to `TextField`; **`timetracking.0005` applied to Supabase & Owner Approved (`24 Dec 2026`):** `pause_reason`, `work_date` backfilled (`55` rows, `0` null, RLS `True`), composite index `timetrackin_workspa_b05cdb_idx`, partial unique constraint `uniq_running_timer_per_user`) | `workspace`, `user`, `task`, `work_date`, `pause_reason`, `duration_seconds`, `is_running` |
 | **`Notification`** | `notifications` | Cross-module alerts | `workspace`, `recipient`, `actor`, `category`, `is_read` |
 | **`EmailDeliveryLog`** | `notifications` | Outbound email audit | `recipient_email`, `event_type`, `status` (`SENT`, `FAILED`) |
 | **`AuditLog`** | `admin_panel` | Immutable system audit | `actor`, `action`, `target_type`, `workspace`, `metadata` |
