@@ -1,6 +1,6 @@
 services:
   - type: web
-    name: aetherspace
+    name: aetherspace-app
     runtime: python
     branch: main
     autoDeployTrigger: checksPass
