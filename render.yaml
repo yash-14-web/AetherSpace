@@ -1,7 +1,9 @@
 services:
   - type: web
     name: aetherspace
-    env: python
+    runtime: python
+    branch: main
+    autoDeployTrigger: checksPass
     region: singapore
     plan: free
     buildCommand: "pip install -r requirements.txt && python manage.py collectstatic --noinput && python manage.py migrate"
@@ -36,6 +38,8 @@ services:
         value: "aetherspace-private"
       - key: SUPABASE_SIGNED_URL_TTL
         value: "60"
+      - key: SUPABASE_STORAGE_READY
+        value: "True"
       - key: SITE_URL
         sync: false
       - key: PASSWORD_RESET_TIMEOUT
@@ -43,9 +47,11 @@ services:
       - key: EMAIL_HOST
         value: "smtp-relay.brevo.com"
       - key: EMAIL_PORT
-        value: "587"
+        value: "2525"
       - key: EMAIL_USE_TLS
         value: "True"
+      - key: EMAIL_USE_SSL
+        value: "False"
       - key: EMAIL_HOST_USER
         sync: false
       - key: EMAIL_HOST_PASSWORD
@@ -58,3 +64,15 @@ services:
         value: "True"
       - key: REDIS_CHANNEL_LAYER_ENABLED
         value: "False"
+      - key: JAAS_APP_ID
+        sync: false
+      - key: JAAS_API_KEY_ID
+        sync: false
+      - key: JAAS_PRIVATE_KEY
+        sync: false
+      - key: JITSI_DOMAIN
+        value: "8x8.vc"
+      - key: JITSI_MEET_ENABLED
+        value: "True"
+      - key: JAAS_JWT_EXP_SECONDS
+        value: "7200"
