@@ -471,10 +471,11 @@ def profile_edit_view(request):
                 prev_tz = user.timezone
                 user.full_name = profile_form.cleaned_data['full_name'].strip()
                 user.timezone = profile_form.cleaned_data.get('timezone') or 'UTC'
-                user.save(update_fields=['full_name', 'timezone', 'updated_at'])
-                if user.timezone != prev_tz:
-                    from notifications.digest_service import reschedule_pending_digests
-                    reschedule_pending_digests(user)
+                from notifications.digest_service import digest_recipient_lock, reschedule_pending_digests
+                with digest_recipient_lock(user.id):
+                    user.save(update_fields=['full_name', 'timezone', 'updated_at'])
+                    if user.timezone != prev_tz:
+                        reschedule_pending_digests(user)
 
                 profile.headline = profile_form.cleaned_data.get('headline', '').strip()
                 profile.bio = profile_form.cleaned_data.get('bio', '').strip()

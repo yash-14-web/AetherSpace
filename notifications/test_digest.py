@@ -1122,3 +1122,166 @@ class PR7ReviewCorrectionsTests(TestCase):
         self.assertEqual(set(granted), set(revoked))
         self.assertIn('role', revoked)
         self.assertIn('is_superuser', revoked)
+
+    @override_settings(
+        ACCESS_REQUEST_RATE_LIMIT_PER_HOUR=2,
+        ACCESS_REQUEST_RATE_LIMIT_PER_DAY=3,
+        ACCESS_REQUEST_ADMIN_ALERT_CAP=1,
+        ACCESS_REQUEST_DAILY_EMAIL_BUDGET=2,
+    )
+    def test_access_request_duplicate_and_rate_limit_blocks_emails(self):
+        """PR #7 P1 Codex fix: duplicate pending requests (409) & rate limits (429) block creation & email dispatch."""
+        from django.urls import reverse
+        from notifications.email_service import notify_access_request_submitted
+        from workspaces.models import GlobalAccessRequest
+        from types import SimpleNamespace
+
+        self.client.force_login(self.member)
+        url = reverse('workspaces:submit_access_request')
+        ajax_headers = {'HTTP_X_REQUESTED_WITH': 'XMLHttpRequest'}
+
+        # 1. First legitimate request succeeds
+        with patch('notifications.email_service.send_notification_email', return_value=True) as mock_mail:
+            with self.captureOnCommitCallbacks(execute=True):
+                r1 = self.client.post(url, {
+                    'workspace_id': str(self.ws.id),
+                    'action': 'task.create',
+                    'reason': 'First legitimate request.',
+                    'goal_description': 'Create sprint task.',
+                }, **ajax_headers)
+        self.assertEqual(r1.status_code, 200)
+        self.assertGreaterEqual(mock_mail.call_count, 1)
+
+        # 2. Duplicate pending request rejected with 409 and ZERO emails sent
+        with patch('notifications.email_service.send_notification_email', return_value=True) as mock_mail:
+            with self.captureOnCommitCallbacks(execute=True):
+                r_dup = self.client.post(url, {
+                    'workspace_id': str(self.ws.id),
+                    'action': 'task.create',
+                    'reason': 'Duplicate spam.',
+                    'goal_description': 'Spam.',
+                }, **ajax_headers)
+        self.assertEqual(r_dup.status_code, 409)
+        self.assertEqual(mock_mail.call_count, 0)
+
+        # 3. Second distinct action allowed (hits per-hour limit of 2)
+        with patch('notifications.email_service.send_notification_email', return_value=True):
+            with self.captureOnCommitCallbacks(execute=True):
+                r2 = self.client.post(url, {
+                    'workspace_id': str(self.ws.id),
+                    'action': 'bug.create',
+                    'reason': 'Need bug reporting.',
+                    'goal_description': 'Report regression.',
+                }, **ajax_headers)
+        self.assertEqual(r2.status_code, 200)
+
+        # 4. Third request within 1 hour throttled with 429 and ZERO emails sent
+        with patch('notifications.email_service.send_notification_email', return_value=True) as mock_mail:
+            with self.captureOnCommitCallbacks(execute=True):
+                r3 = self.client.post(url, {
+                    'workspace_id': str(self.ws.id),
+                    'action': 'file.upload',
+                    'reason': 'Over hourly limit.',
+                    'goal_description': 'Upload.',
+                }, **ajax_headers)
+        self.assertEqual(r3.status_code, 429)
+        self.assertEqual(mock_mail.call_count, 0)
+        self.assertEqual(GlobalAccessRequest.objects.filter(user=self.member).count(), 2)
+
+        # 5. Daily access-request email budget suppresses further submission/admin_alert emails
+        EmailDeliveryLog.objects.create(
+            recipient_email='b1@example.com', event_type='ACCESS_REQUEST_SUBMITTED',
+            subject='s1', status=EmailDeliveryStatus.SENT,
+        )
+        EmailDeliveryLog.objects.create(
+            recipient_email='b2@example.com', event_type='ACCESS_REQUEST_ADMIN_ALERT',
+            subject='s2', status=EmailDeliveryStatus.SENT,
+        )
+        fake_req = SimpleNamespace(
+            id='99999999-1234-5678-1234-567812345678',
+            workspace=self.ws,
+            user=self.member,
+            action='task.create',
+            get_action_display=lambda: 'Create Tasks',
+        )
+        with patch('notifications.email_service.send_access_request_email', return_value=True) as mock_ar:
+            ok = notify_access_request_submitted(fake_req, [self.admin])
+        self.assertFalse(ok)
+        self.assertEqual(mock_ar.call_count, 0)
+        self.assertTrue(
+            EmailDeliveryLog.objects.filter(error_message__contains='[ACCESS_REQ_EMAIL_BUDGET]').exists()
+        )
+
+    def test_account_settings_timezone_change_reschedules_pending_digests(self):
+        """PR #7 P2 Codex fix: changing timezone on /settings/account/ reschedules pending daily digests."""
+        from django.urls import reverse
+        self.member.timezone = 'UTC'
+        self.member.save(update_fields=['timezone'])
+        profile = UserProfile.objects.get(user=self.member)
+        profile.preferences = {
+            'notifications': {
+                'email_frequency': 'daily',
+                'daily_digest_time': '09:00',
+                'task_alerts': True,
+            }
+        }
+        profile.save()
+
+        item, _ = enqueue_digest_item(
+            recipient=self.member, workspace=self.ws, event_type='TASK_ASSIGNED',
+            title='TZ reschedule check', target_type='task', target_id=str(self.task.id),
+            event_id='tz-acct-1',
+        )
+        orig_scheduled = item.scheduled_for
+
+        self.client.force_login(self.member)
+        resp = self.client.post(
+            reverse('user_settings:account'),
+            {
+                'full_name': self.member.full_name or 'PR7 Member',
+                'email': self.member.email,
+                'timezone': 'Asia/Kolkata',
+            },
+        )
+        self.assertEqual(resp.status_code, 302)
+        item.refresh_from_db()
+        # 09:00 IST is 03:30 UTC, shifted from 09:00 UTC!
+        self.assertNotEqual(item.scheduled_for, orig_scheduled)
+        self.assertEqual((item.scheduled_for.hour, item.scheduled_for.minute), (3, 30))
+
+    def test_oversized_unicode_subject_clamped_and_logged(self):
+        """PR #7 P2 Codex fix: 255-char Unicode review titles & CRLF are clamped cleanly to EmailDeliveryLog.subject."""
+        from notifications.email_service import EmailEventType, _clamp_subject, send_notification_email
+
+        long_title = 'é' * 255 + '\r\nInjected: yes'
+        clamped = _clamp_subject(f"[AetherSpace] Code Review CR-99999 requested: {long_title}")
+        self.assertLessEqual(len(clamped), 255)
+        self.assertTrue(clamped.endswith('...'))
+        self.assertNotIn('\r', clamped)
+        self.assertNotIn('\n', clamped)
+
+        with patch('django.core.mail.EmailMultiAlternatives.send', return_value=1):
+            ok = send_notification_email(
+                recipient_user=self.admin,
+                event_type=EmailEventType.TASK_ASSIGNED,
+                subject=f"[AetherSpace] Code Review CR-99999 requested: {long_title}",
+                template_name='emails/general_notification.html',
+                context={'title': 'Long PR', 'body': 'Unicode test'},
+            )
+        self.assertTrue(ok)
+        log = EmailDeliveryLog.objects.filter(recipient_email=self.admin.email, status=EmailDeliveryStatus.SENT).first()
+        self.assertIsNotNone(log)
+        self.assertLessEqual(len(log.subject), 255)
+
+        with patch('django.core.mail.EmailMultiAlternatives.send', side_effect=RuntimeError('smtp down')):
+            ok_fail = send_notification_email(
+                recipient_user=self.admin,
+                event_type=EmailEventType.TASK_ASSIGNED,
+                subject=f"[AetherSpace] Code Review CR-99998 requested: {long_title}",
+                template_name='emails/general_notification.html',
+                context={'title': 'Long PR fail', 'body': 'Unicode fail test'},
+            )
+        self.assertFalse(ok_fail)
+        fail_log = EmailDeliveryLog.objects.filter(recipient_email=self.admin.email, status=EmailDeliveryStatus.FAILED).first()
+        self.assertIsNotNone(fail_log)
+        self.assertLessEqual(len(fail_log.subject), 255)

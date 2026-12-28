@@ -47,6 +47,8 @@ from tasks.models import Task, TaskStatus, Sprint, SprintStatus
 from bugs.models import Bug
 
 logger = logging.getLogger(__name__)
+import threading
+_ACCESS_REQUEST_LOCK = threading.Lock()
 
 
 def _user_can_access_master_dashboard(user, active_memberships=None):
@@ -2413,20 +2415,74 @@ def submit_access_request(request):
             except Exception:
                 evidence_file_path = ''
 
-        # 5. Persist GlobalAccessRequest
-        access_req = GlobalAccessRequest.objects.create(
-            user=request.user,
-            workspace=workspace,
-            action=action,
-            target_resource_id=target_resource_id[:255],
-            reason=reason,
-            goal_description=goal_description,
-            urgency=urgency,
-            evidence_url=evidence_url[:1024],
-            evidence_file=evidence_file_path[:1024],
-            requested_duration=requested_duration,
-            status=AccessRequestStatus.PENDING
-        )
+        # 5. Concurrency-safe duplicate pending check + per-user rate limits + persistence
+        from datetime import timedelta
+        from django.db import connection, transaction
+        now_ts = timezone.now()
+        per_hour_limit = max(1, int(getattr(settings, 'ACCESS_REQUEST_RATE_LIMIT_PER_HOUR', 5)))
+        per_day_limit = max(1, int(getattr(settings, 'ACCESS_REQUEST_RATE_LIMIT_PER_DAY', 10)))
+
+        def _check_and_create_request():
+            with transaction.atomic():
+                if connection.vendor == 'postgresql':
+                    with connection.cursor() as cur:
+                        cur.execute(
+                            'SELECT pg_advisory_xact_lock(hashtext(%s))',
+                            [f'access_request:{request.user.id}'],
+                        )
+                dup_exists = GlobalAccessRequest.objects.filter(
+                    user=request.user,
+                    workspace=workspace,
+                    action=action,
+                    status=AccessRequestStatus.PENDING,
+                ).exists()
+                if dup_exists:
+                    return None, 'duplicate', "You already have a pending access request for this action and scope. Please wait for administrator review."
+
+                hour_count = GlobalAccessRequest.objects.filter(
+                    user=request.user,
+                    created_at__gte=now_ts - timedelta(hours=1),
+                ).count()
+                if hour_count >= per_hour_limit:
+                    return None, 'rate_limited', f"Rate limit reached ({per_hour_limit} access requests per hour). Please wait before submitting another request."
+
+                day_count = GlobalAccessRequest.objects.filter(
+                    user=request.user,
+                    created_at__gte=now_ts - timedelta(days=1),
+                ).count()
+                if day_count >= per_day_limit:
+                    return None, 'rate_limited', f"Daily limit reached ({per_day_limit} access requests per 24 hours). Please try again tomorrow."
+
+                req_obj = GlobalAccessRequest.objects.create(
+                    user=request.user,
+                    workspace=workspace,
+                    action=action,
+                    target_resource_id=target_resource_id[:255],
+                    reason=reason,
+                    goal_description=goal_description,
+                    urgency=urgency,
+                    evidence_url=evidence_url[:1024],
+                    evidence_file=evidence_file_path[:1024],
+                    requested_duration=requested_duration,
+                    status=AccessRequestStatus.PENDING,
+                )
+                return req_obj, 'ok', ''
+
+        if connection.vendor == 'postgresql':
+            access_req, req_state, req_err = _check_and_create_request()
+        else:
+            with _ACCESS_REQUEST_LOCK:
+                access_req, req_state, req_err = _check_and_create_request()
+
+        if req_state != 'ok':
+            http_status = 409 if req_state == 'duplicate' else 429
+            if is_ajax:
+                return JsonResponse({'status': 'error', 'message': req_err}, status=http_status)
+            if req_state == 'duplicate':
+                messages.warning(request, req_err)
+            else:
+                messages.error(request, req_err)
+            return safe_redirect(request, request.META.get('HTTP_REFERER'), fallback='workspaces:dashboard')
 
         # 6. AuditLog
         try:

@@ -43,9 +43,14 @@ def index(request):
 def account_settings(request):
     """Account information view (Name, Email, System Role, Timezone)."""
     if request.method == 'POST':
+        prev_tz = request.user.timezone
         form = AccountDetailsForm(request.POST, instance=request.user)
         if form.is_valid():
-            form.save()
+            from notifications.digest_service import digest_recipient_lock, reschedule_pending_digests
+            with digest_recipient_lock(request.user.id):
+                updated_user = form.save()
+                if updated_user.timezone != prev_tz:
+                    reschedule_pending_digests(updated_user)
             messages.success(request, "Your account details have been updated successfully.")
             return redirect('user_settings:account')
     else:
@@ -228,11 +233,8 @@ def notification_settings(request):
                 # Preserve existing saved value while Workspace Activity toggle is disabled ("Coming soon")
                 'workspace_activity_alerts': bool(prefs.get('workspace_activity_alerts', False)),
             }
-            from django.db import connection, transaction
-            with transaction.atomic():
-                if connection.vendor == 'postgresql':
-                    with connection.cursor() as cur:
-                        cur.execute('SELECT pg_advisory_xact_lock(hashtext(%s))', [f'email_digest:{request.user.id}'])
+            from notifications.digest_service import digest_recipient_lock, reschedule_pending_digests
+            with digest_recipient_lock(request.user.id):
                 profile.preferences = all_prefs
                 profile.save(update_fields=['preferences', 'updated_at'])
                 if (
@@ -240,7 +242,6 @@ def notification_settings(request):
                     or saved_time != prev_time
                     or saved_day != prev_day
                 ):
-                    from notifications.digest_service import reschedule_pending_digests
                     reschedule_pending_digests(request.user, previous_frequency=prev_freq)
             messages.success(request, "Notification preferences updated.")
             return redirect('user_settings:notifications')

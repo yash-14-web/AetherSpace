@@ -318,6 +318,20 @@ def enqueue_digest_item(
         return None, 'duplicate'
 
 
+@contextmanager
+def digest_recipient_lock(user_id):
+    """
+    Serialize digest preference/timezone updates and scheduler claims for a recipient
+    using the exact same transaction-scoped PostgreSQL advisory lock key
+    (`email_digest:<user_id>`). Re-entrant within the same PostgreSQL transaction.
+    """
+    with transaction.atomic():
+        if connection.vendor == 'postgresql' and user_id:
+            with connection.cursor() as cur:
+                cur.execute('SELECT pg_advisory_xact_lock(hashtext(%s))', [f'email_digest:{user_id}'])
+        yield
+
+
 def reschedule_pending_digests(user, *, previous_frequency=None, now=None):
     """
     Reconcile already-queued PENDING digest items when a user updates their
@@ -326,7 +340,7 @@ def reschedule_pending_digests(user, *, previous_frequency=None, now=None):
     Concurrency & Safety Guarantees:
     - Acquires the same per-recipient PostgreSQL advisory lock
       (`pg_advisory_xact_lock(hashtext('email_digest:<user_id>'))`) used by
-      `_claim_next_recipient_batch()` so preference saves never race scheduler claims.
+      `_claim_next_recipient_batch()` so preference/timezone saves never race claims.
     - Updates ONLY `PENDING` rows; `SENT`, `FAILED`, `SKIPPED`, and `PROCESSING`
       rows (along with `attempts`, `dedup_key`, and historical records) are untouched.
     - Transitioning to `instant` sets `scheduled_for = ref_now` so queued items go out
@@ -338,10 +352,7 @@ def reschedule_pending_digests(user, *, previous_frequency=None, now=None):
     if not user or not getattr(user, 'id', None):
         return 0
     ref_now = now or timezone.now()
-    with transaction.atomic():
-        if connection.vendor == 'postgresql':
-            with connection.cursor() as cur:
-                cur.execute('SELECT pg_advisory_xact_lock(hashtext(%s))', [f'email_digest:{user.id}'])
+    with digest_recipient_lock(user.id):
         prefs = get_user_notification_prefs(user)
         new_freq = prefs['email_frequency']
         if new_freq == 'never':

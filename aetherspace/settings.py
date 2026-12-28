@@ -390,6 +390,10 @@ EMAIL_DIGEST_ENABLED = os.environ.get('EMAIL_DIGEST_ENABLED', 'False').lower() i
 BREVO_API_KEY = os.environ.get('BREVO_API_KEY', '').strip()
 BREVO_DAILY_LIMIT = int(os.environ.get('BREVO_DAILY_LIMIT', 300))
 BREVO_DAILY_SOFT_LIMIT = int(os.environ.get('BREVO_DAILY_SOFT_LIMIT', 270))
+ACCESS_REQUEST_RATE_LIMIT_PER_HOUR = int(os.environ.get('ACCESS_REQUEST_RATE_LIMIT_PER_HOUR', 5))
+ACCESS_REQUEST_RATE_LIMIT_PER_DAY = int(os.environ.get('ACCESS_REQUEST_RATE_LIMIT_PER_DAY', 10))
+ACCESS_REQUEST_ADMIN_ALERT_CAP = int(os.environ.get('ACCESS_REQUEST_ADMIN_ALERT_CAP', 5))
+ACCESS_REQUEST_DAILY_EMAIL_BUDGET = int(os.environ.get('ACCESS_REQUEST_DAILY_EMAIL_BUDGET', 15))
 
 # Cryptographic Token Expiration (24 hours for password reset and email verification links)
 PASSWORD_RESET_TIMEOUT = int(os.environ.get('PASSWORD_RESET_TIMEOUT', 86400))

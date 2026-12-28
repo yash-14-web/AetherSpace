@@ -293,6 +293,35 @@ def _build_default_preheader(event_type, context):
     return 'You have a new update from AetherSpace.'
 
 
+def _clamp_field(value, max_len):
+    """Safely bound a string value to a database CharField character limit (Unicode-safe)."""
+    text = str(value or '')
+    return text if len(text) <= max_len else text[:max_len]
+
+
+def _clamp_subject(subject, max_len=255):
+    """
+    Strip CR/LF control characters (preventing SMTP header injection) and bound
+    subject length to EmailDeliveryLog.subject max_length (255 Unicode chars).
+    """
+    cleaned = ' '.join(str(subject or '').replace('\r', ' ').replace('\n', ' ').split())
+    if len(cleaned) <= max_len:
+        return cleaned
+    return cleaned[: max_len - 3].rstrip() + '...'
+
+
+def _log_email_delivery(*, recipient_email, event_type, subject, status, error_message='', idempotency_key=''):
+    """Centralized EmailDeliveryLog writer enforcing all column length constraints."""
+    return EmailDeliveryLog.objects.create(
+        recipient_email=_clamp_field(recipient_email, 254),
+        event_type=_clamp_field(event_type, 50),
+        subject=_clamp_subject(subject, 255),
+        idempotency_key=_clamp_field(idempotency_key, 128),
+        status=_clamp_field(status, 20),
+        error_message=str(error_message or ''),
+    )
+
+
 def _safe_event_log_label(event_type):
     """Map event_type to a fixed non-sensitive category label for safe logging."""
     et = str(event_type or '').upper()
@@ -311,10 +340,11 @@ def _send_notification_email_with_status(recipient_user, event_type, subject, te
     recipient_email = getattr(recipient_user, 'email', None)
     if not recipient_email:
         return False, 'suppressed'
+    subject = _clamp_subject(subject, 255)
 
     # Check recipient preferences
     if not should_send_email_to_user(recipient_user, event_type):
-        EmailDeliveryLog.objects.create(
+        _log_email_delivery(
             recipient_email=recipient_email,
             event_type=event_type,
             subject=subject,
@@ -326,11 +356,11 @@ def _send_notification_email_with_status(recipient_user, event_type, subject, te
     # Event-scoped idempotency check (never blindly suppresses distinct events)
     claimed, idem_cache_key = _claim_idempotency_key(idempotency_key)
     if not claimed:
-        EmailDeliveryLog.objects.create(
+        _log_email_delivery(
             recipient_email=recipient_email,
             event_type=event_type,
             subject=subject,
-            idempotency_key=str(idempotency_key or '')[:128],
+            idempotency_key=idempotency_key,
             status=EmailDeliveryStatus.SUPPRESSED,
             error_message="[DUPLICATE] Identical event already processed."
         )
@@ -380,7 +410,7 @@ def _send_notification_email_with_status(recipient_user, event_type, subject, te
             sent_count = msg.send(fail_silently=False) or 0
 
             if _is_console_or_local_backend():
-                EmailDeliveryLog.objects.create(
+                _log_email_delivery(
                     recipient_email=recipient_email,
                     event_type=event_type,
                     subject=subject,
@@ -391,7 +421,7 @@ def _send_notification_email_with_status(recipient_user, event_type, subject, te
 
             if sent_count < 1:
                 _release_idempotency_key(idem_cache_key)
-                EmailDeliveryLog.objects.create(
+                _log_email_delivery(
                     recipient_email=recipient_email,
                     event_type=event_type,
                     subject=subject,
@@ -401,11 +431,11 @@ def _send_notification_email_with_status(recipient_user, event_type, subject, te
                 logger.error("Email backend accepted 0 messages for category=%s", safe_log_label)
                 return False, 'failed'
 
-            EmailDeliveryLog.objects.create(
+            _log_email_delivery(
                 recipient_email=recipient_email,
                 event_type=event_type,
                 subject=subject,
-                idempotency_key=str(idempotency_key or '')[:128],
+                idempotency_key=idempotency_key,
                 status=EmailDeliveryStatus.SENT,
                 error_message="[SMTP_ACCEPTED] Accepted by mail server; inbox delivery unconfirmed."
             )
@@ -414,7 +444,7 @@ def _send_notification_email_with_status(recipient_user, event_type, subject, te
         except Exception as e:
             _release_idempotency_key(idem_cache_key)
             logger.error("Email delivery failure for category=%s (%s)", safe_log_label, type(e).__name__)
-            EmailDeliveryLog.objects.create(
+            _log_email_delivery(
                 recipient_email=recipient_email,
                 event_type=event_type,
                 subject=subject,
@@ -432,11 +462,11 @@ def _send_notification_email_with_status(recipient_user, event_type, subject, te
     with optional_email_quota_slot() as (quota_ok, sent_today, soft_limit):
         if not quota_ok:
             _release_idempotency_key(idem_cache_key)
-            EmailDeliveryLog.objects.create(
+            _log_email_delivery(
                 recipient_email=recipient_email,
                 event_type=event_type,
                 subject=subject,
-                idempotency_key=str(idempotency_key or '')[:128],
+                idempotency_key=idempotency_key,
                 status=EmailDeliveryStatus.SUPPRESSED,
                 error_message=f"[QUOTA_RESERVED] Optional email deferred ({sent_today}/{soft_limit} soft cap); headroom reserved for mandatory emails."
             )
@@ -472,9 +502,11 @@ def send_aether_email(recipient_email, subject, html_content, text_content=None,
     """
     if not recipient_email:
         return False
+    subject = _clamp_subject(subject, 255)
+    safe_log_label = _safe_event_log_label(event_type)
 
     if recipient_user and not should_send_email_to_user(recipient_user, event_type):
-        EmailDeliveryLog.objects.create(
+        _log_email_delivery(
             recipient_email=recipient_email,
             event_type=event_type,
             subject=subject,
@@ -485,7 +517,7 @@ def send_aether_email(recipient_email, subject, html_content, text_content=None,
 
     claimed, idem_cache_key = _claim_idempotency_key(idempotency_key)
     if not claimed:
-        EmailDeliveryLog.objects.create(
+        _log_email_delivery(
             recipient_email=recipient_email,
             event_type=event_type,
             subject=subject,
@@ -504,7 +536,7 @@ def send_aether_email(recipient_email, subject, html_content, text_content=None,
         sent_count = msg.send(fail_silently=False) or 0
 
         if _is_console_or_local_backend():
-            EmailDeliveryLog.objects.create(
+            _log_email_delivery(
                 recipient_email=recipient_email,
                 event_type=event_type,
                 subject=subject,
@@ -515,29 +547,29 @@ def send_aether_email(recipient_email, subject, html_content, text_content=None,
 
         if sent_count < 1:
             _release_idempotency_key(idem_cache_key)
-            EmailDeliveryLog.objects.create(
+            _log_email_delivery(
                 recipient_email=recipient_email,
                 event_type=event_type,
                 subject=subject,
                 status=EmailDeliveryStatus.FAILED,
                 error_message="[ZERO_ACCEPTED] Mail backend accepted zero messages."
             )
-            logger.error("Direct email backend accepted 0 messages for event=%s", event_type)
+            logger.error("Direct email backend accepted 0 messages for category=%s", safe_log_label)
             return False
 
-        EmailDeliveryLog.objects.create(
+        _log_email_delivery(
             recipient_email=recipient_email,
             event_type=event_type,
             subject=subject,
-            idempotency_key=str(idempotency_key or '')[:128],
+            idempotency_key=idempotency_key,
             status=EmailDeliveryStatus.SENT,
             error_message="[SMTP_ACCEPTED] Accepted by mail server; inbox delivery unconfirmed."
         )
         return True
     except Exception as e:
         _release_idempotency_key(idem_cache_key)
-        logger.error("Failed to send direct email for event=%s (%s)", event_type, type(e).__name__)
-        EmailDeliveryLog.objects.create(
+        logger.error("Failed to send direct email for category=%s (%s)", safe_log_label, type(e).__name__)
+        _log_email_delivery(
             recipient_email=recipient_email,
             event_type=event_type,
             subject=subject,
@@ -591,11 +623,11 @@ def _route_optional_email(
     prefs = get_user_notification_prefs(recipient_user)
     freq = prefs['email_frequency']
     if freq == 'never':
-        EmailDeliveryLog.objects.create(
+        _log_email_delivery(
             recipient_email=recipient_email,
             event_type=event_type,
             subject=subject,
-            idempotency_key=str(idempotency_key or '')[:128],
+            idempotency_key=idempotency_key,
             status=EmailDeliveryStatus.SUPPRESSED,
             error_message="[PREFERENCE] Suppressed by user opt-out (never/disabled)."
         )
@@ -603,11 +635,11 @@ def _route_optional_email(
 
     cat = category or _event_type_to_category(event_type)
     if not prefs.get(_category_pref_key(cat), True):
-        EmailDeliveryLog.objects.create(
+        _log_email_delivery(
             recipient_email=recipient_email,
             event_type=event_type,
             subject=subject,
-            idempotency_key=str(idempotency_key or '')[:128],
+            idempotency_key=idempotency_key,
             status=EmailDeliveryStatus.SUPPRESSED,
             error_message=f"[PREFERENCE] Category {cat} disabled by user."
         )
@@ -627,11 +659,11 @@ def _route_optional_email(
         # Rollback safety: never blast users who explicitly chose new digest frequencies (15m/hourly)
         # and never discard existing pending EmailDigestItem rows.
         if freq in ('15m', 'hourly'):
-            EmailDeliveryLog.objects.create(
+            _log_email_delivery(
                 recipient_email=recipient_email,
                 event_type=event_type,
                 subject=subject,
-                idempotency_key=str(idempotency_key or '')[:128],
+                idempotency_key=idempotency_key,
                 status=EmailDeliveryStatus.SUPPRESSED,
                 error_message=f"[DIGEST_PAUSED_ROLLBACK] Frequency={freq} paused while EMAIL_DIGEST_ENABLED=False."
             )
@@ -1139,23 +1171,66 @@ def send_access_request_email(access_request, scenario, recipient=None, actor=No
     )
 
 
+def _access_request_email_budget_available():
+    """
+    Protect password-reset and email-verification headroom by bounding aggregate
+    daily access-request submission/alert emails.
+    """
+    budget = max(1, int(getattr(settings, 'ACCESS_REQUEST_DAILY_EMAIL_BUDGET', 15)))
+    day_start = timezone.now().replace(hour=0, minute=0, second=0, microsecond=0)
+    used = EmailDeliveryLog.objects.filter(
+        event_type__in=('ACCESS_REQUEST_SUBMITTED', 'ACCESS_REQUEST_ADMIN_ALERT'),
+        status=EmailDeliveryStatus.SENT,
+        sent_at__gte=day_start,
+    ).count()
+    return used < budget, used, budget
+
+
 def notify_access_request_submitted(access_request, approvers):
     """
     Send submission acknowledgement to requester and actionable review alerts
     strictly to active Platform Administrators / superusers matching
     `admin_panel.permissions.platform_admin_required`.
+    Enforces per-request admin fan-out cap and aggregate daily email budget so
+    password-reset and email-verification capacity remains protected.
     """
     from admin_panel.permissions import is_platform_admin
+    budget_ok, used, budget = _access_request_email_budget_available()
+    if not budget_ok:
+        _log_email_delivery(
+            recipient_email=getattr(access_request.user, 'email', ''),
+            event_type='ACCESS_REQUEST_SUBMITTED',
+            subject=f"[AetherSpace] Access request budget reached",
+            status=EmailDeliveryStatus.SUPPRESSED,
+            error_message=f"[ACCESS_REQ_EMAIL_BUDGET] Daily access-request email budget reached ({used}/{budget}); mandatory auth emails protected.",
+        )
+        return False
+
     sent = send_access_request_email(access_request, 'submitted', recipient=access_request.user)
+    fanout_cap = max(1, int(getattr(settings, 'ACCESS_REQUEST_ADMIN_ALERT_CAP', 5)))
+    alerted = 0
     for approver in (approvers or []):
+        if alerted >= fanout_cap:
+            break
         if (
             not approver
             or getattr(approver, 'id', None) == getattr(access_request.user, 'id', None)
             or not is_platform_admin(approver)
         ):
             continue
+        budget_ok, used, budget = _access_request_email_budget_available()
+        if not budget_ok:
+            _log_email_delivery(
+                recipient_email=getattr(approver, 'email', ''),
+                event_type='ACCESS_REQUEST_ADMIN_ALERT',
+                subject=f"[AetherSpace] Access request alert budget reached",
+                status=EmailDeliveryStatus.SUPPRESSED,
+                error_message=f"[ACCESS_REQ_EMAIL_BUDGET] Daily access-request email budget reached ({used}/{budget}); mandatory auth emails protected.",
+            )
+            break
         try:
-            send_access_request_email(access_request, 'admin_alert', recipient=approver, actor=access_request.user)
+            if send_access_request_email(access_request, 'admin_alert', recipient=approver, actor=access_request.user):
+                alerted += 1
         except Exception as exc:
             logger.warning("Failed sending access-request alert (%s)", type(exc).__name__)
     return sent
