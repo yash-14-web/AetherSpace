@@ -9,4 +9,4 @@ Subject: {{ support_request.subject }}
 {% if is_followup %}Follow-Up Message:{% else %}Summary:{% endif %}
 {% if is_followup %}{{ followup_message }}{% else %}{{ support_request.description }}{% endif %}
 
-Review in Console: {{ site_url }}{{ action_url }}
+Review in Console: {{ action_url }}

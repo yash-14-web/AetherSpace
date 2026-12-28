@@ -727,6 +727,21 @@ def create_code_review_request(task: Task, requester, title: str, github_pr_url:
         message=f"Created Code Review Request {review_code}{reviewer_text}{pr_suffix}"
     )
 
+    # 3. Optional Code Review Request Email (routed via centralized digest policy after commit)
+    if reviewer and reviewer != requester:
+        review_detail_url = f"/tasks/w/{task.workspace.slug}/code-reviews/{review_code}/"
+        def _send_cr_req(rev=reviewer, req_u=requester, r_code=review_code, r_title=cr.title, ws=task.workspace, r_id=cr.id, url=review_detail_url):
+            try:
+                from notifications.email_service import send_code_review_email
+                send_code_review_email(
+                    rev, req_u, r_code, r_title, url,
+                    workspace=ws, target_id=str(r_id),
+                    event_id=f"cr_req:{r_id}:{rev.id}", is_decision=False,
+                )
+            except Exception as exc:
+                logger.warning("Failed sending code review request email (%s)", type(exc).__name__)
+        transaction.on_commit(_send_cr_req)
+
     return cr
 
 
@@ -1018,6 +1033,20 @@ def submit_code_review_decision(code_review_id, actor, decision: str, message: s
             )
         except Exception as e:
             logger.error(f"Failed to create notification for code review decision: {e}")
+
+    if code_review.requester and code_review.requester_id != actor.id:
+        def _send_cr_dec(req_u=code_review.requester, act=actor, r_code=code_review.review_code, r_title=code_review.title, ws=workspace, r_id=code_review.id, dec=decision, dec_disp=decision_display, url=review_url, summary_msg=clean_message):
+            try:
+                from notifications.email_service import send_code_review_email
+                send_code_review_email(
+                    req_u, act, r_code, r_title, url,
+                    workspace=ws, target_id=str(r_id),
+                    event_id=f"cr_dec:{r_id}:{dec}:{act.id}",
+                    is_decision=True, summary=f"{dec_disp}: {summary_msg[:200]}",
+                )
+            except Exception as exc:
+                logger.warning("Failed sending code review decision email (%s)", type(exc).__name__)
+        transaction.on_commit(_send_cr_dec)
 
     return code_review
 

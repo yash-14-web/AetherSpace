@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AetherSpace — Notification Settings Preview (Enabled Digest Mode)</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            aether: { blue: '#2563eb' }
+          }
+        }
+      }
+    };
+  </script>
+  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+  <style>[x-cloak]{display:none !important;}</style>
+</head>
+<body class="bg-slate-50 dark:bg-[#09090b] text-slate-900 dark:text-zinc-100 min-h-screen antialiased"
+      x-data="{
+        dark: true,
+        digestEnabled: true,
+        freq: 'weekly',
+        day: 'monday',
+        time: '09:00',
+        savedNotice: false,
+        toggleTheme() {
+          this.dark = !this.dark;
+          document.documentElement.classList.toggle('dark', this.dark);
+        },
+        savePreview() {
+          this.savedNotice = true;
+          setTimeout(() => this.savedNotice = false, 2400);
+        }
+      }">
+
+  <div class="max-w-3xl mx-auto px-4 py-8 space-y-5">
+    <!-- Preview Controls Bar -->
+    <div class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-blue-200 dark:border-blue-900/60 bg-blue-50/70 dark:bg-blue-950/30 px-4 py-2.5 text-xs">
+      <div class="flex items-center gap-2">
+        <span class="font-semibold text-blue-700 dark:text-blue-300">Owner Preview Only</span>
+        <span class="text-blue-600/80 dark:text-blue-200/70">· No database writes · No real emails</span>
+      </div>
+      <div class="flex items-center gap-2">
+        <button type="button"
+                @click="digestEnabled = !digestEnabled"
+                class="px-2.5 py-1 rounded-lg border border-blue-300 dark:border-blue-800 bg-white dark:bg-zinc-900 text-slate-700 dark:text-zinc-200 font-medium">
+          Flag: <span x-text="digestEnabled ? 'ENABLED' : 'DISABLED'"></span>
+        </button>
+        <button type="button"
+                @click="toggleTheme()"
+                class="px-2.5 py-1 rounded-lg border border-slate-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-slate-700 dark:text-zinc-200 font-medium"
+                x-text="dark ? 'Light Mode' : 'Dark Mode'">
+        </button>
+      </div>
+    </div>
+
+    <!-- Settings Card (Matches Production notifications.html) -->
+    <div class="rounded-2xl bg-white dark:bg-[#18181b] p-6 border border-slate-200 dark:border-zinc-800 space-y-6 shadow-sm">
+      <div>
+        <h2 class="text-base font-bold text-slate-900 dark:text-zinc-100">Notification Preferences</h2>
+        <p class="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
+          Choose how optional activity emails are delivered and which categories you want to receive.
+        </p>
+        <div x-show="!digestEnabled" x-cloak
+             class="mt-3 rounded-lg border border-amber-200 dark:border-amber-800/60 bg-amber-50 dark:bg-amber-950/30 px-3 py-2 text-[11px] text-amber-800 dark:text-amber-200">
+          Email summaries are coming soon. 15-minute and hourly options will be available once enabled, and your existing preferences remain saved.
+        </div>
+      </div>
+
+      <form @submit.prevent="savePreview()" class="space-y-6">
+        <div class="space-y-3 max-w-lg">
+          <div class="space-y-1.5">
+            <label for="preview-freq" class="block text-xs font-semibold text-slate-700 dark:text-zinc-300">
+              Email Digest Frequency
+            </label>
+            <select id="preview-freq" x-model="freq"
+                    class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#0c1322] text-slate-900 dark:text-zinc-100 text-sm focus:outline-none focus:ring-2 focus:ring-aether-blue transition-all">
+              <option value="immediate">Immediate</option>
+              <option value="15m" x-show="digestEnabled">Every 15 minutes</option>
+              <option value="hourly" x-show="digestEnabled">Hourly</option>
+              <option value="daily">Daily Digest</option>
+              <option value="weekly">Weekly Digest</option>
+              <option value="disabled">Never</option>
+            </select>
+
+            <div class="text-[11px] text-slate-500 dark:text-zinc-400 pt-0.5">
+              <template x-if="digestEnabled">
+                <div>
+                  <p x-show="freq === 'immediate'">Send optional activity emails as events happen.</p>
+                  <p x-show="freq === '15m'">Group recent activity into one email every 15 minutes.</p>
+                  <p x-show="freq === 'hourly'">Group recent activity into one email each hour.</p>
+                  <p x-show="freq === 'daily'">Receive one daily summary around your preferred time.</p>
+                  <p x-show="freq === 'weekly'">Receive one weekly summary on your preferred day and time.</p>
+                  <p x-show="freq === 'disabled'">Turn off all optional activity emails.</p>
+                </div>
+              </template>
+              <template x-if="!digestEnabled">
+                <div>
+                  <p x-show="freq === 'immediate'">Send optional activity emails as events happen.</p>
+                  <p x-show="freq === '15m' || freq === 'hourly'">Your saved summary preference is paused and will resume once email summaries are enabled.</p>
+                  <p x-show="freq === 'daily'">Emails currently arrive as events happen while daily summaries are being prepared. Your preferred time is saved.</p>
+                  <p x-show="freq === 'weekly'">Emails currently arrive as events happen while weekly summaries are being prepared. Your preferred day and time are saved.</p>
+                  <p x-show="freq === 'disabled'">Turn off all optional activity emails.</p>
+                </div>
+              </template>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3" x-show="freq === 'daily' || freq === 'weekly'" x-cloak>
+            <div class="space-y-1.5" x-show="freq === 'weekly'" x-cloak>
+              <label for="preview-day" class="block text-xs font-semibold text-slate-700 dark:text-zinc-300">
+                Preferred Delivery Day
+              </label>
+              <select id="preview-day" x-model="day"
+                      class="w-full px-3.5 py-2 rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#0c1322] text-slate-900 dark:text-zinc-100 text-sm focus:outline-none focus:ring-2 focus:ring-aether-blue transition-all">
+                <option value="monday">Monday</option>
+                <option value="tuesday">Tuesday</option>
+                <option value="wednesday">Wednesday</option>
+                <option value="thursday">Thursday</option>
+                <option value="friday">Friday</option>
+                <option value="saturday">Saturday</option>
+                <option value="sunday">Sunday</option>
+              </select>
+            </div>
+
+            <div class="space-y-1.5">
+              <label for="preview-time" class="block text-xs font-semibold text-slate-700 dark:text-zinc-300">
+                Preferred Delivery Time
+              </label>
+              <input id="preview-time" type="time" x-model="time"
+                     class="w-full px-3.5 py-2 rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#0c1322] text-slate-900 dark:text-zinc-100 text-sm focus:outline-none focus:ring-2 focus:ring-aether-blue transition-all" />
+            </div>
+
+            <p class="sm:col-span-2 text-[11px] text-slate-400 dark:text-zinc-500">
+              Uses your timezone (Asia/Kolkata). Delivery times are approximate.
+            </p>
+          </div>
+        </div>
+
+        <div class="pt-4 border-t border-slate-100 dark:border-zinc-800/80 space-y-4">
+          <div>
+            <h3 class="text-xs font-bold uppercase tracking-wider text-slate-400 dark:text-zinc-500">
+              Optional Email Subscriptions
+            </h3>
+            <p class="text-[11px] text-slate-400 dark:text-zinc-500 mt-0.5">
+              Turning off a category stops optional emails for that category. In-app notifications continue as usual.
+            </p>
+          </div>
+
+          <div class="divide-y divide-slate-100 dark:divide-zinc-800/80 rounded-xl border border-slate-200/80 dark:border-zinc-800 bg-slate-50/50 dark:bg-zinc-900/30">
+            <label class="flex items-center justify-between p-4 cursor-pointer">
+              <div class="pr-4">
+                <span class="text-xs font-bold block">Tasks &amp; Subtasks</span>
+                <span class="text-[11px] text-slate-500 dark:text-zinc-400">Emails when you are assigned a task or receive task assignment updates.</span>
+              </div>
+              <input type="checkbox" checked class="sr-only peer" />
+              <div class="relative w-11 h-6 bg-slate-200 rounded-full peer dark:bg-zinc-700 peer-checked:bg-purple-600 after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:after:translate-x-full"></div>
+            </label>
+
+            <label class="flex items-center justify-between p-4 cursor-pointer">
+              <div class="pr-4">
+                <span class="text-xs font-bold block">Bugs &amp; Regressions</span>
+                <span class="text-[11px] text-slate-500 dark:text-zinc-400">Emails when a bug is assigned to you or updated for your attention.</span>
+              </div>
+              <input type="checkbox" checked class="sr-only peer" />
+              <div class="relative w-11 h-6 bg-slate-200 rounded-full peer dark:bg-zinc-700 peer-checked:bg-purple-600 after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:after:translate-x-full"></div>
+            </label>
+
+            <label class="flex items-center justify-between p-4 cursor-pointer">
+              <div class="pr-4">
+                <span class="text-xs font-bold block">Mentions &amp; Direct Messages</span>
+                <span class="text-[11px] text-slate-500 dark:text-zinc-400">Emails when teammates @mention you in tasks, bugs, or channels (private DM previews are redacted in digests).</span>
+              </div>
+              <input type="checkbox" checked class="sr-only peer" />
+              <div class="relative w-11 h-6 bg-slate-200 rounded-full peer dark:bg-zinc-700 peer-checked:bg-purple-600 after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:after:translate-x-full"></div>
+            </label>
+
+            <label class="flex items-center justify-between p-4 cursor-pointer">
+              <div class="pr-4">
+                <span class="text-xs font-bold block">Meetings &amp; Calendar</span>
+                <span class="text-[11px] text-slate-500 dark:text-zinc-400">Immediate emails for meeting and calendar invitations, schedule updates, and cancellations.</span>
+              </div>
+              <input type="checkbox" checked class="sr-only peer" />
+              <div class="relative w-11 h-6 bg-slate-200 rounded-full peer dark:bg-zinc-700 peer-checked:bg-purple-600 after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:after:translate-x-full"></div>
+            </label>
+
+            <label class="flex items-center justify-between p-4 cursor-pointer">
+              <div class="pr-4">
+                <span class="text-xs font-bold block">Comments &amp; Replies</span>
+                <span class="text-[11px] text-slate-500 dark:text-zinc-400">Emails when teammates reply on tasks or bugs you are involved in.</span>
+              </div>
+              <input type="checkbox" checked class="sr-only peer" />
+              <div class="relative w-11 h-6 bg-slate-200 rounded-full peer dark:bg-zinc-700 peer-checked:bg-purple-600 after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:after:translate-x-full"></div>
+            </label>
+
+            <label class="flex items-center justify-between p-4 cursor-pointer">
+              <div class="pr-4">
+                <span class="text-xs font-bold block">Code Reviews</span>
+                <span class="text-[11px] text-slate-500 dark:text-zinc-400">Emails when you are requested as a reviewer or a review decision is posted.</span>
+              </div>
+              <input type="checkbox" checked class="sr-only peer" />
+              <div class="relative w-11 h-6 bg-slate-200 rounded-full peer dark:bg-zinc-700 peer-checked:bg-purple-600 after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:after:translate-x-full"></div>
+            </label>
+
+            <div class="flex items-center justify-between p-4 opacity-60 cursor-not-allowed">
+              <div class="pr-4">
+                <div class="flex items-center gap-2">
+                  <span class="text-xs font-bold">Workspace Activity</span>
+                  <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-medium bg-slate-200/80 text-slate-600 dark:bg-zinc-800 dark:text-zinc-400">
+                    Coming soon
+                  </span>
+                </div>
+                <span class="text-[11px] text-slate-500 dark:text-zinc-400 block mt-0.5">
+                  General workspace activity summaries are not yet available. Any existing saved preference is preserved.
+                </span>
+              </div>
+              <div class="relative w-11 h-6 bg-slate-200 rounded-full dark:bg-zinc-700 after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white/80 after:rounded-full after:h-5 after:w-5"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="rounded-xl border border-slate-200/80 dark:border-zinc-800 bg-slate-50/70 dark:bg-zinc-900/40 px-4 py-3 text-[11px] text-slate-500 dark:text-zinc-400 space-y-1">
+          <p><span class="font-semibold text-slate-700 dark:text-zinc-200">Mandatory emails:</span> Security alerts, password resets, email verification, account status changes, and access decisions are always sent immediately regardless of these settings.</p>
+          <p><span class="font-semibold text-slate-700 dark:text-zinc-200">In-app notifications:</span> Always delivered immediately inside AetherSpace.</p>
+        </div>
+
+        <div class="flex items-center justify-between pt-2 border-t border-slate-100 dark:border-zinc-800/80">
+          <span class="text-xs text-emerald-600 dark:text-emerald-400 font-medium" x-show="savedNotice" x-cloak>
+            Preview state updated (freq=<span x-text="freq"></span>, day=<span x-text="day"></span>, time=<span x-text="time"></span>).
+          </span>
+          <span x-show="!savedNotice"></span>
+          <button type="submit"
+                  class="px-5 py-2.5 rounded-xl text-xs font-bold text-white bg-purple-600 hover:bg-purple-700 shadow-sm transition-all">
+            Save Notification Preferences
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+</body>
+</html>

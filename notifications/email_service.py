@@ -1,3 +1,4 @@
+import hashlib
 import html
 import logging
 import re
@@ -6,8 +7,10 @@ from urllib.parse import urlsplit, urlunsplit
 import bleach
 from bs4 import BeautifulSoup
 from django.conf import settings
+from django.core.cache import cache
 from django.core.exceptions import ImproperlyConfigured
 from django.core.mail import EmailMultiAlternatives
+from django.template import TemplateDoesNotExist
 from django.template.loader import render_to_string, get_template
 from django.utils.html import strip_tags
 from django.utils import timezone
@@ -88,6 +91,10 @@ def build_canonical_email_url(raw_url):
 MANDATORY_TRANSACTIONAL_EVENTS = {
     EmailEventType.PASSWORD_RESET,
     EmailEventType.EMAIL_VERIFICATION,
+    EmailEventType.ACCOUNT_APPROVED,
+    EmailEventType.ACCOUNT_STATUS,
+    EmailEventType.ACCESS_REQUEST_APPROVED,
+    EmailEventType.ACCESS_REQUEST_REJECTED,
     EmailEventType.SUPPORT_CONFIRMATION,
     EmailEventType.SUPPORT_ADMIN_ALERT,
     EmailEventType.SUPPORT_STATUS_UPDATE,
@@ -95,6 +102,18 @@ MANDATORY_TRANSACTIONAL_EVENTS = {
     EmailEventType.SUPPORT_RESOLVED,
     'PASSWORD_RESET',
     'EMAIL_VERIFICATION',
+    'ACCOUNT_PENDING_APPROVAL',
+    'ACCOUNT_APPROVED',
+    'ACCOUNT_REJECTED',
+    'ACCOUNT_SUSPENDED',
+    'ACCOUNT_DEACTIVATED',
+    'ACCOUNT_REACTIVATED',
+    'ACCOUNT_STATUS',
+    'ACCESS_REQUEST_SUBMITTED',
+    'ACCESS_REQUEST_ADMIN_ALERT',
+    'ACCESS_REQUEST_APPROVED',
+    'ACCESS_REQUEST_REJECTED',
+    'ACCESS_REQUEST_TEMP_GRANT',
     'SUPPORT_CONFIRMATION',
     'SUPPORT_ADMIN_ALERT',
     'SUPPORT_STATUS_UPDATE',
@@ -116,14 +135,16 @@ def should_send_email_to_user(user, event_type):
     if event_type in MANDATORY_TRANSACTIONAL_EVENTS:
         return True
 
-    profile = getattr(user, 'profile', None)
+    from accounts.models import UserProfile
+    profile = UserProfile.objects.only('id', 'user_id', 'preferences').filter(user_id=user.id).first() if getattr(user, 'id', None) else None
     if not profile or not profile.preferences:
         return True
 
     prefs = profile.preferences.get('notifications', {})
     
-    # 1. Global Frequency Check
-    if prefs.get('email_frequency') == 'never':
+    # 1. Global Frequency Check (supports both legacy 'disabled' and 'never')
+    freq_raw = str(prefs.get('email_frequency', '') or '').strip().lower()
+    if freq_raw in ('never', 'disabled', 'none', 'off'):
         return False
 
     # 2. Specific Event Category Checks
@@ -135,22 +156,68 @@ def should_send_email_to_user(user, event_type):
         return False
     if event_type in ['CHAT_MENTION', 'CHAT_DM', 'MENTION'] and not prefs.get('chat_mentions', True):
         return False
+    if event_type in ['CODE_REVIEW_REQUESTED', 'CODE_REVIEW_DECISION'] and not prefs.get('code_review_alerts', True):
+        return False
+    if event_type in ['COMMENT_ADDED', 'COMMENT_REPLY'] and not prefs.get('comment_alerts', True):
+        return False
 
     return True
 
 
-def is_duplicate_email(recipient_email, event_type, subject):
+def _is_console_or_local_backend():
+    """Return True when the configured email backend is console, locmem, or dummy (not real SMTP)."""
+    backend = str(getattr(settings, 'EMAIL_BACKEND', '') or '').lower()
+    return any(tok in backend for tok in ('console', 'locmem', 'dummy', 'filebased'))
+
+
+def _sanitize_error_reason(exc):
+    """Build a safe, non-secret delivery error summary for EmailDeliveryLog."""
+    exc_type = type(exc).__name__
+    if isinstance(exc, ImproperlyConfigured):
+        return f"{exc_type}: Email configuration is incomplete or invalid."
+    return f"{exc_type}: Mail backend failed to accept message (check server logs)."
+
+
+def _claim_idempotency_key(idempotency_key, ttl_seconds=300):
     """
-    Prevents duplicate emails sent within a 60-second window.
+    Atomically claim an event-specific idempotency key (SHA-256 hashed so raw tokens/PII
+    are never stored in cache). Returns (claimed: bool, cache_key: str).
     """
-    recent_cutoff = timezone.now() - timedelta(seconds=60)
-    return EmailDeliveryLog.objects.filter(
-        recipient_email=recipient_email,
-        event_type=event_type,
-        subject=subject,
-        status=EmailDeliveryStatus.SENT,
-        sent_at__gte=recent_cutoff
-    ).exists()
+    if not idempotency_key:
+        return True, ''
+    digest = hashlib.sha256(str(idempotency_key).encode('utf-8')).hexdigest()
+    cache_key = f"aether_mail_idem:{digest}"
+    try:
+        claimed = cache.add(cache_key, '1', timeout=ttl_seconds)
+        return bool(claimed), cache_key
+    except Exception as exc:
+        logger.warning("Email idempotency cache check failed (%s); proceeding.", type(exc).__name__)
+        return True, ''
+
+
+def _release_idempotency_key(cache_key):
+    if not cache_key:
+        return
+    try:
+        cache.delete(cache_key)
+    except Exception:
+        pass
+
+
+def is_duplicate_email(recipient_email, event_type, subject, idempotency_key=None):
+    """
+    Event-scoped duplicate suppression.
+    Does NOT suppress distinct legitimate events merely because recipient, event_type,
+    and subject happen to match within 60 seconds.
+    """
+    if not idempotency_key:
+        return False
+    digest = hashlib.sha256(str(idempotency_key).encode('utf-8')).hexdigest()
+    cache_key = f"aether_mail_idem:{digest}"
+    try:
+        return cache.get(cache_key) is not None
+    except Exception:
+        return False
 
 
 def html_to_plain_text(html_content):
@@ -192,10 +259,47 @@ def html_to_plain_text(html_content):
     return "\n".join(cleaned_lines).strip()
 
 
-def send_notification_email(recipient_user, event_type, subject, template_name, context):
+def _build_default_preheader(event_type, context):
+    """Return safe, non-sensitive hidden inbox preheader text to avoid repeated header words."""
+    et = str(event_type or '').upper()
+    if et == 'EMAIL_DIGEST':
+        tc = context.get('total_count', 0)
+        wc = context.get('workspace_count', 0)
+        return (
+            f"You have {tc} new update{'s' if tc != 1 else ''} "
+            f"across {wc} workspace{'s' if wc != 1 else ''}."
+        )
+    mapping = {
+        'TASK_ASSIGNED': 'A new task has been assigned to you.',
+        'BUG_ASSIGNED': 'A bug has been assigned to you.',
+        'MENTION': 'You were mentioned in a team discussion.',
+        'COMMENT_REPLY': 'A teammate replied on a discussion you follow.',
+        'COMMENT_ADDED': 'A teammate commented on an item you follow.',
+        'CODE_REVIEW_REQUEST': 'Your review has been requested on a pull request.',
+        'CODE_REVIEW_REQUESTED': 'Your review has been requested on a pull request.',
+        'CODE_REVIEW_DECISION': 'A decision has been posted on a code review.',
+        'PASSWORD_RESET': 'Use this secure link to reset your password.',
+        'EMAIL_VERIFICATION': 'Confirm your email address to activate your account.',
+        'ACCOUNT_STATUS': 'There is an update about your AetherSpace account.',
+        'ACCOUNT_APPROVED': 'Your AetherSpace account has been approved.',
+        'ACCESS_REQUEST': 'There is an update on your access request.',
+        'WORKSPACE_INVITE': 'You have been invited to join an AetherSpace workspace.',
+    }
+    if et in mapping:
+        return mapping[et]
+    if et.startswith('MEETING') or et.startswith('CALENDAR'):
+        return 'You have a schedule update from AetherSpace.'
+    return 'You have a new update from AetherSpace.'
+
+
+def send_notification_email(recipient_user, event_type, subject, template_name, context, idempotency_key=None):
     """
     Primary multi-part HTML & text email delivery pipeline.
-    Respects preferences, prevents duplicates, and logs results safely.
+    - Respects preferences for optional emails; mandatory transactional emails always send.
+    - Uses event-scoped idempotency_key (never blind 60s subject/recipient suppression).
+    - Validates mail backend return count (0 accepted -> FAILED, never SENT).
+    - Never records console/local preview backends as real SMTP SENT delivery.
+    - Logs safe sanitized errors without exposing credentials or tokens.
     """
     recipient_email = getattr(recipient_user, 'email', None)
     if not recipient_email:
@@ -208,18 +312,36 @@ def send_notification_email(recipient_user, event_type, subject, template_name, 
             event_type=event_type,
             subject=subject,
             status=EmailDeliveryStatus.SUPPRESSED,
-            error_message="Suppressed by user notification preferences (frequency=never or alert disabled)."
+            error_message="[PREFERENCE] Suppressed by user notification preferences."
         )
         return False
 
-    # Check duplicate prevention
-    if is_duplicate_email(recipient_email, event_type, subject):
+    # Shared optional-email Brevo soft quota (reserves headroom for mandatory emails)
+    is_mandatory_event = event_type in MANDATORY_TRANSACTIONAL_EVENTS
+    if not is_mandatory_event and event_type != 'EMAIL_DIGEST':
+        from .digest_service import is_optional_quota_available
+        quota_ok, sent_today, soft_limit = is_optional_quota_available()
+        if not quota_ok:
+            EmailDeliveryLog.objects.create(
+                recipient_email=recipient_email,
+                event_type=event_type,
+                subject=subject,
+                idempotency_key=str(idempotency_key or '')[:128],
+                status=EmailDeliveryStatus.SUPPRESSED,
+                error_message=f"[QUOTA_RESERVED] Optional email deferred ({sent_today}/{soft_limit} soft cap); headroom reserved for mandatory emails."
+            )
+            return False
+
+    # Event-scoped idempotency check (never blindly suppresses distinct events)
+    claimed, idem_cache_key = _claim_idempotency_key(idempotency_key)
+    if not claimed:
         EmailDeliveryLog.objects.create(
             recipient_email=recipient_email,
             event_type=event_type,
             subject=subject,
+            idempotency_key=str(idempotency_key or '')[:128],
             status=EmailDeliveryStatus.SUPPRESSED,
-            error_message="Suppressed duplicate email within 60s deduplication window."
+            error_message="[DUPLICATE] Identical event already processed."
         )
         return False
 
@@ -235,6 +357,8 @@ def send_notification_email(recipient_user, event_type, subject, template_name, 
         'app_name': 'AetherSpace',
         'site_url': site_url,
         'year': timezone.now().year,
+        'is_mandatory': event_type in MANDATORY_TRANSACTIONAL_EVENTS,
+        'preheader': normalized_context.get('preheader') or _build_default_preheader(event_type, normalized_context),
         **normalized_context
     }
 
@@ -247,7 +371,10 @@ def send_notification_email(recipient_user, event_type, subject, template_name, 
             get_template(text_template)
             raw_text = render_to_string(text_template, ctx)
             text_content = html.unescape(raw_text).strip()
-        except Exception:
+        except TemplateDoesNotExist:
+            text_content = html_to_plain_text(html_content)
+        except Exception as txt_exc:
+            logger.warning("Plain-text template render error for %s (%s); falling back to HTML conversion.", text_template, type(txt_exc).__name__)
             text_content = html_to_plain_text(html_content)
 
         from_email = getattr(settings, 'DEFAULT_FROM_EMAIL', '')
@@ -255,31 +382,57 @@ def send_notification_email(recipient_user, event_type, subject, template_name, 
             raise ImproperlyConfigured("DEFAULT_FROM_EMAIL is not configured.")
         msg = EmailMultiAlternatives(subject, text_content, from_email, [recipient_email])
         msg.attach_alternative(html_content, "text/html")
-        msg.send(fail_silently=False)
+        sent_count = msg.send(fail_silently=False) or 0
+
+        if _is_console_or_local_backend():
+            EmailDeliveryLog.objects.create(
+                recipient_email=recipient_email,
+                event_type=event_type,
+                subject=subject,
+                status=EmailDeliveryStatus.SUPPRESSED,
+                error_message="[CONSOLE_ONLY] Local/preview backend logged message; no external SMTP delivery attempted."
+            )
+            return True
+
+        if sent_count < 1:
+            _release_idempotency_key(idem_cache_key)
+            EmailDeliveryLog.objects.create(
+                recipient_email=recipient_email,
+                event_type=event_type,
+                subject=subject,
+                status=EmailDeliveryStatus.FAILED,
+                error_message="[ZERO_ACCEPTED] Mail backend accepted zero messages."
+            )
+            logger.error("Email backend accepted 0 messages for event=%s", event_type)
+            return False
 
         EmailDeliveryLog.objects.create(
             recipient_email=recipient_email,
             event_type=event_type,
             subject=subject,
-            status=EmailDeliveryStatus.SENT
+            idempotency_key=str(idempotency_key or '')[:128],
+            status=EmailDeliveryStatus.SENT,
+            error_message="[SMTP_ACCEPTED] Accepted by mail server; inbox delivery unconfirmed."
         )
         return True
 
     except Exception as e:
-        logger.error(f"Email delivery failure for {recipient_email} ({subject}): {e}", exc_info=True)
+        _release_idempotency_key(idem_cache_key)
+        logger.error("Email delivery failure for event=%s (%s)", event_type, type(e).__name__)
         EmailDeliveryLog.objects.create(
             recipient_email=recipient_email,
             event_type=event_type,
             subject=subject,
             status=EmailDeliveryStatus.FAILED,
-            error_message=str(e)
+            error_message=_sanitize_error_reason(e)
         )
         return False
 
 
-def send_aether_email(recipient_email, subject, html_content, text_content=None, event_type='GENERAL', recipient_user=None):
+def send_aether_email(recipient_email, subject, html_content, text_content=None, event_type='GENERAL', recipient_user=None, idempotency_key=None):
     """
-    Direct HTML/text email dispatch with preference and duplicate checking.
+    Direct HTML/text email dispatch with preference checking, event-scoped idempotency,
+    backend return-count validation, and safe non-secret logging.
     """
     if not recipient_email:
         return False
@@ -290,17 +443,18 @@ def send_aether_email(recipient_email, subject, html_content, text_content=None,
             event_type=event_type,
             subject=subject,
             status=EmailDeliveryStatus.SUPPRESSED,
-            error_message="Skipped by user notification preferences."
+            error_message="[PREFERENCE] Skipped by user notification preferences."
         )
         return False
 
-    if is_duplicate_email(recipient_email, event_type, subject):
+    claimed, idem_cache_key = _claim_idempotency_key(idempotency_key)
+    if not claimed:
         EmailDeliveryLog.objects.create(
             recipient_email=recipient_email,
             event_type=event_type,
             subject=subject,
             status=EmailDeliveryStatus.SUPPRESSED,
-            error_message="Suppressed duplicate within 60s."
+            error_message="[DUPLICATE] Identical event already processed."
         )
         return False
 
@@ -308,35 +462,170 @@ def send_aether_email(recipient_email, subject, html_content, text_content=None,
         from_email = getattr(settings, 'DEFAULT_FROM_EMAIL', '')
         if not from_email:
             raise ImproperlyConfigured("DEFAULT_FROM_EMAIL is not configured.")
-        if text_content:
-            text = text_content
-        else:
-            text = html_to_plain_text(html_content)
+        text = text_content if text_content else html_to_plain_text(html_content)
         msg = EmailMultiAlternatives(subject, text, from_email, [recipient_email])
         msg.attach_alternative(html_content, "text/html")
-        msg.send(fail_silently=False)
+        sent_count = msg.send(fail_silently=False) or 0
 
+        if _is_console_or_local_backend():
+            EmailDeliveryLog.objects.create(
+                recipient_email=recipient_email,
+                event_type=event_type,
+                subject=subject,
+                status=EmailDeliveryStatus.SUPPRESSED,
+                error_message="[CONSOLE_ONLY] Local/preview backend logged message; no external SMTP delivery attempted."
+            )
+            return True
+
+        if sent_count < 1:
+            _release_idempotency_key(idem_cache_key)
+            EmailDeliveryLog.objects.create(
+                recipient_email=recipient_email,
+                event_type=event_type,
+                subject=subject,
+                status=EmailDeliveryStatus.FAILED,
+                error_message="[ZERO_ACCEPTED] Mail backend accepted zero messages."
+            )
+            logger.error("Direct email backend accepted 0 messages for event=%s", event_type)
+            return False
 
         EmailDeliveryLog.objects.create(
             recipient_email=recipient_email,
             event_type=event_type,
             subject=subject,
-            status=EmailDeliveryStatus.SENT
+            idempotency_key=str(idempotency_key or '')[:128],
+            status=EmailDeliveryStatus.SENT,
+            error_message="[SMTP_ACCEPTED] Accepted by mail server; inbox delivery unconfirmed."
         )
         return True
     except Exception as e:
-        logger.error(f"Failed to send direct email to {recipient_email}: {e}")
+        _release_idempotency_key(idem_cache_key)
+        logger.error("Failed to send direct email for event=%s (%s)", event_type, type(e).__name__)
         EmailDeliveryLog.objects.create(
             recipient_email=recipient_email,
             event_type=event_type,
             subject=subject,
             status=EmailDeliveryStatus.FAILED,
-            error_message=str(e)
+            error_message=_sanitize_error_reason(e)
         )
         return False
 
 
 # Specific Event Dispatchers
+
+def _route_optional_email(
+    *,
+    recipient_user,
+    event_type,
+    subject,
+    template_name,
+    context,
+    workspace=None,
+    title='',
+    snippet='',
+    action_url='',
+    target_type='',
+    target_id='',
+    event_id='',
+    category=None,
+    is_private_chat=False,
+    actor_name='A teammate',
+    idempotency_key=None,
+):
+    """
+    Centralized routing for optional activity emails (MAIL-DIG-01–05):
+    - Opt-out ('never' / 'disabled') or disabled category -> suppress immediately.
+    - 'instant' / 'immediate' -> send immediately via send_notification_email (shared quota applies).
+    - Digest frequency ('15m' / 'hourly' / 'daily' / 'weekly'):
+        * When EMAIL_DIGEST_ENABLED=True -> persist EmailDigestItem durably in PostgreSQL.
+        * When EMAIL_DIGEST_ENABLED=False -> suppress cleanly with [DIGEST_DISABLED]
+          (prevents silent queue accumulation AND unwanted immediate blasts!).
+    """
+    recipient_email = getattr(recipient_user, 'email', None)
+    if not recipient_email:
+        return False
+
+    from .digest_service import (
+        _category_pref_key,
+        _event_type_to_category,
+        enqueue_digest_item,
+        get_user_notification_prefs,
+    )
+
+    prefs = get_user_notification_prefs(recipient_user)
+    freq = prefs['email_frequency']
+    if freq == 'never':
+        EmailDeliveryLog.objects.create(
+            recipient_email=recipient_email,
+            event_type=event_type,
+            subject=subject,
+            idempotency_key=str(idempotency_key or '')[:128],
+            status=EmailDeliveryStatus.SUPPRESSED,
+            error_message="[PREFERENCE] Suppressed by user opt-out (never/disabled)."
+        )
+        return False
+
+    cat = category or _event_type_to_category(event_type)
+    if not prefs.get(_category_pref_key(cat), True):
+        EmailDeliveryLog.objects.create(
+            recipient_email=recipient_email,
+            event_type=event_type,
+            subject=subject,
+            idempotency_key=str(idempotency_key or '')[:128],
+            status=EmailDeliveryStatus.SUPPRESSED,
+            error_message=f"[PREFERENCE] Category {cat} disabled by user."
+        )
+        return False
+
+    if freq == 'instant':
+        return send_notification_email(
+            recipient_user=recipient_user,
+            event_type=event_type,
+            subject=subject,
+            template_name=template_name,
+            context=context,
+            idempotency_key=idempotency_key,
+        )
+
+    if not bool(getattr(settings, 'EMAIL_DIGEST_ENABLED', False)):
+        # Rollback safety: never blast users who explicitly chose new digest frequencies (15m/hourly)
+        # and never discard existing pending EmailDigestItem rows.
+        if freq in ('15m', 'hourly'):
+            EmailDeliveryLog.objects.create(
+                recipient_email=recipient_email,
+                event_type=event_type,
+                subject=subject,
+                idempotency_key=str(idempotency_key or '')[:128],
+                status=EmailDeliveryStatus.SUPPRESSED,
+                error_message=f"[DIGEST_PAUSED_ROLLBACK] Frequency={freq} paused while EMAIL_DIGEST_ENABLED=False."
+            )
+            return False
+        # Preserve existing pre-release delivery behavior for legacy choices (daily/weekly).
+        return send_notification_email(
+            recipient_user=recipient_user,
+            event_type=event_type,
+            subject=subject,
+            template_name=template_name,
+            context=context,
+            idempotency_key=idempotency_key,
+        )
+
+    item, reason = enqueue_digest_item(
+        recipient=recipient_user,
+        workspace=workspace,
+        event_type=event_type,
+        title=title or subject,
+        snippet=snippet,
+        action_url=action_url,
+        target_type=target_type,
+        target_id=target_id,
+        event_id=event_id,
+        category=cat,
+        is_private_chat=is_private_chat,
+        actor_name=actor_name,
+    )
+    return item is not None or reason == 'duplicate'
+
 
 def send_task_assigned_email(task, assignee, actor=None):
     """Notify contributor that a task (#619347) was assigned to them."""
@@ -344,17 +633,25 @@ def send_task_assigned_email(task, assignee, actor=None):
         return False
 
     subject = f"[AetherSpace] Task Assigned: #{task.task_code} — {task.title}"
+    action_url = f"/tasks/w/{task.workspace.slug}/{task.task_code}/"
     context = {
         'task': task,
         'actor': actor,
-        'action_url': f"/tasks/w/{task.workspace.slug}/{task.task_code}/",
+        'action_url': action_url,
     }
-    return send_notification_email(
+    return _route_optional_email(
         recipient_user=assignee,
         event_type=EmailEventType.TASK_ASSIGNED,
         subject=subject,
         template_name='emails/task_assigned.html',
-        context=context
+        context=context,
+        workspace=task.workspace,
+        title=f"Task #{task.task_code} assigned: {task.title}",
+        action_url=action_url,
+        target_type='task',
+        target_id=str(task.id),
+        event_id=f"task_assign:{task.id}:{assignee.id}",
+        actor_name=(actor.full_name or actor.email) if actor else 'A teammate',
     )
 
 
@@ -382,7 +679,8 @@ def _build_rsvp_context(recipient, workspace_slug, target_type, target_id, inclu
         from calendars.services import build_email_rsvp_links
         site_url = get_canonical_site_url()
         return {'rsvp_links': build_email_rsvp_links(recipient, workspace_slug, target_type, target_id, site_url=site_url)}
-    except Exception:
+    except Exception as exc:
+        logger.warning("Failed to build email RSVP links for %s:%s (%s)", target_type, target_id, type(exc).__name__)
         return {}
 
 
@@ -520,41 +818,302 @@ def send_meeting_status_email(meeting, participant_user=None, recipient=None, st
     )
 
 
+_EMAIL_TONES = {
+    'blue': {'badge_class': 'badge-blue', 'tone_color': '#2653c4', 'tone_bg': '#eef2fc', 'tone_border': '#d5e0fa'},
+    'amber': {'badge_class': 'badge-amber', 'tone_color': '#905200', 'tone_bg': '#f9f2e8', 'tone_border': '#ebd7b8'},
+    'emerald': {'badge_class': 'badge-emerald', 'tone_color': '#08704f', 'tone_bg': '#eaf5f1', 'tone_border': '#c3e4d8'},
+    'rose': {'badge_class': 'badge-rose', 'tone_color': '#b13243', 'tone_bg': '#f8edf0', 'tone_border': '#e9c9cf'},
+}
+
+_ACCOUNT_STATUS_ALIASES = {
+    'pending': 'PENDING_APPROVAL',
+    'pending_approval': 'PENDING_APPROVAL',
+    'under_review': 'PENDING_APPROVAL',
+    'approved': 'APPROVED',
+    'approve': 'APPROVED',
+    'rejected': 'REJECTED',
+    'reject': 'REJECTED',
+    'declined': 'REJECTED',
+    'suspended': 'SUSPENDED',
+    'suspend': 'SUSPENDED',
+    'deactivated': 'DEACTIVATED',
+    'deactivate': 'DEACTIVATED',
+    'disabled': 'DEACTIVATED',
+    'inactive': 'DEACTIVATED',
+    'reactivated': 'REACTIVATED',
+    'reactivate': 'REACTIVATED',
+    'activated': 'REACTIVATED',
+    'activate': 'REACTIVATED',
+    'active': 'REACTIVATED',
+    'restored': 'REACTIVATED',
+}
+
+
+def normalize_account_status(raw_status):
+    """Normalize account lifecycle status centrally. Unknown values never map to APPROVED."""
+    key = re.sub(r'[\s\-]+', '_', str(raw_status or '').strip().lower())
+    return _ACCOUNT_STATUS_ALIASES.get(key, 'UNKNOWN')
+
+
+def _get_account_status_spec(user, normalized_status, reason=''):
+    contrib_id = getattr(user, 'contributor_id', '') or '—'
+    reg_ref = f"REG-{contrib_id}" if contrib_id and contrib_id != '—' else 'Pending'
+    specs = {
+        'PENDING_APPROVAL': {
+            'tone': 'amber',
+            'badge_label': 'PENDING APPROVAL',
+            'heading': 'Your account is under review',
+            'subject': '[AetherSpace] Your account is under review',
+            'body': "Your email is verified. A platform administrator will review your registration. We'll email you when a decision is made.",
+            'cta_label': 'Contact support',
+            'action_url': '/contact/',
+            'event_type': 'ACCOUNT_PENDING_APPROVAL',
+            'rows': [('Reference', reg_ref)],
+        },
+        'APPROVED': {
+            'tone': 'emerald',
+            'badge_label': 'APPROVED',
+            'heading': 'Welcome to AetherSpace',
+            'subject': '[AetherSpace] Welcome to AetherSpace',
+            'body': 'Your account has been approved. Sign in using your contributor ID to see your assigned workspaces.',
+            'cta_label': 'Sign in',
+            'action_url': '/auth/login/',
+            'event_type': EmailEventType.ACCOUNT_APPROVED,
+            'rows': [('Contributor ID', contrib_id)],
+        },
+        'REJECTED': {
+            'tone': 'rose',
+            'badge_label': 'REJECTED',
+            'heading': 'Your application was declined',
+            'subject': '[AetherSpace] Your application was declined',
+            'body': 'Your registration was declined. If the information below is incorrect, contact support with your reference number.',
+            'cta_label': 'Contact support',
+            'action_url': '/contact/',
+            'event_type': 'ACCOUNT_REJECTED',
+            'rows': [('Reference', reg_ref)] + ([('Reason', reason.strip())] if reason and reason.strip() else []),
+        },
+        'SUSPENDED': {
+            'tone': 'rose',
+            'badge_label': 'SUSPENDED',
+            'heading': 'Your account is suspended',
+            'subject': '[AetherSpace] Your account is suspended',
+            'body': 'Your access is on hold while a platform administrator reviews your account. Contact support if you believe this is a mistake.',
+            'cta_label': 'Contact support',
+            'action_url': '/contact/',
+            'event_type': 'ACCOUNT_SUSPENDED',
+            'rows': [('Contributor ID', contrib_id)] + ([('Reason', reason.strip())] if reason and reason.strip() else []),
+        },
+        'DEACTIVATED': {
+            'tone': 'rose',
+            'badge_label': 'DEACTIVATED',
+            'heading': 'Your account was deactivated',
+            'subject': '[AetherSpace] Your account was deactivated',
+            'body': 'A platform administrator disabled sign-in for this account. To request reactivation, contact support and include your contributor ID.',
+            'cta_label': 'Contact support',
+            'action_url': '/contact/',
+            'event_type': 'ACCOUNT_DEACTIVATED',
+            'rows': [('Contributor ID', contrib_id)] + ([('Reason', reason.strip())] if reason and reason.strip() else []),
+        },
+        'REACTIVATED': {
+            'tone': 'emerald',
+            'badge_label': 'REACTIVATED',
+            'heading': 'Your account access is restored',
+            'subject': '[AetherSpace] Your account access is restored',
+            'body': "You can sign in again with your existing account. If you didn't expect this change, contact support.",
+            'cta_label': 'Sign in',
+            'action_url': '/auth/login/',
+            'event_type': 'ACCOUNT_REACTIVATED',
+            'rows': [('Contributor ID', contrib_id)],
+        },
+        'UNKNOWN': {
+            'tone': 'amber',
+            'badge_label': 'ACCOUNT UPDATE',
+            'heading': 'Account status updated',
+            'subject': '[AetherSpace] Account status updated',
+            'body': 'Your AetherSpace account status has been updated. Please contact support if you have questions or did not expect this change.',
+            'cta_label': 'Contact support',
+            'action_url': '/contact/',
+            'event_type': EmailEventType.ACCOUNT_STATUS,
+            'rows': [('Contributor ID', contrib_id)],
+        },
+    }
+    return specs.get(normalized_status, specs['UNKNOWN'])
+
+
+def send_account_pending_approval_email(user):
+    """Notify newly verified contributor that their registration is pending administrator approval."""
+    return send_account_status_email(user, status='PENDING_APPROVAL')
+
+
 def send_account_approved_email(user, approved_by=None):
     """Notify contributor that their account was approved and can now sign in."""
-    subject = f"[AetherSpace] Your Account has been Approved! (Contributor ID: {user.contributor_id})"
-    context = {
-        'user': user,
-        'approved_by': approved_by,
-        'action_url': "/auth/login/",
-    }
-    return send_notification_email(
-        recipient_user=user,
-        event_type=EmailEventType.ACCOUNT_APPROVED,
-        subject=subject,
-        template_name='emails/account_status.html',
-        context=context
-    )
+    return send_account_status_email(user, status='APPROVED', actor=approved_by)
 
 
 def send_account_status_email(user, status=None, status_name=None, actor=None, reason=''):
-    """Notify contributor of account status change (e.g. REJECTED or SUSPENDED)."""
-    stat = status or status_name or 'UPDATED'
-    subject = f"[AetherSpace] Account Status Update: {stat.title()}"
+    """
+    Notify contributor of an account lifecycle state change using normalized,
+    state-specific copy and metadata. Unknown states never render approval wording.
+    """
+    if not user or not getattr(user, 'email', None):
+        return False
+    norm = normalize_account_status(status or status_name)
+    spec = _get_account_status_spec(user, norm, reason=reason)
+    tone = _EMAIL_TONES[spec['tone']]
     context = {
         'user': user,
-        'status': stat,
+        'status': norm,
         'actor': actor,
-        'reason': reason,
-        'action_url': "/auth/login/",
+        'reason': (reason or '').strip(),
+        'badge_label': spec['badge_label'],
+        'heading': spec['heading'],
+        'body_message': spec['body'],
+        'detail_rows': spec['rows'],
+        'cta_label': spec['cta_label'],
+        'action_url': spec['action_url'],
+        'footer_context': 'your account',
+        **tone,
     }
     return send_notification_email(
         recipient_user=user,
-        event_type=f'ACCOUNT_{str(stat).upper()}',
-        subject=subject,
+        event_type=spec['event_type'],
+        subject=spec['subject'],
         template_name='emails/account_status.html',
-        context=context
+        context=context,
     )
+
+
+def _format_expiry_label(expires_at):
+    if not expires_at:
+        return ''
+    local_dt = timezone.localtime(expires_at) if timezone.is_aware(expires_at) else expires_at
+    tz_label = timezone.get_current_timezone_name()
+    return f"{local_dt.strftime('%d %b %Y, %I:%M %p')} {tz_label}".strip()
+
+
+def send_access_request_email(access_request, scenario, recipient=None, actor=None, expires_at=None, reason=''):
+    """
+    Centralized access-request email dispatcher covering all 5 owner-approved scenarios:
+    - submitted (requester acknowledgement)
+    - admin_alert (authorized approver review notice)
+    - approved (access granted confirmation)
+    - rejected (access declined notice, never exposing internal admin_note)
+    - temp_grant (temporary access grant with expiry)
+    """
+    target_user = recipient or getattr(access_request, 'user', None)
+    if not access_request or not target_user or not getattr(target_user, 'email', None):
+        return False
+
+    ws = getattr(access_request, 'workspace', None)
+    ws_name = ws.name if ws else 'Global Platform'
+    ws_slug = ws.slug if ws else ''
+    action_name = getattr(access_request, 'action', 'workspace.access')
+    action_label = access_request.get_action_display() if hasattr(access_request, 'get_action_display') else action_name
+    req_id_str = f"AR-{str(access_request.id)[:6].upper()}" if getattr(access_request, 'id', None) else 'AR-NEW'
+    applicant = getattr(access_request, 'user', None)
+    applicant_name = (applicant.full_name or applicant.email) if applicant else 'Contributor'
+
+    is_internal_docs = (action_name == 'docs.internal')
+    open_url = '/internal-docs/' if is_internal_docs else (f"/workspaces/w/{ws_slug}/" if ws_slug else '/workspaces/')
+    open_label = 'Open internal docs' if is_internal_docs else 'Open workspace'
+
+    rows = [
+        ('Request', req_id_str),
+        ('Workspace', ws_name),
+        ('Permission', action_label),
+    ]
+
+    scen = str(scenario or '').strip().lower()
+    if scen == 'submitted':
+        tone_key = 'blue'
+        badge = 'REQUEST RECEIVED'
+        heading = 'We received your access request'
+        subject = f"[AetherSpace] We received your access request ({req_id_str})"
+        body = "Your request has been sent to the authorized reviewers. We'll email you when a decision is made."
+        cta_label = 'Contact support'
+        action_url = '/contact/'
+        event_type = 'ACCESS_REQUEST_SUBMITTED'
+    elif scen == 'admin_alert':
+        tone_key = 'amber'
+        badge = 'APPROVER ALERT'
+        heading = 'An access request needs review'
+        subject = f"[AetherSpace] Access request needs review ({req_id_str})"
+        body = f"{applicant_name} requested {action_label.lower()}. Review the request in the Admin Panel before deciding."
+        rows.append(('Applicant', applicant_name))
+        cta_label = 'Review request'
+        action_url = '/admin-panel/workspace-requests/'
+        event_type = 'ACCESS_REQUEST_ADMIN_ALERT'
+    elif scen == 'approved':
+        tone_key = 'emerald'
+        badge = 'ACCESS APPROVED'
+        heading = f"You can now open {ws_name}" if not is_internal_docs else 'Internal docs access approved'
+        subject = f"[AetherSpace] Access request approved — {action_label}"
+        body = f"Your {action_label.lower()} request was approved. Sign in with the account that submitted the request."
+        cta_label = open_label
+        action_url = open_url
+        event_type = EmailEventType.ACCESS_REQUEST_APPROVED
+    elif scen == 'temp_grant':
+        tone_key = 'emerald'
+        badge = 'TEMPORARY GRANT'
+        heading = 'Temporary access granted'
+        subject = f"[AetherSpace] Temporary access granted — {action_label}"
+        body = f"You have temporary access for {action_label.lower()} in {ws_name} until the time shown below. Your previous permissions will apply after that."
+        if expires_at:
+            rows.append(('Expires', _format_expiry_label(expires_at)))
+        cta_label = open_label
+        action_url = open_url
+        event_type = 'ACCESS_REQUEST_TEMP_GRANT'
+    elif scen == 'rejected':
+        tone_key = 'rose'
+        badge = 'ACCESS DECLINED'
+        heading = 'Your access request was declined'
+        subject = f"[AetherSpace] Your access request was declined ({req_id_str})"
+        body = 'Your existing permissions are unchanged. Contact support if you need help correcting your request.'
+        # Only public rejection reason is ever included — never internal admin_note
+        public_reason = (reason or '').strip()
+        if public_reason:
+            rows.append(('Reason', public_reason))
+        cta_label = 'Contact support'
+        action_url = '/contact/'
+        event_type = EmailEventType.ACCESS_REQUEST_REJECTED
+    else:
+        return False
+
+    context = {
+        'user': target_user,
+        'recipient_name': target_user.first_name or target_user.full_name or target_user.email,
+        'access_request': access_request,
+        'actor': actor,
+        'badge_label': badge,
+        'heading': heading,
+        'body_message': body,
+        'detail_rows': rows,
+        'cta_label': cta_label,
+        'action_url': action_url,
+        'footer_context': 'an access request',
+        **_EMAIL_TONES[tone_key],
+    }
+    return send_notification_email(
+        recipient_user=target_user,
+        event_type=event_type,
+        subject=subject,
+        template_name='emails/access_request.html',
+        context=context,
+        idempotency_key=f"access_req:{getattr(access_request, 'id', '')}:{scen}:{getattr(target_user, 'id', target_user.email)}",
+    )
+
+
+def notify_access_request_submitted(access_request, approvers):
+    """Send submission acknowledgement to requester and review alerts to authorized approvers."""
+    sent = send_access_request_email(access_request, 'submitted', recipient=access_request.user)
+    for approver in (approvers or []):
+        if not approver or not getattr(approver, 'is_active', True) or getattr(approver, 'id', None) == getattr(access_request.user, 'id', None):
+            continue
+        try:
+            send_access_request_email(access_request, 'admin_alert', recipient=approver, actor=access_request.user)
+        except Exception as exc:
+            logger.warning("Failed sending access-request alert (%s)", type(exc).__name__)
+    return sent
 
 
 def send_workspace_invitation_email(invitation=None, recipient_email=None, workspace=None, invitation_url=None, role_name=None, actor=None):
@@ -617,17 +1176,25 @@ def send_bug_assigned_email(bug, assignee, actor=None):
         return False
 
     subject = f"[AetherSpace] Defect Assigned: {bug.bug_code} — {bug.title}"
+    action_url = f"/bugs/w/{bug.workspace.slug}/{bug.bug_code}/"
     context = {
         'bug': bug,
         'actor': actor,
-        'action_url': f"/bugs/w/{bug.workspace.slug}/{bug.bug_code}/",
+        'action_url': action_url,
     }
-    return send_notification_email(
+    return _route_optional_email(
         recipient_user=assignee,
         event_type=EmailEventType.BUG_ASSIGNED,
         subject=subject,
         template_name='emails/bug_assigned.html',
-        context=context
+        context=context,
+        workspace=bug.workspace,
+        title=f"Bug {bug.bug_code} assigned: {bug.title}",
+        action_url=action_url,
+        target_type='bug',
+        target_id=str(bug.id),
+        event_id=f"bug_assign:{bug.id}:{assignee.id}",
+        actor_name=(actor.full_name or actor.email) if actor else 'A teammate',
     )
 
 
@@ -674,8 +1241,11 @@ def send_email_verification_email(user, verify_url):
     )
 
 
-def send_mention_email(user, actor, context_type, context_title, snippet, action_url):
-    """Notify user that they were mentioned in a task or bug comment."""
+def send_mention_email(
+    user, actor, context_type, context_title, snippet, action_url,
+    *, workspace=None, target_type='', target_id='', event_id='', is_private_chat=False,
+):
+    """Notify user that they were mentioned in a task, bug, chat, or review comment."""
     if not user or not user.email or (actor and actor.id == user.id):
         return False
 
@@ -689,12 +1259,112 @@ def send_mention_email(user, actor, context_type, context_title, snippet, action
         'snippet': snippet,
         'action_url': action_url,
     }
-    return send_notification_email(
+    return _route_optional_email(
         recipient_user=user,
         event_type=EmailEventType.MENTION,
         subject=subject,
         template_name='emails/mention_notification.html',
-        context=context
+        context=context,
+        workspace=workspace,
+        title=f"{actor_name} mentioned you in {context_type}: {context_title}",
+        snippet=snippet,
+        action_url=action_url,
+        target_type=target_type,
+        target_id=str(target_id) if target_id else '',
+        event_id=str(event_id) if event_id else '',
+        is_private_chat=is_private_chat,
+        actor_name=actor_name,
+    )
+
+
+def send_comment_email(
+    user, actor, context_title, snippet, action_url,
+    *, workspace=None, target_type='task', target_id='', event_id='', is_reply=False,
+):
+    """Centralized optional email helper for comments & replies (routed via digest policy)."""
+    if not user or not user.email or (actor and actor.id == user.id):
+        return False
+    actor_name = actor.full_name or actor.email if actor else "A teammate"
+    event_type = 'COMMENT_REPLY' if is_reply else 'COMMENT_ADDED'
+    label = 'replied on' if is_reply else 'commented on'
+    subject = f"[AetherSpace] {actor_name} {label} {context_title}"
+    return _route_optional_email(
+        recipient_user=user,
+        event_type=event_type,
+        subject=subject,
+        template_name='emails/general_notification.html',
+        context={
+            'recipient': user, 'actor': actor, 'workspace': workspace,
+            'title': f"{actor_name} {label} {context_title}", 'body': snippet, 'action_url': action_url,
+        },
+        workspace=workspace,
+        title=f"{actor_name} {label} {context_title}",
+        snippet=snippet,
+        action_url=action_url,
+        target_type=target_type,
+        target_id=str(target_id) if target_id else '',
+        event_id=str(event_id) if event_id else '',
+        actor_name=actor_name,
+    )
+
+
+def send_code_review_email(
+    user, actor, review_code, title, action_url,
+    *, workspace=None, target_id='', event_id='', is_decision=False, summary='',
+):
+    """Centralized optional email helper for code review requests & decisions."""
+    if not user or not user.email or (actor and actor.id == user.id):
+        return False
+    actor_name = actor.full_name or actor.email if actor else "A teammate"
+    event_type = 'CODE_REVIEW_DECISION' if is_decision else 'CODE_REVIEW_REQUESTED'
+    heading = f"Code Review {review_code} updated" if is_decision else f"Code Review {review_code} requested"
+    subject = f"[AetherSpace] {heading}: {title}"
+    return _route_optional_email(
+        recipient_user=user,
+        event_type=event_type,
+        subject=subject,
+        template_name='emails/general_notification.html',
+        context={
+            'recipient': user, 'actor': actor, 'workspace': workspace,
+            'title': heading, 'body': summary or title, 'action_url': action_url,
+        },
+        workspace=workspace,
+        title=f"{heading}: {title}",
+        snippet=summary or title,
+        action_url=action_url,
+        target_type='code_review',
+        target_id=str(target_id) if target_id else '',
+        event_id=str(event_id) if event_id else '',
+        actor_name=actor_name,
+    )
+
+
+def send_workspace_activity_email(
+    user, workspace, title, snippet, action_url,
+    *, actor=None, target_type='workspace', target_id='', event_id='',
+):
+    """Centralized optional email helper for general workspace activity."""
+    if not user or not user.email or (actor and actor.id == user.id):
+        return False
+    ws_name = workspace.name if workspace else 'AetherSpace'
+    subject = f"[{ws_name}] {title}"
+    return _route_optional_email(
+        recipient_user=user,
+        event_type='WORKSPACE_ACTIVITY',
+        subject=subject,
+        template_name='emails/general_notification.html',
+        context={
+            'recipient': user, 'actor': actor, 'workspace': workspace,
+            'title': title, 'body': snippet, 'action_url': action_url,
+        },
+        workspace=workspace,
+        title=title,
+        snippet=snippet,
+        action_url=action_url,
+        target_type=target_type,
+        target_id=str(target_id) if target_id else '',
+        event_id=str(event_id) if event_id else '',
+        actor_name=(actor.full_name or actor.email) if actor else 'System',
     )
 
 

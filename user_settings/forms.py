@@ -35,11 +35,30 @@ DENSITY_CHOICES = [
     ('compact', 'Compact (High information density)'),
 ]
 
+LEGACY_EMAIL_FREQUENCY_CHOICES = [
+    ('immediate', 'Immediate'),
+    ('daily', 'Daily Digest'),
+    ('weekly', 'Weekly Digest'),
+    ('disabled', 'Never'),
+]
+
 EMAIL_FREQUENCY_CHOICES = [
-    ('immediate', 'Immediate (Instant email upon mention or assignment)'),
-    ('daily', 'Daily Digest (Aggregated summary once per day)'),
-    ('weekly', 'Weekly Digest (Summary every Monday morning)'),
-    ('disabled', 'Disabled (No automated emails)'),
+    ('immediate', 'Immediate'),
+    ('15m', 'Every 15 minutes'),
+    ('hourly', 'Hourly'),
+    ('daily', 'Daily Digest'),
+    ('weekly', 'Weekly Digest'),
+    ('disabled', 'Never'),
+]
+
+WEEKLY_DIGEST_DAY_CHOICES = [
+    ('monday', 'Monday'),
+    ('tuesday', 'Tuesday'),
+    ('wednesday', 'Wednesday'),
+    ('thursday', 'Thursday'),
+    ('friday', 'Friday'),
+    ('saturday', 'Saturday'),
+    ('sunday', 'Sunday'),
 ]
 
 
@@ -146,9 +165,18 @@ class NotificationPreferencesForm(forms.Form):
     email_frequency = forms.ChoiceField(
         choices=EMAIL_FREQUENCY_CHOICES,
         widget=forms.Select(attrs={
+            'x-model': 'freq',
             'class': 'w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#0c1322] text-slate-900 dark:text-zinc-100 text-sm focus:outline-none focus:ring-2 focus:ring-aether-blue transition-all'
         }),
         required=True
+    )
+    weekly_digest_day = forms.ChoiceField(
+        choices=WEEKLY_DIGEST_DAY_CHOICES,
+        required=False,
+        initial='monday',
+        widget=forms.Select(attrs={
+            'class': 'w-full px-3.5 py-2 rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#0c1322] text-slate-900 dark:text-zinc-100 text-sm focus:outline-none focus:ring-2 focus:ring-aether-blue transition-all'
+        })
     )
     task_alerts = forms.BooleanField(
         required=False,
@@ -174,6 +202,42 @@ class NotificationPreferencesForm(forms.Form):
             'class': 'sr-only peer'
         })
     )
+    daily_digest_time = forms.CharField(
+        required=False,
+        initial='09:00',
+        widget=forms.TimeInput(attrs={
+            'type': 'time',
+            'class': 'px-3.5 py-2 rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#0c1322] text-slate-900 dark:text-zinc-100 text-sm focus:outline-none focus:ring-2 focus:ring-aether-blue transition-all'
+        })
+    )
+    comment_alerts = forms.BooleanField(
+        required=False,
+        widget=forms.CheckboxInput(attrs={'class': 'sr-only peer'})
+    )
+    code_review_alerts = forms.BooleanField(
+        required=False,
+        widget=forms.CheckboxInput(attrs={'class': 'sr-only peer'})
+    )
+    workspace_activity_alerts = forms.BooleanField(
+        required=False,
+        disabled=True,
+        widget=forms.CheckboxInput(attrs={'class': 'sr-only peer', 'disabled': 'disabled'})
+    )
+
+    def __init__(self, *args, **kwargs):
+        digest_enabled = kwargs.pop('digest_enabled', None)
+        current_freq = kwargs.pop('current_frequency', None)
+        super().__init__(*args, **kwargs)
+        if digest_enabled is None:
+            from django.conf import settings
+            digest_enabled = bool(getattr(settings, 'EMAIL_DIGEST_ENABLED', False))
+        if not digest_enabled:
+            choices = list(LEGACY_EMAIL_FREQUENCY_CHOICES)
+            # Preserve an already-saved 15m/hourly preference during rollback so it is never silently overwritten
+            if current_freq in ('15m', 'hourly'):
+                label = 'Every 15 minutes' if current_freq == '15m' else 'Hourly'
+                choices.append((current_freq, label))
+            self.fields['email_frequency'].choices = choices
 
 
 class WorkspaceSettingsForm(forms.ModelForm):

@@ -17,4 +17,4 @@ RSVP (signed link, expires in 72h, confirms via POST in AetherSpace):
   Maybe : {{ rsvp_links.maybe_url }}
   No    : {{ rsvp_links.no_url }}
 {% endif %}
-Open in AetherSpace: {{ site_url }}{{ action_url }}
+Open in AetherSpace: {{ action_url }}

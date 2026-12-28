@@ -1,22 +1,16 @@
 AETHERSPACE
-High-Performance Agile Team Platform
-==================================================
+Verify your email address
 
-Verify Your Email Address
+Hi {% if user.first_name %}{{ user.first_name }}{% elif user.full_name %}{{ user.full_name }}{% else %}there{% endif %},
+Confirm this email address to continue your AetherSpace registration. If you didn't register, you can ignore this message.
 
-{% if user %}Hello {{ user.full_name|default:user.email }},{% else %}Hello,{% endif %}
+Account — {{ user.email }}
 
-Thank you for registering on AetherSpace. Please verify your email address to complete your registration and submit your account for workspace administrator approval.
-
-{% if user.contributor_id %}Contributor ID: {{ user.contributor_id }}
-{% endif %}
-
-Verify Email Address:
+Verify email
 {{ verify_url }}
 
-Security Notice:
-This verification link is unique to your account and will expire in 24 hours. If you did not create an account on AetherSpace, you can safely ignore this email.
+This verification link expires in 24 hours.
 
-==================================================
-© {{ year|default:"2026" }} AetherSpace. High-Performance Agile Team Platform.
-Notification Preferences: {{ site_url|default:'http://127.0.0.1:8000' }}/settings/notifications/
+Help {{ site_url }}/contact/
+Privacy {{ site_url }}/privacy/
+Terms {{ site_url }}/terms/

@@ -14,9 +14,9 @@ Reason: {{ reason }}
 {% endif %}{% if action_url %}
 
 View in AetherSpace:
-{{ site_url|default:'http://127.0.0.1:8000' }}{{ action_url }}
+{{ action_url }}
 {% endif %}
 
 ==================================================
 © {{ year|default:"2026" }} AetherSpace. High-Performance Agile Team Platform.
-Notification Preferences: {{ site_url|default:'http://127.0.0.1:8000' }}/settings/notifications/
+Notification Preferences: {{ site_url }}/settings/notifications/

@@ -2482,8 +2482,20 @@ def submit_access_request(request):
                     body=f"{request.user.email} requested '{access_req.get_action_display()}' in {ws_name}. Reason: {reason[:100]}",
                     action_url=reverse('admin_panel:workspace_requests'),
                 )
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning("Failed creating access-request in-app notifications (%s)", type(exc).__name__)
+            admin_users = set()
+
+        # 7b. Centralized Email Acknowledgement & Approver Review Alerts (after commit)
+        from django.db import transaction
+        approver_list = list(admin_users)
+        def _send_access_req_emails(req=access_req, approvers=approver_list):
+            try:
+                from notifications.email_service import notify_access_request_submitted
+                notify_access_request_submitted(req, approvers)
+            except Exception as exc:
+                logger.warning("Failed sending access-request emails (%s)", type(exc).__name__)
+        transaction.on_commit(_send_access_req_emails)
 
         # 8. Sync dynamic alerts
         try:

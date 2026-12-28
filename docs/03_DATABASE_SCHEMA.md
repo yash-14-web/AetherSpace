@@ -317,7 +317,9 @@ erDiagram
 | **`CalendarEventAttendee`** | `calendars` | Event invitations | `event`, `user`, `status` (`INVITED`, `ACCEPTED`, etc.) |
 | **`TimeEntry`** | `timetracking` | Stopwatches & logs (`timetracking.0004` applied: `description` widened to `TextField`; **`timetracking.0005` applied:** `pause_reason`, `work_date`, `timetrackin_workspa_b05cdb_idx`, `uniq_running_timer_per_user`; **`timetracking.0006` applied to Supabase (`24 Dec 2026`):** persistent DB `DEFAULT ''::character varying` via `db_default=''` on `pause_reason`; `58` rows, `0` null `work_date`, `0` null `pause_reason`, RLS `True`) | `workspace`, `user`, `task`, `work_date`, `pause_reason`, `duration_seconds`, `is_running` |
 | **`Notification`** | `notifications` | Cross-module alerts | `workspace`, `recipient`, `actor`, `category`, `is_read` |
-| **`EmailDeliveryLog`** | `notifications` | Outbound email audit | `recipient_email`, `event_type`, `status` (`SENT`, `FAILED`) |
+| **`EmailDeliveryLog`** | `notifications` | Outbound email audit (`notifications.0004` applied to Supabase `27 Dec 2026`: `idempotency_key` w/ persistent `DEFAULT ''::character varying`, `64` rows intact) | `recipient_email`, `event_type`, `idempotency_key`, `status` (`SENT`, `FAILED`, `SUPPRESSED`) |
+| **`EmailDigestItem`** | `notifications` | Durable consolidated digest queue (`notifications.0004` applied; RLS `True`, `0` grants to `PUBLIC`/`anon`/`authenticated`) | `recipient`, `workspace`, `category`, `dedup_key`, `status`, `scheduled_for`, `batch_id` |
+| **`EmailDigestRun`** | `notifications` | Digest scheduler execution ledger (`notifications.0004` applied; RLS `True`, `0` grants to `PUBLIC`/`anon`/`authenticated`) | `started_at`, `mode`, `digests_sent`, `items_sent`, `items_skipped`, `items_failed`, `status` |
 | **`AuditLog`** | `admin_panel` | Immutable system audit | `actor`, `action`, `target_type`, `workspace`, `metadata` |
 | **`AdminAlert`** | `admin_panel` | System alerts | `workspace`, `severity`, `category`, `is_resolved` |
 
@@ -337,3 +339,13 @@ erDiagram
 | **`FileActivity`** | `files` | Audit trail of file uploads, downloads, versions, and shares | `file`, `actor`, `action`, `details`, `created_at` |
 
 </details>
+
+
+---
+
+### Phase 1D Least-Privilege Worker Role (`27 Dec 2026`)
+
+* **Role:** `aetherspace_digest_worker` (created on Supabase via `docs/sql/aetherspace_digest_worker_role.sql`; rollback at `docs/sql/aetherspace_digest_worker_rollback.sql`).
+* **Attributes:** `NOLOGIN`, `NOSUPERUSER`, `NOBYPASSRLS`, `NOCREATEDB`, `NOCREATEROLE`, `NOREPLICATION`, `NOINHERIT`, `CONNECTION LIMIT 5`, `statement_timeout = '30s'`, `idle_in_transaction_session_timeout = '30s'`. No password set yet.
+* **Grants & RLS:** `USAGE` only on `public` (`CREATE=False`); `0` role memberships; `14` targeted RLS policies; CRUD on `notifications_emaildigestitem` & `notifications_emaildigestrun`; minimized append-only on `notifications_emaildeliverylog` (`5` SELECT cols hiding `recipient_email`/`subject`/`error_message`, `8` INSERT cols w/ `WITH CHECK (event_type = 'EMAIL_DIGEST')`); strictly read-only minimal column `SELECT` on `accounts_user` (`8` cols, zero writes — uses `pg_try_advisory_xact_lock`) and 8 lookup tables.
+* **Status:** Verified intact (`deliverylog=64`, `digestitem=0`, `digestrun=0`, `relrowsecurity=True` on all 3 tables, `postgres` role unaffected).

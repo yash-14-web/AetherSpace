@@ -385,6 +385,12 @@ EMAIL_BACKEND = os.environ.get(
 # Site URL Configuration (Used for absolute email CTA and notification links)
 SITE_URL = os.environ.get('SITE_URL', 'http://127.0.0.1:8000').rstrip('/')
 
+# Consolidated Email Digest Feature Flag (Phase 1B MAIL-DIG-01–05; default False until scheduler activation)
+EMAIL_DIGEST_ENABLED = os.environ.get('EMAIL_DIGEST_ENABLED', 'False').lower() in ('true', '1', 'yes')
+BREVO_API_KEY = os.environ.get('BREVO_API_KEY', '').strip()
+BREVO_DAILY_LIMIT = int(os.environ.get('BREVO_DAILY_LIMIT', 300))
+BREVO_DAILY_SOFT_LIMIT = int(os.environ.get('BREVO_DAILY_SOFT_LIMIT', 270))
+
 # Cryptographic Token Expiration (24 hours for password reset and email verification links)
 PASSWORD_RESET_TIMEOUT = int(os.environ.get('PASSWORD_RESET_TIMEOUT', 86400))
 

@@ -41,6 +41,7 @@ stateDiagram-v2
 3. **Approval Action**: Approving a pending user transitions status to `APPROVED` and records the reviewing administrator and timestamp.
 4. **Admin Self-Lockout Protection & Role Demotion**: Administrators cannot self-approve, self-reject, self-deactivate, or self-demote (the final active Administrator is always protected). Demoting an Admin automatically revokes staff and superuser flags.
 5. **Superuser Bypass**: Django superusers automatically bypass the `PENDING` queue upon creation.
+6. **Account Lifecycle & Access Request Emails (`MAIL-01`/`MAIL-02`, `27 Dec 2026`):** `accounts/views.py:verify_email_confirm_view` sends `PENDING_APPROVAL` after email verification via `transaction.on_commit`; `admin_panel/views.py:toggle_user_active` sends `REACTIVATED`/`DEACTIVATED` via `transaction.on_commit`; `workspaces/views.py:submit_access_request` sends requester acknowledgement + authorized approver alerts; `admin_panel/views.py:decide_workspace_request` sends `approved`/`temp_grant`/`rejected` emails strictly excluding internal `admin_note`. All lifecycle & essential access emails bypass optional digest/frequency suppression.
 
 ---
 

@@ -107,6 +107,263 @@
         {% endfor %}
     </div>
 
+    <!-- Email Monitoring — Overview / Brevo / AetherSpace (Phase 1C.1) -->
+    {% if email_telemetry or brevo %}
+    <div class="space-y-4" x-data="{ emailTab: 'overview' }">
+        <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-3 pt-2">
+            <div>
+                <p class="text-[11px] font-bold uppercase tracking-widest text-purple-600 dark:text-purple-400">Platform Admin</p>
+                <h3 class="text-xl font-bold text-slate-900 dark:text-zinc-50 tracking-tight">Email monitoring</h3>
+                <p class="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
+                    Provider-reported Brevo statistics and internal AetherSpace delivery logs, kept strictly separate.
+                </p>
+            </div>
+            <div class="flex items-center gap-1 border-b border-slate-200 dark:border-zinc-800" role="tablist" aria-label="Email monitoring views">
+                <button type="button"
+                        role="tab"
+                        :aria-selected="emailTab === 'overview'"
+                        @click="emailTab = 'overview'"
+                        :class="emailTab === 'overview' ? 'border-purple-600 dark:border-purple-400 text-purple-700 dark:text-purple-300' : 'border-transparent text-slate-500 dark:text-zinc-400 hover:text-slate-800 dark:hover:text-zinc-200'"
+                        class="px-3 py-2 text-xs font-semibold border-b-2 transition-colors">
+                    Overview
+                </button>
+                <button type="button"
+                        role="tab"
+                        :aria-selected="emailTab === 'brevo'"
+                        @click="emailTab = 'brevo'"
+                        :class="emailTab === 'brevo' ? 'border-purple-600 dark:border-purple-400 text-purple-700 dark:text-purple-300' : 'border-transparent text-slate-500 dark:text-zinc-400 hover:text-slate-800 dark:hover:text-zinc-200'"
+                        class="px-3 py-2 text-xs font-semibold border-b-2 transition-colors">
+                    Brevo
+                </button>
+                <button type="button"
+                        role="tab"
+                        :aria-selected="emailTab === 'local'"
+                        @click="emailTab = 'local'"
+                        :class="emailTab === 'local' ? 'border-purple-600 dark:border-purple-400 text-purple-700 dark:text-purple-300' : 'border-transparent text-slate-500 dark:text-zinc-400 hover:text-slate-800 dark:hover:text-zinc-200'"
+                        class="px-3 py-2 text-xs font-semibold border-b-2 transition-colors">
+                    AetherSpace
+                </button>
+            </div>
+        </div>
+
+        <!-- Provider Section (Brevo) -->
+        {% if brevo %}
+        <div class="space-y-4" x-show="emailTab === 'overview' || emailTab === 'brevo'">
+            <!-- Brevo Account Card -->
+            <section class="bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-xl p-6 shadow-sm space-y-4">
+                <div class="flex flex-wrap items-center gap-3">
+                    <span class="w-10 h-10 rounded-xl bg-emerald-700 text-white font-serif font-bold text-xl flex items-center justify-center shrink-0">B</span>
+                    <div class="min-w-0">
+                        <h4 class="text-base font-bold text-slate-900 dark:text-zinc-100">Brevo account</h4>
+                        <p class="text-xs text-slate-500 dark:text-zinc-400">
+                            {% if brevo.account %}
+                                {{ brevo.account.plan_label }} plan
+                                &middot;
+                                SMTP relay {% if brevo.account.relay_enabled is True %}enabled{% elif brevo.account.relay_enabled is False %}disabled{% else %}unknown{% endif %}
+                            {% else %}
+                                Account details unavailable
+                            {% endif %}
+                        </p>
+                    </div>
+                    <div class="sm:ml-auto flex flex-wrap items-center gap-2">
+                        <span class="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold border
+                            {% if brevo.status == 'connected' %}bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800/60
+                            {% elif brevo.status == 'partial' or brevo.status == 'cached' or brevo.status == 'rate_limited' %}bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-800/60
+                            {% else %}bg-slate-100 dark:bg-zinc-800 text-slate-600 dark:text-zinc-300 border-slate-200 dark:border-zinc-700{% endif %}">
+                            <span class="w-1.5 h-1.5 rounded-full mr-1.5
+                                {% if brevo.status == 'connected' %}bg-emerald-500
+                                {% elif brevo.status == 'partial' or brevo.status == 'cached' or brevo.status == 'rate_limited' %}bg-amber-500
+                                {% else %}bg-slate-400{% endif %}"></span>
+                            {{ brevo.status_label }}
+                        </span>
+                        <form method="post" action="{% url 'admin_panel:refresh_brevo_stats' %}" class="inline">
+                            {% csrf_token %}
+                            <button type="submit"
+                                    {% if brevo.cooldown_active %}disabled{% endif %}
+                                    class="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 hover:border-purple-500 hover:text-purple-600 dark:hover:text-purple-300 disabled:opacity-50 disabled:cursor-not-allowed text-xs font-semibold text-slate-700 dark:text-zinc-200 transition-colors cursor-pointer">
+                                &#8635; Refresh Brevo Stats
+                            </button>
+                        </form>
+                    </div>
+                </div>
+
+                <div class="rounded-lg bg-slate-50 dark:bg-zinc-950/60 border border-slate-200/70 dark:border-zinc-800 px-3.5 py-2.5 text-xs text-slate-600 dark:text-zinc-400 flex flex-wrap items-center justify-between gap-2">
+                    <span>{{ brevo.notice }}</span>
+                    <span class="text-[11px] font-mono text-slate-500 dark:text-zinc-500">
+                        {% if brevo.last_synced_dt %}Last synced: {{ brevo.last_synced_dt|date:"Y-m-d H:i" }} UTC{% else %}Last synced: Unavailable{% endif %}
+                    </span>
+                </div>
+
+                {% if brevo.account %}
+                <div class="space-y-3">
+                    <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
+                        <div class="border-l-2 border-slate-200 dark:border-zinc-700 pl-3.5">
+                            <span class="text-xs text-slate-500 dark:text-zinc-400 block">Credits reported</span>
+                            <span class="text-2xl font-bold {% if brevo.account.credits is not None %}text-emerald-600 dark:text-emerald-400{% else %}text-slate-400 dark:text-zinc-500{% endif %}">
+                                {% if brevo.account.credits is not None %}{{ brevo.account.credits }}{% else %}&mdash;{% endif %}
+                            </span>
+                        </div>
+                        <div class="border-l-2 border-slate-200 dark:border-zinc-700 pl-3.5">
+                            <span class="text-xs text-slate-500 dark:text-zinc-400 block">Daily limit</span>
+                            <span class="text-2xl font-bold text-slate-900 dark:text-zinc-100">{{ brevo.account.daily_limit }}</span>
+                        </div>
+                        <div class="border-l-2 border-slate-200 dark:border-zinc-700 pl-3.5">
+                            <span class="text-xs text-slate-500 dark:text-zinc-400 block">Estimated used</span>
+                            <span class="text-2xl font-bold text-slate-900 dark:text-zinc-100">
+                                {% if brevo.account.estimated_used is not None %}{{ brevo.account.estimated_used }}{% else %}&mdash;{% endif %}
+                            </span>
+                        </div>
+                        <div class="border-l-2 border-slate-200 dark:border-zinc-700 pl-3.5">
+                            <span class="text-xs text-slate-500 dark:text-zinc-400 block">Utilization</span>
+                            <span class="text-2xl font-bold text-slate-900 dark:text-zinc-100">
+                                {% if brevo.account.utilization_pct is not None %}{{ brevo.account.utilization_pct }}%{% else %}&mdash;{% endif %}
+                            </span>
+                        </div>
+                    </div>
+
+                    {% if brevo.account.credits_interpretable %}
+                    <div class="relative h-3 rounded-full bg-slate-200 dark:bg-zinc-800 overflow-visible">
+                        <div class="h-full rounded-full bg-purple-600 dark:bg-purple-500 transition-all"
+                             style="width: {{ brevo.account.utilization_pct }}%;"></div>
+                        <div class="absolute top-[-3px] h-[18px] border-l-2 border-amber-500"
+                             style="left: {{ brevo.account.soft_cap_pct }}%;"
+                             title="Optional email soft cap: {{ brevo.account.soft_limit }}"></div>
+                    </div>
+                    <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-zinc-400">
+                        <span>{{ brevo.account.estimated_used }} of {{ brevo.account.daily_limit }} estimated used</span>
+                        <span>Optional email soft cap &middot; {{ brevo.account.soft_limit }}</span>
+                    </div>
+                    {% endif %}
+                    <p class="text-[11px] text-slate-500 dark:text-zinc-400">
+                        Daily limit is configured in AetherSpace. Credit interpretation requires Free plan with <span class="font-mono">sendLimit</span> credits. Reset window is not exposed by Brevo.
+                    </p>
+                </div>
+                {% endif %}
+            </section>
+
+            <!-- Transactional Delivery Health Card -->
+            <section class="bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-xl p-6 shadow-sm space-y-4">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <h4 class="text-base font-bold text-slate-900 dark:text-zinc-100">Transactional delivery</h4>
+                    <span class="text-xs text-slate-500 dark:text-zinc-400">Brevo &middot; {{ brevo.report_date }}</span>
+                </div>
+
+                {% if brevo.stats %}
+                <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
+                    <div class="border-l-2 border-slate-200 dark:border-zinc-700 pl-3.5">
+                        <span class="text-xs text-slate-500 dark:text-zinc-400 block">Requests</span>
+                        <span class="text-2xl font-bold text-slate-900 dark:text-zinc-100">{% if brevo.stats.requests is not None %}{{ brevo.stats.requests }}{% else %}&mdash;{% endif %}</span>
+                    </div>
+                    <div class="border-l-2 border-slate-200 dark:border-zinc-700 pl-3.5">
+                        <span class="text-xs text-slate-500 dark:text-zinc-400 block">Delivered</span>
+                        <span class="text-2xl font-bold text-emerald-600 dark:text-emerald-400">{% if brevo.stats.delivered is not None %}{{ brevo.stats.delivered }}{% else %}&mdash;{% endif %}</span>
+                    </div>
+                    <div class="border-l-2 border-slate-200 dark:border-zinc-700 pl-3.5">
+                        <span class="text-xs text-slate-500 dark:text-zinc-400 block">Delivery rate</span>
+                        <span class="text-2xl font-bold text-emerald-600 dark:text-emerald-400">{% if brevo.stats.delivery_rate_pct is not None %}{{ brevo.stats.delivery_rate_pct }}%{% else %}&mdash;{% endif %}</span>
+                    </div>
+                    <div class="border-l-2 border-slate-200 dark:border-zinc-700 pl-3.5">
+                        <span class="text-xs text-slate-500 dark:text-zinc-400 block">Blocked</span>
+                        <span class="text-2xl font-bold text-slate-900 dark:text-zinc-100">{% if brevo.stats.blocked is not None %}{{ brevo.stats.blocked }}{% else %}&mdash;{% endif %}</span>
+                    </div>
+                </div>
+                <p class="text-xs text-slate-500 dark:text-zinc-400">
+                    Hard bounces {% if brevo.stats.hard_bounces is not None %}{{ brevo.stats.hard_bounces }}{% else %}&mdash;{% endif %}
+                    &nbsp;&middot;&nbsp; Soft bounces {% if brevo.stats.soft_bounces is not None %}{{ brevo.stats.soft_bounces }}{% else %}&mdash;{% endif %}
+                    &nbsp;&middot;&nbsp; Spam reports {% if brevo.stats.spam_reports is not None %}{{ brevo.stats.spam_reports }}{% else %}&mdash;{% endif %}
+                    &nbsp;&middot;&nbsp; Invalid {% if brevo.stats.invalid is not None %}{{ brevo.stats.invalid }}{% else %}&mdash;{% endif %}
+                    &nbsp;&middot;&nbsp; Deferred {% if brevo.stats.deferred is not None %}{{ brevo.stats.deferred }}{% else %}&mdash;{% endif %}
+                    &nbsp;&middot;&nbsp; Errors {% if brevo.stats.errors is not None %}{{ brevo.stats.errors }}{% else %}&mdash;{% endif %}
+                </p>
+                <details class="border-t border-slate-100 dark:border-zinc-800 pt-3">
+                    <summary class="text-xs font-semibold text-slate-600 dark:text-zinc-300 cursor-pointer">Engagement and reporting differences</summary>
+                    <p class="text-xs text-slate-500 dark:text-zinc-400 mt-2">
+                        Opens: {% if brevo.stats.opens is not None %}{{ brevo.stats.opens }}{% else %}&mdash;{% endif %}
+                        (unique: {% if brevo.stats.unique_opens is not None %}{{ brevo.stats.unique_opens }}{% else %}&mdash;{% endif %}{% if brevo.daily_stats and brevo.daily_stats.unique_opens is not None %}; daily report: {{ brevo.daily_stats.unique_opens }}{% endif %})
+                        &middot;
+                        Clicks: {% if brevo.stats.clicks is not None %}{{ brevo.stats.clicks }}{% else %}&mdash;{% endif %}
+                        (unique: {% if brevo.stats.unique_clicks is not None %}{{ brevo.stats.unique_clicks }}{% else %}&mdash;{% endif %}{% if brevo.daily_stats and brevo.daily_stats.unique_clicks is not None %}; daily report: {{ brevo.daily_stats.unique_clicks }}{% endif %}).
+                        These aggregate figures do not identify individual readers.
+                    </p>
+                </details>
+                {% else %}
+                <p class="text-xs text-slate-500 dark:text-zinc-400 italic">
+                    Provider transactional statistics are currently unavailable. Unavailable metrics are not shown as zero.
+                </p>
+                {% endif %}
+            </section>
+        </div>
+        {% endif %}
+
+        <!-- Internal AetherSpace Section -->
+        {% if email_telemetry %}
+        <section class="bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-xl p-6 shadow-sm space-y-4"
+                 x-show="emailTab === 'overview' || emailTab === 'local'">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div>
+                    <h4 class="text-base font-bold text-slate-900 dark:text-zinc-100">AetherSpace email logs</h4>
+                    <p class="text-xs text-slate-500 dark:text-zinc-400">
+                        Internal <span class="font-mono">EmailDeliveryLog</span> &amp; digest queue (kept separate from Brevo provider counts).
+                    </p>
+                </div>
+                <span class="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold border
+                    {% if email_digest_enabled %}bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800/60
+                    {% else %}bg-slate-100 dark:bg-zinc-800 text-slate-600 dark:text-zinc-300 border-slate-200 dark:border-zinc-700{% endif %}">
+                    Digest scheduler: {% if email_digest_enabled %}Enabled{% else %}Disabled{% endif %}
+                </span>
+            </div>
+
+            <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
+                <div class="border-l-2 border-slate-200 dark:border-zinc-700 pl-3.5">
+                    <span class="text-xs text-slate-500 dark:text-zinc-400 block">Sent today (UTC)</span>
+                    <span class="text-2xl font-bold text-slate-900 dark:text-zinc-100">{{ email_telemetry.quota_used_today }}</span>
+                </div>
+                <div class="border-l-2 border-slate-200 dark:border-zinc-700 pl-3.5">
+                    <span class="text-xs text-slate-500 dark:text-zinc-400 block">SMTP accepted (24h)</span>
+                    <span class="text-2xl font-bold text-emerald-600 dark:text-emerald-400">{{ email_telemetry.smtp_accepted_24h }}</span>
+                </div>
+                <div class="border-l-2 border-slate-200 dark:border-zinc-700 pl-3.5">
+                    <span class="text-xs text-slate-500 dark:text-zinc-400 block">Failed / Suppressed (24h)</span>
+                    <span class="text-2xl font-bold text-slate-900 dark:text-zinc-100">{{ email_telemetry.failed_24h }} / {{ email_telemetry.suppressed_24h }}</span>
+                </div>
+                <div class="border-l-2 border-slate-200 dark:border-zinc-700 pl-3.5">
+                    <span class="text-xs text-slate-500 dark:text-zinc-400 block">Pending digest items</span>
+                    <span class="text-2xl font-bold text-slate-900 dark:text-zinc-100">{{ email_telemetry.pending_items }}</span>
+                </div>
+                <div class="border-l-2 border-slate-200 dark:border-zinc-700 pl-3.5">
+                    <span class="text-xs text-slate-500 dark:text-zinc-400 block">Attempted (24h)</span>
+                    <span class="text-lg font-bold text-slate-900 dark:text-zinc-100">{{ email_telemetry.attempted_24h }}</span>
+                </div>
+                <div class="border-l-2 border-slate-200 dark:border-zinc-700 pl-3.5">
+                    <span class="text-xs text-slate-500 dark:text-zinc-400 block">Digests sent (24h)</span>
+                    <span class="text-lg font-bold text-slate-900 dark:text-zinc-100">{{ email_telemetry.digests_24h }}</span>
+                </div>
+                <div class="border-l-2 border-slate-200 dark:border-zinc-700 pl-3.5">
+                    <span class="text-xs text-slate-500 dark:text-zinc-400 block">Est. emails saved</span>
+                    <span class="text-lg font-bold text-blue-600 dark:text-blue-400">{{ email_telemetry.emails_saved_24h }}</span>
+                </div>
+                <div class="border-l-2 border-slate-200 dark:border-zinc-700 pl-3.5">
+                    <span class="text-xs text-slate-500 dark:text-zinc-400 block">Avg batch size</span>
+                    <span class="text-lg font-bold text-slate-900 dark:text-zinc-100">{{ email_telemetry.avg_batch_size }}</span>
+                </div>
+            </div>
+
+            <div class="pt-2 border-t border-slate-100 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-zinc-400">
+                <span>Processing items: <strong class="text-slate-700 dark:text-zinc-200">{{ email_telemetry.processing_items }}</strong></span>
+                <span>Last scheduler run: <strong class="text-slate-700 dark:text-zinc-200">{% if email_telemetry.last_run %}{{ email_telemetry.last_run.started_at|date:"Y-m-d H:i" }} UTC ({{ email_telemetry.last_run.status }}){% else %}Not yet executed{% endif %}</strong></span>
+            </div>
+
+            <details class="border-t border-slate-100 dark:border-zinc-800 pt-3">
+                <summary class="text-xs font-semibold text-slate-600 dark:text-zinc-300 cursor-pointer">Why can Brevo and AetherSpace counts differ?</summary>
+                <p class="text-xs text-slate-500 dark:text-zinc-400 mt-2">
+                    Brevo reports account-wide transactional traffic across every environment using the same account, while AetherSpace counts only rows recorded in this database. These two totals are never added together to avoid double-counting.
+                </p>
+            </details>
+        </section>
+        {% endif %}
+    </div>
+    {% endif %}
+
     <!-- Environment Security Note -->
     <div class="bg-purple-50/50 dark:bg-purple-950/20 border border-purple-200/70 dark:border-purple-900/40 rounded-xl p-5 text-xs text-slate-600 dark:text-zinc-400 space-y-2">
         <div class="flex items-center space-x-2 text-purple-700 dark:text-purple-300 font-bold">

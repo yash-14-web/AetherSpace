@@ -1,0 +1,427 @@
+from datetime import datetime, timedelta
+from unittest.mock import patch
+from zoneinfo import ZoneInfo
+
+from django.test import TestCase, override_settings
+from django.utils import timezone
+
+from accounts.models import ApprovalStatus, User, UserProfile, UserRole
+from notifications.digest_service import (
+    MAX_RETRY_ATTEMPTS,
+    _claim_next_recipient_batch,
+    cleanup_old_digest_records,
+    compute_next_scheduled_for,
+    enqueue_digest_item,
+    get_email_admin_telemetry,
+    normalize_email_frequency,
+    process_due_digests,
+    recover_stale_claims,
+)
+from notifications.email_service import should_send_email_to_user
+from notifications.models import (
+    EmailDeliveryLog,
+    EmailDeliveryStatus,
+    EmailDigestCategory,
+    EmailDigestItem,
+    EmailDigestRun,
+    EmailDigestStatus,
+)
+from tasks.models import Task, TaskPriority, TaskStatus
+from workspaces.models import MembershipStatus, Workspace, WorkspaceMembership, WorkspaceRole
+
+
+@override_settings(
+    EMAIL_BACKEND='django.core.mail.backends.locmem.EmailBackend',
+    SITE_URL='https://aetherspace-app.onrender.com',
+    DEFAULT_FROM_EMAIL='noreply@aetherspace.app',
+)
+class EmailDigestReliabilityTests(TestCase):
+    def setUp(self):
+        self.admin = User.objects.create_user(
+            email='dig.admin@example.com',
+            username='dig_admin',
+            password='Password123!',
+            role=UserRole.ADMIN,
+            approval_status=ApprovalStatus.APPROVED,
+            is_active=True,
+        )
+        self.user = User.objects.create_user(
+            email='dig.user@example.com',
+            username='dig_user',
+            password='Password123!',
+            role=UserRole.CONTRIBUTOR,
+            approval_status=ApprovalStatus.APPROVED,
+            is_active=True,
+            timezone='Asia/Kolkata',
+        )
+        self.profile = UserProfile.objects.create(
+            user=self.user,
+            preferences={'notifications': {'email_frequency': 'hourly', 'daily_digest_time': '09:00'}},
+        )
+        self.workspace = Workspace.objects.create(name='Atlas', slug='atlas', owner=self.admin)
+        WorkspaceMembership.objects.create(
+            workspace=self.workspace, user=self.admin, role=WorkspaceRole.ADMIN, status=MembershipStatus.ACTIVE
+        )
+        self.membership = WorkspaceMembership.objects.create(
+            workspace=self.workspace, user=self.user, role=WorkspaceRole.CONTRIBUTOR, status=MembershipStatus.ACTIVE
+        )
+        self.task = Task.objects.create(
+            task_code='810001',
+            workspace=self.workspace,
+            reporter=self.admin,
+            assignee=self.user,
+            title='Digest Test Task',
+            status=TaskStatus.TODO,
+            priority=TaskPriority.MEDIUM,
+        )
+
+    def test_frequency_normalization_preserves_weekly_and_legacy_values(self):
+        self.assertEqual(normalize_email_frequency('immediate'), 'instant')
+        self.assertEqual(normalize_email_frequency('instant'), 'instant')
+        self.assertEqual(normalize_email_frequency('15m'), '15m')
+        self.assertEqual(normalize_email_frequency('hourly'), 'hourly')
+        self.assertEqual(normalize_email_frequency('daily'), 'daily')
+        self.assertEqual(normalize_email_frequency('weekly'), 'weekly')
+        self.assertEqual(normalize_email_frequency('disabled'), 'never')
+        self.assertEqual(normalize_email_frequency('never'), 'never')
+
+        # Opted-out ('disabled') blocks optional email but mandatory bypasses
+        self.profile.preferences = {'notifications': {'email_frequency': 'disabled'}}
+        self.profile.save()
+        self.assertFalse(should_send_email_to_user(self.user, 'TASK_ASSIGNED'))
+        self.assertTrue(should_send_email_to_user(self.user, 'ACCOUNT_DEACTIVATED'))
+        self.assertTrue(should_send_email_to_user(self.user, 'PASSWORD_RESET'))
+
+    def test_timezone_scheduling_for_daily_weekly_15m_hourly(self):
+        ref = datetime(2026, 12, 27, 4, 10, tzinfo=ZoneInfo('UTC'))  # 09:40 IST (Sunday)
+        self.assertEqual(compute_next_scheduled_for(self.user, '15m', now=ref).minute, 15)
+        self.assertEqual(compute_next_scheduled_for(self.user, 'hourly', now=ref).hour, 5)
+        # 09:00 IST already passed at 09:40 IST -> next day 09:00 IST = 03:30 UTC
+        daily_dt = compute_next_scheduled_for(self.user, 'daily', now=ref)
+        self.assertEqual(daily_dt.astimezone(ZoneInfo('Asia/Kolkata')).hour, 9)
+        self.assertEqual(daily_dt.astimezone(ZoneInfo('Asia/Kolkata')).day, 28)
+        # Weekly -> Monday 09:00 IST (Dec 28 is Monday)
+        weekly_dt = compute_next_scheduled_for(self.user, 'weekly', now=ref)
+        self.assertEqual(weekly_dt.astimezone(ZoneInfo('Asia/Kolkata')).weekday(), 0)
+        self.assertEqual(weekly_dt.astimezone(ZoneInfo('Asia/Kolkata')).hour, 9)
+
+    def test_dedup_blocks_exact_repeat_but_preserves_distinct_mentions(self):
+        item1, r1 = enqueue_digest_item(
+            recipient=self.user, workspace=self.workspace, event_type='MENTION',
+            title='Mention 1', snippet='First comment', target_type='task',
+            target_id=str(self.task.id), event_id='comment-1',
+        )
+        item_dup, r_dup = enqueue_digest_item(
+            recipient=self.user, workspace=self.workspace, event_type='MENTION',
+            title='Mention 1', snippet='First comment', target_type='task',
+            target_id=str(self.task.id), event_id='comment-1',
+        )
+        item2, r2 = enqueue_digest_item(
+            recipient=self.user, workspace=self.workspace, event_type='MENTION',
+            title='Mention 2', snippet='Second comment on same task', target_type='task',
+            target_id=str(self.task.id), event_id='comment-2',
+        )
+        self.assertEqual(r1, 'queued')
+        self.assertEqual(r_dup, 'duplicate')
+        self.assertEqual(r2, 'queued')
+        self.assertEqual(EmailDigestItem.objects.filter(recipient=self.user).count(), 2)
+        self.assertNotEqual(item1.id, item2.id)
+
+    def test_private_dm_snippet_is_redacted(self):
+        item, status = enqueue_digest_item(
+            recipient=self.user, workspace=self.workspace, event_type='CHAT_DM',
+            title='Direct message', snippet='SUPER SECRET TOKEN 12345',
+            target_type='chat_dm', event_id='dm-1', is_private_chat=True, actor_name='Dev',
+        )
+        self.assertEqual(status, 'queued')
+        self.assertNotIn('SUPER SECRET', item.snippet)
+        self.assertIn('private message', item.snippet.lower())
+
+    def test_permission_revalidation_skips_deleted_and_revoked_and_suppresses_empty_digest(self):
+        past = timezone.now() - timedelta(minutes=5)
+        item, _ = enqueue_digest_item(
+            recipient=self.user, workspace=self.workspace, event_type='TASK_ASSIGNED',
+            title='Task deleted before send', target_type='task',
+            target_id=str(self.task.id), event_id='t-del-1', now=past - timedelta(hours=1),
+        )
+        item.scheduled_for = past
+        item.save(update_fields=['scheduled_for'])
+        self.task.delete()
+
+        with patch('notifications.email_service.send_notification_email') as mock_send:
+            stats = process_due_digests(now=timezone.now())
+            mock_send.assert_not_called()
+        item.refresh_from_db()
+        self.assertEqual(item.status, EmailDigestStatus.SKIPPED)
+        self.assertEqual(item.last_error, '[TARGET_DELETED]')
+        self.assertEqual(stats['digests_sent'], 0)
+
+    def test_claim_batch_prevents_splitting_recipient_digest(self):
+        past = timezone.now() - timedelta(minutes=5)
+        for idx in range(3):
+            it, _ = enqueue_digest_item(
+                recipient=self.user, workspace=self.workspace, event_type='MENTION',
+                title=f'Mention {idx}', target_type='task',
+                target_id=str(self.task.id), event_id=f'm-{idx}',
+            )
+            it.scheduled_for = past
+            it.save(update_fields=['scheduled_for'])
+
+        _, bid1, items1 = _claim_next_recipient_batch(self.user.id)
+        _, bid2, items2 = _claim_next_recipient_batch(self.user.id)
+        self.assertIsNotNone(bid1)
+        self.assertEqual(len(items1), 3)
+        self.assertEqual(len(items2), 0)
+
+    def test_stale_claim_recovery_respects_delivery_log_idempotency(self):
+        old_time = timezone.now() - timedelta(minutes=30)
+        import uuid
+        bid_sent = uuid.uuid4()
+        bid_unsent = uuid.uuid4()
+        i_sent = EmailDigestItem.objects.create(
+            recipient=self.user, workspace=self.workspace, event_type='MENTION',
+            category=EmailDigestCategory.MENTION, title='Already sent batch',
+            dedup_key='k-sent', status=EmailDigestStatus.PROCESSING,
+            batch_id=bid_sent, scheduled_for=old_time, claimed_at=old_time,
+        )
+        EmailDeliveryLog.objects.create(
+            recipient_email=self.user.email, event_type='EMAIL_DIGEST',
+            subject='Digest', idempotency_key=f'digest:{bid_sent}',
+            status=EmailDeliveryStatus.SENT,
+        )
+        i_unsent = EmailDigestItem.objects.create(
+            recipient=self.user, workspace=self.workspace, event_type='MENTION',
+            category=EmailDigestCategory.MENTION, title='Unsent crashed batch',
+            dedup_key='k-unsent', status=EmailDigestStatus.PROCESSING,
+            batch_id=bid_unsent, scheduled_for=old_time, claimed_at=old_time,
+        )
+        recovered_sent, requeued = recover_stale_claims()
+        i_sent.refresh_from_db()
+        i_unsent.refresh_from_db()
+        self.assertEqual(recovered_sent, 1)
+        self.assertEqual(requeued, 1)
+        self.assertEqual(i_sent.status, EmailDigestStatus.SENT)
+        self.assertEqual(i_unsent.status, EmailDigestStatus.PENDING)
+
+    def test_bounded_retries_and_quota_protection_and_telemetry(self):
+        past = timezone.now() - timedelta(minutes=5)
+        item, _ = enqueue_digest_item(
+            recipient=self.user, workspace=self.workspace, event_type='TASK_ASSIGNED',
+            title='Retry test', target_type='task',
+            target_id=str(self.task.id), event_id='retry-1',
+        )
+        item.scheduled_for = past
+        item.attempts = MAX_RETRY_ATTEMPTS - 1
+        item.save(update_fields=['scheduled_for', 'attempts'])
+
+        with patch('notifications.email_service.send_notification_email', return_value=False):
+            stats = process_due_digests(now=timezone.now())
+        item.refresh_from_db()
+        self.assertEqual(item.status, EmailDigestStatus.FAILED)
+        self.assertEqual(stats['items_failed'], 1)
+
+        # Shared soft quota blocks optional digest dispatch when >= 270 sent today
+        EmailDeliveryLog.objects.bulk_create([
+            EmailDeliveryLog(
+                recipient_email=f'u{i}@example.com', event_type='TASK_ASSIGNED',
+                subject='s', status=EmailDeliveryStatus.SENT,
+            ) for i in range(270)
+        ])
+        it2, _ = enqueue_digest_item(
+            recipient=self.user, workspace=self.workspace, event_type='TASK_ASSIGNED',
+            title='Quota deferred', target_type='task',
+            target_id=str(self.task.id), event_id='quota-1',
+        )
+        it2.scheduled_for = past
+        it2.save(update_fields=['scheduled_for'])
+        stats_q = process_due_digests(now=timezone.now())
+        self.assertEqual(stats_q['quota_deferred'], 1)
+
+        telemetry = get_email_admin_telemetry()
+        self.assertEqual(telemetry['quota_used_today'], 270)
+        self.assertEqual(telemetry['quota_soft_limit'], 270)
+        self.assertEqual(telemetry['pending_items'], 1)
+
+
+@override_settings(
+    EMAIL_BACKEND='django.core.mail.backends.locmem.EmailBackend',
+    SITE_URL='https://aetherspace-app.onrender.com',
+    DEFAULT_FROM_EMAIL='noreply@aetherspace.app',
+)
+class EmailDigestHttpRenderingTests(TestCase):
+    """Authenticated HTTP rendering and preference-saving regression tests (Phase 1B)."""
+
+    def setUp(self):
+        from django.test import Client
+        self.client = Client()
+        self.admin = User.objects.create_user(
+            email='http.admin@example.com',
+            username='http_admin',
+            password='Password123!',
+            role=UserRole.ADMIN,
+            approval_status=ApprovalStatus.APPROVED,
+            is_active=True,
+            is_staff=True,
+        )
+        self.user = User.objects.create_user(
+            email='http.user@example.com',
+            username='http_user',
+            password='Password123!',
+            role=UserRole.CONTRIBUTOR,
+            approval_status=ApprovalStatus.APPROVED,
+            is_active=True,
+            timezone='Asia/Kolkata',
+        )
+        self.profile = UserProfile.objects.create(
+            user=self.user,
+            preferences={'notifications': {'email_frequency': 'daily', 'daily_digest_time': '09:00'}},
+        )
+
+    @override_settings(EMAIL_DIGEST_ENABLED=False)
+    def test_settings_notifications_renders_and_saves_when_disabled(self):
+        self.client.force_login(self.user)
+        resp = self.client.get('/settings/notifications/')
+        self.assertEqual(resp.status_code, 200)
+        content = resp.content.decode('utf-8')
+        self.assertIn('Notification Preferences', content)
+        self.assertIn('Email summaries are coming soon.', content)
+        self.assertNotIn('value="15m"', content)
+        self.assertNotIn('value="hourly"', content)
+
+        # Save legacy weekly preference while disabled
+        post_resp = self.client.post('/settings/notifications/', {
+            'email_frequency': 'weekly',
+            'daily_digest_time': '08:30',
+            'task_alerts': 'on',
+            'bug_alerts': 'on',
+            'chat_mentions': 'on',
+            'comment_alerts': 'on',
+            'code_review_alerts': 'on',
+        })
+        self.assertEqual(post_resp.status_code, 302)
+        self.profile.refresh_from_db()
+        notifs = self.profile.preferences['notifications']
+        self.assertEqual(notifs['email_frequency'], 'weekly')
+        self.assertEqual(notifs['daily_digest_time'], '08:30')
+        self.assertFalse(notifs['workspace_activity_alerts'])
+
+        # Invalid frequency rejected cleanly (stays 200 with form error)
+        bad_resp = self.client.post('/settings/notifications/', {
+            'email_frequency': '15m',
+            'daily_digest_time': '09:00',
+        })
+        self.assertEqual(bad_resp.status_code, 200)
+
+    @override_settings(EMAIL_DIGEST_ENABLED=True)
+    def test_settings_notifications_renders_and_saves_when_enabled(self):
+        self.client.force_login(self.user)
+        resp = self.client.get('/settings/notifications/')
+        self.assertEqual(resp.status_code, 200)
+        content = resp.content.decode('utf-8')
+        # Simplified dropdown labels
+        for label in ('>Immediate<', '>Every 15 minutes<', '>Hourly<', '>Daily Digest<', '>Weekly Digest<', '>Never<'):
+            self.assertIn(label, content)
+        # Dynamic Alpine visibility directives & disabled Workspace Activity toggle
+        self.assertIn("x-show=\"freq === 'daily' || freq === 'weekly'\"", content)
+        self.assertIn("x-show=\"freq === 'weekly'\"", content)
+        self.assertIn('Coming soon', content)
+        self.assertNotIn('Digest scheduling is not yet active', content)
+
+        # Pre-save workspace_activity_alerts=True and confirm POST preserves it while disabled
+        self.profile.preferences = {
+            'notifications': {
+                'email_frequency': 'daily',
+                'daily_digest_time': '08:30',
+                'weekly_digest_day': 'thursday',
+                'workspace_activity_alerts': True,
+            }
+        }
+        self.profile.save(update_fields=['preferences'])
+
+        post_resp = self.client.post('/settings/notifications/', {
+            'email_frequency': '15m',
+            'daily_digest_time': '10:15',
+            'weekly_digest_day': 'friday',
+            'task_alerts': 'on',
+            'bug_alerts': 'on',
+            'chat_mentions': 'on',
+            'meeting_reminders': 'on',
+            'comment_alerts': 'on',
+            'code_review_alerts': 'on',
+        })
+        self.assertEqual(post_resp.status_code, 302)
+        self.profile.refresh_from_db()
+        notifs = self.profile.preferences['notifications']
+        self.assertEqual(notifs['email_frequency'], '15m')
+        self.assertEqual(notifs['daily_digest_time'], '10:15')
+        self.assertEqual(notifs['weekly_digest_day'], 'friday')
+        self.assertTrue(notifs['workspace_activity_alerts'])
+
+        # Switching to 'immediate' without sending day/time preserves previously saved values
+        post_resp2 = self.client.post('/settings/notifications/', {
+            'email_frequency': 'immediate',
+            'task_alerts': 'on',
+            'bug_alerts': 'on',
+            'chat_mentions': 'on',
+            'meeting_reminders': 'on',
+            'comment_alerts': 'on',
+            'code_review_alerts': 'on',
+        })
+        self.assertEqual(post_resp2.status_code, 302)
+        self.profile.refresh_from_db()
+        notifs2 = self.profile.preferences['notifications']
+        self.assertEqual(notifs2['email_frequency'], 'immediate')
+        self.assertEqual(notifs2['daily_digest_time'], '10:15')
+        self.assertEqual(notifs2['weekly_digest_day'], 'friday')
+        self.assertTrue(notifs2['workspace_activity_alerts'])
+
+    @override_settings(EMAIL_DIGEST_ENABLED=True)
+    def test_weekly_digest_day_and_timezone_scheduling(self):
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+        from notifications.digest_service import compute_next_scheduled_for
+
+        # Monday 2026-12-28 08:00 IST (02:30 UTC)
+        ref = datetime(2026, 12, 28, 2, 30, tzinfo=ZoneInfo('UTC'))
+        self.user.timezone = 'Asia/Kolkata'
+        self.user.save(update_fields=['timezone'])
+
+        # Default (missing weekly_digest_day) -> Monday 09:00 IST
+        self.profile.preferences = {'notifications': {'email_frequency': 'weekly', 'daily_digest_time': '09:00'}}
+        self.profile.save(update_fields=['preferences'])
+        self.user.refresh_from_db()
+        nxt_default = compute_next_scheduled_for(self.user, 'weekly', now=ref).astimezone(ZoneInfo('Asia/Kolkata'))
+        self.assertEqual((nxt_default.weekday(), nxt_default.day, nxt_default.hour, nxt_default.minute), (0, 28, 9, 0))
+
+        # Wednesday 16:30 IST
+        self.profile.preferences = {'notifications': {'email_frequency': 'weekly', 'daily_digest_time': '16:30', 'weekly_digest_day': 'wednesday'}}
+        self.profile.save(update_fields=['preferences'])
+        self.user.refresh_from_db()
+        nxt_wed = compute_next_scheduled_for(self.user, 'weekly', now=ref).astimezone(ZoneInfo('Asia/Kolkata'))
+        self.assertEqual((nxt_wed.weekday(), nxt_wed.day, nxt_wed.hour, nxt_wed.minute), (2, 30, 16, 30))
+
+        # Already passed today (Monday 08:00 IST > 07:00 IST) -> next Monday Jan 4, 2027
+        self.profile.preferences = {'notifications': {'email_frequency': 'weekly', 'daily_digest_time': '07:00', 'weekly_digest_day': 'monday'}}
+        self.profile.save(update_fields=['preferences'])
+        self.user.refresh_from_db()
+        nxt_wrap = compute_next_scheduled_for(self.user, 'weekly', now=ref).astimezone(ZoneInfo('Asia/Kolkata'))
+        self.assertEqual((nxt_wrap.weekday(), nxt_wrap.year, nxt_wrap.month, nxt_wrap.day, nxt_wrap.hour), (0, 2027, 1, 4, 7))
+
+        # America/New_York timezone check (Friday 10:00 EST)
+        self.user.timezone = 'America/New_York'
+        self.user.save(update_fields=['timezone'])
+        self.profile.preferences = {'notifications': {'email_frequency': 'weekly', 'daily_digest_time': '10:00', 'weekly_digest_day': 'friday'}}
+        self.profile.save(update_fields=['preferences'])
+        self.user.refresh_from_db()
+        nxt_ny = compute_next_scheduled_for(self.user, 'weekly', now=ref).astimezone(ZoneInfo('America/New_York'))
+        self.assertEqual((nxt_ny.weekday(), nxt_ny.month, nxt_ny.day, nxt_ny.hour), (4, 1, 1, 10))
+
+    @override_settings(EMAIL_DIGEST_ENABLED=False, BREVO_API_KEY='')
+    def test_admin_integrations_renders_email_telemetry(self):
+        self.client.force_login(self.admin)
+        resp = self.client.get('/admin-panel/integrations/')
+        self.assertEqual(resp.status_code, 200)
+        content = resp.content.decode('utf-8')
+        self.assertIn('Email monitoring', content)
+        self.assertIn('SMTP accepted (24h)', content)
+        self.assertIn('API key missing', content)

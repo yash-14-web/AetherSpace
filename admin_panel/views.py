@@ -215,12 +215,14 @@ def toggle_user_status(request, user_id):
             metadata={'new_status': target_user.is_active}
         )
 
-    status_str = "activated" if target_user.is_active else "deactivated"
-    try:
-        from notifications.email_service import send_account_status_email
-        send_account_status_email(target_user, status_name=status_str, actor=request.user)
-    except Exception as exc:
-        logger.warning("Failed to send account status email for user %s: %s", target_user.id, type(exc).__name__)
+    status_str = "reactivated" if target_user.is_active else "deactivated"
+    def _send_toggle_email(u=target_user, st=status_str, act=request.user):
+        try:
+            from notifications.email_service import send_account_status_email
+            send_account_status_email(u, status_name=st, actor=act)
+        except Exception as exc:
+            logger.warning("Failed to send account status email for user %s: %s", u.id, type(exc).__name__)
+    transaction.on_commit(_send_toggle_email)
 
     messages.success(request, f"User '{target_user.email}' has been {status_str}.")
     return redirect('admin_panel:user_details', user_id=user_id)
@@ -1206,24 +1208,14 @@ def decide_workspace_request(request, request_id):
             body=notif_body,
         )
 
-        try:
-            from notifications.email_service import send_notification_email
-            send_notification_email(
-                recipient_user=access_request.user,
-                event_type=EmailEventType.ACCESS_REQUEST_APPROVED,
-                subject=f"[AetherSpace] Access Request Approved — {action_label}",
-                template_name='emails/general_notification.html',
-                context={
-                    'recipient': access_request.user,
-                    'actor': request.user,
-                    'workspace': access_request.workspace,
-                    'title': f"Access Request Approved: {action_label}",
-                    'body': notif_body,
-                    'action_url': email_action_url,
-                }
-            )
-        except Exception:
-            pass
+        scenario = 'temp_grant' if (access_request.workspace and action_name != 'workspace.access' and grant is not None) else 'approved'
+        def _send_approved_email(req=access_request, scen=scenario, act=request.user, exp=expires_at):
+            try:
+                from notifications.email_service import send_access_request_email
+                send_access_request_email(req, scen, recipient=req.user, actor=act, expires_at=exp)
+            except Exception as exc:
+                logger.warning("Failed sending access-request %s email (%s)", scen, type(exc).__name__)
+        transaction.on_commit(_send_approved_email)
 
         messages.success(request, f"Access approved for {access_request.user.email} until {expires_at:%H:%M} UTC.")
 
@@ -1238,25 +1230,13 @@ def decide_workspace_request(request, request_id):
             body=f"Your request for '{action_label}' in {ws_name} was reviewed and rejected. Reason: {rejection_reason}",
         )
 
-        try:
-            from notifications.email_service import send_notification_email
-            send_notification_email(
-                recipient_user=access_request.user,
-                event_type=EmailEventType.ACCESS_REQUEST_REJECTED,
-                subject=f"[AetherSpace] Access Request Rejected — {action_label}",
-                template_name='emails/general_notification.html',
-                context={
-                    'recipient': access_request.user,
-                    'actor': request.user,
-                    'workspace': access_request.workspace,
-                    'title': f"Access Request Rejected: {action_label}",
-                    'body': f"Your request for '{action_label}' in {ws_name} was rejected. Reason: {rejection_reason}",
-                    'reason': rejection_reason,
-                    'action_url': f"/workspaces/w/{access_request.workspace.slug}/" if access_request.workspace else "/workspaces/",
-                }
-            )
-        except Exception:
-            pass
+        def _send_rejected_email(req=access_request, act=request.user, pub_reason=rejection_reason):
+            try:
+                from notifications.email_service import send_access_request_email
+                send_access_request_email(req, 'rejected', recipient=req.user, actor=act, reason=pub_reason)
+            except Exception as exc:
+                logger.warning("Failed sending access-request rejected email (%s)", type(exc).__name__)
+        transaction.on_commit(_send_rejected_email)
 
         messages.info(request, f"Access request for {access_request.user.email} was rejected.")
 
@@ -1452,13 +1432,38 @@ def system_overview(request):
 @platform_admin_required
 def integrations(request):
     """Status of external services with zero secret disclosure."""
+    from notifications.brevo_client import get_brevo_monitoring_snapshot, parse_synced_timestamp
+    from notifications.digest_service import get_email_admin_telemetry
+
     integrations_list = SystemHealthService.get_integrations_status()
+    brevo = get_brevo_monitoring_snapshot()
+    brevo['last_synced_dt'] = parse_synced_timestamp(brevo.get('last_synced_at'))
+
     context = {
         'active_section': 'integrations',
         'integrations': integrations_list,
+        'email_telemetry': get_email_admin_telemetry(),
+        'brevo': brevo,
+        'email_digest_enabled': bool(getattr(settings, 'EMAIL_DIGEST_ENABLED', False)),
         'page_title': 'Platform Integrations',
     }
     return render(request, 'admin_panel/integrations/integrations.html', context)
+
+
+@platform_admin_required
+@require_POST
+def refresh_brevo_stats(request):
+    """CSRF-protected Platform Admin endpoint to refresh cached Brevo monitoring snapshot (60s cooldown)."""
+    from notifications.brevo_client import get_brevo_monitoring_snapshot
+
+    snap = get_brevo_monitoring_snapshot(force_refresh=True)
+    if snap.get('cooldown_active') and snap.get('status') not in ('connected', 'partial'):
+        messages.info(request, snap.get('notice', 'Refresh cooldown active (60 seconds).'))
+    elif snap.get('status') in ('connected', 'partial'):
+        messages.success(request, f"Brevo monitoring refreshed ({snap.get('status_label')}).")
+    else:
+        messages.warning(request, snap.get('notice', 'Brevo monitoring could not be refreshed.'))
+    return redirect('admin_panel:integrations')
 
 
 # -------------------------------------------------------------------------

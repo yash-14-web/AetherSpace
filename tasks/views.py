@@ -2635,7 +2635,11 @@ def task_comment_add_view(request, slug, task_code):
                         context_type="Task",
                         context_title=f"#{task.task_code} - {task.title}",
                         snippet=snippet,
-                        action_url=f"/tasks/w/{workspace.slug}/{task.task_code}/?tab=comments"
+                        action_url=f"/tasks/w/{workspace.slug}/{task.task_code}/?tab=comments",
+                        workspace=workspace,
+                        target_type='task',
+                        target_id=str(task.id),
+                        event_id=f"task_comment_mention:{comment.id}:{u.id}",
                     )
                 except Exception as email_err:
                     logger.warning("Failed to send mention email for user %s on task %s: %s", getattr(u, 'id', None), task.task_code, email_err)
@@ -2655,6 +2659,22 @@ def task_comment_add_view(request, slug, task_code):
                 )
             except Exception as reply_notif_err:
                 logger.warning("Failed to create reply notification for parent author %s on task %s: %s", getattr(parent_comment.author, 'id', None), task.task_code, reply_notif_err)
+            try:
+                from notifications.email_service import send_comment_email
+                send_comment_email(
+                    user=parent_comment.author,
+                    actor=request.user,
+                    context_title=f"Task #{task.task_code} - {task.title}",
+                    snippet=snippet,
+                    action_url=f"/tasks/w/{workspace.slug}/{task.task_code}/?tab=comments",
+                    workspace=workspace,
+                    target_type='task',
+                    target_id=str(task.id),
+                    event_id=f"task_comment_reply:{comment.id}:{parent_comment.author.id}",
+                    is_reply=True,
+                )
+            except Exception as reply_email_err:
+                logger.warning("Failed to send reply email for parent author %s on task %s: %s", getattr(parent_comment.author, 'id', None), task.task_code, reply_email_err)
 
         if request.headers.get('x-requested-with') == 'XMLHttpRequest' or 'application/json' in request.headers.get('accept', ''):
             return JsonResponse({
