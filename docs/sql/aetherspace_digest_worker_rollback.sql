@@ -94,7 +94,7 @@ BEGIN
         REVOKE INSERT (id, recipient_email, event_type, subject, idempotency_key, status, error_message, sent_at)
             ON TABLE public.notifications_emaildeliverylog FROM aetherspace_digest_worker;
 
-        REVOKE SELECT (id, email, full_name, first_name, last_name, timezone, is_active, approval_status)
+        REVOKE SELECT (id, email, full_name, first_name, last_name, timezone, is_active, approval_status, role, is_superuser)
             ON TABLE public.accounts_user FROM aetherspace_digest_worker;
         REVOKE SELECT (id, user_id, preferences) ON TABLE public.accounts_userprofile FROM aetherspace_digest_worker;
         REVOKE SELECT (id, name, slug, owner_id) ON TABLE public.workspaces_workspace FROM aetherspace_digest_worker;

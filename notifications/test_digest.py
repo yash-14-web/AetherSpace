@@ -1032,3 +1032,93 @@ class PR7ReviewCorrectionsTests(TestCase):
         self.assertEqual(len(items), 2)
         self.assertIn('First round feedback.', items[0].snippet)
         self.assertIn('Second round feedback.', items[1].snippet)
+
+    def test_access_request_alerts_restricted_to_platform_admins(self):
+        """PR #7 P2 Codex fix: workspace-only admins must NOT receive actionable admin_panel:workspace_requests alerts."""
+        from django.urls import reverse
+        from notifications.email_service import notify_access_request_submitted
+        from notifications.models import Notification
+        from types import SimpleNamespace
+
+        ws_only_admin = User.objects.create_user(
+            email='ws.only.admin@example.com',
+            username='ws_only_admin',
+            password='Password123!',
+            role=UserRole.MANAGER,
+            approval_status=ApprovalStatus.APPROVED,
+            full_name='WS Only Admin',
+            contributor_id='700099',
+        )
+        WorkspaceMembership.objects.create(
+            workspace=self.ws,
+            user=ws_only_admin,
+            role=WorkspaceRole.ADMIN,
+            status=MembershipStatus.ACTIVE,
+        )
+        inactive_plat_admin = User.objects.create_user(
+            email='inactive.plat@example.com',
+            username='inactive_plat',
+            password='Password123!',
+            role=UserRole.ADMIN,
+            approval_status=ApprovalStatus.APPROVED,
+            is_active=False,
+        )
+
+        # 1. Direct email helper strictly excludes workspace-only admin and inactive platform admin
+        fake_req = SimpleNamespace(
+            id='abcdef12-1234-5678-1234-567812345678',
+            workspace=self.ws,
+            user=self.member,
+            action='task.create',
+            get_action_display=lambda: 'Create Tasks',
+        )
+        with patch('notifications.email_service.send_access_request_email', return_value=True) as mock_send:
+            notify_access_request_submitted(fake_req, [ws_only_admin, inactive_plat_admin, self.admin])
+        calls = [(c.args[1], c.kwargs['recipient'].email) for c in mock_send.call_args_list]
+        self.assertEqual(calls, [('submitted', self.member.email), ('admin_alert', self.admin.email)])
+
+        # 2. Full submit_access_request view preserves requester ack, notifies active platform admin only
+        self.client.force_login(self.member)
+        with patch('notifications.email_service.send_notification_email', return_value=True) as mock_mail:
+            with self.captureOnCommitCallbacks(execute=True):
+                resp = self.client.post(
+                    reverse('workspaces:submit_access_request'),
+                    {
+                        'workspace_id': str(self.ws.id),
+                        'action': 'task.create',
+                        'reason': 'Need temporary task creation rights.',
+                        'goal_description': 'Create sprint tasks for Q1.',
+                        'urgency': 'NORMAL',
+                    },
+                )
+        self.assertIn(resp.status_code, (200, 302))
+        self.assertEqual(Notification.objects.filter(recipient=ws_only_admin).count(), 0)
+        self.assertEqual(Notification.objects.filter(recipient=inactive_plat_admin).count(), 0)
+        self.assertEqual(Notification.objects.filter(recipient=self.admin).count(), 1)
+        self.assertEqual(Notification.objects.filter(recipient=self.member).count(), 1)
+        email_recipients = [
+            (c.kwargs['event_type'], c.kwargs['recipient_user'].email)
+            for c in mock_mail.call_args_list
+        ]
+        self.assertIn(('ACCESS_REQUEST_SUBMITTED', self.member.email), email_recipients)
+        self.assertIn(('ACCESS_REQUEST_ADMIN_ALERT', self.admin.email), email_recipients)
+        self.assertNotIn(ws_only_admin.email, [e for _, e in email_recipients])
+        self.assertNotIn(inactive_plat_admin.email, [e for _, e in email_recipients])
+
+    def test_rollback_sql_revokes_all_accounts_user_columns_from_base_role_sql(self):
+        """PR #7 P2 Codex fix: base GRANT and full rollback REVOKE column sets must match exactly."""
+        import re
+        from pathlib import Path
+        root = Path(__file__).resolve().parent.parent
+        role_sql = (root / 'docs' / 'sql' / 'aetherspace_digest_worker_role.sql').read_text(encoding='utf-8')
+        rb_sql = (root / 'docs' / 'sql' / 'aetherspace_digest_worker_rollback.sql').read_text(encoding='utf-8')
+
+        grant_m = re.search(r'GRANT SELECT \(([^)]+)\)\s+ON TABLE public\.accounts_user', role_sql)
+        revoke_m = re.search(r'REVOKE SELECT \(([^)]+)\)\s+ON TABLE public\.accounts_user', rb_sql)
+        self.assertIsNotNone(grant_m)
+        self.assertIsNotNone(revoke_m)
+        granted = [c.strip() for c in grant_m.group(1).split(',')]
+        revoked = [c.strip() for c in revoke_m.group(1).split(',')]
+        self.assertEqual(set(granted), set(revoked))
+        self.assertIn('role', revoked)
+        self.assertIn('is_superuser', revoked)

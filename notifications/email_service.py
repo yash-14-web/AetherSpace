@@ -1140,10 +1140,19 @@ def send_access_request_email(access_request, scenario, recipient=None, actor=No
 
 
 def notify_access_request_submitted(access_request, approvers):
-    """Send submission acknowledgement to requester and review alerts to authorized approvers."""
+    """
+    Send submission acknowledgement to requester and actionable review alerts
+    strictly to active Platform Administrators / superusers matching
+    `admin_panel.permissions.platform_admin_required`.
+    """
+    from admin_panel.permissions import is_platform_admin
     sent = send_access_request_email(access_request, 'submitted', recipient=access_request.user)
     for approver in (approvers or []):
-        if not approver or not getattr(approver, 'is_active', True) or getattr(approver, 'id', None) == getattr(access_request.user, 'id', None):
+        if (
+            not approver
+            or getattr(approver, 'id', None) == getattr(access_request.user, 'id', None)
+            or not is_platform_admin(approver)
+        ):
             continue
         try:
             send_access_request_email(access_request, 'admin_alert', recipient=approver, actor=access_request.user)

@@ -2461,15 +2461,14 @@ def submit_access_request(request):
                 body=f"Your {access_req.get_urgency_display()} request for '{access_req.get_action_display()}' in {ws_name} has been submitted to administrators.",
             )
 
-            admin_users = set(User.objects.filter(Q(role=UserRole.ADMIN) | Q(is_superuser=True)))
-            if workspace:
-                ws_admins = User.objects.filter(
-                    workspace_memberships__workspace=workspace,
-                    workspace_memberships__role=WorkspaceRole.ADMIN,
-                    workspace_memberships__status=MembershipStatus.ACTIVE
-                )
-                admin_users.update(ws_admins)
-            admin_users.discard(request.user)
+            # Actionable approver alerts target only active Platform Admins / superusers
+            # matching `@platform_admin_required` on `admin_panel:workspace_requests`.
+            admin_users = list(
+                User.objects.filter(
+                    Q(role=UserRole.ADMIN) | Q(is_superuser=True),
+                    is_active=True,
+                ).exclude(id=request.user.id).distinct()
+            )
 
             for admin in admin_users:
                 Notification.objects.create(
@@ -2484,15 +2483,27 @@ def submit_access_request(request):
                 )
         except Exception as exc:
             logger.warning("Failed creating access-request in-app notifications (%s)", type(exc).__name__)
-            admin_users = set()
+            admin_users = list(
+                User.objects.filter(
+                    Q(role=UserRole.ADMIN) | Q(is_superuser=True),
+                    is_active=True,
+                ).exclude(id=request.user.id).distinct()
+            )
 
         # 7b. Centralized Email Acknowledgement & Approver Review Alerts (after commit)
         from django.db import transaction
-        approver_list = list(admin_users)
-        def _send_access_req_emails(req=access_req, approvers=approver_list):
+        approver_ids = [u.id for u in admin_users]
+        def _send_access_req_emails(req=access_req, ids=approver_ids):
             try:
                 from notifications.email_service import notify_access_request_submitted
-                notify_access_request_submitted(req, approvers)
+                fresh_approvers = list(
+                    User.objects.filter(
+                        Q(role=UserRole.ADMIN) | Q(is_superuser=True),
+                        id__in=ids,
+                        is_active=True,
+                    ).distinct()
+                )
+                notify_access_request_submitted(req, fresh_approvers)
             except Exception as exc:
                 logger.warning("Failed sending access-request emails (%s)", type(exc).__name__)
         transaction.on_commit(_send_access_req_emails)
