@@ -7,8 +7,11 @@ from django.test import TestCase, override_settings
 
 from notifications.brevo_client import (
     CACHE_KEY_ACCOUNT,
+    CACHE_KEY_ACCOUNT_BACKOFF,
+    CACHE_KEY_LAST_FAILURE,
     CACHE_KEY_LAST_SNAPSHOT,
     CACHE_KEY_REFRESH_COOLDOWN,
+    CACHE_KEY_REFRESH_LOCK,
     get_brevo_monitoring_snapshot,
 )
 
@@ -142,6 +145,8 @@ class BrevoClientMonitoringTests(TestCase):
             self.assertTrue(rl_snap['is_stale'])
             self.assertEqual(rl_snap['stats']['requests'], 11)
 
+        # Clear short failure backoff to test a separate independent provider outage scenario
+        cache.delete(CACHE_KEY_LAST_FAILURE)
         with patch('notifications.brevo_client._brevo_get', return_value=(0, None, 'provider_unavailable')):
             down_snap = get_brevo_monitoring_snapshot(report_date='2026-12-27')
             self.assertEqual(down_snap['status'], 'cached')
@@ -149,17 +154,84 @@ class BrevoClientMonitoringTests(TestCase):
 
     @override_settings(BREVO_API_KEY='synthetic-test-key')
     def test_auth_error_401_without_snapshot_and_refresh_cooldown(self):
-        with patch('notifications.brevo_client._brevo_get', return_value=(401, None, 'unauthorized')):
+        with patch('notifications.brevo_client._brevo_get', return_value=(401, None, 'unauthorized')) as m_get:
             snap = get_brevo_monitoring_snapshot(report_date='2026-12-27', force_refresh=True)
             self.assertEqual(snap['status'], 'unavailable')
             self.assertIn('401', snap['notice'])
+            self.assertIsNone(snap['account'])
+            self.assertIsNone(snap['stats'])
             self.assertTrue(cache.get(CACHE_KEY_REFRESH_COOLDOWN))
+            self.assertEqual(m_get.call_count, 2)
+
+            # Second immediate forced refresh MUST be blocked by cooldown even with NO snapshot!
+            snap2 = get_brevo_monitoring_snapshot(report_date='2026-12-27', force_refresh=True)
+            self.assertTrue(snap2['cooldown_active'])
+            self.assertTrue(snap2['from_cooldown'])
+            self.assertEqual(snap2['status'], 'unavailable')
+            self.assertIsNone(snap2['account'])
+            self.assertIsNone(snap2['stats'])
+            self.assertEqual(m_get.call_count, 2)  # Zero extra upstream calls
+
+            # Non-forced GET (e.g., post-refresh redirect) also honors short failure backoff
+            snap_get = get_brevo_monitoring_snapshot(report_date='2026-12-27', force_refresh=False)
+            self.assertEqual(snap_get['status'], 'unavailable')
+            self.assertIsNone(snap_get['account'])
+            self.assertIsNone(snap_get['stats'])
+            self.assertEqual(m_get.call_count, 2)
+
+        # Even if failure snapshot key expires while cooldown remains active, never fall through
+        cache.delete(CACHE_KEY_LAST_FAILURE)
+        with patch('notifications.brevo_client._brevo_get') as m_get:
+            snap_empty_cd = get_brevo_monitoring_snapshot(report_date='2026-12-27', force_refresh=True)
+            self.assertTrue(snap_empty_cd['cooldown_active'])
+            self.assertTrue(snap_empty_cd['from_cooldown'])
+            self.assertEqual(snap_empty_cd['status'], 'unavailable')
+            self.assertIsNone(snap_empty_cd['account'])
+            self.assertIsNone(snap_empty_cd['stats'])
+            m_get.assert_not_called()
 
         # Cooldown blocks immediate forced re-fetch when snapshot exists
         cache.set(CACHE_KEY_LAST_SNAPSHOT, {'status': 'connected', 'status_label': 'Connected', 'stats': {'requests': 11}}, 60)
         with patch('notifications.brevo_client._brevo_get') as m_get:
             snap_cd = get_brevo_monitoring_snapshot(report_date='2026-12-27', force_refresh=True)
             self.assertTrue(snap_cd['cooldown_active'])
+            self.assertTrue(snap_cd['from_cooldown'])
+            m_get.assert_not_called()
+
+    @override_settings(BREVO_API_KEY='synthetic-test-key')
+    def test_cooldown_enforced_for_429_timeout_and_concurrent_lock_without_snapshot(self):
+        # 429 with no snapshot
+        with patch('notifications.brevo_client._brevo_get', return_value=(429, None, 'rate_limited')) as m_get:
+            s1 = get_brevo_monitoring_snapshot(report_date='2026-12-27', force_refresh=True)
+            s2 = get_brevo_monitoring_snapshot(report_date='2026-12-27', force_refresh=True)
+            self.assertEqual(s1['status'], 'rate_limited')
+            self.assertTrue(s2['cooldown_active'])
+            self.assertTrue(s2['from_cooldown'])
+            self.assertIsNone(s2['account'])
+            self.assertIsNone(s2['stats'])
+            self.assertEqual(m_get.call_count, 2)
+
+        cache.clear()
+        # Timeout / unavailable with no snapshot
+        with patch('notifications.brevo_client._brevo_get', return_value=(0, None, 'provider_unavailable')) as m_get:
+            t1 = get_brevo_monitoring_snapshot(report_date='2026-12-27', force_refresh=True)
+            t2 = get_brevo_monitoring_snapshot(report_date='2026-12-27', force_refresh=True)
+            self.assertEqual(t1['status'], 'unavailable')
+            self.assertTrue(t2['cooldown_active'])
+            self.assertTrue(t2['from_cooldown'])
+            self.assertIsNone(t2['stats'])
+            self.assertEqual(m_get.call_count, 2)
+
+        cache.clear()
+        # Concurrent refresh lock with NO snapshot must NOT fall through to upstream calls
+        cache.set(CACHE_KEY_REFRESH_LOCK, '1', 15)
+        with patch('notifications.brevo_client._brevo_get') as m_get:
+            locked = get_brevo_monitoring_snapshot(report_date='2026-12-27', force_refresh=True)
+            self.assertEqual(locked['status'], 'unavailable')
+            self.assertEqual(locked['status_label'], 'Sync in progress')
+            self.assertIsNone(locked['account'])
+            self.assertIsNone(locked['stats'])
+            self.assertTrue(locked['from_cooldown'])
             m_get.assert_not_called()
 
     @override_settings(BREVO_API_KEY='synthetic-test-key')
@@ -221,3 +293,30 @@ class BrevoAdminPanelHttpTests(TestCase):
             # POST refresh succeeds and redirects
             post_resp = self.client.post('/admin-panel/integrations/brevo/refresh/')
             self.assertEqual(post_resp.status_code, 302)
+
+    def test_failed_refresh_redirect_and_403_partial_do_not_trigger_extra_calls(self):
+        self.client.force_login(self.admin)
+        # 1. Failed 401 POST refresh followed by redirect GET must make only 2 calls total (not 4)
+        with patch('notifications.brevo_client._brevo_get', return_value=(401, None, 'unauthorized')) as m_get:
+            post_resp = self.client.post('/admin-panel/integrations/brevo/refresh/', follow=True)
+            self.assertEqual(post_resp.status_code, 200)
+            self.assertEqual(m_get.call_count, 2)
+            html = post_resp.content.decode('utf-8')
+            self.assertIn('Unavailable', html)
+            # Never fabricate 0 for unavailable metrics
+            self.assertNotIn('0 of 300 estimated used', html)
+
+        cache.clear()
+        # 2. Partial 403 account POST refresh followed by redirect GET must NOT re-call /account
+        def partial_get(path, api_key):
+            if path == '/account':
+                return 403, None, 'forbidden'
+            if 'aggregatedReport' in path:
+                return 200, SAMPLE_AGG, None
+            return 200, SAMPLE_DAILY, None
+
+        with patch('notifications.brevo_client._brevo_get', side_effect=partial_get) as m_get:
+            post_resp = self.client.post('/admin-panel/integrations/brevo/refresh/', follow=True)
+            self.assertEqual(post_resp.status_code, 200)
+            self.assertEqual(m_get.call_count, 3)  # /account + /agg + /daily once only
+            self.assertIn('Partial access', post_resp.content.decode('utf-8'))

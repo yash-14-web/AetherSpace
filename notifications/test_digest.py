@@ -148,7 +148,12 @@ class EmailDigestReliabilityTests(TestCase):
         item.save(update_fields=['scheduled_for'])
         self.task.delete()
 
-        with patch('notifications.email_service.send_notification_email') as mock_send:
+        with override_settings(
+            EMAIL_BACKEND='django.core.mail.backends.smtp.EmailBackend',
+            EMAIL_HOST='smtp-relay.brevo.com',
+            EMAIL_HOST_USER='synthetic-smtp-user',
+            EMAIL_HOST_PASSWORD='synthetic-smtp-password',
+        ), patch('notifications.email_service.send_notification_email') as mock_send:
             stats = process_due_digests(now=timezone.now())
             mock_send.assert_not_called()
         item.refresh_from_db()
@@ -214,7 +219,12 @@ class EmailDigestReliabilityTests(TestCase):
         item.attempts = MAX_RETRY_ATTEMPTS - 1
         item.save(update_fields=['scheduled_for', 'attempts'])
 
-        with patch('notifications.email_service._send_notification_email_with_status', return_value=(False, 'failed')):
+        with override_settings(
+            EMAIL_BACKEND='django.core.mail.backends.smtp.EmailBackend',
+            EMAIL_HOST='smtp-relay.brevo.com',
+            EMAIL_HOST_USER='synthetic-smtp-user',
+            EMAIL_HOST_PASSWORD='synthetic-smtp-password',
+        ), patch('notifications.email_service._send_notification_email_with_status', return_value=(False, 'failed')):
             stats = process_due_digests(now=timezone.now())
         item.refresh_from_db()
         self.assertEqual(item.status, EmailDigestStatus.FAILED)
@@ -234,7 +244,13 @@ class EmailDigestReliabilityTests(TestCase):
         )
         it2.scheduled_for = past
         it2.save(update_fields=['scheduled_for'])
-        stats_q = process_due_digests(now=timezone.now())
+        with override_settings(
+            EMAIL_BACKEND='django.core.mail.backends.smtp.EmailBackend',
+            EMAIL_HOST='smtp-relay.brevo.com',
+            EMAIL_HOST_USER='synthetic-smtp-user',
+            EMAIL_HOST_PASSWORD='synthetic-smtp-password',
+        ):
+            stats_q = process_due_digests(now=timezone.now())
         self.assertEqual(stats_q['quota_deferred'], 1)
 
         telemetry = get_email_admin_telemetry()
@@ -429,6 +445,9 @@ class EmailDigestHttpRenderingTests(TestCase):
 
 @override_settings(
     EMAIL_BACKEND='django.core.mail.backends.smtp.EmailBackend',
+    EMAIL_HOST='smtp-relay.brevo.com',
+    EMAIL_HOST_USER='synthetic-smtp-user',
+    EMAIL_HOST_PASSWORD='synthetic-smtp-password',
     SITE_URL='https://aetherspace-app.onrender.com',
     DEFAULT_FROM_EMAIL='noreply@aetherspace.app',
     EMAIL_DIGEST_ENABLED=True,
@@ -1339,3 +1358,215 @@ class PR7ReviewCorrectionsTests(TestCase):
         fail_log = EmailDeliveryLog.objects.filter(recipient_email=self.admin.email, status=EmailDeliveryStatus.FAILED).first()
         self.assertIsNotNone(fail_log)
         self.assertLessEqual(len(fail_log.subject), 255)
+
+    def test_batch_auth_500_same_workspace_and_target_query_count(self):
+        """PR #7 P1 Codex fix: 500 items sharing one workspace + task use batched auth (no N+1)."""
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+        from notifications.digest_service import _build_batch_access_context, _revalidate_item_access
+
+        past = timezone.now() - timedelta(minutes=5)
+        items = [
+            EmailDigestItem(
+                recipient=self.member,
+                workspace=self.ws,
+                event_type='COMMENT_ADDED',
+                category=EmailDigestCategory.COMMENT,
+                title=f'Comment #{i}',
+                snippet=f'Body {i}',
+                action_url=f'/tasks/w/{self.ws.slug}/{self.task.task_code}/',
+                target_type='task',
+                target_id=str(self.task.id),
+                dedup_key=f'batch-500-{i}',
+                status=EmailDigestStatus.PENDING,
+                scheduled_for=past,
+            )
+            for i in range(500)
+        ]
+        EmailDigestItem.objects.bulk_create(items)
+
+        loaded = list(EmailDigestItem.objects.filter(recipient=self.member).select_related('workspace'))
+        self.assertEqual(len(loaded), 500)
+
+        # Direct batch auth + 500 revalidations must execute strictly 2 SELECT queries
+        with CaptureQueriesContext(connection) as auth_ctx:
+            access_ctx = _build_batch_access_context(loaded, self.member)
+            results = [_revalidate_item_access(it, self.member, access_ctx=access_ctx) for it in loaded]
+        self.assertEqual(len(auth_ctx), 2)
+        self.assertTrue(all(ok for ok, _ in results))
+
+        # Full end-to-end digest run over 500 items must stay well bounded (no ~1000 auth queries)
+        with patch('django.core.mail.EmailMultiAlternatives.send', return_value=1) as mock_send:
+            with CaptureQueriesContext(connection) as run_ctx:
+                stats = process_due_digests(now=timezone.now())
+        self.assertEqual(mock_send.call_count, 1)
+        self.assertEqual(stats['digests_sent'], 1)
+        self.assertEqual(stats['items_sent'], 500)
+        self.assertLess(len(run_ctx), 30, f"Unexpected N+1 query count for 500 items: {len(run_ctx)}")
+
+    def test_batch_auth_mixed_workspaces_revoked_private_channel_dm_and_batched_skips(self):
+        """PR #7 P1 Codex fix: mixed workspaces, suspended access, invalid IDs, private channels, DM isolation & batch skips."""
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+        from chat.models import Channel, ChannelMembership, DirectMessageConversation
+        from notifications.digest_service import _build_batch_access_context, _revalidate_item_access
+
+        past = timezone.now() - timedelta(minutes=5)
+        ws2 = Workspace.objects.create(name='Second WS', slug='second-ws', owner=self.admin)
+        WorkspaceMembership.objects.create(
+            workspace=ws2, user=self.member, role=WorkspaceRole.CONTRIBUTOR, status=MembershipStatus.SUSPENDED
+        )
+        ws3_unjoined = Workspace.objects.create(name='Admin Only WS', slug='admin-only-ws', owner=self.admin)
+        task_ws2 = Task.objects.create(
+            task_code='810099', workspace=ws2, reporter=self.admin, assignee=self.member,
+            title='Suspended WS Task', status=TaskStatus.TODO, priority=TaskPriority.LOW,
+        )
+        priv_ch_in = Channel.objects.create(workspace=self.ws, name='secret-in', is_private=True, created_by=self.admin)
+        ChannelMembership.objects.create(channel=priv_ch_in, user=self.member)
+        priv_ch_out = Channel.objects.create(workspace=self.ws, name='secret-out', is_private=True, created_by=self.admin)
+        other_user = User.objects.create_user(
+            email='other.dm@example.com', username='other_dm', password='Password123!',
+            role=UserRole.CONTRIBUTOR, approval_status=ApprovalStatus.APPROVED,
+        )
+        dm_other = DirectMessageConversation.objects.create(workspace=self.ws, participant1=self.admin, participant2=other_user)
+        # Note: make a DM that neither Platform Admin nor member belongs to (to confirm strict isolation)
+        third_user = User.objects.create_user(
+            email='third.dm@example.com', username='third_dm', password='Password123!',
+            role=UserRole.CONTRIBUTOR, approval_status=ApprovalStatus.APPROVED,
+        )
+        dm_strangers = DirectMessageConversation.objects.create(workspace=self.ws, participant1=other_user, participant2=third_user)
+
+        import uuid as _uuid
+        deleted_task_id = str(_uuid.uuid4())
+        EmailDigestItem.objects.bulk_create([
+            EmailDigestItem(recipient=self.member, workspace=self.ws, event_type='COMMENT_ADDED', category=EmailDigestCategory.COMMENT,
+                            title='Valid Task', target_type='task', target_id=str(self.task.id), dedup_key='mx-1', scheduled_for=past),
+            EmailDigestItem(recipient=self.member, workspace=ws2, event_type='COMMENT_ADDED', category=EmailDigestCategory.COMMENT,
+                            title='Suspended WS', target_type='task', target_id=str(task_ws2.id), dedup_key='mx-2', scheduled_for=past),
+            EmailDigestItem(recipient=self.member, workspace=self.ws, event_type='COMMENT_ADDED', category=EmailDigestCategory.COMMENT,
+                            title='Deleted Task', target_type='task', target_id=deleted_task_id, dedup_key='mx-3', scheduled_for=past),
+            EmailDigestItem(recipient=self.member, workspace=self.ws, event_type='COMMENT_ADDED', category=EmailDigestCategory.COMMENT,
+                            title='Invalid Target', target_type='task', target_id='not-a-uuid', dedup_key='mx-4', scheduled_for=past),
+            EmailDigestItem(recipient=self.member, workspace=self.ws, event_type='MENTION', category=EmailDigestCategory.MENTION,
+                            title='Private In', target_type='chat_channel', target_id=str(priv_ch_in.id), dedup_key='mx-5', scheduled_for=past),
+            EmailDigestItem(recipient=self.member, workspace=self.ws, event_type='MENTION', category=EmailDigestCategory.MENTION,
+                            title='Private Out', target_type='chat_channel', target_id=str(priv_ch_out.id), dedup_key='mx-6', scheduled_for=past),
+            EmailDigestItem(recipient=self.member, workspace=self.ws, event_type='CHAT_DM', category=EmailDigestCategory.MENTION,
+                            title='Other DM', target_type='chat_dm', target_id=str(dm_other.id), dedup_key='mx-7', scheduled_for=past),
+            # 20 duplicate revoked items to confirm batched UPDATE
+            *[
+                EmailDigestItem(recipient=self.member, workspace=ws2, event_type='COMMENT_ADDED', category=EmailDigestCategory.COMMENT,
+                                title=f'Revoked #{i}', target_type='task', target_id=str(task_ws2.id), dedup_key=f'mx-rev-{i}', scheduled_for=past)
+                for i in range(20)
+            ],
+        ])
+
+        with patch('django.core.mail.EmailMultiAlternatives.send', return_value=1) as mock_send:
+            with CaptureQueriesContext(connection) as ctx:
+                stats = process_due_digests(now=timezone.now())
+        self.assertEqual(mock_send.call_count, 1)
+        self.assertEqual(stats['items_sent'], 2)  # Valid Task + Private In
+        self.assertEqual(stats['items_skipped'], 25)
+        self.assertLess(len(ctx), 35, f"Mixed batch should use batched queries/updates, got {len(ctx)}")
+
+        by_key = {it.dedup_key: it for it in EmailDigestItem.objects.filter(recipient=self.member)}
+        self.assertEqual(by_key['mx-1'].status, EmailDigestStatus.SENT)
+        self.assertEqual(by_key['mx-5'].status, EmailDigestStatus.SENT)
+        self.assertEqual(by_key['mx-2'].last_error, '[REVOKED_MEMBERSHIP]')
+        self.assertEqual(by_key['mx-3'].last_error, '[TARGET_DELETED]')
+        self.assertEqual(by_key['mx-4'].last_error, '[TARGET_INVALID]')
+        self.assertEqual(by_key['mx-6'].last_error, '[CHANNEL_ACCESS_REVOKED]')
+        self.assertEqual(by_key['mx-7'].last_error, '[DM_ACCESS_REVOKED]')
+
+        # Platform Admin without explicit membership passes workspace check, NOT private DM check
+        plat_admin_orphan = User.objects.create_user(
+            email='plat.orphan@example.com', username='plat_orphan', password='Password123!',
+            role=UserRole.ADMIN, approval_status=ApprovalStatus.APPROVED,
+        )
+        ws_item = EmailDigestItem(recipient=plat_admin_orphan, workspace=ws3_unjoined, event_type='TASK_ASSIGNED', title='Admin OK')
+        dm_item = EmailDigestItem(recipient=plat_admin_orphan, workspace=self.ws, event_type='CHAT_DM',
+                                  title='Strangers DM', target_type='chat_dm', target_id=str(dm_strangers.id))
+        pa_ctx = _build_batch_access_context([ws_item, dm_item], plat_admin_orphan)
+        self.assertEqual(_revalidate_item_access(ws_item, plat_admin_orphan, access_ctx=pa_ctx), (True, ''))
+        self.assertEqual(_revalidate_item_access(dm_item, plat_admin_orphan, access_ctx=pa_ctx), (False, '[DM_ACCESS_REVOKED]'))
+
+    def test_console_and_missing_smtp_preserve_pending_and_recover(self):
+        """PR #7 P2 Codex fix: console/preview or incomplete SMTP never marks digests SENT or burns retries."""
+        from django.core.management import call_command
+        from django.core.management.base import CommandError
+        from io import StringIO
+        from notifications.email_service import _send_notification_email_with_status
+
+        past = timezone.now() - timedelta(minutes=5)
+        item = EmailDigestItem.objects.create(
+            recipient=self.member,
+            workspace=self.ws,
+            event_type='MENTION',
+            category=EmailDigestCategory.MENTION,
+            title='Must stay PENDING',
+            snippet='Important update',
+            action_url=f'/tasks/w/{self.ws.slug}/{self.task.task_code}/',
+            target_type='task',
+            target_id=str(self.task.id),
+            dedup_key='console-guard-1',
+            status=EmailDigestStatus.PENDING,
+            scheduled_for=past,
+        )
+
+        # 1. CleanConsoleEmailBackend + locmem + SMTP w/ missing password all abort safely
+        bad_configs = [
+            {'EMAIL_BACKEND': 'notifications.email_backend.CleanConsoleEmailBackend'},
+            {'EMAIL_BACKEND': 'django.core.mail.backends.locmem.EmailBackend'},
+            {'EMAIL_BACKEND': 'django.core.mail.backends.smtp.EmailBackend', 'EMAIL_HOST_PASSWORD': ''},
+        ]
+        for cfg in bad_configs:
+            with override_settings(**cfg):
+                stats = process_due_digests(now=timezone.now())
+                self.assertTrue(stats['backend_unavailable'])
+                self.assertEqual(stats['digests_sent'], 0)
+                self.assertEqual(stats['items_sent'], 0)
+                self.assertEqual(stats['items_failed'], 0)
+                self.assertEqual(stats['recipients_processed'], 0)
+                item.refresh_from_db()
+                self.assertEqual(item.status, EmailDigestStatus.PENDING)
+                self.assertEqual(item.attempts, 0)
+                self.assertIsNone(item.sent_at)
+                last_run = EmailDigestRun.objects.order_by('-started_at').first()
+                self.assertEqual(last_run.status, 'ABORTED')
+
+                # Direct defense-in-depth call also refuses fake success
+                ok, reason = _send_notification_email_with_status(
+                    recipient_user=self.member,
+                    event_type='EMAIL_DIGEST',
+                    subject='Direct console test',
+                    template_name='emails/digest_email.html',
+                    context={'recipient_name': 'Member', 'freq_label': 'Hourly', 'total_count': 1, 'workspace_count': 1,
+                             'emails_saved': 0, 'overflow_count': 0, 'workspace_groups': [],
+                             'notifications_url': 'https://aetherspace-app.onrender.com/notifications/',
+                             'preferences_url': 'https://aetherspace-app.onrender.com/settings/notifications/'},
+                    idempotency_key='direct-console-idem',
+                )
+                self.assertFalse(ok)
+                self.assertEqual(reason, 'backend_unavailable')
+
+        # 2. Management command raises CommandError on live run, succeeds on --dry-run
+        with override_settings(EMAIL_BACKEND='notifications.email_backend.CleanConsoleEmailBackend'):
+            with self.assertRaises(CommandError):
+                call_command('send_email_digests', stdout=StringIO())
+            out = StringIO()
+            call_command('send_email_digests', '--dry-run', stdout=out)
+            self.assertIn('mode=dry_run', out.getvalue())
+
+        # No SENT logs exist yet
+        self.assertEqual(EmailDeliveryLog.objects.filter(event_type='EMAIL_DIGEST', status=EmailDeliveryStatus.SENT).count(), 0)
+
+        # 3. Once SMTP configuration is restored, the exact preserved PENDING item delivers cleanly
+        with patch('django.core.mail.EmailMultiAlternatives.send', return_value=1) as mock_send:
+            stats_ok = process_due_digests(now=timezone.now())
+        self.assertEqual(mock_send.call_count, 1)
+        self.assertFalse(stats_ok['backend_unavailable'])
+        self.assertEqual(stats_ok['digests_sent'], 1)
+        self.assertEqual(stats_ok['items_sent'], 1)
+        item.refresh_from_db()
+        self.assertEqual(item.status, EmailDigestStatus.SENT)
+        self.assertIsNotNone(item.sent_at)

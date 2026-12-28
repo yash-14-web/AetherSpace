@@ -126,4 +126,12 @@ jobs:
             echo "INFO: EMAIL_DIGEST_ENABLED is not True — enforcing --dry-run."
           fi
 
+          # Fail safely before invoking Django live dispatch if SMTP configuration is incomplete
+          if [ -z "${DRY_FLAG}" ]; then
+            if [ -z "${EMAIL_HOST}" ] || [ -z "${EMAIL_HOST_USER}" ] || [ -z "${EMAIL_HOST_PASSWORD}" ]; then
+              echo "ABORT: SMTP configuration is incomplete; refusing live digest dispatch." >&2
+              exit 1
+            fi
+          fi
+
           python -B manage.py send_email_digests --limit "${LIMIT}" ${DRY_FLAG}

@@ -1,4 +1,4 @@
-from django.core.management.base import BaseCommand
+from django.core.management.base import BaseCommand, CommandError
 
 from notifications.digest_service import process_due_digests
 
@@ -28,5 +28,11 @@ class Command(BaseCommand):
             f"digests_sent={stats['digests_sent']} items_sent={stats['items_sent']} "
             f"items_skipped={stats['items_skipped']} items_failed={stats['items_failed']} "
             f"quota_deferred={stats['quota_deferred']} recovered_sent={stats['recovered_sent']} "
-            f"requeued={stats['requeued']} cleaned_items={stats['cleaned_items']} cleaned_runs={stats['cleaned_runs']}"
+            f"requeued={stats['requeued']} cleaned_items={stats['cleaned_items']} cleaned_runs={stats['cleaned_runs']} "
+            f"backend_unavailable={stats.get('backend_unavailable', False)}"
         )
+        if not dry_run and stats.get('backend_unavailable'):
+            reason = stats.get('backend_block_reason') or 'smtp_unavailable'
+            raise CommandError(
+                f"Digest dispatch aborted ({reason}): real SMTP backend is not configured; queued items preserved as PENDING."
+            )

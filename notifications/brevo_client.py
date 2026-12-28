@@ -35,6 +35,8 @@ REFRESH_LOCK_TTL_SECONDS = 15
 
 CACHE_KEY_ACCOUNT = 'brevo:account:v1'
 CACHE_KEY_LAST_SNAPSHOT = 'brevo:snapshot:last:v1'
+CACHE_KEY_LAST_FAILURE = 'brevo:snapshot:failure:v1'
+CACHE_KEY_ACCOUNT_BACKOFF = 'brevo:account:backoff:v1'
 CACHE_KEY_REFRESH_COOLDOWN = 'brevo:refresh:cooldown:v1'
 CACHE_KEY_REFRESH_LOCK = 'brevo:refresh:lock:v1'
 
@@ -206,7 +208,7 @@ def _sanitize_daily_stats(raw_data, report_date_str):
     }
 
 
-def _base_response(*, status, status_label, notice, report_date_str, daily_limit, soft_limit, last_synced_at=None, is_stale=False, account=None, stats=None, daily_stats=None, cooldown_active=False):
+def _base_response(*, status, status_label, notice, report_date_str, daily_limit, soft_limit, last_synced_at=None, is_stale=False, account=None, stats=None, daily_stats=None, cooldown_active=False, from_cooldown=False):
     return {
         'status': status,  # connected | partial | cached | missing_key | rate_limited | unavailable
         'status_label': status_label,
@@ -218,6 +220,7 @@ def _base_response(*, status, status_label, notice, report_date_str, daily_limit
         'last_synced_at': last_synced_at,
         'is_stale': is_stale,
         'cooldown_active': cooldown_active,
+        'from_cooldown': from_cooldown,
         'account': account,
         'stats': stats,
         'daily_stats': daily_stats,
@@ -251,8 +254,26 @@ def get_brevo_monitoring_snapshot(*, force_refresh=False, report_date=None):
         if last_snap:
             resp = dict(last_snap)
             resp['cooldown_active'] = True
+            resp['from_cooldown'] = True
             resp['notice'] = 'Refresh cooldown active (60 seconds). Showing the most recent synced snapshot.'
             return resp
+        last_failure = _safe_cache_get(CACHE_KEY_LAST_FAILURE)
+        if last_failure:
+            resp = dict(last_failure)
+            resp['cooldown_active'] = True
+            resp['from_cooldown'] = True
+            resp['notice'] = f"Refresh cooldown active (60 seconds). {last_failure.get('notice', 'No synced snapshot is available yet.')}"
+            return resp
+        return _base_response(
+            status='unavailable',
+            status_label='Cooldown active',
+            notice='Refresh cooldown active (60 seconds). No synced snapshot is available yet.',
+            report_date_str=report_date_str,
+            daily_limit=daily_limit,
+            soft_limit=soft_limit,
+            cooldown_active=True,
+            from_cooldown=True,
+        )
 
     agg_key = _stats_cache_key('agg', report_date_str)
     daily_key = _stats_cache_key('daily', report_date_str)
@@ -278,14 +299,51 @@ def get_brevo_monitoring_snapshot(*, force_refresh=False, report_date=None):
             cooldown_active=cooldown_active,
         )
 
-    # Prevent simultaneous duplicate upstream refreshes
+    # Prevent post-refresh redirect GETs / repeated loads from hammering Brevo during active failure backoff
+    if not force_refresh:
+        account_backoff = _safe_cache_get(CACHE_KEY_ACCOUNT_BACKOFF)
+        if cached_agg is not None and cached_account is None and account_backoff:
+            last_snap = _safe_cache_get(CACHE_KEY_LAST_SNAPSHOT) or {}
+            return _base_response(
+                status='partial',
+                status_label='Partial access',
+                notice=account_backoff.get('notice', 'Account endpoint unavailable. Transactional reports remain available; credits are unavailable.'),
+                report_date_str=report_date_str,
+                daily_limit=daily_limit,
+                soft_limit=soft_limit,
+                last_synced_at=last_snap.get('last_synced_at'),
+                is_stale=False,
+                account=None,
+                stats=cached_agg,
+                daily_stats=cached_daily,
+                cooldown_active=cooldown_active,
+            )
+        last_failure = _safe_cache_get(CACHE_KEY_LAST_FAILURE)
+        if last_failure:
+            resp = dict(last_failure)
+            resp['cooldown_active'] = cooldown_active
+            return resp
+
+    # Prevent simultaneous duplicate upstream refreshes even when no snapshot exists
     got_lock = _safe_cache_add(CACHE_KEY_REFRESH_LOCK, '1', REFRESH_LOCK_TTL_SECONDS)
     if not got_lock:
         last_snap = _safe_cache_get(CACHE_KEY_LAST_SNAPSHOT)
         if last_snap:
             resp = dict(last_snap)
+            resp['cooldown_active'] = cooldown_active
+            resp['from_cooldown'] = True
             resp['notice'] = 'A Brevo refresh is already in progress. Showing the most recent saved snapshot.'
             return resp
+        return _base_response(
+            status='unavailable',
+            status_label='Sync in progress',
+            notice='A Brevo refresh is already in progress. No synced snapshot is available yet.',
+            report_date_str=report_date_str,
+            daily_limit=daily_limit,
+            soft_limit=soft_limit,
+            cooldown_active=cooldown_active,
+            from_cooldown=True,
+        )
 
     try:
         account_data = cached_account
@@ -325,6 +383,8 @@ def get_brevo_monitoring_snapshot(*, force_refresh=False, report_date=None):
 
         # Case 1: Both account and transactional stats succeeded
         if account_data is not None and agg_data is not None:
+            _safe_cache_delete(CACHE_KEY_LAST_FAILURE)
+            _safe_cache_delete(CACHE_KEY_ACCOUNT_BACKOFF)
             snap = _base_response(
                 status='connected',
                 status_label='Connected',
@@ -344,11 +404,13 @@ def get_brevo_monitoring_snapshot(*, force_refresh=False, report_date=None):
 
         # Case 2: Partial access (stats OK, account denied/unavailable e.g. 403)
         if agg_data is not None and account_data is None:
+            _safe_cache_delete(CACHE_KEY_LAST_FAILURE)
             msg = (
                 'Account access denied (403). Transactional reports remain available; credits are unavailable.'
                 if account_err == 'forbidden'
                 else 'Account endpoint unavailable. Transactional reports remain available; credits are unavailable.'
             )
+            _safe_cache_set(CACHE_KEY_ACCOUNT_BACKOFF, {'notice': msg}, REFRESH_COOLDOWN_SECONDS)
             snap = _base_response(
                 status='partial',
                 status_label='Partial access',
@@ -366,7 +428,7 @@ def get_brevo_monitoring_snapshot(*, force_refresh=False, report_date=None):
             _safe_cache_set(CACHE_KEY_LAST_SNAPSHOT, snap, SNAPSHOT_CACHE_TTL_SECONDS)
             return snap
 
-        # Case 3: Rate limited (429) or provider unavailable -> prefer stale snapshot
+        # Case 3: Rate limited (429) or provider unavailable -> prefer stale snapshot & cache short failure backoff
         is_rate_limited = (agg_err == 'rate_limited' or account_err == 'rate_limited')
         last_snap = _safe_cache_get(CACHE_KEY_LAST_SNAPSHOT)
         if last_snap:
@@ -380,10 +442,11 @@ def get_brevo_monitoring_snapshot(*, force_refresh=False, report_date=None):
                 if is_rate_limited
                 else 'Brevo is temporarily unavailable. Showing the last saved snapshot.'
             )
+            _safe_cache_set(CACHE_KEY_LAST_FAILURE, resp, REFRESH_COOLDOWN_SECONDS)
             return resp
 
         if is_rate_limited:
-            return _base_response(
+            fail_resp = _base_response(
                 status='rate_limited',
                 status_label='Rate limited',
                 notice='Brevo API rate limit reached (429) and no cached snapshot is available.',
@@ -392,13 +455,15 @@ def get_brevo_monitoring_snapshot(*, force_refresh=False, report_date=None):
                 soft_limit=soft_limit,
                 cooldown_active=force_refresh,
             )
+            _safe_cache_set(CACHE_KEY_LAST_FAILURE, fail_resp, REFRESH_COOLDOWN_SECONDS)
+            return fail_resp
 
         err_notice = (
             'Brevo API authentication failed (401). Verify BREVO_API_KEY configuration.'
             if (agg_err == 'unauthorized' or account_err == 'unauthorized')
             else 'Brevo API is currently unavailable. AetherSpace local monitoring remains accessible.'
         )
-        return _base_response(
+        fail_resp = _base_response(
             status='unavailable',
             status_label='Unavailable',
             notice=err_notice,
@@ -407,6 +472,8 @@ def get_brevo_monitoring_snapshot(*, force_refresh=False, report_date=None):
             soft_limit=soft_limit,
             cooldown_active=force_refresh,
         )
+        _safe_cache_set(CACHE_KEY_LAST_FAILURE, fail_resp, REFRESH_COOLDOWN_SECONDS)
+        return fail_resp
     finally:
         if got_lock:
             _safe_cache_delete(CACHE_KEY_REFRESH_LOCK)

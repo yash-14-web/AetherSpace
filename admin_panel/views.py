@@ -1457,7 +1457,7 @@ def refresh_brevo_stats(request):
     from notifications.brevo_client import get_brevo_monitoring_snapshot
 
     snap = get_brevo_monitoring_snapshot(force_refresh=True)
-    if snap.get('cooldown_active') and snap.get('status') not in ('connected', 'partial'):
+    if snap.get('from_cooldown'):
         messages.info(request, snap.get('notice', 'Refresh cooldown active (60 seconds).'))
     elif snap.get('status') in ('connected', 'partial'):
         messages.success(request, f"Brevo monitoring refreshed ({snap.get('status_label')}).")

@@ -12,7 +12,7 @@ Reliability & Honesty Guarantees:
   for mandatory security, verification, account lifecycle, and access decision emails.
 """
 
-from collections import OrderedDict
+from collections import OrderedDict, defaultdict
 from contextlib import contextmanager
 from datetime import datetime, time, timedelta
 import hashlib
@@ -414,68 +414,190 @@ def reschedule_pending_digests(user, *, previous_frequency=None, now=None):
         ).update(scheduled_for=next_time)
 
 
-def _revalidate_item_access(item, recipient):
+def _parse_uuid(raw_id):
+    """Safely parse a UUID string without triggering DB DataError/ValidationError on batches."""
+    if not raw_id:
+        return None
+    try:
+        return uuid.UUID(str(raw_id).strip())
+    except (ValueError, TypeError, AttributeError):
+        return None
+
+
+def _build_batch_access_context(items, recipient):
+    """
+    Batch-load workspace memberships and target existence/access ONCE per recipient batch.
+    Preserves exact authorization semantics of `has_active_workspace_access()` while keeping
+    every query strictly within columns granted to the least-privilege PostgreSQL worker role.
+    """
+    recipient_active = bool(recipient and recipient.is_active and recipient.email)
+    recipient_approved = bool(recipient and getattr(recipient, 'approval_status', 'APPROVED') == 'APPROVED')
+    is_plat_admin = bool(
+        recipient and (getattr(recipient, 'is_superuser', False) or getattr(recipient, 'is_admin_role', False))
+    )
+
+    ctx = {
+        'recipient_active': recipient_active,
+        'recipient_approved': recipient_approved,
+        'is_plat_admin': is_plat_admin,
+        'ws_access': {},          # workspace_id -> (allowed: bool, role: str|None)
+        'tasks': {},              # str(task_id) -> workspace_id
+        'bugs': {},               # str(bug_id) -> workspace_id
+        'code_reviews': {},       # str(cr_id) -> task.workspace_id
+        'channels': {},           # str(channel_id) -> (workspace_id, is_private)
+        'channel_memberships': set(),  # set[str(channel_id)]
+        'dms': {},                # str(dm_id) -> (participant1_id, participant2_id)
+        'invalid_targets': set(), # set[(t_type, raw_t_id)]
+    }
+    if not recipient_active or not recipient_approved or not items:
+        return ctx
+
+    ws_ids = {item.workspace_id for item in items if item.workspace_id}
+    if ws_ids:
+        from workspaces.models import MembershipStatus, WorkspaceMembership
+        ws_rows = WorkspaceMembership.objects.filter(
+            workspace_id__in=ws_ids,
+            user_id=recipient.id,
+        ).order_by().values_list('workspace_id', 'status', 'role')
+        membership_map = {ws_id: (status, role) for ws_id, status, role in ws_rows}
+        for ws_id in ws_ids:
+            row = membership_map.get(ws_id)
+            if is_plat_admin:
+                if row is None:
+                    ctx['ws_access'][ws_id] = (True, None)
+                else:
+                    ctx['ws_access'][ws_id] = (row[0] == MembershipStatus.ACTIVE, row[1])
+            else:
+                ctx['ws_access'][ws_id] = (bool(row and row[0] == MembershipStatus.ACTIVE), row[1] if row else None)
+
+    task_ids = set()
+    bug_ids = set()
+    cr_ids = set()
+    ch_ids = set()
+    dm_ids = set()
+
+    for item in items:
+        if item.workspace_id:
+            if not item.workspace or not ctx['ws_access'].get(item.workspace_id, (False, None))[0]:
+                continue
+        t_type = (item.target_type or '').lower()
+        t_id = (item.target_id or '').strip()
+        if not t_id:
+            continue
+        parsed = _parse_uuid(t_id)
+        if t_type in ('task', 'bug', 'code_review', 'chat_channel', 'chat_dm') and parsed is None:
+            ctx['invalid_targets'].add((t_type, t_id))
+            continue
+        if t_type == 'task':
+            task_ids.add(parsed)
+        elif t_type == 'bug':
+            bug_ids.add(parsed)
+        elif t_type == 'code_review':
+            cr_ids.add(parsed)
+        elif t_type == 'chat_channel':
+            ch_ids.add(parsed)
+        elif t_type == 'chat_dm':
+            dm_ids.add(parsed)
+
+    if task_ids:
+        from tasks.models import Task
+        for tid, ws_id in Task.objects.filter(id__in=task_ids).order_by().values_list('id', 'workspace_id'):
+            ctx['tasks'][str(tid)] = ws_id
+
+    if bug_ids:
+        from bugs.models import Bug
+        for bid, ws_id in Bug.objects.filter(id__in=bug_ids).order_by().values_list('id', 'workspace_id'):
+            ctx['bugs'][str(bid)] = ws_id
+
+    if cr_ids:
+        from tasks.models import CodeReviewRequest
+        for cid, ws_id in CodeReviewRequest.objects.filter(id__in=cr_ids).order_by().values_list('id', 'task__workspace_id'):
+            ctx['code_reviews'][str(cid)] = ws_id
+
+    if ch_ids:
+        from chat.models import Channel, ChannelMembership
+        from workspaces.models import WorkspaceRole
+        need_ch_membership = set()
+        for cid, ws_id, is_private in Channel.objects.filter(id__in=ch_ids).order_by().values_list('id', 'workspace_id', 'is_private'):
+            cid_str = str(cid)
+            ctx['channels'][cid_str] = (ws_id, bool(is_private))
+            if is_private and not is_plat_admin:
+                allowed, role = ctx['ws_access'].get(ws_id, (False, None))
+                if not (allowed and role in (WorkspaceRole.ADMIN, WorkspaceRole.MANAGER)):
+                    need_ch_membership.add(cid)
+        if need_ch_membership:
+            cm_rows = ChannelMembership.objects.filter(
+                channel_id__in=need_ch_membership,
+                user_id=recipient.id,
+            ).order_by().values_list('channel_id', flat=True)
+            ctx['channel_memberships'] = {str(cid) for cid in cm_rows}
+
+    if dm_ids:
+        from chat.models import DirectMessageConversation
+        for did, p1, p2 in DirectMessageConversation.objects.filter(id__in=dm_ids).order_by().values_list('id', 'participant1_id', 'participant2_id'):
+            ctx['dms'][str(did)] = (p1, p2)
+
+    return ctx
+
+
+def _revalidate_item_access(item, recipient, access_ctx=None):
     """
     Revalidate recipient status, workspace membership (preserving Platform Admin /
     superuser semantics while rejecting suspended/removed/inactive/unapproved users),
     private channel & DM boundaries, and target entity existence/access immediately
     before compiling the digest email.
+    When `access_ctx` is provided (from `_build_batch_access_context`), performs O(1)
+    in-memory lookups with zero additional database queries.
     Returns (allowed: bool, skip_reason: str).
     """
-    if not recipient.is_active or not recipient.email:
+    ctx = access_ctx if access_ctx is not None else _build_batch_access_context([item], recipient)
+    if not ctx['recipient_active']:
         return False, '[RECIPIENT_INACTIVE]'
-    if getattr(recipient, 'approval_status', 'APPROVED') != 'APPROVED':
+    if not ctx['recipient_approved']:
         return False, '[RECIPIENT_UNAPPROVED]'
 
     if item.workspace_id:
-        from workspaces.permissions import has_active_workspace_access
-        if not item.workspace or not has_active_workspace_access(recipient, item.workspace):
+        if not item.workspace or not ctx['ws_access'].get(item.workspace_id, (False, None))[0]:
             return False, '[REVOKED_MEMBERSHIP]'
 
     t_type = (item.target_type or '').lower()
     t_id = (item.target_id or '').strip()
-    try:
-        if t_type == 'task' and t_id:
-            from tasks.models import Task
-            if not Task.objects.filter(id=t_id, workspace_id=item.workspace_id).exists():
-                return False, '[TARGET_DELETED]'
-        elif t_type == 'bug' and t_id:
-            from bugs.models import Bug
-            if not Bug.objects.filter(id=t_id, workspace_id=item.workspace_id).exists():
-                return False, '[TARGET_DELETED]'
-        elif t_type == 'code_review' and t_id:
-            from tasks.models import CodeReviewRequest
-            if not CodeReviewRequest.objects.filter(id=t_id, task__workspace_id=item.workspace_id).exists():
-                return False, '[TARGET_DELETED]'
-        elif t_type == 'chat_channel' and t_id:
-            from chat.models import Channel, ChannelMembership
-            ch = Channel.objects.only('id', 'workspace_id', 'is_private').filter(id=t_id, workspace_id=item.workspace_id).order_by().first()
-            if not ch:
-                return False, '[CHANNEL_ACCESS_REVOKED]'
-            if getattr(ch, 'is_private', False):
-                is_ch_member = ChannelMembership.objects.filter(channel_id=ch.id, user_id=recipient.id).exists()
-                if not is_ch_member:
-                    from workspaces.models import MembershipStatus, WorkspaceMembership, WorkspaceRole
-                    is_plat_admin = bool(
-                        getattr(recipient, 'is_superuser', False)
-                        or getattr(recipient, 'is_admin_role', False)
-                    )
-                    is_ws_priv = is_plat_admin or WorkspaceMembership.objects.filter(
-                        workspace_id=item.workspace_id,
-                        user_id=recipient.id,
-                        status=MembershipStatus.ACTIVE,
-                        role__in=(WorkspaceRole.ADMIN, WorkspaceRole.MANAGER),
-                    ).exists()
-                    if not is_ws_priv:
-                        return False, '[CHANNEL_ACCESS_REVOKED]'
-        elif t_type == 'chat_dm' and t_id:
-            # Strict participant boundary — Platform Admins never bypass private DM checks
-            from chat.models import DirectMessageConversation
-            dm = DirectMessageConversation.objects.only('id', 'participant1_id', 'participant2_id').filter(id=t_id).order_by().first()
-            if not dm or recipient.id not in (dm.participant1_id, dm.participant2_id):
-                return False, '[DM_ACCESS_REVOKED]'
-    except (ValueError, ValidationError):
+    if not t_id:
+        return True, ''
+
+    if (t_type, t_id) in ctx['invalid_targets']:
         return False, '[TARGET_INVALID]'
+
+    parsed = _parse_uuid(t_id)
+    if t_type in ('task', 'bug', 'code_review', 'chat_channel', 'chat_dm') and parsed is None:
+        return False, '[TARGET_INVALID]'
+    norm_id = str(parsed) if parsed is not None else t_id
+
+    if t_type == 'task':
+        if ctx['tasks'].get(norm_id) != item.workspace_id:
+            return False, '[TARGET_DELETED]'
+    elif t_type == 'bug':
+        if ctx['bugs'].get(norm_id) != item.workspace_id:
+            return False, '[TARGET_DELETED]'
+    elif t_type == 'code_review':
+        if ctx['code_reviews'].get(norm_id) != item.workspace_id:
+            return False, '[TARGET_DELETED]'
+    elif t_type == 'chat_channel':
+        ch_info = ctx['channels'].get(norm_id)
+        if not ch_info or ch_info[0] != item.workspace_id:
+            return False, '[CHANNEL_ACCESS_REVOKED]'
+        if ch_info[1]:
+            if norm_id not in ctx['channel_memberships']:
+                from workspaces.models import WorkspaceRole
+                allowed, role = ctx['ws_access'].get(item.workspace_id, (False, None))
+                is_ws_priv = ctx['is_plat_admin'] or (allowed and role in (WorkspaceRole.ADMIN, WorkspaceRole.MANAGER))
+                if not is_ws_priv:
+                    return False, '[CHANNEL_ACCESS_REVOKED]'
+    elif t_type == 'chat_dm':
+        # Strict participant boundary — Platform Admins never bypass private DM checks
+        dm_info = ctx['dms'].get(norm_id)
+        if not dm_info or recipient.id not in dm_info:
+            return False, '[DM_ACCESS_REVOKED]'
 
     return True, ''
 
@@ -650,7 +772,11 @@ def process_due_digests(*, limit_recipients=50, dry_run=False, cleanup_days=30, 
     6. Render & dispatch consolidated digest email and record EmailDigestRun ledger.
     7. Run bounded retention cleanup.
     """
-    from .email_service import get_canonical_site_url, _send_notification_email_with_status
+    from .email_service import (
+        _get_real_smtp_block_reason,
+        _send_notification_email_with_status,
+        get_canonical_site_url,
+    )
 
     ref_now = now or timezone.now()
     run = None
@@ -668,10 +794,29 @@ def process_due_digests(*, limit_recipients=50, dry_run=False, cleanup_days=30, 
         'quota_deferred': 0,
         'cleaned_items': 0,
         'cleaned_runs': 0,
+        'backend_unavailable': False,
+        'backend_block_reason': '',
     }
 
     try:
         if not dry_run:
+            block_reason = _get_real_smtp_block_reason()
+            if block_reason:
+                stats['backend_unavailable'] = True
+                stats['backend_block_reason'] = block_reason
+                msg = (
+                    '[CONSOLE_ONLY] Real SMTP backend is not configured; queued items preserved as PENDING.'
+                    if block_reason == 'console_only'
+                    else '[SMTP_NOT_CONFIGURED] SMTP host/credentials are incomplete; queued items preserved as PENDING.'
+                )
+                logger.warning("Aborting live digest dispatch before claiming items (%s).", block_reason)
+                if run:
+                    run.finished_at = timezone.now()
+                    run.status = 'ABORTED'
+                    run.error_summary = msg
+                    run.save()
+                return stats
+
             r_sent, r_req = recover_stale_claims(now=ref_now)
             stats['recovered_sent'] = r_sent
             stats['requeued'] = r_req
@@ -706,23 +851,26 @@ def process_due_digests(*, limit_recipients=50, dry_run=False, cleanup_days=30, 
                 stats['items_skipped'] += len(claimed_items)
                 continue
 
+            access_ctx = _build_batch_access_context(claimed_items, recipient)
             valid_items = []
+            skip_buckets = defaultdict(list)
             for item in claimed_items:
                 cat_key = _category_pref_key(item.category)
                 if not prefs.get(cat_key, True):
-                    EmailDigestItem.objects.filter(pk=item.pk).update(
-                        status=EmailDigestStatus.SKIPPED, last_error='[CATEGORY_DISABLED]'
-                    )
+                    skip_buckets['[CATEGORY_DISABLED]'].append(item.pk)
                     stats['items_skipped'] += 1
                     continue
-                allowed, skip_reason = _revalidate_item_access(item, recipient)
+                allowed, skip_reason = _revalidate_item_access(item, recipient, access_ctx=access_ctx)
                 if not allowed:
-                    EmailDigestItem.objects.filter(pk=item.pk).update(
-                        status=EmailDigestStatus.SKIPPED, last_error=skip_reason
-                    )
+                    skip_buckets[skip_reason].append(item.pk)
                     stats['items_skipped'] += 1
                     continue
                 valid_items.append(item)
+
+            for skip_reason, skip_ids in skip_buckets.items():
+                EmailDigestItem.objects.filter(id__in=skip_ids).update(
+                    status=EmailDigestStatus.SKIPPED, last_error=skip_reason
+                )
 
             if not valid_items:
                 continue
@@ -772,6 +920,15 @@ def process_due_digests(*, limit_recipients=50, dry_run=False, cleanup_days=30, 
                 )
                 stats['digests_sent'] += 1
                 stats['items_sent'] += len(valid_items)
+            elif send_status == 'backend_unavailable':
+                # Defense-in-depth: release items back to PENDING with unchanged attempts
+                EmailDigestItem.objects.filter(id__in=valid_ids).update(
+                    status=EmailDigestStatus.PENDING,
+                    batch_id=None,
+                    claimed_at=None,
+                    last_error='[BACKEND_UNAVAILABLE]',
+                )
+                stats['backend_unavailable'] = True
             elif send_status == 'quota_deferred':
                 # Concurrent worker filled daily optional quota after claim; release without burning retries
                 EmailDigestItem.objects.filter(id__in=valid_ids).update(
@@ -782,30 +939,36 @@ def process_due_digests(*, limit_recipients=50, dry_run=False, cleanup_days=30, 
                 )
                 stats['quota_deferred'] += 1
             else:
-                # Bounded retry with exponential backoff
+                # Bounded retry with exponential backoff (batched by attempt count)
+                failed_by_attempts = defaultdict(list)
+                retry_by_attempts = defaultdict(list)
                 for item in valid_items:
                     new_attempts = item.attempts + 1
                     if new_attempts >= MAX_RETRY_ATTEMPTS:
-                        EmailDigestItem.objects.filter(pk=item.pk).update(
-                            status=EmailDigestStatus.FAILED,
-                            attempts=new_attempts,
-                            batch_id=None,
-                            claimed_at=None,
-                            last_error='[MAX_RETRIES_EXCEEDED]',
-                        )
+                        failed_by_attempts[new_attempts].append(item.pk)
                         stats['items_failed'] += 1
                     else:
-                        delay_min = BACKOFF_MINUTES[min(new_attempts - 1, len(BACKOFF_MINUTES) - 1)]
-                        EmailDigestItem.objects.filter(pk=item.pk).update(
-                            status=EmailDigestStatus.PENDING,
-                            attempts=new_attempts,
-                            batch_id=None,
-                            claimed_at=None,
-                            scheduled_for=ref_now + timedelta(minutes=delay_min),
-                            last_error='[RETRY_SCHEDULED]',
-                        )
+                        retry_by_attempts[new_attempts].append(item.pk)
+                for new_attempts, ids in failed_by_attempts.items():
+                    EmailDigestItem.objects.filter(id__in=ids).update(
+                        status=EmailDigestStatus.FAILED,
+                        attempts=new_attempts,
+                        batch_id=None,
+                        claimed_at=None,
+                        last_error='[MAX_RETRIES_EXCEEDED]',
+                    )
+                for new_attempts, ids in retry_by_attempts.items():
+                    delay_min = BACKOFF_MINUTES[min(new_attempts - 1, len(BACKOFF_MINUTES) - 1)]
+                    EmailDigestItem.objects.filter(id__in=ids).update(
+                        status=EmailDigestStatus.PENDING,
+                        attempts=new_attempts,
+                        batch_id=None,
+                        claimed_at=None,
+                        scheduled_for=ref_now + timedelta(minutes=delay_min),
+                        last_error='[RETRY_SCHEDULED]',
+                    )
 
-        if not dry_run and cleanup_days > 0:
+        if not dry_run and not stats['backend_unavailable'] and cleanup_days > 0:
             c_items, c_runs = cleanup_old_digest_records(days=cleanup_days, now=ref_now)
             stats['cleaned_items'] = c_items
             stats['cleaned_runs'] = c_runs
@@ -817,7 +980,11 @@ def process_due_digests(*, limit_recipients=50, dry_run=False, cleanup_days=30, 
             run.items_sent = stats['items_sent']
             run.items_skipped = stats['items_skipped']
             run.items_failed = stats['items_failed']
-            run.status = 'PARTIAL' if stats['items_failed'] > 0 else 'OK'
+            if stats['backend_unavailable']:
+                run.status = 'ABORTED'
+                run.error_summary = '[BACKEND_UNAVAILABLE] Real SMTP backend is not configured; queued items preserved as PENDING.'
+            else:
+                run.status = 'PARTIAL' if stats['items_failed'] > 0 else 'OK'
             run.save()
 
     except Exception as exc:

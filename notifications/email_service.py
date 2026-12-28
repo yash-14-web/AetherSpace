@@ -165,6 +165,23 @@ def should_send_email_to_user(user, event_type):
     return True
 
 
+def _get_real_smtp_block_reason():
+    """
+    Return a machine-readable reason when live digest dispatch must NOT proceed,
+    or None when a real non-console mail backend with required credentials is configured.
+    """
+    if _is_console_or_local_backend():
+        return 'console_only'
+    backend = str(getattr(settings, 'EMAIL_BACKEND', '') or '').lower()
+    if 'smtp' in backend:
+        host = str(getattr(settings, 'EMAIL_HOST', '') or '').strip()
+        user = str(getattr(settings, 'EMAIL_HOST_USER', '') or '').strip()
+        password = str(getattr(settings, 'EMAIL_HOST_PASSWORD', '') or '').strip()
+        if not (host and user and password):
+            return 'missing_smtp_credentials'
+    return None
+
+
 def _is_console_or_local_backend():
     """Return True when the configured email backend is console, locmem, or dummy (not real SMTP)."""
     backend = str(getattr(settings, 'EMAIL_BACKEND', '') or '').lower()
@@ -335,7 +352,7 @@ def _safe_event_log_label(event_type):
 def _send_notification_email_with_status(recipient_user, event_type, subject, template_name, context, idempotency_key=None):
     """
     Internal multi-part HTML & text email delivery pipeline returning `(sent_ok, status_reason)`.
-    `status_reason` is one of: 'sent', 'quota_deferred', 'suppressed', 'failed'.
+    `status_reason` is one of: 'sent', 'quota_deferred', 'backend_unavailable', 'suppressed', 'failed'.
     """
     recipient_email = getattr(recipient_user, 'email', None)
     if not recipient_email:
@@ -385,6 +402,27 @@ def _send_notification_email_with_status(recipient_user, event_type, subject, te
     }
 
     safe_log_label = _safe_event_log_label(event_type)
+
+    # Never report live digest delivery as accepted on console/preview or incomplete SMTP backends.
+    if event_type == 'EMAIL_DIGEST':
+        block_reason = _get_real_smtp_block_reason()
+        if block_reason:
+            _release_idempotency_key(idem_cache_key)
+            err_msg = (
+                "[CONSOLE_ONLY] Digest dispatch blocked: local/preview mail backend cannot deliver emails."
+                if block_reason == 'console_only'
+                else "[SMTP_NOT_CONFIGURED] Digest dispatch blocked: SMTP host/credentials are incomplete."
+            )
+            _log_email_delivery(
+                recipient_email=recipient_email,
+                event_type=event_type,
+                subject=subject,
+                idempotency_key='',
+                status=EmailDeliveryStatus.SUPPRESSED,
+                error_message=err_msg,
+            )
+            logger.warning("Blocked digest delivery because real SMTP backend is unavailable (%s).", block_reason)
+            return False, 'backend_unavailable'
 
     def _deliver_prepared_message():
         try:
