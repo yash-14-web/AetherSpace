@@ -373,8 +373,11 @@ def schedule_meeting(workspace, host, title, scheduled_start, duration_minutes=3
     if invited_recipients:
         def _dispatch_meeting_invite_emails():
             try:
+                from workspaces.permissions import has_active_workspace_access
                 from notifications.email_service import send_meeting_scheduled_email
                 for recipient in invited_recipients:
+                    if not has_active_workspace_access(recipient, meeting.workspace):
+                        continue
                     send_meeting_scheduled_email(meeting=meeting, recipient=recipient, actor=host)
             except Exception:
                 pass
@@ -533,8 +536,11 @@ def cancel_meeting(meeting: Meeting, user=None) -> Meeting:
         if invite_recipients:
             def _dispatch_cancel_emails():
                 try:
+                    from workspaces.permissions import has_active_workspace_access
                     from notifications.email_service import send_meeting_status_email
                     for recipient in invite_recipients:
+                        if not has_active_workspace_access(recipient, meeting.workspace):
+                            continue
                         send_meeting_status_email(
                             meeting=meeting,
                             recipient=recipient,

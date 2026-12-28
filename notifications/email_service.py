@@ -12,6 +12,7 @@ from django.core.exceptions import ImproperlyConfigured
 from django.core.mail import EmailMultiAlternatives
 from django.template import TemplateDoesNotExist
 from django.template.loader import render_to_string, get_template
+from django.urls import reverse
 from django.utils.html import strip_tags
 from django.utils import timezone
 
@@ -1076,7 +1077,7 @@ def send_access_request_email(access_request, scenario, recipient=None, actor=No
         body = f"{applicant_name} requested {action_label.lower()}. Review the request in the Admin Panel before deciding."
         rows.append(('Applicant', applicant_name))
         cta_label = 'Review request'
-        action_url = '/admin-panel/workspace-requests/'
+        action_url = reverse('admin_panel:workspace_requests')
         event_type = 'ACCESS_REQUEST_ADMIN_ALERT'
     elif scen == 'approved':
         tone_key = 'emerald'

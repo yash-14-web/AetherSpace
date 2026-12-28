@@ -787,3 +787,81 @@ class PR7ReviewCorrectionsTests(TestCase):
         self.assertTrue(TaskComment.objects.filter(pk=cr_parent.pk).exists())
         self.assertEqual(TaskComment.objects.filter(task=self.task, code_review__isnull=True).count(), 4)
         self.assertEqual(TaskComment.objects.filter(code_review=cr).count(), 4)
+
+    def test_code_review_decision_revalidates_requester_before_notify_and_on_commit(self):
+        """P1 Codex fix: submit_code_review_decision checks requester workspace access before notify & inside on_commit."""
+        from notifications.models import Notification
+        from tasks.models import CodeReviewRequest, CodeReviewStatus
+        from tasks.services import submit_code_review_decision
+
+        # Case 1: Requester suspended before decision -> zero notification, zero digest/email
+        cr_revoked = CodeReviewRequest.objects.create(
+            task=self.task,
+            review_code='CR-70101',
+            title='Revoked Before Decision',
+            requester=self.member,
+            reviewer=self.admin,
+            status=CodeReviewStatus.IN_REVIEW,
+        )
+        self.member_membership.status = MembershipStatus.SUSPENDED
+        self.member_membership.save(update_fields=['status'])
+        with self.captureOnCommitCallbacks(execute=True):
+            submit_code_review_decision(
+                code_review_id=cr_revoked.id,
+                actor=self.admin,
+                decision=CodeReviewStatus.APPROVED,
+                message='Looks good.',
+            )
+        self.assertEqual(Notification.objects.filter(recipient=self.member).count(), 0)
+        self.assertEqual(EmailDigestItem.objects.filter(recipient=self.member).count(), 0)
+
+        # Case 2: Requester active during decision, then removed before on_commit fires -> email suppressed
+        self.member_membership.status = MembershipStatus.ACTIVE
+        self.member_membership.save(update_fields=['status'])
+        cr_race = CodeReviewRequest.objects.create(
+            task=self.task,
+            review_code='CR-70102',
+            title='Revoked Before OnCommit',
+            requester=self.member,
+            reviewer=self.admin,
+            status=CodeReviewStatus.IN_REVIEW,
+        )
+        with self.captureOnCommitCallbacks(execute=False) as callbacks:
+            submit_code_review_decision(
+                code_review_id=cr_race.id,
+                actor=self.admin,
+                decision=CodeReviewStatus.CHANGES_REQUESTED,
+                message='Please update.',
+            )
+        # In-app notification was created while requester was still active
+        self.assertEqual(Notification.objects.filter(recipient=self.member).count(), 1)
+        # Revoke requester before deferred on_commit callback executes
+        self.member_membership.delete()
+        with patch('django.core.mail.EmailMultiAlternatives.send', return_value=1) as mock_send:
+            for cb in callbacks:
+                cb()
+        self.assertEqual(mock_send.call_count, 0)
+        self.assertEqual(EmailDigestItem.objects.filter(recipient=self.member, event_type='CODE_REVIEW_DECISION').count(), 0)
+
+    def test_access_request_admin_alert_uses_registered_route(self):
+        """P2 Codex fix: admin_alert email CTA must use reverse('admin_panel:workspace_requests') (/admin-panel/requests/)."""
+        from types import SimpleNamespace
+        from django.urls import reverse
+        from notifications.email_service import send_access_request_email
+
+        expected_url = reverse('admin_panel:workspace_requests')
+        self.assertEqual(expected_url, '/admin-panel/requests/')
+
+        fake_req = SimpleNamespace(
+            id='12345678-1234-5678-1234-567812345678',
+            workspace=self.ws,
+            user=self.member,
+            action='workspace.access',
+            get_action_display=lambda: 'Workspace Access',
+        )
+        with patch('notifications.email_service.send_notification_email', return_value=True) as mock_send:
+            ok = send_access_request_email(fake_req, scenario='admin_alert', recipient=self.admin)
+        self.assertTrue(ok)
+        ctx = mock_send.call_args.kwargs['context']
+        self.assertEqual(ctx['action_url'], expected_url)
+        self.assertNotIn('/admin-panel/workspace-requests/', ctx['action_url'])

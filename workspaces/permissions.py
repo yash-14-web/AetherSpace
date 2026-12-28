@@ -38,6 +38,21 @@ def get_workspace_and_membership(user, slug):
     return workspace, membership
 
 
+def has_active_workspace_access(user, workspace):
+    """
+    Centralized predicate returning True iff `user` is active, approved, and
+    currently holds active authorization in `workspace`.
+    Reuses `get_workspace_and_membership()` so Platform Admin/superuser rules
+    remain consistent while also rejecting suspended/removed memberships.
+    """
+    if not user or not workspace or not getattr(user, 'is_active', False):
+        return False
+    if getattr(user, 'approval_status', 'APPROVED') != 'APPROVED':
+        return False
+    _, membership = get_workspace_and_membership(user, workspace.slug)
+    return membership is not None and membership.status == MembershipStatus.ACTIVE
+
+
 def workspace_member_required(view_func):
     """
     Decorator for views that require active membership in the workspace.

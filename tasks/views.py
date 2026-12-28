@@ -14,7 +14,7 @@ from django.core.exceptions import PermissionDenied, ValidationError
 from workspaces.permissions import (
     workspace_member_required,
     can_user_perform_action,
-    get_workspace_and_membership,
+    has_active_workspace_access,
 )
 from workspaces.models import Workspace, WorkspaceMembership, MembershipStatus, WorkspaceRole
 from accounts.models import User
@@ -35,16 +35,6 @@ from files.models import StoredFile
 from files.services import (
     SupabaseStorageService, compute_sha256, detect_file_category, MAX_FILE_SIZE_BYTES
 )
-
-def _has_active_workspace_access(user, workspace):
-    """Validate that `user` is active, approved, and currently authorized in `workspace`."""
-    if not user or not getattr(user, 'is_active', False):
-        return False
-    if getattr(user, 'approval_status', 'APPROVED') != 'APPROVED':
-        return False
-    _, membership = get_workspace_and_membership(user, workspace.slug)
-    return membership is not None and membership.status == MembershipStatus.ACTIVE
-
 
 logger = logging.getLogger(__name__)
 
@@ -1768,7 +1758,7 @@ def code_review_comment_add_view(request, slug, review_code):
         and parent_comment.author
         and parent_comment.author != request.user
         and parent_comment.author not in mentioned_users
-        and _has_active_workspace_access(parent_comment.author, workspace)
+        and has_active_workspace_access(parent_comment.author, workspace)
     ):
         try:
             create_notification(
@@ -2674,7 +2664,7 @@ def task_comment_add_view(request, slug, task_code):
             and parent_comment.author
             and parent_comment.author != request.user
             and parent_comment.author not in mentioned_users
-            and _has_active_workspace_access(parent_comment.author, workspace)
+            and has_active_workspace_access(parent_comment.author, workspace)
         ):
             try:
                 create_notification(
