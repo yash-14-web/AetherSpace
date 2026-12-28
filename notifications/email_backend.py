@@ -1,7 +1,74 @@
+import re
+import smtplib
 import sys
+import threading
+
 from django.core.mail.backends.base import BaseEmailBackend
 from django.utils.html import strip_tags
-import re
+
+_SMTP_GUARD_LOCK = threading.Lock()
+_SMTP_GUARD_REFCOUNT = 0
+_ORIG_SMTP_OPEN = None
+_ORIG_SMTP_CONNECT = None
+_ORIG_SMTP_SSL_GET_SOCKET = None
+
+
+def _blocked_smtp_call(*args, **kwargs):
+    raise RuntimeError(
+        "[TEST_SMTP_BLOCKED] Outbound SMTP network connections are disabled during automated tests."
+    )
+
+
+def install_smtp_network_guard():
+    """
+    Fail-closed guard preventing real outbound SMTP connections during automated tests
+    and standalone verification scripts — even when a test uses
+    `@override_settings(EMAIL_BACKEND='django.core.mail.backends.smtp.EmailBackend')`
+    or leaves real credentials in the environment.
+
+    Mocked SMTP tests (`patch('django.core.mail.EmailMultiAlternatives.send', ...)`)
+    never invoke `open()`/`connect()` and continue working unchanged.
+    Production code never calls this function.
+    """
+    global _SMTP_GUARD_REFCOUNT, _ORIG_SMTP_OPEN, _ORIG_SMTP_CONNECT, _ORIG_SMTP_SSL_GET_SOCKET
+    from django.core.mail.backends.smtp import EmailBackend as DjangoSMTPEmailBackend
+
+    with _SMTP_GUARD_LOCK:
+        if _SMTP_GUARD_REFCOUNT == 0:
+            _ORIG_SMTP_OPEN = DjangoSMTPEmailBackend.open
+            _ORIG_SMTP_CONNECT = smtplib.SMTP.connect
+            _ORIG_SMTP_SSL_GET_SOCKET = smtplib.SMTP_SSL._get_socket
+            DjangoSMTPEmailBackend.open = _blocked_smtp_call
+            smtplib.SMTP.connect = _blocked_smtp_call
+            smtplib.SMTP_SSL._get_socket = _blocked_smtp_call
+        _SMTP_GUARD_REFCOUNT += 1
+
+
+def uninstall_smtp_network_guard():
+    """Restore original SMTP methods when the outermost guard holder exits."""
+    global _SMTP_GUARD_REFCOUNT, _ORIG_SMTP_OPEN, _ORIG_SMTP_CONNECT, _ORIG_SMTP_SSL_GET_SOCKET
+    from django.core.mail.backends.smtp import EmailBackend as DjangoSMTPEmailBackend
+
+    with _SMTP_GUARD_LOCK:
+        if _SMTP_GUARD_REFCOUNT <= 0:
+            return
+        _SMTP_GUARD_REFCOUNT -= 1
+        if _SMTP_GUARD_REFCOUNT == 0:
+            if _ORIG_SMTP_OPEN is not None:
+                DjangoSMTPEmailBackend.open = _ORIG_SMTP_OPEN
+            if _ORIG_SMTP_CONNECT is not None:
+                smtplib.SMTP.connect = _ORIG_SMTP_CONNECT
+            if _ORIG_SMTP_SSL_GET_SOCKET is not None:
+                smtplib.SMTP_SSL._get_socket = _ORIG_SMTP_SSL_GET_SOCKET
+            _ORIG_SMTP_OPEN = None
+            _ORIG_SMTP_CONNECT = None
+            _ORIG_SMTP_SSL_GET_SOCKET = None
+
+
+def is_smtp_network_guard_active():
+    """Return True when outbound SMTP connections are actively blocked."""
+    with _SMTP_GUARD_LOCK:
+        return _SMTP_GUARD_REFCOUNT > 0
 
 
 class CleanConsoleEmailBackend(BaseEmailBackend):

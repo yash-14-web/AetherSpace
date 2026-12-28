@@ -602,18 +602,35 @@ def _revalidate_item_access(item, recipient, access_ctx=None):
     return True, ''
 
 
-def recover_stale_claims(*, now=None):
+def _validate_recipient_uuid(recipient_id):
+    """Strictly validate an optional recipient UUID filter, rejecting malformed values."""
+    if recipient_id is None:
+        return None
+    if isinstance(recipient_id, uuid.UUID):
+        return recipient_id
+    raw = str(recipient_id).strip()
+    if not raw:
+        raise ValueError("recipient_id must be a valid non-empty UUID.")
+    return uuid.UUID(raw)
+
+
+def recover_stale_claims(*, now=None, recipient_id=None):
     """
     Recover PROCESSING items older than STALE_CLAIM_MINUTES (e.g. crashed worker).
     Uses durable `EmailDeliveryLog.idempotency_key` to avoid double-sending when
     SMTP already accepted the batch before the crash.
+    When `recipient_id` is supplied, strictly scopes recovery to that recipient's rows only.
     """
+    target_rid = _validate_recipient_uuid(recipient_id)
     ref_now = now or timezone.now()
     cutoff = ref_now - timedelta(minutes=STALE_CLAIM_MINUTES)
     stale_qs = EmailDigestItem.objects.filter(
         status=EmailDigestStatus.PROCESSING,
         claimed_at__lt=cutoff,
     )
+    if target_rid is not None:
+        stale_qs = stale_qs.filter(recipient_id=target_rid)
+
     batch_ids = list(stale_qs.exclude(batch_id__isnull=True).values_list('batch_id', flat=True).distinct())
     recovered_sent = 0
     requeued = 0
@@ -624,14 +641,15 @@ def recover_stale_claims(*, now=None):
             idempotency_key=idem_key,
             status=EmailDeliveryStatus.SENT,
         ).exists()
+        batch_qs = EmailDigestItem.objects.filter(batch_id=bid, status=EmailDigestStatus.PROCESSING)
+        if target_rid is not None:
+            batch_qs = batch_qs.filter(recipient_id=target_rid)
         if already_accepted:
-            recovered_sent += EmailDigestItem.objects.filter(
-                batch_id=bid, status=EmailDigestStatus.PROCESSING
-            ).update(status=EmailDigestStatus.SENT, sent_at=ref_now, last_error='[RECOVERED_SENT]')
+            recovered_sent += batch_qs.update(
+                status=EmailDigestStatus.SENT, sent_at=ref_now, last_error='[RECOVERED_SENT]'
+            )
         else:
-            requeued += EmailDigestItem.objects.filter(
-                batch_id=bid, status=EmailDigestStatus.PROCESSING
-            ).update(
+            requeued += batch_qs.update(
                 status=EmailDigestStatus.PENDING,
                 batch_id=None,
                 claimed_at=None,
@@ -761,17 +779,22 @@ def _group_items_for_template(items):
     return result
 
 
-def process_due_digests(*, limit_recipients=50, dry_run=False, cleanup_days=30, mode='scheduled', now=None):
+def process_due_digests(*, limit_recipients=50, dry_run=False, cleanup_days=30, mode='scheduled', now=None, recipient_id=None):
     """
     Main scheduler entrypoint:
-    1. Recover stale PROCESSING claims.
-    2. Identify due recipients.
-    3. Claim each recipient atomically (no digest splitting / double-sending).
-    4. Revalidate preferences, membership, and target permissions.
-    5. Check shared Brevo optional daily quota (preserving 30/day for mandatory emails).
-    6. Render & dispatch consolidated digest email and record EmailDigestRun ledger.
-    7. Run bounded retention cleanup.
+    1. Strictly validate optional `recipient_id` UUID filter (when supplied, stale-claim
+       recovery, due selection, and dispatch apply strictly to that recipient, and global
+       retention cleanup is skipped so zero non-owner records are ever touched).
+    2. Recover stale PROCESSING claims.
+    3. Identify due recipients.
+    4. Claim each recipient atomically (no digest splitting / double-sending).
+    5. Revalidate preferences, membership, and target permissions.
+    6. Check shared Brevo optional daily quota (preserving 30/day for mandatory emails).
+    7. Render & dispatch consolidated digest email and record EmailDigestRun ledger.
+    8. Run bounded retention cleanup (only on unscoped runs).
     """
+    target_rid = _validate_recipient_uuid(recipient_id)
+
     from .email_service import (
         _get_real_smtp_block_reason,
         _send_notification_email_with_status,
@@ -796,6 +819,7 @@ def process_due_digests(*, limit_recipients=50, dry_run=False, cleanup_days=30, 
         'cleaned_runs': 0,
         'backend_unavailable': False,
         'backend_block_reason': '',
+        'recipient_scoped': target_rid is not None,
     }
 
     try:
@@ -817,18 +841,23 @@ def process_due_digests(*, limit_recipients=50, dry_run=False, cleanup_days=30, 
                     run.save()
                 return stats
 
-            r_sent, r_req = recover_stale_claims(now=ref_now)
+            r_sent, r_req = recover_stale_claims(now=ref_now, recipient_id=target_rid)
             stats['recovered_sent'] = r_sent
             stats['requeued'] = r_req
 
+        due_qs = EmailDigestItem.objects.filter(
+            status=EmailDigestStatus.PENDING,
+            scheduled_for__lte=ref_now,
+        )
+        if target_rid is not None:
+            due_qs = due_qs.filter(recipient_id=target_rid)
         due_recipient_ids = list(
-            EmailDigestItem.objects.filter(
-                status=EmailDigestStatus.PENDING,
-                scheduled_for__lte=ref_now,
-            ).order_by('recipient_id').values_list('recipient_id', flat=True).distinct()[:limit_recipients]
+            due_qs.order_by('recipient_id').values_list('recipient_id', flat=True).distinct()[:limit_recipients]
         )
 
         for rid in due_recipient_ids:
+            if target_rid is not None and rid != target_rid:
+                continue
             if dry_run:
                 stats['recipients_processed'] += 1
                 continue
@@ -968,7 +997,8 @@ def process_due_digests(*, limit_recipients=50, dry_run=False, cleanup_days=30, 
                         last_error='[RETRY_SCHEDULED]',
                     )
 
-        if not dry_run and not stats['backend_unavailable'] and cleanup_days > 0:
+        # Skip global retention cleanup on recipient-scoped runs so non-owner records are never touched
+        if not dry_run and not stats['backend_unavailable'] and target_rid is None and cleanup_days > 0:
             c_items, c_runs = cleanup_old_digest_records(days=cleanup_days, now=ref_now)
             stats['cleaned_items'] = c_items
             stats['cleaned_runs'] = c_runs
