@@ -1,14 +1,14 @@
-name: Email Digest Dispatch (DISABLED — Manual Dry-Run Only)
+name: Email Digest Dispatch
 
-# NOTE: Production scheduling is intentionally DISABLED until separate owner approval.
-# When approved, uncomment the `schedule:` block below AND set repository/environment
-# variable `EMAIL_DIGEST_ENABLED=True` on GitHub Environment `email-digest`:
-#   schedule:
-#     - cron: '7,22,37,52 * * * *'   # Every 15 minutes (staggered off :00/:15/:30/:45)
+# NOTE: Cron schedule runs every 15 minutes (staggered off :00/:15/:30/:45),
+# but remains strictly gated by the `EMAIL_DIGEST_ENABLED` kill switch on GitHub
+# Environment `email-digest` (defaults to `False`, forcing `--dry-run`).
+# Keep `EMAIL_DIGEST_ENABLED=False` in GitHub and Render until this workflow is
+# merged to `main` and the first automatic dry-run succeeds.
 #
 # Billing note: Per-job 1-minute rounding means ~2,880 jobs/mo (~2,880 billed min/mo).
 # Repository `yash-14-web/AetherSpace` is PUBLIC (unlimited free Actions minutes).
-# Re-verify repository visibility before activating scheduling.
+# Re-verify repository visibility before enabling live dispatch.
 #
 # Supply-chain note: actions/checkout (v4) and actions/setup-python (v5) are
 # pinned to verified full 40-character commit SHAs.
@@ -18,6 +18,8 @@ name: Email Digest Dispatch (DISABLED — Manual Dry-Run Only)
 #   2. Comment out `schedule:` on `main` (or disable workflow in GitHub Actions UI).
 #   3. Set `EMAIL_DIGEST_ENABLED=False` in Render to pause new digest queuing safely.
 on:
+  schedule:
+    - cron: '7,22,37,52 * * * *'
   workflow_dispatch:
     inputs:
       dry_run:
