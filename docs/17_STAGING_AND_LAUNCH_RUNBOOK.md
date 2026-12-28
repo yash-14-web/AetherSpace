@@ -45,7 +45,7 @@ Complete every database and security gate before admitting external staging test
 
 ### Phase 1D — Email Digest Scheduler Activation & Emergency Rollback (`.github/workflows/email-digest.yml`)
 
-- **Current State:** 🟠 **DISABLED** (`schedule:` commented out, `EMAIL_DIGEST_ENABLED=False`). Least-privilege role `aetherspace_digest_worker` is live on Supabase (`LOGIN` enabled & verified over **TLS 1.3**, `NOBYPASSRLS`, `14` targeted RLS policies). GitHub Environment `email-digest` (`main`-only) has **12 variables + 4 secrets** configured, and Actions are pinned to verified 40-char commit SHAs. Manual `workflow_dispatch` defaults to `dry_run: true` and refuses live sends unless `vars.EMAIL_DIGEST_ENABLED == 'True'`.
+- **Current State:** 🟠 **DISABLED** (`schedule:` commented out, `EMAIL_DIGEST_ENABLED=False`). Least-privilege role `aetherspace_digest_worker` is live on Supabase (`LOGIN` enabled & verified over **TLS 1.3**, `NOBYPASSRLS`, `14` targeted RLS policies). GitHub Environment `email-digest` (`main`-only) has **12 variables + 4 secrets** configured, and Actions are pinned to verified 40-char commit SHAs. Manual `workflow_dispatch` defaults to `dry_run: true` and refuses live sends unless `vars.EMAIL_DIGEST_ENABLED == 'True'`. **Tracked in [PR #7](https://github.com/yash-14-web/AetherSpace/pull/7) (commit `398e3be`).**
 - **Proposed Cadence:** `7,22,37,52 * * * *` (every 15 minutes, staggered off `:00/:15/:30/:45`; ~2,880 billed min/mo — free while repo is `PUBLIC`).
 - **Activation Sequence (Only After Owner Approval & Merge to `main`):**
   1. Verify repo visibility (`PUBLIC`) and optionally pin `actions/checkout` and `actions/setup-python` to full commit SHAs.
