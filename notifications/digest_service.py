@@ -214,31 +214,78 @@ def is_optional_quota_available(*, now=None):
     return sent_today < soft_limit, sent_today, soft_limit
 
 
+def is_access_request_email_budget_available(*, now=None):
+    """
+    Protect password-reset and email-verification headroom by bounding aggregate
+    daily access-request submission/alert emails across all users.
+    """
+    ref_now = now or timezone.now()
+    budget = max(1, int(getattr(settings, 'ACCESS_REQUEST_DAILY_EMAIL_BUDGET', 15)))
+    day_start = ref_now.replace(hour=0, minute=0, second=0, microsecond=0)
+    used = EmailDeliveryLog.objects.filter(
+        event_type__in=('ACCESS_REQUEST_SUBMITTED', 'ACCESS_REQUEST_ADMIN_ALERT'),
+        status=EmailDeliveryStatus.SENT,
+        sent_at__gte=day_start,
+    ).count()
+    return used < budget, used, budget
+
+
+_ACCESS_REQUEST_QUOTA_LOCK = threading.Lock()
+
+
+@contextmanager
+def _daily_quota_slot(lock_namespace, check_fn, *, local_lock, now=None):
+    """
+    Centralized transaction-scoped PostgreSQL advisory lock (or process-local
+    threading.Lock on SQLite) serializing daily quota check + SMTP send +
+    EmailDeliveryLog insert across users and worker processes.
+    """
+    ref_now = now or timezone.now()
+    day_start = ref_now.replace(hour=0, minute=0, second=0, microsecond=0)
+    if connection.vendor == 'postgresql':
+        lock_key = f"{lock_namespace}:{day_start.date().isoformat()}"
+        with transaction.atomic():
+            with connection.cursor() as cur:
+                cur.execute('SELECT pg_advisory_xact_lock(hashtext(%s))', [lock_key])
+            yield check_fn(now=ref_now)
+    else:
+        with local_lock:
+            yield check_fn(now=ref_now)
+
+
 @contextmanager
 def optional_email_quota_slot(*, now=None):
     """
     Serialize optional-email quota check + SMTP send + EmailDeliveryLog insert across
     concurrent immediate and digest workers without schema migrations or elevated DB grants.
-
-    - PostgreSQL: uses transaction-scoped `pg_advisory_xact_lock` keyed by UTC day.
-      Compatible with the least-privilege `aetherspace_digest_worker` role.
-    - SQLite / non-PostgreSQL: uses a process-local `threading.Lock`.
-
-    Yields `(quota_ok: bool, sent_today: int, soft_limit: int)`.
-    If the caller fails SMTP delivery or logs SUPPRESSED/FAILED instead of SENT,
-    no quota slot is permanently consumed.
+    Uses namespace `brevo_optional_quota` (never nested with access-request budget lock).
     """
-    ref_now = now or timezone.now()
-    day_start = ref_now.replace(hour=0, minute=0, second=0, microsecond=0)
-    if connection.vendor == 'postgresql':
-        lock_key = f"brevo_optional_quota:{day_start.date().isoformat()}"
-        with transaction.atomic():
-            with connection.cursor() as cur:
-                cur.execute('SELECT pg_advisory_xact_lock(hashtext(%s))', [lock_key])
-            yield is_optional_quota_available(now=ref_now)
-    else:
-        with _OPTIONAL_QUOTA_LOCK:
-            yield is_optional_quota_available(now=ref_now)
+    with _daily_quota_slot(
+        'brevo_optional_quota',
+        is_optional_quota_available,
+        local_lock=_OPTIONAL_QUOTA_LOCK,
+        now=now,
+    ) as slot:
+        yield slot
+
+
+@contextmanager
+def access_request_email_budget_slot(*, now=None):
+    """
+    Serialize aggregate daily access-request email budget check + SMTP send +
+    EmailDeliveryLog insert across different users and processes.
+    Uses a distinct namespace (`access_request_email_budget`) and is never nested
+    with `optional_email_quota_slot` (mandatory events bypass optional quota),
+    eliminating any risk of nested-lock deadlock while protecting password-reset
+    and email-verification capacity.
+    """
+    with _daily_quota_slot(
+        'access_request_email_budget',
+        is_access_request_email_budget_available,
+        local_lock=_ACCESS_REQUEST_QUOTA_LOCK,
+        now=now,
+    ) as slot:
+        yield slot
 
 
 def _sanitize_snippet(text, *, is_private_chat=False, actor_name='A teammate'):

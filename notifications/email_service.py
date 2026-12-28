@@ -1172,18 +1172,9 @@ def send_access_request_email(access_request, scenario, recipient=None, actor=No
 
 
 def _access_request_email_budget_available():
-    """
-    Protect password-reset and email-verification headroom by bounding aggregate
-    daily access-request submission/alert emails.
-    """
-    budget = max(1, int(getattr(settings, 'ACCESS_REQUEST_DAILY_EMAIL_BUDGET', 15)))
-    day_start = timezone.now().replace(hour=0, minute=0, second=0, microsecond=0)
-    used = EmailDeliveryLog.objects.filter(
-        event_type__in=('ACCESS_REQUEST_SUBMITTED', 'ACCESS_REQUEST_ADMIN_ALERT'),
-        status=EmailDeliveryStatus.SENT,
-        sent_at__gte=day_start,
-    ).count()
-    return used < budget, used, budget
+    """Backward-compatible wrapper delegating to centralized budget check in digest_service."""
+    from .digest_service import is_access_request_email_budget_available
+    return is_access_request_email_budget_available()
 
 
 def notify_access_request_submitted(access_request, approvers):
@@ -1191,22 +1182,27 @@ def notify_access_request_submitted(access_request, approvers):
     Send submission acknowledgement to requester and actionable review alerts
     strictly to active Platform Administrators / superusers matching
     `admin_panel.permissions.platform_admin_required`.
-    Enforces per-request admin fan-out cap and aggregate daily email budget so
-    password-reset and email-verification capacity remains protected.
+
+    Enforces per-request admin fan-out cap AND an atomic cross-user daily budget
+    slot (`access_request_email_budget_slot`) across check + SMTP send + delivery log
+    insert. Mandatory access-request emails bypass `optional_email_quota_slot`, so
+    the two quota locks are never nested (zero deadlock risk).
     """
     from admin_panel.permissions import is_platform_admin
-    budget_ok, used, budget = _access_request_email_budget_available()
-    if not budget_ok:
-        _log_email_delivery(
-            recipient_email=getattr(access_request.user, 'email', ''),
-            event_type='ACCESS_REQUEST_SUBMITTED',
-            subject=f"[AetherSpace] Access request budget reached",
-            status=EmailDeliveryStatus.SUPPRESSED,
-            error_message=f"[ACCESS_REQ_EMAIL_BUDGET] Daily access-request email budget reached ({used}/{budget}); mandatory auth emails protected.",
-        )
-        return False
+    from .digest_service import access_request_email_budget_slot
 
-    sent = send_access_request_email(access_request, 'submitted', recipient=access_request.user)
+    with access_request_email_budget_slot() as (budget_ok, used, budget):
+        if not budget_ok:
+            _log_email_delivery(
+                recipient_email=getattr(access_request.user, 'email', ''),
+                event_type='ACCESS_REQUEST_SUBMITTED',
+                subject="[AetherSpace] Access request budget reached",
+                status=EmailDeliveryStatus.SUPPRESSED,
+                error_message=f"[ACCESS_REQ_EMAIL_BUDGET] Daily access-request email budget reached ({used}/{budget}); mandatory auth emails protected.",
+            )
+            return False
+        sent = send_access_request_email(access_request, 'submitted', recipient=access_request.user)
+
     fanout_cap = max(1, int(getattr(settings, 'ACCESS_REQUEST_ADMIN_ALERT_CAP', 5)))
     alerted = 0
     for approver in (approvers or []):
@@ -1218,21 +1214,21 @@ def notify_access_request_submitted(access_request, approvers):
             or not is_platform_admin(approver)
         ):
             continue
-        budget_ok, used, budget = _access_request_email_budget_available()
-        if not budget_ok:
-            _log_email_delivery(
-                recipient_email=getattr(approver, 'email', ''),
-                event_type='ACCESS_REQUEST_ADMIN_ALERT',
-                subject=f"[AetherSpace] Access request alert budget reached",
-                status=EmailDeliveryStatus.SUPPRESSED,
-                error_message=f"[ACCESS_REQ_EMAIL_BUDGET] Daily access-request email budget reached ({used}/{budget}); mandatory auth emails protected.",
-            )
-            break
-        try:
-            if send_access_request_email(access_request, 'admin_alert', recipient=approver, actor=access_request.user):
-                alerted += 1
-        except Exception as exc:
-            logger.warning("Failed sending access-request alert (%s)", type(exc).__name__)
+        with access_request_email_budget_slot() as (budget_ok, used, budget):
+            if not budget_ok:
+                _log_email_delivery(
+                    recipient_email=getattr(approver, 'email', ''),
+                    event_type='ACCESS_REQUEST_ADMIN_ALERT',
+                    subject="[AetherSpace] Access request alert budget reached",
+                    status=EmailDeliveryStatus.SUPPRESSED,
+                    error_message=f"[ACCESS_REQ_EMAIL_BUDGET] Daily access-request email budget reached ({used}/{budget}); mandatory auth emails protected.",
+                )
+                break
+            try:
+                if send_access_request_email(access_request, 'admin_alert', recipient=approver, actor=access_request.user):
+                    alerted += 1
+            except Exception as exc:
+                logger.warning("Failed sending access-request alert (%s)", type(exc).__name__)
     return sent
 
 
