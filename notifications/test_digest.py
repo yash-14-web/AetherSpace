@@ -1212,6 +1212,60 @@ class PR7ReviewCorrectionsTests(TestCase):
             EmailDeliveryLog.objects.filter(error_message__contains='[ACCESS_REQ_EMAIL_BUDGET]').exists()
         )
 
+    @override_settings(
+        ACCESS_REQUEST_RATE_LIMIT_PER_HOUR=2,
+        ACCESS_REQUEST_RATE_LIMIT_PER_DAY=3,
+        ACCESS_REQUEST_ADMIN_ALERT_CAP=1,
+        ACCESS_REQUEST_DAILY_EMAIL_BUDGET=15,
+    )
+    def test_access_request_target_scope_and_rejected_uploads(self):
+        """Different targets are distinct; rejected requests have no storage or email side effects."""
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from django.urls import reverse
+        from workspaces.models import GlobalAccessRequest
+
+        self.client.force_login(self.member)
+        url = reverse('workspaces:submit_access_request')
+        payload = {
+            'workspace_id': str(self.ws.id),
+            'action': 'task.delete',
+            'reason': 'Request scoped task access.',
+            'goal_description': 'Remove a specific obsolete task.',
+        }
+
+        def submit(target, evidence=False):
+            data = dict(payload, target_resource_id=target)
+            if evidence:
+                data['evidence_file'] = SimpleUploadedFile('evidence.png', b'evidence', content_type='image/png')
+            with self.captureOnCommitCallbacks(execute=True):
+                return self.client.post(url, data, HTTP_X_REQUESTED_WITH='XMLHttpRequest')
+
+        with patch('notifications.email_service.send_notification_email', return_value=True) as mail, \
+                patch('workspaces.views.default_storage.save', return_value='evidence/accepted.png') as storage:
+            self.assertEqual(submit('123456', evidence=True).status_code, 200)
+            self.assertEqual(storage.call_count, 1)
+            self.assertGreaterEqual(mail.call_count, 1)
+            mail.reset_mock()
+            storage.reset_mock()
+
+            self.assertEqual(submit(' 123456 ', evidence=True).status_code, 409)
+            self.assertEqual(submit('x' * 256, evidence=True).status_code, 400)
+            mail.assert_not_called()
+            storage.assert_not_called()
+
+            self.assertEqual(submit('654321').status_code, 200)
+            self.assertGreaterEqual(mail.call_count, 1)
+            mail.reset_mock()
+
+            self.assertEqual(submit('111111', evidence=True).status_code, 429)
+            mail.assert_not_called()
+            storage.assert_not_called()
+
+        self.assertCountEqual(
+            GlobalAccessRequest.objects.filter(user=self.member).values_list('target_resource_id', flat=True),
+            ['123456', '654321'],
+        )
+
     def test_account_settings_timezone_change_reschedules_pending_digests(self):
         """PR #7 P2 Codex fix: changing timezone on /settings/account/ reschedules pending daily digests."""
         from django.urls import reverse

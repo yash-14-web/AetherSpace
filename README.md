@@ -220,6 +220,10 @@ daphne -b 127.0.0.1 -p 8000 aetherspace.asgi:application
 
 Every feature change must deliver schema/migration (if approved), URLs, views/services, forms/validation, server-side RBAC, templates (Light + Dark + mobile + empty/loading/error states), N+1 prevention (`select_related`/`prefetch_related`), test coverage, zero committed secrets, and synchronized updates across `docs/`, `docs/16_DEVELOPMENT_AND_ENHANCEMENT_TRACKER.md`, active MCPT documents, and this `README.md`.
 
+### Access-request reliability
+
+Target-scoped access-request deduplication now includes the exact trimmed `target_resource_id` alongside requester, workspace/global scope, action and pending status. Different targets are allowed within the unchanged per-user limits; repeated targets return 409, overlong targets return 400, and evidence storage is deferred until duplicate/rate checks pass. No schema migration or authorization expansion. Added Django regression coverage. Isolated Django 5.2/SQLite handler verification passed (200/409/400/200/429; two persisted targets; no rejected upload/email side effects); all 25 changed PR Python files compiled. Full project regression and PostgreSQL rerun pending on the new head.
+
 ## Maintainer & contributors
 
 **Yaswanth Munagoti** · Project owner and maintainer

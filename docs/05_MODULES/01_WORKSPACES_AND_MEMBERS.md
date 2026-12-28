@@ -153,3 +153,5 @@ Provides multi-tenant project isolation for agile teams of 5–15 members. All t
    - Standardized capacity progress bar with `h-2 rounded-none` and high-contrast `bg-blue-600` / `bg-rose-500` fill on `bg-slate-200 dark:bg-zinc-800` track.
 
 </details>
+
+- 28 Dec 2026 — PR #7: 🟢 **IMPLEMENTED — TARGET SCOPE & REJECTED UPLOAD FIX** (🟠 full regression pending). Target-scoped access-request deduplication now includes the exact trimmed `target_resource_id` alongside requester, workspace/global scope, action and pending status. Different targets are allowed within the unchanged per-user limits; repeated targets return 409, overlong targets return 400, and evidence storage is deferred until duplicate/rate checks pass. No schema migration or authorization expansion. Added Django regression coverage. Isolated Django 5.2/SQLite handler verification passed (200/409/400/200/429; two persisted targets; no rejected upload/email side effects); all 25 changed PR Python files compiled. Full project regression and PostgreSQL rerun pending on the new head.

@@ -2396,8 +2396,18 @@ def submit_access_request(request):
                 return safe_redirect(request, request.META.get('HTTP_REFERER'), fallback='workspaces:dashboard')
             evidence_url = cleaned_evidence_url
 
-        # 4. Handle optional evidence screenshot upload
-        evidence_file_path = ''
+        # The requested target is an exact permission scope, not display text.
+        # Reject overlong identifiers instead of silently collapsing distinct targets.
+        target_max_length = GlobalAccessRequest._meta.get_field('target_resource_id').max_length
+        if len(target_resource_id) > target_max_length:
+            err_msg = f"Target resource identifier exceeds {target_max_length} characters."
+            if is_ajax:
+                return JsonResponse({'status': 'error', 'message': err_msg}, status=400)
+            messages.error(request, err_msg)
+            return safe_redirect(request, request.META.get('HTTP_REFERER'), fallback='workspaces:dashboard')
+
+        # 4. Validate optional evidence before accepting a request; do not upload
+        # until the duplicate/rate checks have passed under the requester lock.
         uploaded_file = request.FILES.get('evidence_file')
         if uploaded_file and uploaded_file.size > 0:
             if uploaded_file.size > 5 * 1024 * 1024:
@@ -2406,14 +2416,6 @@ def submit_access_request(request):
                     return JsonResponse({'status': 'error', 'message': err_msg}, status=400)
                 messages.error(request, err_msg)
                 return safe_redirect(request, request.META.get('HTTP_REFERER'), fallback='workspaces:dashboard')
-
-            import uuid
-            ext = uploaded_file.name.split('.')[-1].lower() if '.' in uploaded_file.name else 'png'
-            safe_name = f"evidence/{uuid.uuid4().hex[:12]}_{request.user.id}.{ext}"
-            try:
-                evidence_file_path = default_storage.save(safe_name, uploaded_file)
-            except Exception:
-                evidence_file_path = ''
 
         # 5. Concurrency-safe duplicate pending check + per-user rate limits + persistence
         from datetime import timedelta
@@ -2434,6 +2436,7 @@ def submit_access_request(request):
                     user=request.user,
                     workspace=workspace,
                     action=action,
+                    target_resource_id=target_resource_id,
                     status=AccessRequestStatus.PENDING,
                 ).exists()
                 if dup_exists:
@@ -2453,11 +2456,21 @@ def submit_access_request(request):
                 if day_count >= per_day_limit:
                     return None, 'rate_limited', f"Daily limit reached ({per_day_limit} access requests per 24 hours). Please try again tomorrow."
 
+                evidence_file_path = ''
+                if uploaded_file and uploaded_file.size > 0:
+                    import uuid
+                    ext = uploaded_file.name.split('.')[-1].lower() if '.' in uploaded_file.name else 'png'
+                    safe_name = f"evidence/{uuid.uuid4().hex[:12]}_{request.user.id}.{ext}"
+                    try:
+                        evidence_file_path = default_storage.save(safe_name, uploaded_file)
+                    except Exception:
+                        evidence_file_path = ''
+
                 req_obj = GlobalAccessRequest.objects.create(
                     user=request.user,
                     workspace=workspace,
                     action=action,
-                    target_resource_id=target_resource_id[:255],
+                    target_resource_id=target_resource_id,
                     reason=reason,
                     goal_description=goal_description,
                     urgency=urgency,
