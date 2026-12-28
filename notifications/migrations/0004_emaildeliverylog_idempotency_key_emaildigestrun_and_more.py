@@ -11,9 +11,17 @@ def enable_digest_rls_and_revoke(apps, schema_editor):
     if schema_editor.connection.vendor != 'postgresql':
         return
     with schema_editor.connection.cursor() as cursor:
+        # Standalone PostgreSQL does not provision Supabase's API roles.
+        # Only revoke from roles that actually exist; PUBLIC always exists.
+        cursor.execute("SELECT rolname FROM pg_roles WHERE rolname IN (%s, %s);",
+                       ['anon', 'authenticated'])
+        existing_roles = {row[0] for row in cursor.fetchall()}
         for tbl in ('notifications_emaildigestitem', 'notifications_emaildigestrun'):
             cursor.execute(f'ALTER TABLE "public"."{tbl}" ENABLE ROW LEVEL SECURITY;')
-            cursor.execute(f'REVOKE ALL ON TABLE "public"."{tbl}" FROM PUBLIC, anon, authenticated;')
+            cursor.execute(f'REVOKE ALL ON TABLE "public"."{tbl}" FROM PUBLIC;')
+            for role in ('anon', 'authenticated'):
+                if role in existing_roles:
+                    cursor.execute(f'REVOKE ALL ON TABLE "public"."{tbl}" FROM "{role}";')
 
 
 def disable_digest_rls(apps, schema_editor):
