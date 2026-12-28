@@ -13,15 +13,17 @@ Reliability & Honesty Guarantees:
 """
 
 from collections import OrderedDict
+from contextlib import contextmanager
 from datetime import datetime, time, timedelta
 import hashlib
 import logging
+import threading
 import uuid
 from zoneinfo import ZoneInfo
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
-from django.db import IntegrityError, transaction
+from django.db import IntegrityError, connection, transaction
 from django.db.models import Count, Q
 from django.utils import timezone
 
@@ -44,6 +46,7 @@ BACKOFF_MINUTES = (5, 15, 60, 360)
 
 BREVO_DAILY_LIMIT = 300
 BREVO_DAILY_SOFT_LIMIT = 270  # Reserves 30 emails/day strictly for mandatory transactional emails
+_OPTIONAL_QUOTA_LOCK = threading.Lock()
 
 
 def normalize_email_frequency(raw_value):
@@ -208,6 +211,33 @@ def is_optional_quota_available(*, now=None):
     ).count()
     soft_limit = int(getattr(settings, 'BREVO_DAILY_SOFT_LIMIT', BREVO_DAILY_SOFT_LIMIT))
     return sent_today < soft_limit, sent_today, soft_limit
+
+
+@contextmanager
+def optional_email_quota_slot(*, now=None):
+    """
+    Serialize optional-email quota check + SMTP send + EmailDeliveryLog insert across
+    concurrent immediate and digest workers without schema migrations or elevated DB grants.
+
+    - PostgreSQL: uses transaction-scoped `pg_advisory_xact_lock` keyed by UTC day.
+      Compatible with the least-privilege `aetherspace_digest_worker` role.
+    - SQLite / non-PostgreSQL: uses a process-local `threading.Lock`.
+
+    Yields `(quota_ok: bool, sent_today: int, soft_limit: int)`.
+    If the caller fails SMTP delivery or logs SUPPRESSED/FAILED instead of SENT,
+    no quota slot is permanently consumed.
+    """
+    ref_now = now or timezone.now()
+    day_start = ref_now.replace(hour=0, minute=0, second=0, microsecond=0)
+    if connection.vendor == 'postgresql':
+        lock_key = f"brevo_optional_quota:{day_start.date().isoformat()}"
+        with transaction.atomic():
+            with connection.cursor() as cur:
+                cur.execute('SELECT pg_advisory_xact_lock(hashtext(%s))', [lock_key])
+            yield is_optional_quota_available(now=ref_now)
+    else:
+        with _OPTIONAL_QUOTA_LOCK:
+            yield is_optional_quota_available(now=ref_now)
 
 
 def _sanitize_snippet(text, *, is_private_chat=False, actor_name='A teammate'):
@@ -515,7 +545,7 @@ def process_due_digests(*, limit_recipients=50, dry_run=False, cleanup_days=30, 
     6. Render & dispatch consolidated digest email and record EmailDigestRun ledger.
     7. Run bounded retention cleanup.
     """
-    from .email_service import get_canonical_site_url, send_notification_email
+    from .email_service import get_canonical_site_url, _send_notification_email_with_status
 
     ref_now = now or timezone.now()
     run = None
@@ -610,7 +640,7 @@ def process_due_digests(*, limit_recipients=50, dry_run=False, cleanup_days=30, 
                 subject += f" across {ws_count} workspaces"
 
             idem_key = f"digest:{batch_id}"
-            ok = send_notification_email(
+            ok, send_status = _send_notification_email_with_status(
                 recipient_user=recipient,
                 event_type='EMAIL_DIGEST',
                 subject=subject,
@@ -637,6 +667,15 @@ def process_due_digests(*, limit_recipients=50, dry_run=False, cleanup_days=30, 
                 )
                 stats['digests_sent'] += 1
                 stats['items_sent'] += len(valid_items)
+            elif send_status == 'quota_deferred':
+                # Concurrent worker filled daily optional quota after claim; release without burning retries
+                EmailDigestItem.objects.filter(id__in=valid_ids).update(
+                    status=EmailDigestStatus.PENDING,
+                    batch_id=None,
+                    claimed_at=None,
+                    last_error='[QUOTA_DEFERRED]',
+                )
+                stats['quota_deferred'] += 1
             else:
                 # Bounded retry with exponential backoff
                 for item in valid_items:

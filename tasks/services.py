@@ -1,6 +1,7 @@
 import logging
 import secrets
 from django.db import IntegrityError, transaction
+from django.urls import reverse
 from django.utils import timezone
 from .models import Task, TaskActivity, TaskComment, TaskStatus, TaskPriority, CodeReviewRequest, CodeReviewStatus
 
@@ -729,7 +730,10 @@ def create_code_review_request(task: Task, requester, title: str, github_pr_url:
 
     # 3. Optional Code Review Request Email (routed via centralized digest policy after commit)
     if reviewer and reviewer != requester:
-        review_detail_url = f"/tasks/w/{task.workspace.slug}/code-reviews/{review_code}/"
+        review_detail_url = reverse('tasks:code_review_detail', kwargs={
+            'slug': task.workspace.slug,
+            'review_code': review_code,
+        })
         def _send_cr_req(rev=reviewer, req_u=requester, r_code=review_code, r_title=cr.title, ws=task.workspace, r_id=cr.id, url=review_detail_url):
             try:
                 from notifications.email_service import send_code_review_email

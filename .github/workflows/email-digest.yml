@@ -95,24 +95,31 @@ jobs:
           BREVO_DAILY_SOFT_LIMIT: ${{ vars.BREVO_DAILY_SOFT_LIMIT || '270' }}
           REDIS_CACHE_ENABLED: 'False'
           REDIS_CHANNEL_LAYER_ENABLED: 'False'
+          EVENT_NAME: ${{ github.event_name }}
+          RAW_LIMIT: ${{ inputs.limit }}
+          RAW_DRY_RUN: ${{ inputs.dry_run }}
         run: |
           set -euo pipefail
           LIMIT="50"
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            RAW_LIMIT="${{ inputs.limit }}"
-            if [[ ! "$RAW_LIMIT" =~ ^[0-9]+$ ]] || [ "$RAW_LIMIT" -lt 1 ] || [ "$RAW_LIMIT" -gt 200 ]; then
+          if [ "${EVENT_NAME}" = "workflow_dispatch" ]; then
+            if [[ ! "${RAW_LIMIT}" =~ ^[0-9]+$ ]]; then
               echo "ABORT: limit must be an integer between 1 and 200." >&2
               exit 1
             fi
-            LIMIT="$RAW_LIMIT"
+            LIMIT_VAL=$((10#${RAW_LIMIT}))
+            if [ "${LIMIT_VAL}" -lt 1 ] || [ "${LIMIT_VAL}" -gt 200 ]; then
+              echo "ABORT: limit must be an integer between 1 and 200." >&2
+              exit 1
+            fi
+            LIMIT="${LIMIT_VAL}"
           fi
 
           # Default to safe dry-run unless explicitly enabled via kill-switch variable
           DRY_FLAG="--dry-run"
           if [ "${EMAIL_DIGEST_ENABLED}" = "True" ] || [ "${EMAIL_DIGEST_ENABLED}" = "true" ]; then
-            if [ "${{ github.event_name }}" = "schedule" ]; then
+            if [ "${EVENT_NAME}" = "schedule" ]; then
               DRY_FLAG=""
-            elif [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.dry_run }}" = "false" ]; then
+            elif [ "${EVENT_NAME}" = "workflow_dispatch" ] && [ "${RAW_DRY_RUN}" = "false" ]; then
               DRY_FLAG=""
             fi
           else

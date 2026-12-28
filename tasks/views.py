@@ -1740,7 +1740,11 @@ def code_review_comment_add_view(request, slug, review_code):
                 context_type="Code Review",
                 context_title=f"{cr.review_code} - {cr.title}",
                 snippet=snippet,
-                action_url=review_url
+                action_url=review_url,
+                workspace=workspace,
+                target_type='code_review',
+                target_id=str(cr.id),
+                event_id=f"cr_comment_mention:{comment.id}:{u.id}",
             )
         except Exception as email_err:
             logger.warning("Failed to send mention email on review %s: %s", cr.review_code, email_err)

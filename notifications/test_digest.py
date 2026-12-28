@@ -214,7 +214,7 @@ class EmailDigestReliabilityTests(TestCase):
         item.attempts = MAX_RETRY_ATTEMPTS - 1
         item.save(update_fields=['scheduled_for', 'attempts'])
 
-        with patch('notifications.email_service.send_notification_email', return_value=False):
+        with patch('notifications.email_service._send_notification_email_with_status', return_value=(False, 'failed')):
             stats = process_due_digests(now=timezone.now())
         item.refresh_from_db()
         self.assertEqual(item.status, EmailDigestStatus.FAILED)
@@ -425,3 +425,276 @@ class EmailDigestHttpRenderingTests(TestCase):
         self.assertIn('Email monitoring', content)
         self.assertIn('SMTP accepted (24h)', content)
         self.assertIn('API key missing', content)
+
+
+@override_settings(
+    EMAIL_BACKEND='django.core.mail.backends.smtp.EmailBackend',
+    SITE_URL='https://aetherspace-app.onrender.com',
+    DEFAULT_FROM_EMAIL='noreply@aetherspace.app',
+    EMAIL_DIGEST_ENABLED=True,
+    BREVO_DAILY_SOFT_LIMIT=2,
+)
+class PR7ReviewCorrectionsTests(TestCase):
+    """Focused regression tests for PR #7 final review corrections."""
+
+    def setUp(self):
+        self.admin = User.objects.create_user(
+            email='pr7.admin@example.com',
+            username='pr7_admin',
+            password='Password123!',
+            role=UserRole.ADMIN,
+            approval_status=ApprovalStatus.APPROVED,
+            full_name='PR7 Admin',
+            contributor_id='700001',
+        )
+        self.member = User.objects.create_user(
+            email='pr7.member@example.com',
+            username='pr7_member',
+            password='Password123!',
+            role=UserRole.CONTRIBUTOR,
+            approval_status=ApprovalStatus.APPROVED,
+            full_name='PR7 Member',
+            contributor_id='700002',
+        )
+        self.ws = Workspace.objects.create(
+            name='PR7 Workspace', slug='pr7-ws', owner=self.admin
+        )
+        WorkspaceMembership.objects.create(
+            workspace=self.ws, user=self.admin, role=WorkspaceRole.ADMIN, status=MembershipStatus.ACTIVE
+        )
+        self.member_membership = WorkspaceMembership.objects.create(
+            workspace=self.ws, user=self.member, role=WorkspaceRole.CONTRIBUTOR, status=MembershipStatus.ACTIVE
+        )
+        profile, _ = UserProfile.objects.get_or_create(user=self.member)
+        profile.preferences = {
+            'notifications': {
+                'email_frequency': '15m',
+                'chat_mentions': True,
+                'code_review_alerts': True,
+                'bug_alerts': True,
+            }
+        }
+        profile.save()
+        self.task = Task.objects.create(
+            workspace=self.ws,
+            task_code='712345',
+            title='Review URL Task',
+            status=TaskStatus.IN_PROGRESS,
+            priority=TaskPriority.MEDIUM,
+            reporter=self.admin,
+            assignee=self.member,
+        )
+
+    def test_bug_mention_queues_metadata_and_respects_revoked_membership(self):
+        from bugs.models import Bug, BugSeverity, BugStatus
+        bug = Bug.objects.create(
+            workspace=self.ws,
+            bug_code='B-712345',
+            title='Mention Target Bug',
+            severity=BugSeverity.SEV3,
+            status=BugStatus.OPEN,
+            reporter=self.admin,
+        )
+        self.client.force_login(self.admin)
+        resp = self.client.post(
+            f'/bugs/w/{self.ws.slug}/{bug.bug_code}/comment/',
+            {'content': f'Please check @{self.member.contributor_id} first comment'},
+        )
+        self.assertEqual(resp.status_code, 302)
+        resp2 = self.client.post(
+            f'/bugs/w/{self.ws.slug}/{bug.bug_code}/comment/',
+            {'content': f'Follow-up @{self.member.contributor_id} second comment'},
+        )
+        self.assertEqual(resp2.status_code, 302)
+
+        items = list(EmailDigestItem.objects.filter(recipient=self.member, target_type='bug'))
+        self.assertEqual(len(items), 2)
+        for item in items:
+            self.assertEqual(item.workspace_id, self.ws.id)
+            self.assertEqual(item.target_id, str(bug.id))
+
+        # Revoke membership before dispatch -> both queued bug mentions must be skipped
+        self.member_membership.status = MembershipStatus.SUSPENDED
+        self.member_membership.save(update_fields=['status'])
+        with patch('django.core.mail.EmailMultiAlternatives.send', return_value=1) as mock_send:
+            stats = process_due_digests(now=timezone.now() + timedelta(hours=1))
+        self.assertEqual(mock_send.call_count, 0)
+        self.assertEqual(stats['items_skipped'], 2)
+        for item in EmailDigestItem.objects.filter(recipient=self.member, target_type='bug'):
+            self.assertEqual(item.status, EmailDigestStatus.SKIPPED)
+            self.assertEqual(item.last_error, '[REVOKED_MEMBERSHIP]')
+
+    def test_code_review_mention_metadata_and_deleted_target_skipped(self):
+        from tasks.models import CodeReviewRequest
+        cr = CodeReviewRequest.objects.create(
+            task=self.task,
+            review_code='CR-70001',
+            title='Fix Auth Check',
+            requester=self.admin,
+            reviewer=self.member,
+        )
+        self.client.force_login(self.admin)
+        resp = self.client.post(
+            f'/tasks/w/{self.ws.slug}/reviews/{cr.review_code}/comment/',
+            {'content': f'Check this @{self.member.contributor_id}'},
+        )
+        self.assertEqual(resp.status_code, 302)
+
+        items = list(EmailDigestItem.objects.filter(recipient=self.member, target_type='code_review'))
+        self.assertEqual(len(items), 1)
+        self.assertEqual(items[0].workspace_id, self.ws.id)
+        self.assertEqual(items[0].target_id, str(cr.id))
+
+        # Delete review before dispatch -> must be skipped with [TARGET_DELETED]
+        cr.delete()
+        with patch('django.core.mail.EmailMultiAlternatives.send', return_value=1) as mock_send:
+            stats = process_due_digests(now=timezone.now() + timedelta(hours=1))
+        self.assertEqual(mock_send.call_count, 0)
+        self.assertEqual(stats['items_skipped'], 1)
+        refreshed = EmailDigestItem.objects.get(pk=items[0].pk)
+        self.assertEqual(refreshed.status, EmailDigestStatus.SKIPPED)
+        self.assertEqual(refreshed.last_error, '[TARGET_DELETED]')
+
+    def test_code_review_request_email_uses_registered_detail_route(self):
+        from django.urls import reverse
+        from tasks.services import create_code_review_request
+        with self.captureOnCommitCallbacks(execute=True):
+            cr = create_code_review_request(
+                task=self.task,
+                requester=self.admin,
+                title='Route Validation PR',
+                reviewer=self.member,
+            )
+        expected_path = reverse('tasks:code_review_detail', kwargs={
+            'slug': self.ws.slug,
+            'review_code': cr.review_code,
+        })
+        item = EmailDigestItem.objects.get(recipient=self.member, target_type='code_review', target_id=str(cr.id))
+        self.assertEqual(item.action_url, expected_path)
+        self.assertIn('/reviews/', item.action_url)
+        self.assertNotIn('/code-reviews/', item.action_url)
+
+    def test_atomic_optional_quota_failure_release_and_mandatory_bypass(self):
+        from notifications.email_service import (
+            EmailEventType,
+            _send_notification_email_with_status,
+            send_notification_email,
+        )
+        # Set instant user so direct optional send uses the shared atomic quota slot
+        profile = UserProfile.objects.get(user=self.admin) if UserProfile.objects.filter(user=self.admin).exists() else UserProfile.objects.create(user=self.admin)
+        profile.preferences = {'notifications': {'email_frequency': 'instant', 'task_alerts': True}}
+        profile.save()
+
+        # Pre-seed 1 sent email today (soft limit is 2 -> 1 slot left)
+        EmailDeliveryLog.objects.create(
+            recipient_email='seed@example.com',
+            event_type='GENERAL',
+            subject='Seed',
+            status=EmailDeliveryStatus.SENT,
+        )
+
+        # Failed optional send must NOT consume the remaining quota slot
+        with patch('django.core.mail.EmailMultiAlternatives.send', side_effect=RuntimeError('smtp boom')):
+            ok, reason = _send_notification_email_with_status(
+                recipient_user=self.admin,
+                event_type=EmailEventType.TASK_ASSIGNED,
+                subject='Fail test',
+                template_name='emails/general_notification.html',
+                context={'title': 'Fail', 'body': 'Body'},
+            )
+        self.assertFalse(ok)
+        self.assertEqual(reason, 'failed')
+
+        # Next optional send succeeds and consumes the final slot (2/2)
+        with patch('django.core.mail.EmailMultiAlternatives.send', return_value=1):
+            ok, reason = _send_notification_email_with_status(
+                recipient_user=self.admin,
+                event_type=EmailEventType.TASK_ASSIGNED,
+                subject='Slot 2 test',
+                template_name='emails/general_notification.html',
+                context={'title': 'OK', 'body': 'Body'},
+            )
+        self.assertTrue(ok)
+        self.assertEqual(reason, 'sent')
+
+        # 3rd optional send is quota_deferred
+        with patch('django.core.mail.EmailMultiAlternatives.send', return_value=1) as mock_send:
+            ok, reason = _send_notification_email_with_status(
+                recipient_user=self.admin,
+                event_type=EmailEventType.TASK_ASSIGNED,
+                subject='Slot 3 test',
+                template_name='emails/general_notification.html',
+                context={'title': 'Deferred', 'body': 'Body'},
+            )
+        self.assertFalse(ok)
+        self.assertEqual(reason, 'quota_deferred')
+        self.assertEqual(mock_send.call_count, 0)
+
+        # Mandatory PASSWORD_RESET bypasses soft cap completely
+        with patch('django.core.mail.EmailMultiAlternatives.send', return_value=1) as mock_send:
+            sent = send_notification_email(
+                recipient_user=self.admin,
+                event_type=EmailEventType.PASSWORD_RESET,
+                subject='Reset',
+                template_name='emails/password_reset.html',
+                context={'reset_url': 'https://aetherspace-app.onrender.com/reset/?t=abc'},
+            )
+        self.assertTrue(sent)
+        self.assertEqual(mock_send.call_count, 1)
+
+    def test_digest_quota_deferred_after_claim_preserves_attempts(self):
+        item, _ = enqueue_digest_item(
+            recipient=self.member,
+            workspace=self.ws,
+            event_type='MENTION',
+            title='Deferred mention',
+            snippet='Hello',
+            target_type='task',
+            target_id=str(self.task.id),
+            event_id='quota_defer_1',
+            now=timezone.now() - timedelta(hours=1),
+        )
+        # Simulate race: pre-check passes (True), but atomic slot inside send returns quota_deferred
+        with patch('notifications.digest_service.is_optional_quota_available', return_value=(True, 1, 2)), \
+             patch('notifications.email_service._send_notification_email_with_status', return_value=(False, 'quota_deferred')):
+            stats = process_due_digests(now=timezone.now())
+        self.assertEqual(stats['quota_deferred'], 1)
+        item.refresh_from_db()
+        self.assertEqual(item.status, EmailDigestStatus.PENDING)
+        self.assertEqual(item.attempts, 0)
+        self.assertEqual(item.last_error, '[QUOTA_DEFERRED]')
+
+    def test_password_reset_failure_logging_never_leaks_event_or_token(self):
+        from notifications.email_service import EmailEventType, send_notification_email
+        secret_token = 'SECRET_RESET_TOKEN_XYZ_999'
+        with self.assertLogs('notifications.email_service', level='ERROR') as cm:
+            with patch('django.core.mail.EmailMultiAlternatives.send', return_value=0):
+                ok = send_notification_email(
+                    recipient_user=self.admin,
+                    event_type=EmailEventType.PASSWORD_RESET,
+                    subject='Reset',
+                    template_name='emails/password_reset.html',
+                    context={'reset_url': f'https://aetherspace-app.onrender.com/reset/?t={secret_token}'},
+                )
+        self.assertFalse(ok)
+        joined = '\n'.join(cm.output)
+        self.assertIn('category=mandatory_transactional', joined)
+        self.assertNotIn('PASSWORD_RESET', joined)
+        self.assertNotIn(secret_token, joined)
+        self.assertNotIn(self.admin.email, joined)
+
+        with self.assertLogs('notifications.email_service', level='ERROR') as cm2:
+            with patch('django.core.mail.EmailMultiAlternatives.send', side_effect=RuntimeError(secret_token)):
+                ok2 = send_notification_email(
+                    recipient_user=self.admin,
+                    event_type=EmailEventType.PASSWORD_RESET,
+                    subject='Reset',
+                    template_name='emails/password_reset.html',
+                    context={'reset_url': f'https://aetherspace-app.onrender.com/reset/?t={secret_token}'},
+                )
+        self.assertFalse(ok2)
+        joined2 = '\n'.join(cm2.output)
+        self.assertIn('category=mandatory_transactional', joined2)
+        self.assertNotIn('PASSWORD_RESET', joined2)
+        self.assertNotIn(secret_token, joined2)
+        self.assertNotIn(self.admin.email, joined2)

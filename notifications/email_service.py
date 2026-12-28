@@ -292,18 +292,24 @@ def _build_default_preheader(event_type, context):
     return 'You have a new update from AetherSpace.'
 
 
-def send_notification_email(recipient_user, event_type, subject, template_name, context, idempotency_key=None):
+def _safe_event_log_label(event_type):
+    """Map event_type to a fixed non-sensitive category label for safe logging."""
+    et = str(event_type or '').upper()
+    if et in MANDATORY_TRANSACTIONAL_EVENTS:
+        return 'mandatory_transactional'
+    if et == 'EMAIL_DIGEST':
+        return 'email_digest'
+    return 'optional_notification'
+
+
+def _send_notification_email_with_status(recipient_user, event_type, subject, template_name, context, idempotency_key=None):
     """
-    Primary multi-part HTML & text email delivery pipeline.
-    - Respects preferences for optional emails; mandatory transactional emails always send.
-    - Uses event-scoped idempotency_key (never blind 60s subject/recipient suppression).
-    - Validates mail backend return count (0 accepted -> FAILED, never SENT).
-    - Never records console/local preview backends as real SMTP SENT delivery.
-    - Logs safe sanitized errors without exposing credentials or tokens.
+    Internal multi-part HTML & text email delivery pipeline returning `(sent_ok, status_reason)`.
+    `status_reason` is one of: 'sent', 'quota_deferred', 'suppressed', 'failed'.
     """
     recipient_email = getattr(recipient_user, 'email', None)
     if not recipient_email:
-        return False
+        return False, 'suppressed'
 
     # Check recipient preferences
     if not should_send_email_to_user(recipient_user, event_type):
@@ -314,23 +320,7 @@ def send_notification_email(recipient_user, event_type, subject, template_name, 
             status=EmailDeliveryStatus.SUPPRESSED,
             error_message="[PREFERENCE] Suppressed by user notification preferences."
         )
-        return False
-
-    # Shared optional-email Brevo soft quota (reserves headroom for mandatory emails)
-    is_mandatory_event = event_type in MANDATORY_TRANSACTIONAL_EVENTS
-    if not is_mandatory_event and event_type != 'EMAIL_DIGEST':
-        from .digest_service import is_optional_quota_available
-        quota_ok, sent_today, soft_limit = is_optional_quota_available()
-        if not quota_ok:
-            EmailDeliveryLog.objects.create(
-                recipient_email=recipient_email,
-                event_type=event_type,
-                subject=subject,
-                idempotency_key=str(idempotency_key or '')[:128],
-                status=EmailDeliveryStatus.SUPPRESSED,
-                error_message=f"[QUOTA_RESERVED] Optional email deferred ({sent_today}/{soft_limit} soft cap); headroom reserved for mandatory emails."
-            )
-            return False
+        return False, 'suppressed'
 
     # Event-scoped idempotency check (never blindly suppresses distinct events)
     claimed, idem_cache_key = _claim_idempotency_key(idempotency_key)
@@ -343,7 +333,7 @@ def send_notification_email(recipient_user, event_type, subject, template_name, 
             status=EmailDeliveryStatus.SUPPRESSED,
             error_message="[DUPLICATE] Identical event already processed."
         )
-        return False
+        return False, 'suppressed'
 
     # Build context with centralized validated SITE_URL (no localhost fallback)
     site_url = get_canonical_site_url()
@@ -352,81 +342,126 @@ def send_notification_email(recipient_user, event_type, subject, template_name, 
         if normalized_context.get(url_key):
             normalized_context[url_key] = build_canonical_email_url(normalized_context[url_key])
 
+    is_mandatory_event = event_type in MANDATORY_TRANSACTIONAL_EVENTS
     ctx = {
         'user': recipient_user,
         'app_name': 'AetherSpace',
         'site_url': site_url,
         'year': timezone.now().year,
-        'is_mandatory': event_type in MANDATORY_TRANSACTIONAL_EVENTS,
+        'is_mandatory': is_mandatory_event,
         'preheader': normalized_context.get('preheader') or _build_default_preheader(event_type, normalized_context),
         **normalized_context
     }
 
-    try:
-        html_content = render_to_string(template_name, ctx)
+    safe_log_label = _safe_event_log_label(event_type)
 
-        # Check if matching dedicated plain-text template exists
-        text_template = template_name.replace('.html', '.txt')
+    def _deliver_prepared_message():
         try:
-            get_template(text_template)
-            raw_text = render_to_string(text_template, ctx)
-            text_content = html.unescape(raw_text).strip()
-        except TemplateDoesNotExist:
-            text_content = html_to_plain_text(html_content)
-        except Exception as txt_exc:
-            logger.warning("Plain-text template render error for %s (%s); falling back to HTML conversion.", text_template, type(txt_exc).__name__)
-            text_content = html_to_plain_text(html_content)
+            html_content = render_to_string(template_name, ctx)
 
-        from_email = getattr(settings, 'DEFAULT_FROM_EMAIL', '')
-        if not from_email:
-            raise ImproperlyConfigured("DEFAULT_FROM_EMAIL is not configured.")
-        msg = EmailMultiAlternatives(subject, text_content, from_email, [recipient_email])
-        msg.attach_alternative(html_content, "text/html")
-        sent_count = msg.send(fail_silently=False) or 0
+            # Check if matching dedicated plain-text template exists
+            text_template = template_name.replace('.html', '.txt')
+            try:
+                get_template(text_template)
+                raw_text = render_to_string(text_template, ctx)
+                text_content = html.unescape(raw_text).strip()
+            except TemplateDoesNotExist:
+                text_content = html_to_plain_text(html_content)
+            except Exception as txt_exc:
+                logger.warning("Plain-text template render error for %s (%s); falling back to HTML conversion.", text_template, type(txt_exc).__name__)
+                text_content = html_to_plain_text(html_content)
 
-        if _is_console_or_local_backend():
+            from_email = getattr(settings, 'DEFAULT_FROM_EMAIL', '')
+            if not from_email:
+                raise ImproperlyConfigured("DEFAULT_FROM_EMAIL is not configured.")
+            msg = EmailMultiAlternatives(subject, text_content, from_email, [recipient_email])
+            msg.attach_alternative(html_content, "text/html")
+            sent_count = msg.send(fail_silently=False) or 0
+
+            if _is_console_or_local_backend():
+                EmailDeliveryLog.objects.create(
+                    recipient_email=recipient_email,
+                    event_type=event_type,
+                    subject=subject,
+                    status=EmailDeliveryStatus.SUPPRESSED,
+                    error_message="[CONSOLE_ONLY] Local/preview backend logged message; no external SMTP delivery attempted."
+                )
+                return True, 'sent'
+
+            if sent_count < 1:
+                _release_idempotency_key(idem_cache_key)
+                EmailDeliveryLog.objects.create(
+                    recipient_email=recipient_email,
+                    event_type=event_type,
+                    subject=subject,
+                    status=EmailDeliveryStatus.FAILED,
+                    error_message="[ZERO_ACCEPTED] Mail backend accepted zero messages."
+                )
+                logger.error("Email backend accepted 0 messages for category=%s", safe_log_label)
+                return False, 'failed'
+
             EmailDeliveryLog.objects.create(
                 recipient_email=recipient_email,
                 event_type=event_type,
                 subject=subject,
-                status=EmailDeliveryStatus.SUPPRESSED,
-                error_message="[CONSOLE_ONLY] Local/preview backend logged message; no external SMTP delivery attempted."
+                idempotency_key=str(idempotency_key or '')[:128],
+                status=EmailDeliveryStatus.SENT,
+                error_message="[SMTP_ACCEPTED] Accepted by mail server; inbox delivery unconfirmed."
             )
-            return True
+            return True, 'sent'
 
-        if sent_count < 1:
+        except Exception as e:
             _release_idempotency_key(idem_cache_key)
+            logger.error("Email delivery failure for category=%s (%s)", safe_log_label, type(e).__name__)
             EmailDeliveryLog.objects.create(
                 recipient_email=recipient_email,
                 event_type=event_type,
                 subject=subject,
                 status=EmailDeliveryStatus.FAILED,
-                error_message="[ZERO_ACCEPTED] Mail backend accepted zero messages."
+                error_message=_sanitize_error_reason(e)
             )
-            logger.error("Email backend accepted 0 messages for event=%s", event_type)
-            return False
+            return False, 'failed'
 
-        EmailDeliveryLog.objects.create(
-            recipient_email=recipient_email,
-            event_type=event_type,
-            subject=subject,
-            idempotency_key=str(idempotency_key or '')[:128],
-            status=EmailDeliveryStatus.SENT,
-            error_message="[SMTP_ACCEPTED] Accepted by mail server; inbox delivery unconfirmed."
-        )
-        return True
+    # Mandatory transactional emails completely bypass optional quota lock and soft cap.
+    if is_mandatory_event:
+        return _deliver_prepared_message()
 
-    except Exception as e:
-        _release_idempotency_key(idem_cache_key)
-        logger.error("Email delivery failure for event=%s (%s)", event_type, type(e).__name__)
-        EmailDeliveryLog.objects.create(
-            recipient_email=recipient_email,
-            event_type=event_type,
-            subject=subject,
-            status=EmailDeliveryStatus.FAILED,
-            error_message=_sanitize_error_reason(e)
-        )
-        return False
+    # Shared atomic optional-email quota slot across both immediate and digest sends.
+    from .digest_service import optional_email_quota_slot
+    with optional_email_quota_slot() as (quota_ok, sent_today, soft_limit):
+        if not quota_ok:
+            _release_idempotency_key(idem_cache_key)
+            EmailDeliveryLog.objects.create(
+                recipient_email=recipient_email,
+                event_type=event_type,
+                subject=subject,
+                idempotency_key=str(idempotency_key or '')[:128],
+                status=EmailDeliveryStatus.SUPPRESSED,
+                error_message=f"[QUOTA_RESERVED] Optional email deferred ({sent_today}/{soft_limit} soft cap); headroom reserved for mandatory emails."
+            )
+            return False, 'quota_deferred'
+        return _deliver_prepared_message()
+
+
+def send_notification_email(recipient_user, event_type, subject, template_name, context, idempotency_key=None):
+    """
+    Primary multi-part HTML & text email delivery pipeline.
+    - Respects preferences for optional emails; mandatory transactional emails always send.
+    - Uses shared atomic optional-email quota reservation across immediate and digest paths.
+    - Uses event-scoped idempotency_key (never blind 60s subject/recipient suppression).
+    - Validates mail backend return count (0 accepted -> FAILED, never SENT).
+    - Never records console/local preview backends as real SMTP SENT delivery.
+    - Logs safe sanitized errors without exposing credentials, tokens, or raw event identifiers.
+    """
+    ok, _ = _send_notification_email_with_status(
+        recipient_user=recipient_user,
+        event_type=event_type,
+        subject=subject,
+        template_name=template_name,
+        context=context,
+        idempotency_key=idempotency_key,
+    )
+    return ok
 
 
 def send_aether_email(recipient_email, subject, html_content, text_content=None, event_type='GENERAL', recipient_user=None, idempotency_key=None):
