@@ -865,3 +865,170 @@ class PR7ReviewCorrectionsTests(TestCase):
         ctx = mock_send.call_args.kwargs['context']
         self.assertEqual(ctx['action_url'], expected_url)
         self.assertNotIn('/admin-panel/workspace-requests/', ctx['action_url'])
+
+    def test_pending_digest_rescheduling_on_preference_and_timezone_changes(self):
+        """Codex #7: changing frequency, daily time, weekly day, or timezone reschedules PENDING items only."""
+        from notifications.digest_service import reschedule_pending_digests
+        ref_now = datetime(2026, 12, 28, 10, 0, tzinfo=ZoneInfo('UTC'))
+        profile = UserProfile.objects.get(user=self.member)
+        profile.preferences = {
+            'notifications': {
+                'email_frequency': 'hourly',
+                'daily_digest_time': '09:00',
+                'weekly_digest_day': 'monday',
+                'task_alerts': True,
+            }
+        }
+        profile.save()
+
+        pending_item, _ = enqueue_digest_item(
+            recipient=self.member, workspace=self.ws, event_type='TASK_ASSIGNED',
+            title='Pending update', target_type='task', target_id=str(self.task.id),
+            event_id='resched-pending-1', now=ref_now,
+        )
+        sent_item, _ = enqueue_digest_item(
+            recipient=self.member, workspace=self.ws, event_type='TASK_ASSIGNED',
+            title='Already sent', target_type='task', target_id=str(self.task.id),
+            event_id='resched-sent-1', now=ref_now,
+        )
+        orig_sent_time = ref_now - timedelta(days=2)
+        EmailDigestItem.objects.filter(pk=sent_item.pk).update(
+            status=EmailDigestStatus.SENT, scheduled_for=orig_sent_time, sent_at=orig_sent_time
+        )
+
+        # Hourly -> Weekly (Friday 14:30 UTC)
+        self.member.timezone = 'UTC'
+        self.member.save(update_fields=['timezone'])
+        profile.preferences['notifications'].update({
+            'email_frequency': 'weekly',
+            'daily_digest_time': '14:30',
+            'weekly_digest_day': 'friday',
+        })
+        profile.save()
+        updated_count = reschedule_pending_digests(self.member, previous_frequency='hourly', now=ref_now)
+        self.assertEqual(updated_count, 1)
+        pending_item.refresh_from_db()
+        sent_item.refresh_from_db()
+        self.assertEqual(pending_item.scheduled_for, datetime(2027, 1, 1, 14, 30, tzinfo=ZoneInfo('UTC')))
+        # SENT row untouched
+        self.assertEqual(sent_item.scheduled_for, orig_sent_time)
+
+        # Weekly -> Daily + timezone shift (Asia/Kolkata = UTC+5:30 -> 09:00 IST = 03:30 UTC next day)
+        self.member.timezone = 'Asia/Kolkata'
+        self.member.save(update_fields=['timezone'])
+        profile.preferences['notifications'].update({
+            'email_frequency': 'daily',
+            'daily_digest_time': '09:00',
+        })
+        profile.save()
+        reschedule_pending_digests(self.member, previous_frequency='weekly', now=ref_now)
+        pending_item.refresh_from_db()
+        self.assertEqual(pending_item.scheduled_for, datetime(2026, 12, 29, 3, 30, tzinfo=ZoneInfo('UTC')))
+
+        # Transition to `never` preserves PENDING rows (zero silent loss) & dispatch skips without emailing
+        profile.preferences['notifications']['email_frequency'] = 'never'
+        profile.save()
+        self.assertEqual(reschedule_pending_digests(self.member, previous_frequency='daily', now=ref_now), 0)
+        pending_item.refresh_from_db()
+        self.assertEqual(pending_item.status, EmailDigestStatus.PENDING)
+
+        # Transition back to `instant` makes PENDING row immediately due (single consolidated digest)
+        profile.preferences['notifications']['email_frequency'] = 'instant'
+        profile.save()
+        reschedule_pending_digests(self.member, previous_frequency='never', now=ref_now)
+        pending_item.refresh_from_db()
+        self.assertEqual(pending_item.scheduled_for, ref_now)
+        with patch('django.core.mail.EmailMultiAlternatives.send', return_value=1) as mock_send:
+            stats = process_due_digests(now=ref_now)
+        self.assertEqual(mock_send.call_count, 1)
+        self.assertEqual(stats['digests_sent'], 1)
+        pending_item.refresh_from_db()
+        self.assertEqual(pending_item.status, EmailDigestStatus.SENT)
+
+    def test_platform_admin_digest_revalidation_and_dm_boundary(self):
+        """Codex #8: Platform Admin/superuser without explicit membership passes workspace checks, but NOT private DMs."""
+        from chat.models import DirectMessageConversation
+        from notifications.digest_service import _revalidate_item_access
+
+        orphan_admin = User.objects.create_user(
+            email='orphan.platadmin@example.com',
+            username='orphan_platadmin',
+            password='Password123!',
+            role=UserRole.ADMIN,
+            approval_status=ApprovalStatus.APPROVED,
+        )
+        # No WorkspaceMembership row for orphan_admin!
+        task_item = EmailDigestItem.objects.create(
+            recipient=orphan_admin, workspace=self.ws, event_type='MENTION',
+            category=EmailDigestCategory.MENTION, title='Admin task mention',
+            target_type='task', target_id=str(self.task.id),
+            dedup_key='adm-task-1', scheduled_for=timezone.now(),
+        )
+        allowed, reason = _revalidate_item_access(task_item, orphan_admin)
+        self.assertTrue(allowed)
+        self.assertEqual(reason, '')
+
+        # Private DM strictly rejects Platform Admin who is not a participant
+        dm = DirectMessageConversation.objects.create(workspace=self.ws, participant1=self.admin, participant2=self.member)
+        dm_item = EmailDigestItem.objects.create(
+            recipient=orphan_admin, workspace=self.ws, event_type='CHAT_DM',
+            category=EmailDigestCategory.MENTION, title='DM update',
+            target_type='chat_dm', target_id=str(dm.id),
+            dedup_key='adm-dm-1', scheduled_for=timezone.now(),
+        )
+        allowed_dm, reason_dm = _revalidate_item_access(dm_item, orphan_admin)
+        self.assertFalse(allowed_dm)
+        self.assertEqual(reason_dm, '[DM_ACCESS_REVOKED]')
+
+        # Malformed UUID target_id returns [TARGET_INVALID] safely instead of crashing
+        bad_item = EmailDigestItem.objects.create(
+            recipient=orphan_admin, workspace=self.ws, event_type='MENTION',
+            category=EmailDigestCategory.MENTION, title='Bad target',
+            target_type='task', target_id='not-a-valid-uuid',
+            dedup_key='adm-bad-1', scheduled_for=timezone.now(),
+        )
+        allowed_bad, reason_bad = _revalidate_item_access(bad_item, orphan_admin)
+        self.assertFalse(allowed_bad)
+        self.assertEqual(reason_bad, '[TARGET_INVALID]')
+
+    def test_repeated_code_review_decisions_are_not_deduplicated(self):
+        """Codex #9: two CHANGES_REQUESTED decisions by the same reviewer produce two distinct digest items."""
+        from tasks.models import CodeReviewRequest, CodeReviewStatus
+        from tasks.services import submit_code_review_decision
+
+        cr = CodeReviewRequest.objects.create(
+            task=self.task,
+            review_code='CR-70200',
+            title='Repeated Decision PR',
+            requester=self.member,
+            reviewer=self.admin,
+            status=CodeReviewStatus.IN_REVIEW,
+        )
+        with self.captureOnCommitCallbacks(execute=True):
+            submit_code_review_decision(
+                code_review_id=cr.id,
+                actor=self.admin,
+                decision=CodeReviewStatus.CHANGES_REQUESTED,
+                message='First round feedback.',
+            )
+        # Transition back to IN_REVIEW and submit a second CHANGES_REQUESTED decision
+        cr.status = CodeReviewStatus.IN_REVIEW
+        cr.save(update_fields=['status'])
+        with self.captureOnCommitCallbacks(execute=True):
+            submit_code_review_decision(
+                code_review_id=cr.id,
+                actor=self.admin,
+                decision=CodeReviewStatus.CHANGES_REQUESTED,
+                message='Second round feedback.',
+            )
+
+        items = list(
+            EmailDigestItem.objects.filter(
+                recipient=self.member,
+                event_type='CODE_REVIEW_DECISION',
+                target_id=str(cr.id),
+            ).order_by('created_at')
+        )
+        self.assertEqual(len(items), 2)
+        self.assertIn('First round feedback.', items[0].snippet)
+        self.assertIn('Second round feedback.', items[1].snippet)

@@ -23,6 +23,7 @@ from zoneinfo import ZoneInfo
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
+from django.core.exceptions import ValidationError
 from django.db import IntegrityError, connection, transaction
 from django.db.models import Count, Q
 from django.utils import timezone
@@ -317,10 +318,50 @@ def enqueue_digest_item(
         return None, 'duplicate'
 
 
+def reschedule_pending_digests(user, *, previous_frequency=None, now=None):
+    """
+    Reconcile already-queued PENDING digest items when a user updates their
+    email_frequency, daily_digest_time, weekly_digest_day, or timezone.
+
+    Concurrency & Safety Guarantees:
+    - Acquires the same per-recipient PostgreSQL advisory lock
+      (`pg_advisory_xact_lock(hashtext('email_digest:<user_id>'))`) used by
+      `_claim_next_recipient_batch()` so preference saves never race scheduler claims.
+    - Updates ONLY `PENDING` rows; `SENT`, `FAILED`, `SKIPPED`, and `PROCESSING`
+      rows (along with `attempts`, `dedup_key`, and historical records) are untouched.
+    - Transitioning to `instant` sets `scheduled_for = ref_now` so queued items go out
+      as one consolidated digest on the next run (zero duplicate blasts / zero loss).
+    - Transitioning to `never` preserves `PENDING` rows un-emailed; `process_due_digests()`
+      skips them with `[OPTED_OUT]` while `never` remains active, preventing silent
+      permanent data loss if the user toggles back.
+    """
+    if not user or not getattr(user, 'id', None):
+        return 0
+    ref_now = now or timezone.now()
+    with transaction.atomic():
+        if connection.vendor == 'postgresql':
+            with connection.cursor() as cur:
+                cur.execute('SELECT pg_advisory_xact_lock(hashtext(%s))', [f'email_digest:{user.id}'])
+        prefs = get_user_notification_prefs(user)
+        new_freq = prefs['email_frequency']
+        if new_freq == 'never':
+            return 0
+        if new_freq == 'instant':
+            next_time = ref_now
+        else:
+            next_time = compute_next_scheduled_for(user, new_freq, now=ref_now)
+        return EmailDigestItem.objects.filter(
+            recipient_id=user.id,
+            status=EmailDigestStatus.PENDING,
+        ).update(scheduled_for=next_time)
+
+
 def _revalidate_item_access(item, recipient):
     """
-    Revalidate recipient status, workspace membership, and target entity existence/access
-    immediately before compiling the digest email.
+    Revalidate recipient status, workspace membership (preserving Platform Admin /
+    superuser semantics while rejecting suspended/removed/inactive/unapproved users),
+    private channel & DM boundaries, and target entity existence/access immediately
+    before compiling the digest email.
     Returns (allowed: bool, skip_reason: str).
     """
     if not recipient.is_active or not recipient.email:
@@ -329,51 +370,54 @@ def _revalidate_item_access(item, recipient):
         return False, '[RECIPIENT_UNAPPROVED]'
 
     if item.workspace_id:
-        from workspaces.models import MembershipStatus, WorkspaceMembership
-        is_member = WorkspaceMembership.objects.filter(
-            workspace_id=item.workspace_id,
-            user=recipient,
-            status=MembershipStatus.ACTIVE,
-        ).exists()
-        if not is_member:
+        from workspaces.permissions import has_active_workspace_access
+        if not item.workspace or not has_active_workspace_access(recipient, item.workspace):
             return False, '[REVOKED_MEMBERSHIP]'
 
     t_type = (item.target_type or '').lower()
     t_id = (item.target_id or '').strip()
-    if t_type == 'task' and t_id:
-        from tasks.models import Task
-        if not Task.objects.filter(id=t_id, workspace_id=item.workspace_id).exists():
-            return False, '[TARGET_DELETED]'
-    elif t_type == 'bug' and t_id:
-        from bugs.models import Bug
-        if not Bug.objects.filter(id=t_id, workspace_id=item.workspace_id).exists():
-            return False, '[TARGET_DELETED]'
-    elif t_type == 'code_review' and t_id:
-        from tasks.models import CodeReviewRequest
-        if not CodeReviewRequest.objects.filter(id=t_id, task__workspace_id=item.workspace_id).exists():
-            return False, '[TARGET_DELETED]'
-    elif t_type == 'chat_channel' and t_id:
-        from chat.models import Channel, ChannelMembership
-        ch = Channel.objects.only('id', 'workspace_id', 'is_private').filter(id=t_id, workspace_id=item.workspace_id).first()
-        if not ch:
-            return False, '[CHANNEL_ACCESS_REVOKED]'
-        if getattr(ch, 'is_private', False):
-            is_ch_member = ChannelMembership.objects.filter(channel_id=ch.id, user_id=recipient.id).exists()
-            if not is_ch_member:
-                from workspaces.models import MembershipStatus, WorkspaceMembership, WorkspaceRole
-                is_ws_priv = WorkspaceMembership.objects.filter(
-                    workspace_id=item.workspace_id,
-                    user_id=recipient.id,
-                    status=MembershipStatus.ACTIVE,
-                    role__in=(WorkspaceRole.ADMIN, WorkspaceRole.MANAGER),
-                ).exists()
-                if not is_ws_priv:
-                    return False, '[CHANNEL_ACCESS_REVOKED]'
-    elif t_type == 'chat_dm' and t_id:
-        from chat.models import DirectMessageConversation
-        dm = DirectMessageConversation.objects.only('id', 'participant1_id', 'participant2_id').filter(id=t_id).first()
-        if not dm or recipient.id not in (dm.participant1_id, dm.participant2_id):
-            return False, '[DM_ACCESS_REVOKED]'
+    try:
+        if t_type == 'task' and t_id:
+            from tasks.models import Task
+            if not Task.objects.filter(id=t_id, workspace_id=item.workspace_id).exists():
+                return False, '[TARGET_DELETED]'
+        elif t_type == 'bug' and t_id:
+            from bugs.models import Bug
+            if not Bug.objects.filter(id=t_id, workspace_id=item.workspace_id).exists():
+                return False, '[TARGET_DELETED]'
+        elif t_type == 'code_review' and t_id:
+            from tasks.models import CodeReviewRequest
+            if not CodeReviewRequest.objects.filter(id=t_id, task__workspace_id=item.workspace_id).exists():
+                return False, '[TARGET_DELETED]'
+        elif t_type == 'chat_channel' and t_id:
+            from chat.models import Channel, ChannelMembership
+            ch = Channel.objects.only('id', 'workspace_id', 'is_private').filter(id=t_id, workspace_id=item.workspace_id).order_by().first()
+            if not ch:
+                return False, '[CHANNEL_ACCESS_REVOKED]'
+            if getattr(ch, 'is_private', False):
+                is_ch_member = ChannelMembership.objects.filter(channel_id=ch.id, user_id=recipient.id).exists()
+                if not is_ch_member:
+                    from workspaces.models import MembershipStatus, WorkspaceMembership, WorkspaceRole
+                    is_plat_admin = bool(
+                        getattr(recipient, 'is_superuser', False)
+                        or getattr(recipient, 'is_admin_role', False)
+                    )
+                    is_ws_priv = is_plat_admin or WorkspaceMembership.objects.filter(
+                        workspace_id=item.workspace_id,
+                        user_id=recipient.id,
+                        status=MembershipStatus.ACTIVE,
+                        role__in=(WorkspaceRole.ADMIN, WorkspaceRole.MANAGER),
+                    ).exists()
+                    if not is_ws_priv:
+                        return False, '[CHANNEL_ACCESS_REVOKED]'
+        elif t_type == 'chat_dm' and t_id:
+            # Strict participant boundary — Platform Admins never bypass private DM checks
+            from chat.models import DirectMessageConversation
+            dm = DirectMessageConversation.objects.only('id', 'participant1_id', 'participant2_id').filter(id=t_id).order_by().first()
+            if not dm or recipient.id not in (dm.participant1_id, dm.participant2_id):
+                return False, '[DM_ACCESS_REVOKED]'
+    except (ValueError, ValidationError):
+        return False, '[TARGET_INVALID]'
 
     return True, ''
 
@@ -435,7 +479,10 @@ def _claim_next_recipient_batch(recipient_id, *, now=None):
     from django.db import connection
     ref_now = now or timezone.now()
     batch_id = uuid.uuid4()
-    user_cols = ('id', 'email', 'full_name', 'first_name', 'last_name', 'timezone', 'is_active', 'approval_status')
+    user_cols = (
+        'id', 'email', 'full_name', 'first_name', 'last_name',
+        'timezone', 'is_active', 'approval_status', 'role', 'is_superuser',
+    )
     with transaction.atomic():
         if connection.vendor == 'postgresql':
             with connection.cursor() as cur:

@@ -468,9 +468,13 @@ def profile_edit_view(request):
         elif action == 'update_profile':
             profile_form = ProfileUpdateForm(request.POST)
             if profile_form.is_valid():
+                prev_tz = user.timezone
                 user.full_name = profile_form.cleaned_data['full_name'].strip()
                 user.timezone = profile_form.cleaned_data.get('timezone') or 'UTC'
                 user.save(update_fields=['full_name', 'timezone', 'updated_at'])
+                if user.timezone != prev_tz:
+                    from notifications.digest_service import reschedule_pending_digests
+                    reschedule_pending_digests(user)
 
                 profile.headline = profile_form.cleaned_data.get('headline', '').strip()
                 profile.bio = profile_form.cleaned_data.get('bio', '').strip()

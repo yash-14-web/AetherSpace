@@ -212,6 +212,9 @@ def notification_settings(request):
             all_prefs = profile.preferences or {}
             saved_time = form.cleaned_data.get('daily_digest_time') or prefs.get('daily_digest_time') or '09:00'
             saved_day = form.cleaned_data.get('weekly_digest_day') or prefs.get('weekly_digest_day') or 'monday'
+            prev_freq = prefs.get('email_frequency', 'immediate')
+            prev_time = prefs.get('daily_digest_time', '09:00')
+            prev_day = prefs.get('weekly_digest_day', 'monday')
             all_prefs['notifications'] = {
                 'email_frequency': form.cleaned_data['email_frequency'],
                 'daily_digest_time': saved_time,
@@ -227,6 +230,13 @@ def notification_settings(request):
             }
             profile.preferences = all_prefs
             profile.save(update_fields=['preferences', 'updated_at'])
+            if (
+                form.cleaned_data['email_frequency'] != prev_freq
+                or saved_time != prev_time
+                or saved_day != prev_day
+            ):
+                from notifications.digest_service import reschedule_pending_digests
+                reschedule_pending_digests(request.user, previous_frequency=prev_freq)
             messages.success(request, "Notification preferences updated.")
             return redirect('user_settings:notifications')
     else:

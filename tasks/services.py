@@ -971,7 +971,7 @@ def submit_code_review_decision(code_review_id, actor, decision: str, message: s
     clean_gates = [str(g).strip() for g in (verified_gates or []) if str(g).strip()]
 
     # 6. System audit event for the review's Activity & History timeline (Tab 3)
-    TaskComment.objects.create(
+    decision_event = TaskComment.objects.create(
         task=code_review.task,
         author=actor,
         comment_type=TaskComment.CommentType.SYSTEM,
@@ -1044,7 +1044,7 @@ def submit_code_review_decision(code_review_id, actor, decision: str, message: s
         except Exception as e:
             logger.error(f"Failed to create notification for code review decision: {e}")
 
-        def _send_cr_dec(req_u=code_review.requester, act=actor, r_code=code_review.review_code, r_title=code_review.title, ws=workspace, r_id=code_review.id, dec=decision, dec_disp=decision_display, url=review_url, summary_msg=clean_message):
+        def _send_cr_dec(req_u=code_review.requester, act=actor, r_code=code_review.review_code, r_title=code_review.title, ws=workspace, r_id=code_review.id, dec_evt_id=decision_event.id, dec_disp=decision_display, url=review_url, summary_msg=clean_message):
             try:
                 from workspaces.permissions import has_active_workspace_access as _has_access
                 if not _has_access(req_u, ws):
@@ -1053,7 +1053,7 @@ def submit_code_review_decision(code_review_id, actor, decision: str, message: s
                 send_code_review_email(
                     req_u, act, r_code, r_title, url,
                     workspace=ws, target_id=str(r_id),
-                    event_id=f"cr_dec:{r_id}:{dec}:{act.id}",
+                    event_id=f"cr_dec:{r_id}:{dec_evt_id}",
                     is_decision=True, summary=f"{dec_disp}: {summary_msg[:200]}",
                 )
             except Exception as exc:

@@ -42,15 +42,28 @@ def has_active_workspace_access(user, workspace):
     """
     Centralized predicate returning True iff `user` is active, approved, and
     currently holds active authorization in `workspace`.
-    Reuses `get_workspace_and_membership()` so Platform Admin/superuser rules
-    remain consistent while also rejecting suspended/removed memberships.
+    Preserves Platform Admin/superuser semantics while rejecting suspended,
+    removed, inactive, and unapproved users. Uses minimal column projection so
+    the least-privilege `aetherspace_digest_worker` PostgreSQL role can execute
+    the exact same authorization check without extra table/column grants.
     """
     if not user or not workspace or not getattr(user, 'is_active', False):
         return False
     if getattr(user, 'approval_status', 'APPROVED') != 'APPROVED':
         return False
-    _, membership = get_workspace_and_membership(user, workspace.slug)
-    return membership is not None and membership.status == MembershipStatus.ACTIVE
+    if getattr(user, 'is_superuser', False) or getattr(user, 'is_admin_role', False):
+        membership = WorkspaceMembership.objects.only('id', 'status').filter(
+            workspace_id=workspace.id,
+            user_id=user.id,
+        ).order_by().first()
+        if membership is None:
+            return True
+        return membership.status == MembershipStatus.ACTIVE
+    return WorkspaceMembership.objects.filter(
+        workspace_id=workspace.id,
+        user_id=user.id,
+        status=MembershipStatus.ACTIVE,
+    ).exists()
 
 
 def workspace_member_required(view_func):

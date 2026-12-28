@@ -109,7 +109,7 @@ GRANT INSERT (id, recipient_email, event_type, subject, idempotency_key, status,
 -- 7. accounts_user: strictly READ-ONLY minimal column SELECT (excludes password, last_login, etc.)
 --    ZERO UPDATE privilege needed because _claim_next_recipient_batch() uses
 --    transaction-scoped PostgreSQL advisory locks (pg_try_advisory_xact_lock).
-GRANT SELECT (id, email, full_name, first_name, last_name, timezone, is_active, approval_status)
+GRANT SELECT (id, email, full_name, first_name, last_name, timezone, is_active, approval_status, role, is_superuser)
     ON TABLE public.accounts_user TO aetherspace_digest_worker;
 
 -- 8. Read-only lookup tables for preference & permission revalidation (minimal columns only)
