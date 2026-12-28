@@ -22,6 +22,23 @@ def get_client_ip(request):
         return None
 
 
+def is_platform_admin(user):
+    """
+    Centralized predicate returning True iff `user` is an active, authenticated
+    Platform Administrator (role == ADMIN or superuser).
+    Reused by `platform_admin_required` and actionable Admin Panel notifications/emails.
+    """
+    if not user or not getattr(user, 'is_authenticated', False):
+        return False
+    if not getattr(user, 'is_active', False):
+        return False
+    return bool(
+        getattr(user, 'is_admin_role', False)
+        or getattr(user, 'role', '') == 'ADMIN'
+        or getattr(user, 'is_superuser', False)
+    )
+
+
 def platform_admin_required(view_func):
     """
     Decorator for views that require Platform Administrator authority.
@@ -35,14 +52,7 @@ def platform_admin_required(view_func):
         if not request.user.is_authenticated:
             return redirect_to_login_with_next(request)
 
-        # Check platform admin authority: role == ADMIN or superuser
-        is_platform_admin = (
-            getattr(request.user, 'is_admin_role', False) or
-            getattr(request.user, 'role', '') == 'ADMIN' or
-            request.user.is_superuser
-        )
-
-        if not is_platform_admin:
+        if not is_platform_admin(request.user):
             raise PermissionDenied(
                 "Access Restricted — Platform Administrator privileges are required to access the Admin Panel."
             )

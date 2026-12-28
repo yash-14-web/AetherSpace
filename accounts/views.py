@@ -369,8 +369,17 @@ def verify_email_confirm_view(request, uidb64, token):
         user = None
 
     if user is not None and account_verification_token.check_token(user, token):
+        was_verified = user.is_verified
         user.is_verified = True
         user.save()
+        if not was_verified and getattr(user, 'approval_status', None) == 'PENDING':
+            def _send_pending(u=user):
+                try:
+                    from notifications.email_service import send_account_pending_approval_email
+                    send_account_pending_approval_email(u)
+                except Exception as exc:
+                    logger.warning("Failed sending pending-approval email (%s)", type(exc).__name__)
+            transaction.on_commit(_send_pending)
         request.session.pop('last_verify_url', None)
         request.session.pop('pending_verification_email', None)
         messages.success(request, "Your email has been verified! Welcome to AetherSpace.")
@@ -459,9 +468,14 @@ def profile_edit_view(request):
         elif action == 'update_profile':
             profile_form = ProfileUpdateForm(request.POST)
             if profile_form.is_valid():
+                prev_tz = user.timezone
                 user.full_name = profile_form.cleaned_data['full_name'].strip()
                 user.timezone = profile_form.cleaned_data.get('timezone') or 'UTC'
-                user.save(update_fields=['full_name', 'timezone', 'updated_at'])
+                from notifications.digest_service import digest_recipient_lock, reschedule_pending_digests
+                with digest_recipient_lock(user.id):
+                    user.save(update_fields=['full_name', 'timezone', 'updated_at'])
+                    if user.timezone != prev_tz:
+                        reschedule_pending_digests(user)
 
                 profile.headline = profile_form.cleaned_data.get('headline', '').strip()
                 profile.bio = profile_form.cleaned_data.get('bio', '').strip()

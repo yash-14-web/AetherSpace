@@ -1,27 +1,25 @@
 {% extends 'emails/base_email.html' %}
 
 {% block email_content %}
-  <span class="badge badge-blue">Email Verification</span>
+  <span class="badge badge-blue" style="display: inline-block; padding: 5px 10px; border-radius: 5px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; margin-bottom: 4px; color: #2653c4; background-color: #eef2fc; border: 1px solid #d5e0fa;">VERIFY EMAIL</span>
   <h1>Verify your email address</h1>
-  <p>{% if user %}Hello <strong>{{ user.full_name|default:user.email }}</strong>,{% else %}Hello,{% endif %}</p>
-  <p>
-    Thank you for registering on AetherSpace. Please verify your email address to complete your registration and submit your account for workspace administrator approval.
-  </p>
+  <p>Hi {% if user.first_name %}{{ user.first_name }}{% elif user.full_name %}{{ user.full_name }}{% else %}there{% endif %},</p>
+  <p>Confirm this email address to continue your AetherSpace registration. If you didn't register, you can ignore this message.</p>
 
-  <table border="0" cellpadding="0" cellspacing="0" width="100%" role="presentation" class="metadata-card" style="margin: 20px 0; background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px;">
+  <table border="0" cellpadding="0" cellspacing="0" width="100%" role="presentation" class="metadata-card" style="margin: 20px 0; border-top: 1px solid #dae1ec; border-bottom: 1px solid #dae1ec;">
     <tr>
-      <td class="metadata-label" style="font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: #64748b; padding: 12px 16px; width: 35%; border-bottom: none;">
-        Contributor ID
+      <td class="metadata-label" style="font-size: 13px; font-weight: 500; color: #596984; padding: 9px 0; width: 38%;">
+        Account
       </td>
-      <td class="metadata-value" style="font-size: 13px; font-weight: 700; font-family: monospace; color: #2563eb; padding: 12px 16px; width: 65%; border-bottom: none;">
-        {% if user.contributor_id %}{{ user.contributor_id }}{% else %}&mdash;{% endif %}
+      <td class="metadata-value" style="font-size: 13px; font-weight: 600; color: #152340; padding: 9px 0; width: 62%; text-align: right;">
+        {{ user.email }}
       </td>
     </tr>
   </table>
 
-  {% include 'emails/base/button.html' with cta_url=verify_url cta_label="Verify Email Address" %}
+  {% include 'emails/base/button.html' with cta_url=verify_url cta_label="Verify email" btn_color="#284ed2" %}
 
-  <p style="font-size: 12px; color: #64748b; margin-top: 24px; line-height: 1.5;">
-    <strong>Security Notice:</strong> This verification link is unique to your account and will expire in 24 hours. If you did not create an account on AetherSpace, you can safely ignore this email.
+  <p style="font-size: 13px; color: #596984; margin-top: 8px; line-height: 1.5;">
+    This verification link expires in 24 hours.
   </p>
 {% endblock %}

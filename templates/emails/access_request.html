@@ -1,0 +1,27 @@
+{% extends 'emails/base_email.html' %}
+
+{% block email_content %}
+  <span class="badge {% if badge_class %}{{ badge_class }}{% else %}badge-blue{% endif %}" style="display: inline-block; padding: 5px 10px; border-radius: 5px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; margin-bottom: 4px;{% if tone_color %} color: {{ tone_color }};{% endif %}{% if tone_bg %} background-color: {{ tone_bg }};{% endif %}{% if tone_border %} border: 1px solid {{ tone_border }};{% endif %}">{{ badge_label|default:"Access Request" }}</span>
+  <h1>{{ heading|default:"Access request update" }}</h1>
+  <p>Hi {% if recipient_name %}{{ recipient_name }}{% elif user.first_name %}{{ user.first_name }}{% elif user.full_name %}{{ user.full_name }}{% else %}there{% endif %},</p>
+  <p>{{ body_message }}</p>
+
+  {% if detail_rows %}
+    <table border="0" cellpadding="0" cellspacing="0" width="100%" role="presentation" class="metadata-card" style="margin: 20px 0; border-top: 1px solid #dae1ec; border-bottom: 1px solid #dae1ec;">
+      {% for label, value in detail_rows %}
+        <tr>
+          <td class="metadata-label" style="font-size: 13px; font-weight: 500; color: #596984; padding: 9px 0; width: 38%;{% if not forloop.last %} border-bottom: 1px solid #eef2f8;{% endif %}">
+            {{ label }}
+          </td>
+          <td class="metadata-value" style="font-size: 13px; font-weight: 600; color: #152340; padding: 9px 0; width: 62%; text-align: right;{% if not forloop.last %} border-bottom: 1px solid #eef2f8;{% endif %}">
+            {{ value }}
+          </td>
+        </tr>
+      {% endfor %}
+    </table>
+  {% endif %}
+
+  {% if action_url and cta_label %}
+    {% include 'emails/base/button.html' with action_url=action_url cta_label=cta_label btn_color="#284ed2" %}
+  {% endif %}
+{% endblock %}

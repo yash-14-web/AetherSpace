@@ -1,0 +1,14 @@
+AETHERSPACE
+{{ heading|default:"Access request update" }}
+
+Hi {% if recipient_name %}{{ recipient_name }}{% elif user.first_name %}{{ user.first_name }}{% elif user.full_name %}{{ user.full_name }}{% else %}there{% endif %},
+{{ body_message }}
+{% if detail_rows %}
+{% for label, value in detail_rows %}{{ label }} — {{ value }}
+{% endfor %}{% endif %}
+{% if cta_label and action_url %}{{ cta_label }}
+{{ action_url }}
+{% endif %}
+Help {{ site_url }}/contact/
+Privacy {{ site_url }}/privacy/
+Terms {{ site_url }}/terms/

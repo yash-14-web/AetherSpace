@@ -1,0 +1,22 @@
+AETHERSPACE — {{ freq_label|upper|default:"ACTIVITY DIGEST" }}
+{{ total_count }} new update{% if total_count != 1 %}s{% endif %} across {{ workspace_count }} workspace{% if workspace_count != 1 %}s{% endif %}
+
+Hi {% if recipient_name %}{{ recipient_name }}{% else %}there{% endif %},
+Here is your consolidated summary. In-app notifications remain immediate.
+{% for group in workspace_groups %}
+--- {{ group.workspace_name }} ({{ group.item_count }}) ---
+{% for item in group.items %}- [{{ item.category_label }}] {{ item.title }}{% if item.count > 1 %} ({{ item.count_label }}){% endif %}{% if item.count > 1 %}{% for entry in item.entries %}
+    * {% if entry.snippet %}{{ entry.snippet }}{% else %}{{ entry.title }}{% endif %}{% if entry.action_url %}
+      {{ entry.action_url }}{% endif %}{% endfor %}{% else %}{% with entry=item.entries.0 %}{% if entry.snippet %}
+  {{ entry.snippet }}{% endif %}{% if entry.action_url %}
+  {{ entry.action_url }}{% endif %}{% endwith %}{% endif %}
+{% endfor %}{% endfor %}{% if overflow_count > 0 %}
++ {{ overflow_count }} more update{% if overflow_count != 1 %}s{% endif %} available inside AetherSpace.
+{% endif %}
+View All Notifications:
+{{ notifications_url }}
+
+Manage Email Preferences:
+{{ preferences_url }}
+
+Note: Security, password reset, account lifecycle, and access decision emails are always sent immediately.

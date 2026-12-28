@@ -1,29 +1,14 @@
 AETHERSPACE
-High-Performance Agile Team Platform
-==================================================
+{{ heading|default:"Account status update" }}
 
-{% if status == 'REJECTED' or status == 'SUSPENDED' %}Account Status Notice
-
-{% if user %}Hello {{ user.full_name|default:user.email }},{% else %}Hello,{% endif %}
-
-Your AetherSpace account {% if user.contributor_id %}(Contributor ID: {{ user.contributor_id }}) {% endif %}status has been updated to {{ status|title }}.
-{% if reason %}
-Reason:
-{{ reason }}
+Hi {% if user.first_name %}{{ user.first_name }}{% elif user.full_name %}{{ user.full_name }}{% elif user.email %}{{ user.email }}{% else %}there{% endif %},
+{{ body_message|default:"Your AetherSpace account status has been updated. Contact support if you have questions or did not expect this change." }}
+{% if detail_rows %}
+{% for label, value in detail_rows %}{{ label }} — {{ value }}
+{% endfor %}{% endif %}
+{% if cta_label and action_url %}{{ cta_label }}
+{{ action_url }}
 {% endif %}
-If you believe this status was applied in error, please contact your workspace administrator.
-{% else %}Welcome to AetherSpace
-
-{% if user %}Hello {{ user.full_name|default:user.email }},{% else %}Hello,{% endif %}
-
-Great news! Your AetherSpace contributor account has been approved by an administrator. You can now access your assigned workspaces, projects, tasks, and team collaboration tools.
-
-{% if user.contributor_id %}Contributor ID: {{ user.contributor_id }}
-{% endif %}
-
-Sign In to AetherSpace:
-{{ site_url|default:'http://127.0.0.1:8000' }}{{ action_url }}
-{% endif %}
-==================================================
-© {{ year|default:"2026" }} AetherSpace. High-Performance Agile Team Platform.
-Notification Preferences: {{ site_url|default:'http://127.0.0.1:8000' }}/settings/notifications/
+Help {{ site_url }}/contact/
+Privacy {{ site_url }}/privacy/
+Terms {{ site_url }}/terms/

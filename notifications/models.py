@@ -204,6 +204,14 @@ class EmailDeliveryLog(models.Model):
     recipient_email = models.EmailField(db_index=True)
     event_type = models.CharField(max_length=50, db_index=True)
     subject = models.CharField(max_length=255)
+    idempotency_key = models.CharField(
+        max_length=128,
+        blank=True,
+        default='',
+        db_default='',
+        db_index=True,
+        help_text=_("SHA-256 event or digest batch identifier for durable crash-recovery deduplication.")
+    )
     status = models.CharField(
         max_length=20,
         choices=EmailDeliveryStatus.choices,
@@ -221,3 +229,114 @@ class EmailDeliveryLog(models.Model):
 
     def __str__(self):
         return f"[{self.status}] {self.event_type} to {self.recipient_email} at {self.sent_at}"
+
+
+class EmailDigestStatus(models.TextChoices):
+    PENDING = 'PENDING', _('Pending')
+    PROCESSING = 'PROCESSING', _('Processing')
+    SENT = 'SENT', _('Sent (SMTP Accepted)')
+    SKIPPED = 'SKIPPED', _('Skipped')
+    FAILED = 'FAILED', _('Failed')
+
+
+class EmailDigestCategory(models.TextChoices):
+    MENTION = 'MENTION', _('Mention')
+    TASK = 'TASK', _('Task')
+    BUG = 'BUG', _('Bug')
+    COMMENT = 'COMMENT', _('Comment')
+    CODE_REVIEW = 'CODE_REVIEW', _('Code Review')
+    WORKSPACE = 'WORKSPACE', _('Workspace')
+
+
+class EmailDigestItem(models.Model):
+    """
+    Durable PostgreSQL queue for consolidated optional email digest notifications (MAIL-DIG-02).
+    Never stores credentials, raw verification tokens, or full private DM message bodies.
+    """
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    recipient = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name='email_digest_items',
+    )
+    workspace = models.ForeignKey(
+        'workspaces.Workspace',
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name='email_digest_items',
+    )
+    event_type = models.CharField(max_length=50, db_index=True)
+    category = models.CharField(
+        max_length=20,
+        choices=EmailDigestCategory.choices,
+        default=EmailDigestCategory.TASK,
+        db_index=True,
+    )
+    title = models.CharField(max_length=255)
+    snippet = models.TextField(blank=True, default='')
+    action_url = models.CharField(max_length=500, blank=True, default='')
+    target_type = models.CharField(max_length=40, blank=True, default='')
+    target_id = models.CharField(max_length=64, blank=True, default='')
+    dedup_key = models.CharField(max_length=128)
+    status = models.CharField(
+        max_length=16,
+        choices=EmailDigestStatus.choices,
+        default=EmailDigestStatus.PENDING,
+        db_index=True,
+    )
+    batch_id = models.UUIDField(null=True, blank=True, db_index=True)
+    scheduled_for = models.DateTimeField(db_index=True)
+    claimed_at = models.DateTimeField(null=True, blank=True)
+    attempts = models.PositiveSmallIntegerField(default=0)
+    last_error = models.CharField(max_length=255, blank=True, default='')
+    created_at = models.DateTimeField(auto_now_add=True)
+    sent_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ['scheduled_for', 'created_at']
+        indexes = [
+            models.Index(fields=['status', 'scheduled_for', 'recipient'], name='notif_dig_due_idx'),
+            models.Index(fields=['recipient', 'status', 'created_at'], name='notif_dig_rec_idx'),
+            models.Index(fields=['status', 'claimed_at'], name='notif_dig_claim_idx'),
+        ]
+        constraints = [
+            models.UniqueConstraint(
+                fields=['recipient', 'dedup_key'],
+                condition=models.Q(status__in=['PENDING', 'PROCESSING']),
+                name='uniq_pending_digest_item',
+            ),
+            models.CheckConstraint(
+                condition=models.Q(attempts__lte=10),
+                name='chk_digest_attempts_cap',
+            ),
+        ]
+
+    def __str__(self):
+        return f"[{self.status}] {self.category}:{self.title[:40]} -> {self.recipient_id}"
+
+
+class EmailDigestRun(models.Model):
+    """
+    Lightweight execution ledger for scheduled and manual email digest runs (MAIL-DIG-05).
+    """
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    started_at = models.DateTimeField(default=timezone.now, db_index=True)
+    finished_at = models.DateTimeField(null=True, blank=True)
+    mode = models.CharField(max_length=20, default='scheduled')
+    recipients_processed = models.PositiveIntegerField(default=0)
+    digests_sent = models.PositiveIntegerField(default=0)
+    items_sent = models.PositiveIntegerField(default=0)
+    items_skipped = models.PositiveIntegerField(default=0)
+    items_failed = models.PositiveIntegerField(default=0)
+    status = models.CharField(max_length=16, default='RUNNING')
+    error_summary = models.CharField(max_length=255, blank=True, default='')
+
+    class Meta:
+        ordering = ['-started_at']
+        indexes = [
+            models.Index(fields=['-started_at', 'status'], name='notif_digrun_idx'),
+        ]
+
+    def __str__(self):
+        return f"DigestRun [{self.status}] {self.mode} @ {self.started_at:%Y-%m-%d %H:%M}"

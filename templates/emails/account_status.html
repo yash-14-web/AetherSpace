@@ -1,54 +1,27 @@
 {% extends 'emails/base_email.html' %}
 
 {% block email_content %}
-  {% if status == 'REJECTED' or status == 'SUSPENDED' %}
-    <span class="badge badge-rose">Account Status Notice</span>
-    <h1>Account Status: {{ status|title }}</h1>
-    <p>{% if user %}Hello <strong>{{ user.full_name|default:user.email }}</strong>,{% else %}Hello,{% endif %}</p>
-    <p>
-      Your AetherSpace account {% if user.contributor_id %}(Contributor ID: <strong style="font-family: monospace;">{{ user.contributor_id }}</strong>) {% endif %}status has been updated to <strong>{{ status|title }}</strong>.
-    </p>
+  <span class="badge {% if badge_class %}{{ badge_class }}{% else %}badge-blue{% endif %}" style="display: inline-block; padding: 5px 10px; border-radius: 5px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; margin-bottom: 4px;{% if tone_color %} color: {{ tone_color }};{% endif %}{% if tone_bg %} background-color: {{ tone_bg }};{% endif %}{% if tone_border %} border: 1px solid {{ tone_border }};{% endif %}">{{ badge_label|default:"Account Update" }}</span>
+  <h1>{{ heading|default:"Account status update" }}</h1>
+  <p>Hi {% if user.first_name %}{{ user.first_name }}{% elif user.full_name %}{{ user.full_name }}{% elif user.email %}{{ user.email }}{% else %}there{% endif %},</p>
+  <p>{{ body_message|default:"Your AetherSpace account status has been updated. Contact support if you have questions or did not expect this change." }}</p>
 
-    {% if reason %}
-      <table border="0" cellpadding="0" cellspacing="0" width="100%" role="presentation" class="metadata-card" style="margin: 20px 0; background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px;">
+  {% if detail_rows %}
+    <table border="0" cellpadding="0" cellspacing="0" width="100%" role="presentation" class="metadata-card" style="margin: 20px 0; border-top: 1px solid #dae1ec; border-bottom: 1px solid #dae1ec;">
+      {% for label, value in detail_rows %}
         <tr>
-          <td class="metadata-label" style="font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: #64748b; padding: 10px 16px; width: 35%; border-bottom: none;">
-            Reason
+          <td class="metadata-label" style="font-size: 13px; font-weight: 500; color: #596984; padding: 9px 0; width: 38%;{% if not forloop.last %} border-bottom: 1px solid #eef2f8;{% endif %}">
+            {{ label }}
           </td>
-          <td class="metadata-value" style="font-size: 13px; font-weight: 500; color: #334155; padding: 10px 16px; width: 65%; border-bottom: none;">
-            {{ reason }}
+          <td class="metadata-value" style="font-size: 13px; font-weight: 600; color: #152340; padding: 9px 0; width: 62%; text-align: right;{% if not forloop.last %} border-bottom: 1px solid #eef2f8;{% endif %}">
+            {{ value }}
           </td>
         </tr>
-      </table>
-    {% endif %}
-
-    <p style="font-size: 13px; color: #64748b; margin-top: 24px;">
-      If you believe this status was applied in error, please contact your workspace administrator.
-    </p>
-
-  {% else %}
-    <span class="badge badge-emerald">Account Approved</span>
-    <h1>Welcome to AetherSpace</h1>
-    <p>{% if user %}Hello <strong>{{ user.full_name|default:user.email }}</strong>,{% else %}Hello,{% endif %}</p>
-    <p>
-      Great news! Your AetherSpace contributor account has been approved by an administrator. You can now access your assigned workspaces, projects, tasks, and team collaboration tools.
-    </p>
-
-    <table border="0" cellpadding="0" cellspacing="0" width="100%" role="presentation" class="metadata-card" style="margin: 20px 0; background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px;">
-      <tr>
-        <td class="metadata-label" style="font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: #64748b; padding: 12px 16px; width: 35%; border-bottom: none;">
-          Contributor ID
-        </td>
-        <td class="metadata-value" style="font-size: 15px; font-weight: 700; font-family: monospace; color: #2563eb; padding: 12px 16px; width: 65%; border-bottom: none;">
-          {{ user.contributor_id }}
-        </td>
-      </tr>
+      {% endfor %}
     </table>
+  {% endif %}
 
-    <p style="font-size: 14px; color: #334155;">
-      You can sign in using your Contributor ID or your registered email address.
-    </p>
-
-    {% include 'emails/base/button.html' with action_url=action_url cta_label="Sign In to AetherSpace" btn_color="#2563eb" %}
+  {% if action_url and cta_label %}
+    {% include 'emails/base/button.html' with action_url=action_url cta_label=cta_label btn_color="#284ed2" %}
   {% endif %}
 {% endblock %}

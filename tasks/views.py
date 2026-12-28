@@ -11,7 +11,11 @@ from django.utils import timezone
 
 from django.core.exceptions import PermissionDenied, ValidationError
 
-from workspaces.permissions import workspace_member_required, can_user_perform_action
+from workspaces.permissions import (
+    workspace_member_required,
+    can_user_perform_action,
+    has_active_workspace_access,
+)
 from workspaces.models import Workspace, WorkspaceMembership, MembershipStatus, WorkspaceRole
 from accounts.models import User
 from .models import (
@@ -1740,12 +1744,22 @@ def code_review_comment_add_view(request, slug, review_code):
                 context_type="Code Review",
                 context_title=f"{cr.review_code} - {cr.title}",
                 snippet=snippet,
-                action_url=review_url
+                action_url=review_url,
+                workspace=workspace,
+                target_type='code_review',
+                target_id=str(cr.id),
+                event_id=f"cr_comment_mention:{comment.id}:{u.id}",
             )
         except Exception as email_err:
             logger.warning("Failed to send mention email on review %s: %s", cr.review_code, email_err)
 
-    if parent_comment and parent_comment.author and parent_comment.author != request.user and parent_comment.author not in mentioned_users:
+    if (
+        parent_comment
+        and parent_comment.author
+        and parent_comment.author != request.user
+        and parent_comment.author not in mentioned_users
+        and has_active_workspace_access(parent_comment.author, workspace)
+    ):
         try:
             create_notification(
                 recipient=parent_comment.author,
@@ -2635,13 +2649,23 @@ def task_comment_add_view(request, slug, task_code):
                         context_type="Task",
                         context_title=f"#{task.task_code} - {task.title}",
                         snippet=snippet,
-                        action_url=f"/tasks/w/{workspace.slug}/{task.task_code}/?tab=comments"
+                        action_url=f"/tasks/w/{workspace.slug}/{task.task_code}/?tab=comments",
+                        workspace=workspace,
+                        target_type='task',
+                        target_id=str(task.id),
+                        event_id=f"task_comment_mention:{comment.id}:{u.id}",
                     )
                 except Exception as email_err:
                     logger.warning("Failed to send mention email for user %s on task %s: %s", getattr(u, 'id', None), task.task_code, email_err)
 
-        # Notify parent comment author if not mentioned already and not the actor
-        if parent_comment and parent_comment.author and parent_comment.author != request.user and parent_comment.author not in mentioned_users:
+        # Notify parent comment author if not mentioned already, not the actor, and still authorized in workspace
+        if (
+            parent_comment
+            and parent_comment.author
+            and parent_comment.author != request.user
+            and parent_comment.author not in mentioned_users
+            and has_active_workspace_access(parent_comment.author, workspace)
+        ):
             try:
                 create_notification(
                     recipient=parent_comment.author,
@@ -2655,6 +2679,22 @@ def task_comment_add_view(request, slug, task_code):
                 )
             except Exception as reply_notif_err:
                 logger.warning("Failed to create reply notification for parent author %s on task %s: %s", getattr(parent_comment.author, 'id', None), task.task_code, reply_notif_err)
+            try:
+                from notifications.email_service import send_comment_email
+                send_comment_email(
+                    user=parent_comment.author,
+                    actor=request.user,
+                    context_title=f"Task #{task.task_code} - {task.title}",
+                    snippet=snippet,
+                    action_url=f"/tasks/w/{workspace.slug}/{task.task_code}/?tab=comments",
+                    workspace=workspace,
+                    target_type='task',
+                    target_id=str(task.id),
+                    event_id=f"task_comment_reply:{comment.id}:{parent_comment.author.id}",
+                    is_reply=True,
+                )
+            except Exception as reply_email_err:
+                logger.warning("Failed to send reply email for parent author %s on task %s: %s", getattr(parent_comment.author, 'id', None), task.task_code, reply_email_err)
 
         if request.headers.get('x-requested-with') == 'XMLHttpRequest' or 'application/json' in request.headers.get('accept', ''):
             return JsonResponse({

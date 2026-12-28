@@ -1,6 +1,7 @@
 import logging
 import secrets
 from django.db import IntegrityError, transaction
+from django.urls import reverse
 from django.utils import timezone
 from .models import Task, TaskActivity, TaskComment, TaskStatus, TaskPriority, CodeReviewRequest, CodeReviewStatus
 
@@ -126,30 +127,32 @@ def create_task(workspace, reporter, title, description='', status=TaskStatus.TO
             new_value=assignee_name,
             message=f"Assigned task to {assignee_name}"
         )
-        # Notify assignee
-        try:
-            from notifications.services import create_notification
-            from notifications.models import NotificationCategory, NotificationType
-            create_notification(
-                recipient=assignee,
-                category=NotificationCategory.TASK,
-                notification_type=NotificationType.TASK_ASSIGNED,
-                title=f"Task #{task.task_code} Assigned",
-                body=f"You were assigned to '{task.title}' by {reporter.full_name or reporter.email}",
-                workspace=workspace,
-                actor=reporter,
-                action_url=task.get_absolute_url()
-            )
-        except Exception:
-            pass
+        # Notify assignee (only if still authorized in workspace)
+        from workspaces.permissions import has_active_workspace_access
+        if has_active_workspace_access(assignee, workspace):
+            try:
+                from notifications.services import create_notification
+                from notifications.models import NotificationCategory, NotificationType
+                create_notification(
+                    recipient=assignee,
+                    category=NotificationCategory.TASK,
+                    notification_type=NotificationType.TASK_ASSIGNED,
+                    title=f"Task #{task.task_code} Assigned",
+                    body=f"You were assigned to '{task.title}' by {reporter.full_name or reporter.email}",
+                    workspace=workspace,
+                    actor=reporter,
+                    action_url=task.get_absolute_url()
+                )
+            except Exception:
+                pass
 
-        # Email assignee
-        try:
-            from notifications.email_service import send_task_assigned_email
-            if not reporter or assignee.id != reporter.id:
-                send_task_assigned_email(task=task, assignee=assignee, actor=reporter)
-        except Exception:
-            pass
+            # Email assignee
+            try:
+                from notifications.email_service import send_task_assigned_email
+                if not reporter or assignee.id != reporter.id:
+                    send_task_assigned_email(task=task, assignee=assignee, actor=reporter)
+            except Exception:
+                pass
 
     return task
 
@@ -277,11 +280,12 @@ def update_task(task: Task, actor, **kwargs) -> Task:
                     'actor': actor.full_name or actor.email if actor else 'System',
                 }
             )
-            # Notify new assignee
-            try:
-                from notifications.services import create_notification
-                from notifications.models import NotificationCategory, NotificationType
-                if task.assignee and actor and task.assignee.id != actor.id:
+            # Notify new assignee (only if still authorized in workspace)
+            from workspaces.permissions import has_active_workspace_access
+            if task.assignee and actor and task.assignee.id != actor.id and has_active_workspace_access(task.assignee, task.workspace):
+                try:
+                    from notifications.services import create_notification
+                    from notifications.models import NotificationCategory, NotificationType
                     create_notification(
                         recipient=task.assignee,
                         category=NotificationCategory.TASK,
@@ -292,16 +296,15 @@ def update_task(task: Task, actor, **kwargs) -> Task:
                         actor=actor,
                         action_url=task.get_absolute_url()
                     )
-            except Exception:
-                pass
+                except Exception:
+                    pass
 
-            # Email new assignee
-            try:
-                from notifications.email_service import send_task_assigned_email
-                if task.assignee and actor and task.assignee.id != actor.id:
+                # Email new assignee
+                try:
+                    from notifications.email_service import send_task_assigned_email
                     send_task_assigned_email(task=task, assignee=task.assignee, actor=actor)
-            except Exception:
-                pass
+                except Exception:
+                    pass
         else:
             task.assignee = target_assignee
         updated_fields.append('assignee')
@@ -727,6 +730,27 @@ def create_code_review_request(task: Task, requester, title: str, github_pr_url:
         message=f"Created Code Review Request {review_code}{reviewer_text}{pr_suffix}"
     )
 
+    # 3. Optional Code Review Request Email (routed via centralized digest policy after commit)
+    if reviewer and reviewer != requester:
+        review_detail_url = reverse('tasks:code_review_detail', kwargs={
+            'slug': task.workspace.slug,
+            'review_code': review_code,
+        })
+        def _send_cr_req(rev=reviewer, req_u=requester, r_code=review_code, r_title=cr.title, ws=task.workspace, r_id=cr.id, url=review_detail_url):
+            try:
+                from workspaces.permissions import has_active_workspace_access
+                if not has_active_workspace_access(rev, ws):
+                    return
+                from notifications.email_service import send_code_review_email
+                send_code_review_email(
+                    rev, req_u, r_code, r_title, url,
+                    workspace=ws, target_id=str(r_id),
+                    event_id=f"cr_req:{r_id}:{rev.id}", is_decision=False,
+                )
+            except Exception as exc:
+                logger.warning("Failed sending code review request email (%s)", type(exc).__name__)
+        transaction.on_commit(_send_cr_req)
+
     return cr
 
 
@@ -947,7 +971,7 @@ def submit_code_review_decision(code_review_id, actor, decision: str, message: s
     clean_gates = [str(g).strip() for g in (verified_gates or []) if str(g).strip()]
 
     # 6. System audit event for the review's Activity & History timeline (Tab 3)
-    TaskComment.objects.create(
+    decision_event = TaskComment.objects.create(
         task=code_review.task,
         author=actor,
         comment_type=TaskComment.CommentType.SYSTEM,
@@ -1003,8 +1027,9 @@ def submit_code_review_decision(code_review_id, actor, decision: str, message: s
         )
     )
 
-    # 9. In-App Notification to Requester (suppressing self-notification)
-    if code_review.requester and code_review.requester_id != actor.id:
+    # 9. In-App Notification & Email to Requester (suppressing self-notification and unauthorized recipients)
+    from workspaces.permissions import has_active_workspace_access
+    if code_review.requester and code_review.requester_id != actor.id and has_active_workspace_access(code_review.requester, workspace):
         try:
             create_notification(
                 recipient=code_review.requester,
@@ -1018,6 +1043,22 @@ def submit_code_review_decision(code_review_id, actor, decision: str, message: s
             )
         except Exception as e:
             logger.error(f"Failed to create notification for code review decision: {e}")
+
+        def _send_cr_dec(req_u=code_review.requester, act=actor, r_code=code_review.review_code, r_title=code_review.title, ws=workspace, r_id=code_review.id, dec_evt_id=decision_event.id, dec_disp=decision_display, url=review_url, summary_msg=clean_message):
+            try:
+                from workspaces.permissions import has_active_workspace_access as _has_access
+                if not _has_access(req_u, ws):
+                    return
+                from notifications.email_service import send_code_review_email
+                send_code_review_email(
+                    req_u, act, r_code, r_title, url,
+                    workspace=ws, target_id=str(r_id),
+                    event_id=f"cr_dec:{r_id}:{dec_evt_id}",
+                    is_decision=True, summary=f"{dec_disp}: {summary_msg[:200]}",
+                )
+            except Exception as exc:
+                logger.warning("Failed sending code review decision email (%s)", type(exc).__name__)
+        transaction.on_commit(_send_cr_dec)
 
     return code_review
 

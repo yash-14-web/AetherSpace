@@ -47,6 +47,8 @@ from tasks.models import Task, TaskStatus, Sprint, SprintStatus
 from bugs.models import Bug
 
 logger = logging.getLogger(__name__)
+import threading
+_ACCESS_REQUEST_LOCK = threading.Lock()
 
 
 def _user_can_access_master_dashboard(user, active_memberships=None):
@@ -2394,8 +2396,18 @@ def submit_access_request(request):
                 return safe_redirect(request, request.META.get('HTTP_REFERER'), fallback='workspaces:dashboard')
             evidence_url = cleaned_evidence_url
 
-        # 4. Handle optional evidence screenshot upload
-        evidence_file_path = ''
+        # The requested target is an exact permission scope, not display text.
+        # Reject overlong identifiers instead of silently collapsing distinct targets.
+        target_max_length = GlobalAccessRequest._meta.get_field('target_resource_id').max_length
+        if len(target_resource_id) > target_max_length:
+            err_msg = f"Target resource identifier exceeds {target_max_length} characters."
+            if is_ajax:
+                return JsonResponse({'status': 'error', 'message': err_msg}, status=400)
+            messages.error(request, err_msg)
+            return safe_redirect(request, request.META.get('HTTP_REFERER'), fallback='workspaces:dashboard')
+
+        # 4. Validate optional evidence before accepting a request; do not upload
+        # until the duplicate/rate checks have passed under the requester lock.
         uploaded_file = request.FILES.get('evidence_file')
         if uploaded_file and uploaded_file.size > 0:
             if uploaded_file.size > 5 * 1024 * 1024:
@@ -2405,28 +2417,85 @@ def submit_access_request(request):
                 messages.error(request, err_msg)
                 return safe_redirect(request, request.META.get('HTTP_REFERER'), fallback='workspaces:dashboard')
 
-            import uuid
-            ext = uploaded_file.name.split('.')[-1].lower() if '.' in uploaded_file.name else 'png'
-            safe_name = f"evidence/{uuid.uuid4().hex[:12]}_{request.user.id}.{ext}"
-            try:
-                evidence_file_path = default_storage.save(safe_name, uploaded_file)
-            except Exception:
-                evidence_file_path = ''
+        # 5. Concurrency-safe duplicate pending check + per-user rate limits + persistence
+        from datetime import timedelta
+        from django.db import connection, transaction
+        now_ts = timezone.now()
+        per_hour_limit = max(1, int(getattr(settings, 'ACCESS_REQUEST_RATE_LIMIT_PER_HOUR', 5)))
+        per_day_limit = max(1, int(getattr(settings, 'ACCESS_REQUEST_RATE_LIMIT_PER_DAY', 10)))
 
-        # 5. Persist GlobalAccessRequest
-        access_req = GlobalAccessRequest.objects.create(
-            user=request.user,
-            workspace=workspace,
-            action=action,
-            target_resource_id=target_resource_id[:255],
-            reason=reason,
-            goal_description=goal_description,
-            urgency=urgency,
-            evidence_url=evidence_url[:1024],
-            evidence_file=evidence_file_path[:1024],
-            requested_duration=requested_duration,
-            status=AccessRequestStatus.PENDING
-        )
+        def _check_and_create_request():
+            with transaction.atomic():
+                if connection.vendor == 'postgresql':
+                    with connection.cursor() as cur:
+                        cur.execute(
+                            'SELECT pg_advisory_xact_lock(hashtext(%s))',
+                            [f'access_request:{request.user.id}'],
+                        )
+                dup_exists = GlobalAccessRequest.objects.filter(
+                    user=request.user,
+                    workspace=workspace,
+                    action=action,
+                    target_resource_id=target_resource_id,
+                    status=AccessRequestStatus.PENDING,
+                ).exists()
+                if dup_exists:
+                    return None, 'duplicate', "You already have a pending access request for this action and scope. Please wait for administrator review."
+
+                hour_count = GlobalAccessRequest.objects.filter(
+                    user=request.user,
+                    created_at__gte=now_ts - timedelta(hours=1),
+                ).count()
+                if hour_count >= per_hour_limit:
+                    return None, 'rate_limited', f"Rate limit reached ({per_hour_limit} access requests per hour). Please wait before submitting another request."
+
+                day_count = GlobalAccessRequest.objects.filter(
+                    user=request.user,
+                    created_at__gte=now_ts - timedelta(days=1),
+                ).count()
+                if day_count >= per_day_limit:
+                    return None, 'rate_limited', f"Daily limit reached ({per_day_limit} access requests per 24 hours). Please try again tomorrow."
+
+                evidence_file_path = ''
+                if uploaded_file and uploaded_file.size > 0:
+                    import uuid
+                    ext = uploaded_file.name.split('.')[-1].lower() if '.' in uploaded_file.name else 'png'
+                    safe_name = f"evidence/{uuid.uuid4().hex[:12]}_{request.user.id}.{ext}"
+                    try:
+                        evidence_file_path = default_storage.save(safe_name, uploaded_file)
+                    except Exception:
+                        evidence_file_path = ''
+
+                req_obj = GlobalAccessRequest.objects.create(
+                    user=request.user,
+                    workspace=workspace,
+                    action=action,
+                    target_resource_id=target_resource_id,
+                    reason=reason,
+                    goal_description=goal_description,
+                    urgency=urgency,
+                    evidence_url=evidence_url[:1024],
+                    evidence_file=evidence_file_path[:1024],
+                    requested_duration=requested_duration,
+                    status=AccessRequestStatus.PENDING,
+                )
+                return req_obj, 'ok', ''
+
+        if connection.vendor == 'postgresql':
+            access_req, req_state, req_err = _check_and_create_request()
+        else:
+            with _ACCESS_REQUEST_LOCK:
+                access_req, req_state, req_err = _check_and_create_request()
+
+        if req_state != 'ok':
+            http_status = 409 if req_state == 'duplicate' else 429
+            if is_ajax:
+                return JsonResponse({'status': 'error', 'message': req_err}, status=http_status)
+            if req_state == 'duplicate':
+                messages.warning(request, req_err)
+            else:
+                messages.error(request, req_err)
+            return safe_redirect(request, request.META.get('HTTP_REFERER'), fallback='workspaces:dashboard')
 
         # 6. AuditLog
         try:
@@ -2461,15 +2530,14 @@ def submit_access_request(request):
                 body=f"Your {access_req.get_urgency_display()} request for '{access_req.get_action_display()}' in {ws_name} has been submitted to administrators.",
             )
 
-            admin_users = set(User.objects.filter(Q(role=UserRole.ADMIN) | Q(is_superuser=True)))
-            if workspace:
-                ws_admins = User.objects.filter(
-                    workspace_memberships__workspace=workspace,
-                    workspace_memberships__role=WorkspaceRole.ADMIN,
-                    workspace_memberships__status=MembershipStatus.ACTIVE
-                )
-                admin_users.update(ws_admins)
-            admin_users.discard(request.user)
+            # Actionable approver alerts target only active Platform Admins / superusers
+            # matching `@platform_admin_required` on `admin_panel:workspace_requests`.
+            admin_users = list(
+                User.objects.filter(
+                    Q(role=UserRole.ADMIN) | Q(is_superuser=True),
+                    is_active=True,
+                ).exclude(id=request.user.id).distinct()
+            )
 
             for admin in admin_users:
                 Notification.objects.create(
@@ -2482,8 +2550,32 @@ def submit_access_request(request):
                     body=f"{request.user.email} requested '{access_req.get_action_display()}' in {ws_name}. Reason: {reason[:100]}",
                     action_url=reverse('admin_panel:workspace_requests'),
                 )
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning("Failed creating access-request in-app notifications (%s)", type(exc).__name__)
+            admin_users = list(
+                User.objects.filter(
+                    Q(role=UserRole.ADMIN) | Q(is_superuser=True),
+                    is_active=True,
+                ).exclude(id=request.user.id).distinct()
+            )
+
+        # 7b. Centralized Email Acknowledgement & Approver Review Alerts (after commit)
+        from django.db import transaction
+        approver_ids = [u.id for u in admin_users]
+        def _send_access_req_emails(req=access_req, ids=approver_ids):
+            try:
+                from notifications.email_service import notify_access_request_submitted
+                fresh_approvers = list(
+                    User.objects.filter(
+                        Q(role=UserRole.ADMIN) | Q(is_superuser=True),
+                        id__in=ids,
+                        is_active=True,
+                    ).distinct()
+                )
+                notify_access_request_submitted(req, fresh_approvers)
+            except Exception as exc:
+                logger.warning("Failed sending access-request emails (%s)", type(exc).__name__)
+        transaction.on_commit(_send_access_req_emails)
 
         # 8. Sync dynamic alerts
         try:

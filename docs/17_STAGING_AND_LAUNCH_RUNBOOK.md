@@ -43,6 +43,22 @@ Before deploying to Render (`singapore`, Free or Starter plan), verify that all 
 
 Complete every database and security gate before admitting external staging testers:
 
+### Phase 1D — Email Digest Scheduler Activation & Emergency Rollback (`.github/workflows/email-digest.yml`)
+
+- **Current State:** 🟠 **DISABLED** (`schedule:` commented out, `EMAIL_DIGEST_ENABLED=False`). Least-privilege role `aetherspace_digest_worker` is live on Supabase (`LOGIN` enabled & verified over **TLS 1.3**, `NOBYPASSRLS`, `14` targeted RLS policies). GitHub Environment `email-digest` (`main`-only) has **12 variables + 4 secrets** configured, and Actions are pinned to verified 40-char commit SHAs. Manual `workflow_dispatch` defaults to `dry_run: true` and refuses live sends unless `vars.EMAIL_DIGEST_ENABLED == 'True'`. **Tracked in [PR #7](https://github.com/yash-14-web/AetherSpace/pull/7) (commit `398e3be`).**
+- **Proposed Cadence:** `7,22,37,52 * * * *` (every 15 minutes, staggered off `:00/:15/:30/:45`; ~2,880 billed min/mo — free while repo is `PUBLIC`).
+- **Activation Sequence (Only After Owner Approval & Merge to `main`):**
+  1. **Execute additive worker column grant on Supabase** (owner approval required): run `docs/sql/aetherspace_digest_worker_upgrade_admin_cols.sql` (`GRANT SELECT (role, is_superuser) ON TABLE public.accounts_user TO aetherspace_digest_worker;`; rollback: `docs/sql/aetherspace_digest_worker_rollback_admin_cols.sql`).
+  2. Verify repo visibility (`PUBLIC`) — `actions/checkout` and `actions/setup-python` are already pinned to full 40-char commit SHAs.
+  3. Confirm GitHub Environment `email-digest` secrets (`DATABASE_URL`, `DJANGO_SECRET_KEY`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`) and variables (`EXPECTED_DB_HOST`, `ALLOWED_HOSTS`, `CSRF_TRUSTED_ORIGINS`, `SITE_URL`, `DEFAULT_FROM_EMAIL`, `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_USE_TLS`, `EMAIL_USE_SSL`, `BREVO_DAILY_LIMIT`, `BREVO_DAILY_SOFT_LIMIT`, `EMAIL_DIGEST_ENABLED=False`).
+  4. Run manual `workflow_dispatch` with `dry_run=true` on `main` and verify exit `0`.
+  5. Enable `BREVO_API_KEY` on Render (for Admin Panel monitoring only) and set `EMAIL_DIGEST_ENABLED=True` on Render and GitHub Environment `email-digest`.
+  6. Uncomment `schedule:` on `main` via PR and monitor `/admin-panel/integrations/` + `EmailDigestRun`.
+- **Emergency Disable / Rollback:**
+  1. Set GitHub Environment variable `EMAIL_DIGEST_ENABLED=False` (immediately forces `--dry-run`).
+  2. Disable workflow in GitHub Actions UI or comment out `schedule:`.
+  3. Set `EMAIL_DIGEST_ENABLED=False` on Render (preserves pending items safely without instant email blasts).
+
 1. **System & Migration Health:** Confirm zero Django deployment warnings, zero unapplied migrations, and clean migration consistency.
 2. **PostgreSQL Row-Level Security (RLS):** Confirm RLS remains enabled with zero permissive public policies and revoked `anon`, `authenticated`, and `PUBLIC` privileges across `files_pendingstoragedeletion` (`files.0003`), Meet Governance tables (`meetings.0005`), and Support tables (`core.0005`).
 3. **Secret & Header Isolation:** Verify production responses emit `HSTS`, `X-Frame-Options: DENY`, `HttpOnly` / `Secure` session cookies, zero leaked `SUPABASE_SECRET_KEY` values in browser source, and active `429` throttling behind Render's proxy.

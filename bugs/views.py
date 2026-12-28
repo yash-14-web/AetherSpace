@@ -900,7 +900,7 @@ def bug_comment_add_view(request, slug, bug_code):
 
     content = request.POST.get('content', '').strip()
     if content:
-        BugComment.objects.create(
+        comment = BugComment.objects.create(
             bug=bug,
             author=request.user,
             content=content
@@ -966,7 +966,11 @@ def bug_comment_add_view(request, slug, bug_code):
                         context_type="Defect",
                         context_title=f"{bug.bug_code} - {bug.title}",
                         snippet=snippet,
-                        action_url=f"/bugs/w/{workspace.slug}/{bug.bug_code}/?tab=comments"
+                        action_url=f"/bugs/w/{workspace.slug}/{bug.bug_code}/?tab=comments",
+                        workspace=workspace,
+                        target_type='bug',
+                        target_id=str(bug.id),
+                        event_id=f"bug_comment_mention:{comment.id}:{u.id}",
                     )
                 except Exception:
                     pass

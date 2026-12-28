@@ -1,6 +1,7 @@
 import json
 import logging
 
+from django.conf import settings
 from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth import update_session_auth_hash
@@ -42,9 +43,14 @@ def index(request):
 def account_settings(request):
     """Account information view (Name, Email, System Role, Timezone)."""
     if request.method == 'POST':
+        prev_tz = request.user.timezone
         form = AccountDetailsForm(request.POST, instance=request.user)
         if form.is_valid():
-            form.save()
+            from notifications.digest_service import digest_recipient_lock, reschedule_pending_digests
+            with digest_recipient_lock(request.user.id):
+                updated_user = form.save()
+                if updated_user.timezone != prev_tz:
+                    reschedule_pending_digests(updated_user)
             messages.success(request, "Your account details have been updated successfully.")
             return redirect('user_settings:account')
     else:
@@ -203,32 +209,63 @@ def notification_settings(request):
     prefs = (profile.preferences or {}).get('notifications', {})
 
     if request.method == 'POST':
-        form = NotificationPreferencesForm(request.POST)
+        form = NotificationPreferencesForm(
+            request.POST,
+            current_frequency=prefs.get('email_frequency', 'immediate'),
+        )
         if form.is_valid():
             all_prefs = profile.preferences or {}
+            saved_time = form.cleaned_data.get('daily_digest_time') or prefs.get('daily_digest_time') or '09:00'
+            saved_day = form.cleaned_data.get('weekly_digest_day') or prefs.get('weekly_digest_day') or 'monday'
+            prev_freq = prefs.get('email_frequency', 'immediate')
+            prev_time = prefs.get('daily_digest_time', '09:00')
+            prev_day = prefs.get('weekly_digest_day', 'monday')
             all_prefs['notifications'] = {
                 'email_frequency': form.cleaned_data['email_frequency'],
+                'daily_digest_time': saved_time,
+                'weekly_digest_day': saved_day,
                 'task_alerts': form.cleaned_data['task_alerts'],
                 'bug_alerts': form.cleaned_data['bug_alerts'],
                 'chat_mentions': form.cleaned_data['chat_mentions'],
                 'meeting_reminders': form.cleaned_data['meeting_reminders'],
+                'comment_alerts': form.cleaned_data.get('comment_alerts', True),
+                'code_review_alerts': form.cleaned_data.get('code_review_alerts', True),
+                # Preserve existing saved value while Workspace Activity toggle is disabled ("Coming soon")
+                'workspace_activity_alerts': bool(prefs.get('workspace_activity_alerts', False)),
             }
-            profile.preferences = all_prefs
-            profile.save(update_fields=['preferences', 'updated_at'])
+            from notifications.digest_service import digest_recipient_lock, reschedule_pending_digests
+            with digest_recipient_lock(request.user.id):
+                profile.preferences = all_prefs
+                profile.save(update_fields=['preferences', 'updated_at'])
+                if (
+                    form.cleaned_data['email_frequency'] != prev_freq
+                    or saved_time != prev_time
+                    or saved_day != prev_day
+                ):
+                    reschedule_pending_digests(request.user, previous_frequency=prev_freq)
             messages.success(request, "Notification preferences updated.")
             return redirect('user_settings:notifications')
     else:
-        form = NotificationPreferencesForm(initial={
-            'email_frequency': prefs.get('email_frequency', 'immediate'),
-            'task_alerts': prefs.get('task_alerts', True),
-            'bug_alerts': prefs.get('bug_alerts', True),
-            'chat_mentions': prefs.get('chat_mentions', True),
-            'meeting_reminders': prefs.get('meeting_reminders', True),
-        })
+        form = NotificationPreferencesForm(
+            initial={
+                'email_frequency': prefs.get('email_frequency', 'immediate'),
+                'daily_digest_time': prefs.get('daily_digest_time', '09:00'),
+                'weekly_digest_day': prefs.get('weekly_digest_day', 'monday'),
+                'task_alerts': prefs.get('task_alerts', True),
+                'bug_alerts': prefs.get('bug_alerts', True),
+                'chat_mentions': prefs.get('chat_mentions', True),
+                'meeting_reminders': prefs.get('meeting_reminders', True),
+                'comment_alerts': prefs.get('comment_alerts', True),
+                'code_review_alerts': prefs.get('code_review_alerts', True),
+                'workspace_activity_alerts': prefs.get('workspace_activity_alerts', False),
+            },
+            current_frequency=prefs.get('email_frequency', 'immediate'),
+        )
 
     context = {
         'active_tab': 'notifications',
         'form': form,
+        'email_digest_enabled': bool(getattr(settings, 'EMAIL_DIGEST_ENABLED', False)),
     }
     return render(request, 'settings/notifications.html', context)
 

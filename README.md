@@ -220,6 +220,13 @@ daphne -b 127.0.0.1 -p 8000 aetherspace.asgi:application
 
 Every feature change must deliver schema/migration (if approved), URLs, views/services, forms/validation, server-side RBAC, templates (Light + Dark + mobile + empty/loading/error states), N+1 prevention (`select_related`/`prefetch_related`), test coverage, zero committed secrets, and synchronized updates across `docs/`, `docs/16_DEVELOPMENT_AND_ENHANCEMENT_TRACKER.md`, active MCPT documents, and this `README.md`.
 
+### Access-request reliability & PR #7 verification (`28 Dec 2026`)
+
+Target-scoped access-request deduplication (`452c849`) includes the exact trimmed `target_resource_id` alongside requester, workspace/global scope, action and pending status. Different targets are allowed within the unchanged per-user limits; repeated targets return 409, overlong targets return 400, and evidence storage is deferred until duplicate/rate checks pass. No schema migration or authorization expansion.
+
+- 🟢 **COMPLETED / VERIFIED (PR #7 final 3 Codex fixes):** Batched per-recipient digest authorization + skip/retry `UPDATE`s (`509` items in `51` queries on isolated PG 17 as restricted worker), Brevo 60s manual refresh cooldown/lock & redirect backoff without fabricating zeros (even with no cached snapshot), and fail-safe console/incomplete-SMTP digest guard preserving `PENDING` items without burning retries. Complete `notifications` regression suite **`100/100` passing** (`129.541s`, `0` system check issues), `check --deploy` (`DEBUG=False`, `0` issues), `makemigrations --check --dry-run` (`No changes detected`), and isolated PG 17 checks passed (`ALL_PG17_NOTIF0004_ROLE_MATRIX_CHECKS_PASSED` + `ALL_PG17_CODEX_FINAL3_CHECKS_PASSED`).
+- 🟠 **PENDING (post-merge / separate scope):** Owner-approved Supabase worker column upgrade SQL, Render `BREVO_API_KEY` configuration, digest activation (`EMAIL_DIGEST_ENABLED` remains `False` and cron disabled), and pre-existing unrelated `chat.0005` standalone-PostgreSQL role-guard limitation (does not affect existing Supabase databases or `notifications.0004`).
+
 ## Maintainer & contributors
 
 **Yaswanth Munagoti** · Project owner and maintainer

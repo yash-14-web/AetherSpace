@@ -86,7 +86,9 @@ class EmailNotificationTests(TestCase):
 
         log = EmailDeliveryLog.objects.filter(recipient_email=self.user.email).first()
         self.assertIsNotNone(log)
-        self.assertEqual(log.status, EmailDeliveryStatus.SENT)
+        # On locmem/console backend, truthful logging records SUPPRESSED with [CONSOLE_ONLY]
+        self.assertEqual(log.status, EmailDeliveryStatus.SUPPRESSED)
+        self.assertIn('[CONSOLE_ONLY]', log.error_message)
         self.assertEqual(log.event_type, 'TEST_EVENT')
 
     def test_email_preference_opt_out(self):
@@ -113,26 +115,39 @@ class EmailNotificationTests(TestCase):
         self.assertEqual(log.status, EmailDeliveryStatus.SUPPRESSED)
 
     def test_email_deduplication(self):
-        """Verify identical emails sent within 60s are suppressed."""
+        """Verify event-scoped idempotency_key suppresses duplicate retries without blocking distinct events."""
         mail.outbox = []
-        # First send
+        # First send with explicit event-scoped idempotency_key
         send_aether_email(
             recipient_email=self.user.email,
             subject='Dedup Test',
             html_content='<p>First</p>',
-            recipient_user=self.user
+            recipient_user=self.user,
+            idempotency_key='evt-dedup-001',
         )
         self.assertEqual(len(mail.outbox), 1)
 
-        # Immediate duplicate send
+        # Duplicate retry with identical idempotency_key is suppressed
         dup_success = send_aether_email(
             recipient_email=self.user.email,
             subject='Dedup Test',
             html_content='<p>First</p>',
-            recipient_user=self.user
+            recipient_user=self.user,
+            idempotency_key='evt-dedup-001',
         )
         self.assertFalse(dup_success)
         self.assertEqual(len(mail.outbox), 1)  # Still 1
+
+        # Distinct event with a different idempotency_key is NOT suppressed
+        distinct_success = send_aether_email(
+            recipient_email=self.user.email,
+            subject='Dedup Test',
+            html_content='<p>Second distinct event</p>',
+            recipient_user=self.user,
+            idempotency_key='evt-dedup-002',
+        )
+        self.assertTrue(distinct_success)
+        self.assertEqual(len(mail.outbox), 2)
 
     def test_send_task_assigned_email(self):
         """Test task assignment email trigger."""
@@ -175,7 +190,7 @@ class EmailNotificationTests(TestCase):
         success = send_account_approved_email(user=self.user, approved_by=self.admin)
         self.assertTrue(success)
         self.assertEqual(len(mail.outbox), 1)
-        self.assertIn('Account has been Approved', mail.outbox[0].subject)
+        self.assertIn('Welcome to AetherSpace', mail.outbox[0].subject)
 
     def test_send_workspace_invitation_email(self):
         """Test workspace invitation email trigger."""
@@ -214,7 +229,8 @@ class EmailNotificationTests(TestCase):
             event_type=EmailEventType.PASSWORD_RESET
         ).first()
         self.assertIsNotNone(log)
-        self.assertEqual(log.status, EmailDeliveryStatus.SENT)
+        self.assertEqual(log.status, EmailDeliveryStatus.SUPPRESSED)
+        self.assertIn('[CONSOLE_ONLY]', log.error_message)
 
     def test_regression_test_2_email_verification_ignores_notification_frequency(self):
         """Test 2: Email verification ignores email_frequency='never'."""
@@ -235,7 +251,8 @@ class EmailNotificationTests(TestCase):
             event_type=EmailEventType.EMAIL_VERIFICATION
         ).first()
         self.assertIsNotNone(log)
-        self.assertEqual(log.status, EmailDeliveryStatus.SENT)
+        self.assertEqual(log.status, EmailDeliveryStatus.SUPPRESSED)
+        self.assertIn('[CONSOLE_ONLY]', log.error_message)
 
     def test_regression_test_3_workspace_invitation_context(self):
         """Test 3: Workspace invitation displays workspace name and role in HTML and TXT without blanks."""
@@ -488,7 +505,7 @@ class EmailNotificationTests(TestCase):
         })
         self.assertIn("badge-indigo", rendered)
         self.assertIn(".badge-indigo", rendered)
-        self.assertIn("color: #818cf8;", rendered)
+        self.assertIn("color: #4f46e5;", rendered)
 
     def test_regression_test_10_existing_notification_preference_suppression(self):
         """Test 10: Normal optional notification remains suppressed when user disables category."""
@@ -518,7 +535,7 @@ class EmailNotificationTests(TestCase):
         self.assertEqual(log.status, EmailDeliveryStatus.SUPPRESSED)
 
     def test_regression_test_11_deduplication_regression(self):
-        """Test 11: Deduplication suppresses second identical email within 60s window."""
+        """Test 11: Event-scoped idempotency_key suppresses duplicate retries cleanly."""
         mail.outbox = []
         subject = "[AetherSpace] Duplicate Test Notification"
         ctx = {'title': 'Duplication Check', 'body': 'Check message.'}
@@ -528,18 +545,20 @@ class EmailNotificationTests(TestCase):
             event_type=EmailEventType.GENERAL,
             subject=subject,
             template_name='notifications/emails/general_notification.html',
-            context=ctx
+            context=ctx,
+            idempotency_key='reg-11-evt-1',
         )
         self.assertTrue(first_sent)
         self.assertEqual(len(mail.outbox), 1)
 
-        # Immediate repeat within 60 seconds
+        # Immediate duplicate retry with same event idempotency_key
         second_sent = send_notification_email(
             recipient_user=self.user,
             event_type=EmailEventType.GENERAL,
             subject=subject,
             template_name='notifications/emails/general_notification.html',
-            context=ctx
+            context=ctx,
+            idempotency_key='reg-11-evt-1',
         )
         self.assertFalse(second_sent)
         self.assertEqual(len(mail.outbox), 1)  # Still 1
@@ -549,9 +568,10 @@ class EmailNotificationTests(TestCase):
             subject=subject
         ).order_by('sent_at')
         self.assertEqual(logs.count(), 2)
-        self.assertEqual(logs[0].status, EmailDeliveryStatus.SENT)
+        self.assertEqual(logs[0].status, EmailDeliveryStatus.SUPPRESSED)
+        self.assertIn('[CONSOLE_ONLY]', logs[0].error_message)
         self.assertEqual(logs[1].status, EmailDeliveryStatus.SUPPRESSED)
-        self.assertIn("deduplication window", logs[1].error_message)
+        self.assertIn('[DUPLICATE]', logs[1].error_message)
 
     def test_regression_test_12_email_delivery_failure(self):
         """Test 12: Backend delivery failure logs FAILED in EmailDeliveryLog without throwing or leaking secrets."""
@@ -574,7 +594,9 @@ class EmailNotificationTests(TestCase):
         ).first()
         self.assertIsNotNone(log)
         self.assertEqual(log.status, EmailDeliveryStatus.FAILED)
-        self.assertIn("SMTP Connection refused", log.error_message)
+        # Error messages are sanitized so raw backend exception text/secrets never leak
+        self.assertIn("Exception:", log.error_message)
+        self.assertNotIn("SMTP Connection refused", log.error_message)
         # Verify no credentials or secrets leaked
         self.assertNotIn("password", log.error_message.lower())
         self.assertNotIn("secret", log.error_message.lower())
@@ -654,19 +676,16 @@ class EmailDesignSystemPhaseBTests(TestCase):
         # Header branding - Real logo asset, no emojis
         self.assertIn("AetherSpace", html)
         self.assertIn("/static/images/logo.png", html)
-        self.assertIn('alt="AetherSpace Logo"', html)
+        self.assertIn('alt="AetherSpace"', html)
         self.assertNotIn("⚡", html)
-        self.assertIn("High-Performance Agile Team Platform", html)
 
         self.assertIn("AETHERSPACE", txt)
         self.assertNotIn("⚡", txt)
-        self.assertIn("High-Performance Agile Team Platform", txt)
 
-        # Footer branding & notification link
-        self.assertTrue("&copy; 2026 AetherSpace" in html or "© 2026 AetherSpace" in html)
-        self.assertIn("notification preferences", html)
+        # Footer branding & preferences link
+        self.assertIn("AetherSpace", html)
+        self.assertIn("Preferences", html)
         self.assertIn("/settings/notifications/", html)
-        self.assertIn("2026 AetherSpace", txt)
         self.assertIn("/settings/notifications/", txt)
 
     def test_bulletproof_button_component(self):
@@ -676,9 +695,9 @@ class EmailDesignSystemPhaseBTests(TestCase):
 
         # Button structure
         self.assertIn('<table border="0" cellpadding="0" cellspacing="0" role="presentation"', html)
-        self.assertIn('bgcolor="#2563eb"', html)
+        self.assertIn('bgcolor="#284ed2"', html)
         self.assertIn('class="btn"', html)
-        self.assertIn('Verify Email Address', html)
+        self.assertIn('Verify email', html)
         self.assertIn('/auth/verify/', html)
 
     def test_semantic_status_badges(self):
@@ -821,7 +840,7 @@ class EmailDesignSystemPhaseBTests(TestCase):
         self.assertNotIn('Content-Disposition', resp.headers)
         # 5. References approved logo asset with SITE_URL
         self.assertContains(resp, '/static/images/logo.png')
-        self.assertContains(resp, 'alt="AetherSpace Logo"')
+        self.assertContains(resp, 'alt="AetherSpace"')
         # 6. No emoji branding in rendered preview
         self.assertNotContains(resp, '⚡')
 
@@ -835,9 +854,9 @@ class EmailDesignSystemPhaseBTests(TestCase):
         # Logo asset referenced with SITE_URL
         expected_logo_src = 'https://custom-domain.example.com/static/images/logo.png'
         self.assertIn(expected_logo_src, html)
-        self.assertIn('alt="AetherSpace Logo"', html)
-        self.assertIn('width="36"', html)
-        self.assertIn('height="36"', html)
+        self.assertIn('alt="AetherSpace"', html)
+        self.assertIn('width="38"', html)
+        self.assertIn('height="38"', html)
 
         # No localhost in rendered HTML with production SITE_URL
         self.assertNotIn('http://127.0.0.1:8000/static/images/logo.png', html)

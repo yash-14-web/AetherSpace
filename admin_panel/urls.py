@@ -44,6 +44,7 @@ urlpatterns = [
 
     # 9. Integrations (Screen 68)
     path('integrations/', views.integrations, name='integrations'),
+    path('integrations/brevo/refresh/', views.refresh_brevo_stats, name='refresh_brevo_stats'),
     path('integrations/<str:key>/test/', views.test_integration, name='test_integration'),
 
     # 10. Storage & Files — Real Sync (Screen 69)

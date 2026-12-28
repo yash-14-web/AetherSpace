@@ -113,31 +113,33 @@ def create_bug(
             new_value=str(assignee.id),
             message=f"Assigned bug to {assignee_name}.",
         )
-        # Notify assignee
-        try:
-            from notifications.services import create_notification
-            from notifications.models import NotificationCategory, NotificationType
-            create_notification(
-                recipient=assignee,
-                category=NotificationCategory.BUG,
-                notification_type=NotificationType.BUG_ASSIGNED,
-                title=f"Bug {bug.bug_code} Assigned",
-                body=f"You were assigned to bug '{bug.title}' by {reporter.full_name or reporter.email}",
-                workspace=workspace,
-                actor=reporter,
-                action_url=bug.get_absolute_url()
-            )
-        except Exception as e:
-            import logging
-            logging.getLogger(__name__).warning(f"Failed to create bug assigned notification: {e}")
+        # Notify assignee (only if still authorized in workspace)
+        from workspaces.permissions import has_active_workspace_access
+        if has_active_workspace_access(assignee, workspace):
+            try:
+                from notifications.services import create_notification
+                from notifications.models import NotificationCategory, NotificationType
+                create_notification(
+                    recipient=assignee,
+                    category=NotificationCategory.BUG,
+                    notification_type=NotificationType.BUG_ASSIGNED,
+                    title=f"Bug {bug.bug_code} Assigned",
+                    body=f"You were assigned to bug '{bug.title}' by {reporter.full_name or reporter.email}",
+                    workspace=workspace,
+                    actor=reporter,
+                    action_url=bug.get_absolute_url()
+                )
+            except Exception as e:
+                import logging
+                logging.getLogger(__name__).warning(f"Failed to create bug assigned notification: {e}")
 
-        # Email assignee
-        try:
-            from notifications.email_service import send_bug_assigned_email
-            if not reporter or assignee.id != reporter.id:
-                send_bug_assigned_email(bug=bug, assignee=assignee, actor=reporter)
-        except Exception:
-            pass
+            # Email assignee
+            try:
+                from notifications.email_service import send_bug_assigned_email
+                if not reporter or assignee.id != reporter.id:
+                    send_bug_assigned_email(bug=bug, assignee=assignee, actor=reporter)
+            except Exception:
+                pass
 
     return bug
 
@@ -224,11 +226,12 @@ def update_bug(bug, actor, **kwargs):
             'new': new_assignee,
             'msg': f"Reassigned bug from {old_assignee} to {new_assignee}."
         })
-        # Notify new assignee
-        try:
-            from notifications.services import create_notification
-            from notifications.models import NotificationCategory, NotificationType
-            if bug.assignee and actor and bug.assignee.id != actor.id:
+        # Notify new assignee (only if still authorized in workspace)
+        from workspaces.permissions import has_active_workspace_access
+        if bug.assignee and actor and bug.assignee.id != actor.id and has_active_workspace_access(bug.assignee, bug.workspace):
+            try:
+                from notifications.services import create_notification
+                from notifications.models import NotificationCategory, NotificationType
                 create_notification(
                     recipient=bug.assignee,
                     category=NotificationCategory.BUG,
@@ -239,16 +242,15 @@ def update_bug(bug, actor, **kwargs):
                     actor=actor,
                     action_url=bug.get_absolute_url()
                 )
-        except Exception:
-            pass
+            except Exception:
+                pass
 
-        # Email new assignee
-        try:
-            from notifications.email_service import send_bug_assigned_email
-            if bug.assignee and actor and bug.assignee.id != actor.id:
+            # Email new assignee
+            try:
+                from notifications.email_service import send_bug_assigned_email
                 send_bug_assigned_email(bug=bug, assignee=bug.assignee, actor=actor)
-        except Exception:
-            pass
+            except Exception:
+                pass
 
     # Check reporter change
     if 'reporter' in kwargs and kwargs['reporter'] and kwargs['reporter'] != bug.reporter:
