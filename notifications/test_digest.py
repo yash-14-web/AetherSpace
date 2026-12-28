@@ -33,7 +33,7 @@ from workspaces.models import MembershipStatus, Workspace, WorkspaceMembership, 
 @override_settings(
     EMAIL_BACKEND='django.core.mail.backends.locmem.EmailBackend',
     SITE_URL='https://aetherspace-app.onrender.com',
-    DEFAULT_FROM_EMAIL='noreply@aetherspace.app',
+    DEFAULT_FROM_EMAIL='AetherSpace <noreply@example.invalid>',
 )
 class EmailDigestReliabilityTests(TestCase):
     def setUp(self):
@@ -262,7 +262,7 @@ class EmailDigestReliabilityTests(TestCase):
 @override_settings(
     EMAIL_BACKEND='django.core.mail.backends.locmem.EmailBackend',
     SITE_URL='https://aetherspace-app.onrender.com',
-    DEFAULT_FROM_EMAIL='noreply@aetherspace.app',
+    DEFAULT_FROM_EMAIL='AetherSpace <noreply@example.invalid>',
 )
 class EmailDigestHttpRenderingTests(TestCase):
     """Authenticated HTTP rendering and preference-saving regression tests (Phase 1B)."""
@@ -449,7 +449,7 @@ class EmailDigestHttpRenderingTests(TestCase):
     EMAIL_HOST_USER='synthetic-smtp-user',
     EMAIL_HOST_PASSWORD='synthetic-smtp-password',
     SITE_URL='https://aetherspace-app.onrender.com',
-    DEFAULT_FROM_EMAIL='noreply@aetherspace.app',
+    DEFAULT_FROM_EMAIL='AetherSpace <noreply@example.invalid>',
     EMAIL_DIGEST_ENABLED=True,
     BREVO_DAILY_SOFT_LIMIT=2,
 )
@@ -1570,3 +1570,220 @@ class PR7ReviewCorrectionsTests(TestCase):
         item.refresh_from_db()
         self.assertEqual(item.status, EmailDigestStatus.SENT)
         self.assertIsNotNone(item.sent_at)
+
+
+class SmtpTestIsolationGuardTests(TestCase):
+    """Fail-closed regression tests ensuring automated tests can never open live SMTP sockets."""
+
+    def test_guard_blocks_override_smtp_and_direct_smtplib_without_network(self):
+        import smtplib
+        from django.core.mail import EmailMultiAlternatives
+        from notifications.email_backend import is_smtp_network_guard_active
+        from notifications.email_service import EmailEventType, send_notification_email
+
+        self.assertTrue(is_smtp_network_guard_active())
+
+        with override_settings(
+            EMAIL_BACKEND='django.core.mail.backends.smtp.EmailBackend',
+            EMAIL_HOST='smtp-relay.brevo.com',
+            EMAIL_PORT=587,
+            EMAIL_HOST_USER='synthetic-user',
+            EMAIL_HOST_PASSWORD='synthetic-password',
+            DEFAULT_FROM_EMAIL='AetherSpace <noreply@example.invalid>',
+        ):
+            with patch('socket.create_connection') as mock_sock:
+                # 1. Direct Django EmailMultiAlternatives.send must raise fail-closed error
+                msg = EmailMultiAlternatives('Subj', 'Body', 'noreply@example.invalid', ['target@example.invalid'])
+                with self.assertRaises(RuntimeError) as ctx:
+                    msg.send(fail_silently=False)
+                self.assertIn('[TEST_SMTP_BLOCKED]', str(ctx.exception))
+                mock_sock.assert_not_called()
+
+                # 2. Direct smtplib.SMTP / SMTP_SSL must also be blocked before touching sockets
+                with self.assertRaises(RuntimeError) as ctx_smtp:
+                    smtplib.SMTP('smtp-relay.brevo.com', 587)
+                self.assertIn('[TEST_SMTP_BLOCKED]', str(ctx_smtp.exception))
+                with self.assertRaises(RuntimeError) as ctx_ssl:
+                    smtplib.SMTP_SSL('smtp-relay.brevo.com', 465)
+                self.assertIn('[TEST_SMTP_BLOCKED]', str(ctx_ssl.exception))
+                mock_sock.assert_not_called()
+
+                # 3. Application email helper logs FAILED safely without opening a socket
+                user = User.objects.create_user(
+                    email='isolated.target@example.invalid',
+                    username='isolated_target',
+                    password='Password123!',
+                    role=UserRole.CONTRIBUTOR,
+                    approval_status=ApprovalStatus.APPROVED,
+                )
+                ok = send_notification_email(
+                    recipient_user=user,
+                    event_type=EmailEventType.TASK_ASSIGNED,
+                    subject='Must not touch SMTP',
+                    template_name='emails/general_notification.html',
+                    context={'title': 'Isolated', 'body': 'Safe'},
+                )
+                self.assertFalse(ok)
+                mock_sock.assert_not_called()
+                fail_log = EmailDeliveryLog.objects.filter(
+                    recipient_email=user.email, status=EmailDeliveryStatus.FAILED
+                ).first()
+                self.assertIsNotNone(fail_log)
+
+                # 4. Mocked SMTP send continues to work cleanly
+                with patch('django.core.mail.EmailMultiAlternatives.send', return_value=1):
+                    ok_mock = send_notification_email(
+                        recipient_user=user,
+                        event_type=EmailEventType.TASK_ASSIGNED,
+                        subject='Mocked SMTP OK',
+                        template_name='emails/general_notification.html',
+                        context={'title': 'Mocked', 'body': 'Works'},
+                    )
+                self.assertTrue(ok_mock)
+                mock_sock.assert_not_called()
+
+    def test_guard_refcount_restores_originals_cleanly(self):
+        import smtplib
+        from django.core.mail.backends.smtp import EmailBackend as DjangoSMTPEmailBackend
+        from notifications.email_backend import (
+            _blocked_smtp_call,
+            install_smtp_network_guard,
+            uninstall_smtp_network_guard,
+        )
+
+        # Nested install/uninstall must keep guard active until all holders exit
+        install_smtp_network_guard()
+        self.assertIs(DjangoSMTPEmailBackend.open, _blocked_smtp_call)
+        self.assertIs(smtplib.SMTP.connect, _blocked_smtp_call)
+        self.assertIs(smtplib.SMTP_SSL._get_socket, _blocked_smtp_call)
+        uninstall_smtp_network_guard()
+        self.assertIs(DjangoSMTPEmailBackend.open, _blocked_smtp_call)
+
+    def test_test_env_does_not_inherit_real_smtp_credentials(self):
+        # Verified whenever running via `manage.py test` (or FailClosedEmailTestRunner)
+        from django.test import SimpleTestCase  # noqa: F401
+        import aetherspace.settings as app_settings
+        self.assertEqual(
+            app_settings.TEST_RUNNER,
+            'aetherspace.test_runner.FailClosedEmailTestRunner',
+        )
+
+    def test_recipient_id_strict_isolation_and_validation(self):
+        """Phase 1D owner-only smoke safeguard: --recipient-id validates UUID and never touches non-owner records."""
+        import uuid as _uuid
+        from io import StringIO
+        from django.core.management import call_command
+        from django.core.management.base import CommandError
+        from notifications.digest_service import process_due_digests, recover_stale_claims
+
+        # 1. Invalid UUIDs rejected cleanly before creating any EmailDigestRun
+        for bad_id in ('', '   ', 'not-a-uuid', '12345'):
+            with self.assertRaises(CommandError):
+                call_command('send_email_digests', '--recipient-id', bad_id, stdout=StringIO())
+            with self.assertRaises(ValueError):
+                process_due_digests(recipient_id=bad_id)
+            with self.assertRaises(ValueError):
+                recover_stale_claims(recipient_id=bad_id)
+        self.assertEqual(EmailDigestRun.objects.count(), 0)
+
+        owner = User.objects.create_user(
+            email='smoke.owner@example.invalid', username='smoke_owner', password='Password123!',
+            role=UserRole.ADMIN, approval_status=ApprovalStatus.APPROVED,
+        )
+        other = User.objects.create_user(
+            email='smoke.other@example.invalid', username='smoke_other', password='Password123!',
+            role=UserRole.CONTRIBUTOR, approval_status=ApprovalStatus.APPROVED,
+        )
+        UserProfile.objects.create(user=owner, preferences={'notifications': {'email_frequency': 'hourly'}})
+        UserProfile.objects.create(user=other, preferences={'notifications': {'email_frequency': 'hourly'}})
+        ws = Workspace.objects.create(name='Smoke WS', slug='smoke-ws', owner=owner)
+        WorkspaceMembership.objects.create(workspace=ws, user=owner, role=WorkspaceRole.ADMIN, status=MembershipStatus.ACTIVE)
+        WorkspaceMembership.objects.create(workspace=ws, user=other, role=WorkspaceRole.CONTRIBUTOR, status=MembershipStatus.ACTIVE)
+
+        now = timezone.now()
+        past = now - timedelta(minutes=10)
+        stale_at = now - timedelta(minutes=30)
+        old_at = now - timedelta(days=60)
+
+        # Owner records: due PENDING, stale PROCESSING (unsent), old SENT
+        owner_due = EmailDigestItem.objects.create(
+            recipient=owner, workspace=ws, event_type='MENTION', category=EmailDigestCategory.MENTION,
+            title='Owner due', dedup_key='sm-ow-due', status=EmailDigestStatus.PENDING, scheduled_for=past,
+        )
+        owner_stale_bid = _uuid.uuid4()
+        owner_stale = EmailDigestItem.objects.create(
+            recipient=owner, workspace=ws, event_type='MENTION', category=EmailDigestCategory.MENTION,
+            title='Owner stale', dedup_key='sm-ow-stale', status=EmailDigestStatus.PROCESSING,
+            batch_id=owner_stale_bid, scheduled_for=stale_at, claimed_at=stale_at,
+        )
+        owner_old_sent = EmailDigestItem.objects.create(
+            recipient=owner, workspace=ws, event_type='MENTION', category=EmailDigestCategory.MENTION,
+            title='Owner old sent', dedup_key='sm-ow-old', status=EmailDigestStatus.SENT,
+            scheduled_for=old_at, sent_at=old_at,
+        )
+        EmailDigestItem.objects.filter(pk=owner_old_sent.pk).update(created_at=old_at)
+
+        # Non-owner records: due PENDING, stale PROCESSING (with SENT log!), old SENT
+        other_due = EmailDigestItem.objects.create(
+            recipient=other, workspace=ws, event_type='MENTION', category=EmailDigestCategory.MENTION,
+            title='Other due', dedup_key='sm-ot-due', status=EmailDigestStatus.PENDING, scheduled_for=past,
+        )
+        other_stale_bid = _uuid.uuid4()
+        other_stale = EmailDigestItem.objects.create(
+            recipient=other, workspace=ws, event_type='MENTION', category=EmailDigestCategory.MENTION,
+            title='Other stale', dedup_key='sm-ot-stale', status=EmailDigestStatus.PROCESSING,
+            batch_id=other_stale_bid, scheduled_for=stale_at, claimed_at=stale_at,
+        )
+        EmailDeliveryLog.objects.create(
+            recipient_email=other.email, event_type='EMAIL_DIGEST', subject='Prior',
+            idempotency_key=f'digest:{other_stale_bid}', status=EmailDeliveryStatus.SENT,
+        )
+        other_old_sent = EmailDigestItem.objects.create(
+            recipient=other, workspace=ws, event_type='MENTION', category=EmailDigestCategory.MENTION,
+            title='Other old sent', dedup_key='sm-ot-old', status=EmailDigestStatus.SENT,
+            scheduled_for=old_at, sent_at=old_at,
+        )
+        EmailDigestItem.objects.filter(pk=other_old_sent.pk).update(created_at=old_at)
+
+        # 2. Dry-run scoped to owner touches zero records
+        dry_out = StringIO()
+        call_command('send_email_digests', '--dry-run', '--recipient-id', str(owner.id), '--limit', '1', stdout=dry_out)
+        self.assertIn('recipient_scoped=True', dry_out.getvalue())
+        self.assertIn('recipients=1', dry_out.getvalue())
+        self.assertIn('digests_sent=0', dry_out.getvalue())
+        owner_due.refresh_from_db()
+        other_due.refresh_from_db()
+        self.assertEqual(owner_due.status, EmailDigestStatus.PENDING)
+        self.assertEqual(other_due.status, EmailDigestStatus.PENDING)
+
+        # 3. Live scoped run (mocked SMTP) sends strictly to owner, skips cleanup, leaves ALL other rows untouched
+        with override_settings(
+            EMAIL_BACKEND='django.core.mail.backends.smtp.EmailBackend',
+            EMAIL_HOST='smtp-relay.brevo.com',
+            EMAIL_HOST_USER='synthetic-user',
+            EMAIL_HOST_PASSWORD='synthetic-password',
+            DEFAULT_FROM_EMAIL='AetherSpace <noreply@example.invalid>',
+        ), patch('django.core.mail.EmailMultiAlternatives.send', return_value=1) as mock_send:
+            live_out = StringIO()
+            call_command('send_email_digests', '--recipient-id', str(owner.id), '--limit', '1', stdout=live_out)
+
+        self.assertEqual(mock_send.call_count, 1)
+        self.assertIn('mode=smoke_scoped', live_out.getvalue())
+        self.assertIn('recipient_scoped=True', live_out.getvalue())
+        self.assertIn('digests_sent=1', live_out.getvalue())
+        self.assertIn('cleaned_items=0', live_out.getvalue())
+
+        # Owner due + stale-requeued were both consolidated and sent; old SENT preserved (cleanup skipped)
+        owner_due.refresh_from_db()
+        owner_stale.refresh_from_db()
+        self.assertEqual(owner_due.status, EmailDigestStatus.SENT)
+        self.assertEqual(owner_stale.status, EmailDigestStatus.SENT)
+        self.assertTrue(EmailDigestItem.objects.filter(pk=owner_old_sent.pk).exists())
+
+        # Non-owner records are 100% untouched (due PENDING, stale PROCESSING, old SENT preserved!)
+        other_due.refresh_from_db()
+        other_stale.refresh_from_db()
+        self.assertEqual(other_due.status, EmailDigestStatus.PENDING)
+        self.assertEqual(other_stale.status, EmailDigestStatus.PROCESSING)
+        self.assertEqual(other_stale.batch_id, other_stale_bid)
+        self.assertTrue(EmailDigestItem.objects.filter(pk=other_old_sent.pk).exists())

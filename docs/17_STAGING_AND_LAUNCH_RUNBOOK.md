@@ -406,3 +406,19 @@ psql -d aetherspace_restore_verify -c "SELECT COUNT(*) AS tables, COUNT(*) FILTE
 dropdb aetherspace_restore_verify
 Remove-Item -Force "$dir\verify.dump"
 ```
+
+---
+
+## 8. Phase 1D Email Digest — Test SMTP Isolation & Controlled Smoke-Test Plan (`28 Dec 2026`, `main` `51bdf2f`)
+
+- 🟩 **MERGED:** PR #7 merged to `main` (`51bdf2f`, incl. `43dede6`). `EMAIL_DIGEST_ENABLED` remains **`False`** and `.github/workflows/email-digest.yml` `schedule:` remains **commented out / disabled** in all environments.
+- 🟢 **COMPLETED / VERIFIED — Fail-Closed Test SMTP Network Isolation (`MAIL-TEST-ISO`):**
+  - **Root cause:** Thread-unsafe `patch()` inside standalone script `verify_pg17_latest3.py:submit_worker()` allowed the winning `200` thread to trigger `on_commit` after the losing `409` thread unpatched `send_notification_email()`, while `load_dotenv()` pulled real `.env` Brevo credentials, causing Brevo to reject two synthetic access-request emails from unvalidated `noreply@aetherspace.app`.
+  - **Controls implemented:** `notifications/email_backend.py` (`install_smtp_network_guard()` blocking `smtp.EmailBackend.open`, `smtplib.SMTP.connect`, `smtplib.SMTP_SSL._get_socket`), `aetherspace/test_runner.py` (`FailClosedEmailTestRunner`), `aetherspace/settings.py` (clears `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`, `BREVO_API_KEY`, defaults to `locmem`, installs guard when `_is_test_run`), and RFC 2606 `noreply@example.invalid` in test suites/scripts. Production email delivery is untouched (`PROD_EMAIL_UNTOUCHED_AND_CHECK_DEPLOY_OK`).
+- 🟠 **PENDING (Owner Approval Required — NOT Executed) — Controlled One-Time Production Digest Smoke Test:**
+  1. **Code prerequisite:** 🟢 **IMPLEMENTED & VERIFIED** — Explicit UUID-validated `--recipient-id <OWNER_UUID>` filtering added to `send_email_digests`, `process_due_digests()`, and `recover_stale_claims()` (skips global retention cleanup on scoped runs; verified `104/104` `notifications` tests and `ALL_PG17_RECIPIENT_SCOPE_CHECKS_PASSED`). Never rely on `--limit 1` alone!
+  2. **Pre-flight read-only checks:** Apply approved `docs/sql/aetherspace_digest_worker_upgrade_admin_cols.sql` on Supabase; verify `DEFAULT_FROM_EMAIL` is the verified Brevo sender; verify `EMAIL_DIGEST_ENABLED=False` and cron disabled; inventory existing due `EmailDigestItem` rows and current Brevo daily quota (`<< 270/300`).
+  3. **Synthetic owner-only rows:** Seed 2–3 `[SMOKE TEST]` pending items strictly for the owner's verified UUID in an owner-only workspace/task.
+  4. **Dry-run first:** Run `send_email_digests --dry-run --recipient-id <OWNER_UUID>` and confirm `recipients=1`, `digests_sent=0`, `items_sent=0`, zero DB claims.
+  5. **Single live dispatch:** Trigger one-shot dispatch with `--recipient-id <OWNER_UUID>` (keeping `EMAIL_DIGEST_ENABLED=False` globally and cron disabled). Confirm `digests_sent=1`, `EmailDeliveryLog` `[SMTP_ACCEPTED]`, `EmailDigestRun.status='OK'`, Brevo `+1`, and owner Primary inbox visual inspection (preheader, grouping, canonical `https://aetherspace-app.onrender.com` links).
+  6. **Rollback / safety:** Leave `EMAIL_DIGEST_ENABLED=False` and `schedule:` disabled until separate Phase 1D activation approval. Confirm zero non-owner `EmailDigestItem` rows were touched.

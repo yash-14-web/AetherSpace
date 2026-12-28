@@ -382,12 +382,26 @@ EMAIL_BACKEND = os.environ.get(
     else 'notifications.email_backend.CleanConsoleEmailBackend'
 )
 
+# Fail-closed test email isolation: never inherit real Brevo/SMTP credentials from .env
+# or allow live outbound SMTP sockets during automated test runs.
+TEST_RUNNER = 'aetherspace.test_runner.FailClosedEmailTestRunner'
+if _is_test_run:
+    EMAIL_HOST = 'smtp-relay.brevo.com'
+    EMAIL_PORT = 587
+    EMAIL_HOST_USER = ''
+    EMAIL_HOST_PASSWORD = ''
+    DEFAULT_FROM_EMAIL = 'AetherSpace <noreply@localhost>'
+    SERVER_EMAIL = DEFAULT_FROM_EMAIL
+    EMAIL_BACKEND = 'django.core.mail.backends.locmem.EmailBackend'
+    from notifications.email_backend import install_smtp_network_guard as _install_smtp_guard
+    _install_smtp_guard()
+
 # Site URL Configuration (Used for absolute email CTA and notification links)
 SITE_URL = os.environ.get('SITE_URL', 'http://127.0.0.1:8000').rstrip('/')
 
 # Consolidated Email Digest Feature Flag (Phase 1B MAIL-DIG-01–05; default False until scheduler activation)
 EMAIL_DIGEST_ENABLED = os.environ.get('EMAIL_DIGEST_ENABLED', 'False').lower() in ('true', '1', 'yes')
-BREVO_API_KEY = os.environ.get('BREVO_API_KEY', '').strip()
+BREVO_API_KEY = '' if _is_test_run else os.environ.get('BREVO_API_KEY', '').strip()
 BREVO_DAILY_LIMIT = int(os.environ.get('BREVO_DAILY_LIMIT', 300))
 BREVO_DAILY_SOFT_LIMIT = int(os.environ.get('BREVO_DAILY_SOFT_LIMIT', 270))
 ACCESS_REQUEST_RATE_LIMIT_PER_HOUR = int(os.environ.get('ACCESS_REQUEST_RATE_LIMIT_PER_HOUR', 5))
