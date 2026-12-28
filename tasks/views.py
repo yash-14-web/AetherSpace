@@ -11,7 +11,11 @@ from django.utils import timezone
 
 from django.core.exceptions import PermissionDenied, ValidationError
 
-from workspaces.permissions import workspace_member_required, can_user_perform_action
+from workspaces.permissions import (
+    workspace_member_required,
+    can_user_perform_action,
+    get_workspace_and_membership,
+)
 from workspaces.models import Workspace, WorkspaceMembership, MembershipStatus, WorkspaceRole
 from accounts.models import User
 from .models import (
@@ -31,6 +35,16 @@ from files.models import StoredFile
 from files.services import (
     SupabaseStorageService, compute_sha256, detect_file_category, MAX_FILE_SIZE_BYTES
 )
+
+def _has_active_workspace_access(user, workspace):
+    """Validate that `user` is active, approved, and currently authorized in `workspace`."""
+    if not user or not getattr(user, 'is_active', False):
+        return False
+    if getattr(user, 'approval_status', 'APPROVED') != 'APPROVED':
+        return False
+    _, membership = get_workspace_and_membership(user, workspace.slug)
+    return membership is not None and membership.status == MembershipStatus.ACTIVE
+
 
 logger = logging.getLogger(__name__)
 
@@ -1749,7 +1763,13 @@ def code_review_comment_add_view(request, slug, review_code):
         except Exception as email_err:
             logger.warning("Failed to send mention email on review %s: %s", cr.review_code, email_err)
 
-    if parent_comment and parent_comment.author and parent_comment.author != request.user and parent_comment.author not in mentioned_users:
+    if (
+        parent_comment
+        and parent_comment.author
+        and parent_comment.author != request.user
+        and parent_comment.author not in mentioned_users
+        and _has_active_workspace_access(parent_comment.author, workspace)
+    ):
         try:
             create_notification(
                 recipient=parent_comment.author,
@@ -2648,8 +2668,14 @@ def task_comment_add_view(request, slug, task_code):
                 except Exception as email_err:
                     logger.warning("Failed to send mention email for user %s on task %s: %s", getattr(u, 'id', None), task.task_code, email_err)
 
-        # Notify parent comment author if not mentioned already and not the actor
-        if parent_comment and parent_comment.author and parent_comment.author != request.user and parent_comment.author not in mentioned_users:
+        # Notify parent comment author if not mentioned already, not the actor, and still authorized in workspace
+        if (
+            parent_comment
+            and parent_comment.author
+            and parent_comment.author != request.user
+            and parent_comment.author not in mentioned_users
+            and _has_active_workspace_access(parent_comment.author, workspace)
+        ):
             try:
                 create_notification(
                     recipient=parent_comment.author,

@@ -698,3 +698,92 @@ class PR7ReviewCorrectionsTests(TestCase):
         self.assertNotIn('PASSWORD_RESET', joined2)
         self.assertNotIn(secret_token, joined2)
         self.assertNotIn(self.admin.email, joined2)
+
+    def test_reply_notifications_require_active_workspace_access(self):
+        """P1 Codex review fix: removed/suspended parent comment authors get no in-app, immediate email, or digest notifications."""
+        from notifications.models import Notification
+        from tasks.models import CodeReviewRequest, TaskComment
+
+        task_parent = TaskComment.objects.create(
+            task=self.task,
+            author=self.member,
+            comment_type=TaskComment.CommentType.USER,
+            content='Historical task comment',
+        )
+        cr = CodeReviewRequest.objects.create(
+            task=self.task,
+            review_code='CR-70099',
+            title='Reply Access Test',
+            requester=self.admin,
+            reviewer=self.member,
+        )
+        cr_parent = TaskComment.objects.create(
+            task=self.task,
+            code_review=cr,
+            author=self.member,
+            comment_type=TaskComment.CommentType.USER,
+            content='Historical review comment',
+        )
+
+        self.client.force_login(self.admin)
+
+        # 1. Active member receives in-app notification + queued digest item (and immediate email when instant)
+        r_task_active = self.client.post(
+            f'/tasks/w/{self.ws.slug}/{self.task.task_code}/comment/',
+            {'content': 'Reply to active task author', 'parent_id': str(task_parent.id)},
+        )
+        self.assertEqual(r_task_active.status_code, 302)
+        self.assertEqual(Notification.objects.filter(recipient=self.member).count(), 1)
+        self.assertEqual(EmailDigestItem.objects.filter(recipient=self.member, event_type='COMMENT_REPLY').count(), 1)
+
+        r_cr_active = self.client.post(
+            f'/tasks/w/{self.ws.slug}/reviews/{cr.review_code}/comment/',
+            {'content': 'Reply to active review author', 'parent_id': str(cr_parent.id)},
+        )
+        self.assertEqual(r_cr_active.status_code, 302)
+        self.assertEqual(Notification.objects.filter(recipient=self.member).count(), 2)
+
+        # 2. Suspended member receives NO new in-app notification, NO digest item, and NO immediate email
+        self.member_membership.status = MembershipStatus.SUSPENDED
+        self.member_membership.save(update_fields=['status'])
+        profile = UserProfile.objects.get(user=self.member)
+        profile.preferences = {'notifications': {'email_frequency': 'instant', 'comment_alerts': True}}
+        profile.save()
+
+        with patch('django.core.mail.EmailMultiAlternatives.send', return_value=1) as mock_send:
+            r_task_susp = self.client.post(
+                f'/tasks/w/{self.ws.slug}/{self.task.task_code}/comment/',
+                {'content': 'Reply while suspended', 'parent_id': str(task_parent.id)},
+            )
+            r_cr_susp = self.client.post(
+                f'/tasks/w/{self.ws.slug}/reviews/{cr.review_code}/comment/',
+                {'content': 'Review reply while suspended', 'parent_id': str(cr_parent.id)},
+            )
+        self.assertEqual(r_task_susp.status_code, 302)
+        self.assertEqual(r_cr_susp.status_code, 302)
+        self.assertEqual(mock_send.call_count, 0)
+        self.assertEqual(Notification.objects.filter(recipient=self.member).count(), 2)
+        self.assertEqual(EmailDigestItem.objects.filter(recipient=self.member, event_type='COMMENT_REPLY').count(), 1)
+
+        # 3. Removed member (membership row deleted) also receives NO notifications, email, or digest
+        self.member_membership.delete()
+        with patch('django.core.mail.EmailMultiAlternatives.send', return_value=1) as mock_send:
+            r_task_rem = self.client.post(
+                f'/tasks/w/{self.ws.slug}/{self.task.task_code}/comment/',
+                {'content': 'Reply while removed', 'parent_id': str(task_parent.id)},
+            )
+            r_cr_rem = self.client.post(
+                f'/tasks/w/{self.ws.slug}/reviews/{cr.review_code}/comment/',
+                {'content': 'Review reply while removed', 'parent_id': str(cr_parent.id)},
+            )
+        self.assertEqual(r_task_rem.status_code, 302)
+        self.assertEqual(r_cr_rem.status_code, 302)
+        self.assertEqual(mock_send.call_count, 0)
+        self.assertEqual(Notification.objects.filter(recipient=self.member).count(), 2)
+        self.assertEqual(EmailDigestItem.objects.filter(recipient=self.member, event_type='COMMENT_REPLY').count(), 1)
+
+        # Historical comments and all replies remain preserved
+        self.assertTrue(TaskComment.objects.filter(pk=task_parent.pk).exists())
+        self.assertTrue(TaskComment.objects.filter(pk=cr_parent.pk).exists())
+        self.assertEqual(TaskComment.objects.filter(task=self.task, code_review__isnull=True).count(), 4)
+        self.assertEqual(TaskComment.objects.filter(code_review=cr).count(), 4)
