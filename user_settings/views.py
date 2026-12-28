@@ -228,15 +228,20 @@ def notification_settings(request):
                 # Preserve existing saved value while Workspace Activity toggle is disabled ("Coming soon")
                 'workspace_activity_alerts': bool(prefs.get('workspace_activity_alerts', False)),
             }
-            profile.preferences = all_prefs
-            profile.save(update_fields=['preferences', 'updated_at'])
-            if (
-                form.cleaned_data['email_frequency'] != prev_freq
-                or saved_time != prev_time
-                or saved_day != prev_day
-            ):
-                from notifications.digest_service import reschedule_pending_digests
-                reschedule_pending_digests(request.user, previous_frequency=prev_freq)
+            from django.db import connection, transaction
+            with transaction.atomic():
+                if connection.vendor == 'postgresql':
+                    with connection.cursor() as cur:
+                        cur.execute('SELECT pg_advisory_xact_lock(hashtext(%s))', [f'email_digest:{request.user.id}'])
+                profile.preferences = all_prefs
+                profile.save(update_fields=['preferences', 'updated_at'])
+                if (
+                    form.cleaned_data['email_frequency'] != prev_freq
+                    or saved_time != prev_time
+                    or saved_day != prev_day
+                ):
+                    from notifications.digest_service import reschedule_pending_digests
+                    reschedule_pending_digests(request.user, previous_frequency=prev_freq)
             messages.success(request, "Notification preferences updated.")
             return redirect('user_settings:notifications')
     else:
