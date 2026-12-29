@@ -203,6 +203,11 @@ def detect_external_provider(url):
 class PrivateStorageUploadError(RuntimeError):
     """Raised when a private object upload fails (fail-closed; never falls back to local disk)."""
 
+    def __init__(self, message, storage_path='', ambiguous=False):
+        super().__init__(message)
+        self.storage_path = storage_path or ''
+        self.ambiguous = bool(ambiguous)
+
 
 class SupabaseStorageService:
     """
@@ -319,16 +324,28 @@ class SupabaseStorageService:
                 err_msg = f"Supabase upload to '{target_bucket}' returned {resp.status_code}"
                 logger.warning("%s: %s", err_msg, resp.text[:300])
                 if not allow_local_fallback:
-                    raise PrivateStorageUploadError(err_msg)
+                    raise PrivateStorageUploadError(
+                        err_msg,
+                        storage_path=storage_path,
+                        ambiguous=(resp.status_code >= 500 or resp.status_code == 408),
+                    )
             except PrivateStorageUploadError:
                 raise
             except Exception as e:
                 logger.warning("Supabase upload to '%s' failed (%s).", target_bucket, str(e))
                 file_obj.seek(0)
                 if not allow_local_fallback:
-                    raise PrivateStorageUploadError(f"Private upload failed: {e}") from e
+                    raise PrivateStorageUploadError(
+                        f"Private upload failed: {e}",
+                        storage_path=storage_path,
+                        ambiguous=True,
+                    ) from e
         elif not allow_local_fallback:
-            raise PrivateStorageUploadError("Private cloud storage is not configured.")
+            raise PrivateStorageUploadError(
+                "Private cloud storage is not configured.",
+                storage_path=storage_path,
+                ambiguous=False,
+            )
 
         # Local storage fallback (public/dev callers only; blocked when allow_local_fallback=False)
         file_obj.seek(0)
@@ -442,12 +459,23 @@ class SupabaseStorageService:
         return code == 'NoSuchKey' or (status_code == '404' and err == 'not_found')
 
     @classmethod
-    def delete_file(cls, storage_path, bucket=None, allow_local=True, workspace=None, enqueue_on_failure=True):
+    def delete_file(
+        cls,
+        storage_path,
+        bucket=None,
+        allow_local=True,
+        workspace=None,
+        enqueue_on_failure=True,
+        require_cloud_confirmation=False,
+    ):
         """
         Delete file from target storage bucket (and optionally local fallback).
         Returns True if deletion succeeded or object was conclusively confirmed absent,
         False on failure while logging recoverable bucket/path metadata and enqueueing
         durable retry outbox.
+
+        When require_cloud_confirmation=True, returns False if Supabase storage is
+        unavailable/unconfigured rather than reporting a false-positive deletion.
         """
         if not storage_path:
             return True
@@ -484,6 +512,14 @@ class SupabaseStorageService:
                 cloud_ok = False
                 last_error = str(e)
                 logger.error("Recoverable cloud delete exception bucket='%s' path='%s': %s", target_bucket, storage_path, e)
+        elif require_cloud_confirmation:
+            cloud_ok = False
+            last_error = 'Cloud storage is unavailable or unconfigured'
+            logger.error(
+                "Recoverable cloud delete deferred (unconfigured/unavailable) bucket='%s' path='%s'",
+                target_bucket,
+                storage_path,
+            )
 
         if allow_local and default_storage.exists(storage_path):
             try:
@@ -780,6 +816,10 @@ def is_storage_object_referenced(bucket, storage_path):
         message__is_deleted=False,
     ).exists():
         return True
+    if bucket == SupabaseStorageService.get_private_bucket():
+        from workspaces.models import GlobalAccessRequest
+        if GlobalAccessRequest.objects.filter(evidence_file=f"{PRIVATE_EVIDENCE_PREFIX}{storage_path}").exists():
+            return True
     return False
 
 
@@ -850,6 +890,13 @@ def _lock_outbox_object_scope(item):
     list(StoredFile.objects.select_for_update().filter(bucket_q, storage_path=item.storage_path).values_list('id', flat=True))
     list(FileVersion.objects.select_for_update().filter(bucket_q, storage_path=item.storage_path).values_list('id', flat=True))
     list(MessageAttachment.objects.select_for_update().filter(bucket_q, storage_path=item.storage_path).values_list('id', flat=True))
+    if item.bucket == SupabaseStorageService.get_private_bucket():
+        from workspaces.models import GlobalAccessRequest
+        list(
+            GlobalAccessRequest.objects.select_for_update()
+            .filter(evidence_file=f"{PRIVATE_EVIDENCE_PREFIX}{item.storage_path}")
+            .values_list('id', flat=True)
+        )
 
 
 def _attempt_outbox_entry_cleanup(entry_id):
@@ -879,11 +926,13 @@ def _attempt_outbox_entry_cleanup(entry_id):
                 item.save(update_fields=['resolved_at', 'last_error'])
                 return True
 
+            is_private = (item.bucket == SupabaseStorageService.get_private_bucket())
             ok = SupabaseStorageService.delete_file(
                 item.storage_path,
                 bucket=item.bucket,
-                allow_local=True,
+                allow_local=(not is_private),
                 enqueue_on_failure=False,
+                require_cloud_confirmation=is_private,
             )
             if ok:
                 item.resolved_at = now
@@ -971,11 +1020,13 @@ def process_pending_storage_deletions(limit=50, dry_run=False):
                 stats['skipped_referenced'] += 1
                 continue
 
+            is_private = (item.bucket == SupabaseStorageService.get_private_bucket())
             ok = SupabaseStorageService.delete_file(
                 item.storage_path,
                 bucket=item.bucket,
-                allow_local=True,
+                allow_local=(not is_private),
                 enqueue_on_failure=False,
+                require_cloud_confirmation=is_private,
             )
             if ok:
                 item.resolved_at = now
@@ -983,7 +1034,11 @@ def process_pending_storage_deletions(limit=50, dry_run=False):
                 stats['resolved'] += 1
             else:
                 item.attempts += 1
-                item.last_error = 'Retry deletion failed'
+                item.last_error = (
+                    'Cloud storage unavailable during deletion retry'
+                    if (is_private and not SupabaseStorageService.is_supabase_configured(bucket=item.bucket))
+                    else 'Retry deletion failed'
+                )
                 item.next_retry_at = now + timedelta(seconds=_compute_deletion_backoff_seconds(item.attempts))
                 item.save(update_fields=['attempts', 'last_error', 'next_retry_at'])
                 stats['failed'] += 1
@@ -1175,13 +1230,22 @@ def cleanup_unreferenced_attachment_file(stored_file):
 
 MAX_EVIDENCE_FILE_SIZE_BYTES = 5 * 1024 * 1024  # 5 MB limit
 PRIVATE_EVIDENCE_PREFIX = 'private:'
+# Upload allowlist: supported raster image screenshots only (PNG, JPEG, WEBP, GIF).
 ALLOWED_EVIDENCE_FORMATS = {
     'png': ('image/png', frozenset({'image/png', 'image/x-png'})),
     'jpg': ('image/jpeg', frozenset({'image/jpeg', 'image/jpg', 'image/pjpeg'})),
     'jpeg': ('image/jpeg', frozenset({'image/jpeg', 'image/jpg', 'image/pjpeg'})),
     'webp': ('image/webp', frozenset({'image/webp'})),
     'gif': ('image/gif', frozenset({'image/gif'})),
-    'pdf': ('application/pdf', frozenset({'application/pdf', 'application/x-pdf'})),
+}
+# Read-only safe MIME map preserving authorized access to existing legitimate legacy attachments.
+LEGACY_EVIDENCE_SAFE_MIMES = {
+    'png': 'image/png',
+    'jpg': 'image/jpeg',
+    'jpeg': 'image/jpeg',
+    'webp': 'image/webp',
+    'gif': 'image/gif',
+    'pdf': 'application/pdf',
 }
 _PILLOW_FORMAT_MAP = {
     'png': 'PNG',
@@ -1191,18 +1255,19 @@ _PILLOW_FORMAT_MAP = {
     'gif': 'GIF',
 }
 _LEGACY_EVIDENCE_PATH_RE = re.compile(r'^evidence/[A-Za-z0-9_.\-]+$')
+# Retain 'pdf' in read-path regex so any pre-existing private PDF remains retrievable.
 _PRIVATE_EVIDENCE_PATH_RE = re.compile(r'^evidence/[A-Za-z0-9\-]+/[a-f0-9]{32}\.(png|jpg|jpeg|webp|gif|pdf)$')
 
 
 def validate_access_request_evidence(file_obj) -> tuple[bool, str, str, str | None]:
     """
-    Validate an optional access-request evidence upload (screenshot or PDF).
+    Validate an optional access-request evidence screenshot upload (raster images only).
     Enforces:
       - <= 5 MB size limit
-      - explicit extension allowlist (blocks HTML, JS, SVG, XML, executables)
+      - explicit extension allowlist (PNG, JPG, JPEG, WEBP, GIF; blocks PDF, HTML, JS, SVG, XML, executables)
       - client MIME consistency check (when non-generic MIME supplied)
       - magic-byte signature verification and active-content rejection
-      - Pillow structural image verification for raster images
+      - Pillow structural image verification
 
     Returns:
         (is_valid, canonical_ext, canonical_mime, error_message)
@@ -1221,10 +1286,10 @@ def validate_access_request_evidence(file_obj) -> tuple[bool, str, str, str | No
         return False, '', '', "Evidence filename contains illegal control characters."
 
     ext = os.path.splitext(original_name)[1].lstrip('.').lower()
-    if ext in DANGEROUS_EXTENSIONS or ext in ('svg', 'svgz', 'html', 'htm', 'xhtml', 'js', 'mjs', 'cjs', 'php', 'xml', 'sh', 'py'):
-        return False, '', '', f"File type '.{ext or 'unknown'}' is not allowed for evidence uploads."
+    if ext in DANGEROUS_EXTENSIONS or ext in ('pdf', 'svg', 'svgz', 'html', 'htm', 'xhtml', 'js', 'mjs', 'cjs', 'php', 'xml', 'sh', 'py'):
+        return False, '', '', f"File type '.{ext or 'unknown'}' is not allowed for evidence uploads. Allowed formats: PNG, JPG, WEBP, GIF."
     if ext not in ALLOWED_EVIDENCE_FORMATS:
-        return False, '', '', "Unsupported evidence file type. Allowed formats: PNG, JPG, WEBP, GIF, PDF."
+        return False, '', '', "Unsupported evidence file type. Allowed formats: PNG, JPG, WEBP, GIF."
 
     canonical_mime, allowed_mimes = ALLOWED_EVIDENCE_FORMATS[ext]
     raw_content_type = (getattr(file_obj, 'content_type', '') or '').split(';')[0].strip().lower()
@@ -1240,20 +1305,14 @@ def validate_access_request_evidence(file_obj) -> tuple[bool, str, str, str | No
     if not raw_bytes:
         return False, '', '', "Uploaded evidence file is empty."
 
-    # Reject executable or active-markup prefixes regardless of extension
+    # Reject executable, PDF, or active-markup prefixes regardless of extension
     head_bytes = raw_bytes[:512]
     head_lower = head_bytes.lstrip().lower()
     if (
-        raw_bytes.startswith(b'MZ')
-        or raw_bytes.startswith(b'\x7fELF')
+        raw_bytes.startswith((b'MZ', b'\x7fELF', b'%PDF-'))
         or head_lower.startswith((b'<!doctype', b'<html', b'<script', b'<svg', b'<?xml', b'javascript:'))
     ):
         return False, '', '', "Evidence file content failed security validation."
-
-    if ext == 'pdf':
-        if not raw_bytes.startswith(b'%PDF-'):
-            return False, '', '', "Uploaded PDF file has an invalid signature."
-        return True, 'pdf', canonical_mime, None
 
     # Magic-byte verification for raster image formats
     magic_ok = False
@@ -1341,10 +1400,17 @@ def store_access_request_evidence(file_obj, user_id) -> tuple[str, str]:
     return f"{PRIVATE_EVIDENCE_PREFIX}{uploaded_path}", uploaded_path
 
 
-def cleanup_orphaned_access_request_evidence(object_path: str, workspace=None) -> bool:
+def cleanup_orphaned_access_request_evidence(
+    object_path: str,
+    workspace=None,
+    reason: str = 'Orphaned access-request evidence cleanup after DB failure',
+) -> bool:
     """
-    Best-effort cleanup for an uploaded evidence object when DB persistence rolls back.
-    Must be called OUTSIDE any rolled-back transaction so outbox enqueueing persists.
+    Best-effort cleanup for an uploaded evidence object when DB persistence rolls back
+    or an upload fails ambiguously (e.g. network timeout / HTTP 5xx).
+    Requires explicit cloud confirmation so unconfigured/unavailable storage never
+    reports a false-positive deletion. Must be called OUTSIDE any rolled-back transaction
+    so durable PendingStorageDeletion enqueueing persists.
     """
     if not object_path:
         return True
@@ -1355,12 +1421,13 @@ def cleanup_orphaned_access_request_evidence(object_path: str, workspace=None) -
         allow_local=False,
         workspace=workspace,
         enqueue_on_failure=False,
+        require_cloud_confirmation=True,
     )
     if not deleted:
         enqueue_pending_storage_deletion(
             bucket=private_bucket,
             storage_path=object_path,
             workspace=workspace,
-            error_message='Orphaned access-request evidence cleanup after DB failure',
+            error_message=reason,
         )
     return deleted

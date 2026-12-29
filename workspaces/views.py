@@ -2430,7 +2430,7 @@ def submit_access_request(request):
         now_ts = timezone.now()
         per_hour_limit = max(1, int(getattr(settings, 'ACCESS_REQUEST_RATE_LIMIT_PER_HOUR', 5)))
         per_day_limit = max(1, int(getattr(settings, 'ACCESS_REQUEST_RATE_LIMIT_PER_DAY', 10)))
-        upload_state = {'object_path': ''}
+        upload_state = {'object_path': '', 'cleanup_reason': 'Orphaned access-request evidence cleanup after DB failure'}
 
         def _check_and_create_request():
             with transaction.atomic():
@@ -2472,7 +2472,10 @@ def submit_access_request(request):
                     except DjangoValidationError as exc:
                         msg = "; ".join(exc.messages) if hasattr(exc, 'messages') else str(exc)
                         return None, 'invalid_evidence', msg
-                    except PrivateStorageUploadError:
+                    except PrivateStorageUploadError as exc:
+                        if getattr(exc, 'ambiguous', False) and getattr(exc, 'storage_path', ''):
+                            upload_state['object_path'] = exc.storage_path
+                            upload_state['cleanup_reason'] = 'Ambiguous evidence upload failure — verifying cleanup'
                         return None, 'storage_unavailable', "Evidence storage is temporarily unavailable. Your access request was not submitted."
 
                 req_obj = GlobalAccessRequest.objects.create(
@@ -2498,10 +2501,20 @@ def submit_access_request(request):
                     access_req, req_state, req_err = _check_and_create_request()
         except Exception:
             if upload_state['object_path']:
-                cleanup_orphaned_access_request_evidence(upload_state['object_path'], workspace=workspace)
+                cleanup_orphaned_access_request_evidence(
+                    upload_state['object_path'],
+                    workspace=workspace,
+                    reason=upload_state['cleanup_reason'],
+                )
             raise
 
         if req_state != 'ok':
+            if req_state == 'storage_unavailable' and upload_state['object_path']:
+                cleanup_orphaned_access_request_evidence(
+                    upload_state['object_path'],
+                    workspace=workspace,
+                    reason=upload_state['cleanup_reason'],
+                )
             if req_state == 'duplicate':
                 http_status = 409
             elif req_state == 'rate_limited':
@@ -2640,7 +2653,7 @@ def access_request_evidence_view(request, request_id):
     from django.http import HttpResponse, HttpResponseRedirect
     from admin_panel.permissions import is_platform_admin
     from files.services import (
-        ALLOWED_EVIDENCE_FORMATS,
+        LEGACY_EVIDENCE_SAFE_MIMES,
         SupabaseStorageService,
         parse_access_request_evidence_ref,
         sanitize_filename,
@@ -2722,7 +2735,7 @@ def access_request_evidence_view(request, request_id):
         return HttpResponse(msg, status=503, content_type='text/plain')
 
     ext = os.path.splitext(safe_download_name)[1].lstrip('.').lower()
-    mime_type = ALLOWED_EVIDENCE_FORMATS[ext][0] if ext in ALLOWED_EVIDENCE_FORMATS else 'application/octet-stream'
+    mime_type = LEGACY_EVIDENCE_SAFE_MIMES.get(ext, 'application/octet-stream')
     resp = HttpResponse(payload, content_type=mime_type)
     resp['Content-Disposition'] = f'attachment; filename="{safe_download_name}"'
     resp['X-Content-Type-Options'] = 'nosniff'
