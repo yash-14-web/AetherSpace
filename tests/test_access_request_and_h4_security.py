@@ -362,10 +362,39 @@ class AccessRequestFormAndH4SecurityTests(TestCase):
     # 6. Direct legacy /media/evidence/ blocked & safe legacy streaming
     # ------------------------------------------------------------------
     def test_direct_media_evidence_route_blocked_even_in_debug(self):
-        for debug_flag in (True, False):
-            with override_settings(DEBUG=debug_flag):
-                resp = self.client.get('/media/evidence/secret_shot.png')
-                self.assertEqual(resp.status_code, 403)
+        with tempfile.TemporaryDirectory() as tmpdir:
+            ev_dir = os.path.join(tmpdir, 'evidence')
+            os.makedirs(ev_dir, exist_ok=True)
+            with open(os.path.join(ev_dir, 'secret_shot.png'), 'wb') as fh:
+                fh.write(VALID_PNG_BYTES)
+            pub_dir = os.path.join(tmpdir, 'avatars')
+            os.makedirs(pub_dir, exist_ok=True)
+            with open(os.path.join(pub_dir, 'ok.png'), 'wb') as fh:
+                fh.write(VALID_PNG_BYTES)
+
+            blocked_urls = (
+                '/media/evidence/secret_shot.png',
+                '/media//evidence/secret_shot.png',
+                '/media///evidence/secret_shot.png',
+                '/media/./evidence/secret_shot.png',
+                '/media/avatars/../evidence/secret_shot.png',
+                '/media/%65vidence/secret_shot.png',
+                '/media/%2f/evidence/secret_shot.png',
+                '/media/\\evidence\\secret_shot.png',
+                '/media//chat/secret.png',
+                '/media//workspaces/secret.png',
+            )
+            for debug_flag in (True, False):
+                with override_settings(DEBUG=debug_flag, MEDIA_ROOT=tmpdir):
+                    for blocked_url in blocked_urls:
+                        resp = self.client.get(blocked_url)
+                        self.assertEqual(resp.status_code, 403, f'Expected 403 for {blocked_url} (DEBUG={debug_flag})')
+                    # Public avatar asset still served cleanly
+                    pub_resp = self.client.get('/media/avatars/ok.png')
+                    try:
+                        self.assertEqual(pub_resp.status_code, 200)
+                    finally:
+                        pub_resp.close()
 
     def test_legacy_evidence_served_safely_as_attachment(self):
         with tempfile.TemporaryDirectory() as tmpdir:
