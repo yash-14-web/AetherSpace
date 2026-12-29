@@ -637,7 +637,7 @@ class EmailTokenExpirationAndSecurityTests(TestCase):
 
             resp_verify = self.client.post(reverse('accounts:verification'), {'email': self.user.email})
             self.assertEqual(resp_verify.status_code, 200)
-            self.assertIsNone(resp_verify.context[-1]['verify_url'])
+            self.assertNotIn('verify_url', resp_verify.context[-1])
             self.assertNotIn('last_verify_url', self.client.session)
             self.assertNotContains(resp_verify, 'Simulated Verification Link (Local Dev)')
             uidb64 = urlsafe_base64_encode(force_bytes(self.user.pk))
@@ -652,8 +652,10 @@ class EmailTokenExpirationAndSecurityTests(TestCase):
             self.assertNotIn('last_reset_url', self.client.session)
             self.assertNotContains(resp_reset_dev, 'Simulated Reset Link (Local Dev)')
 
+            # PROD-CHAT-SEC-01 (H3): Simulated verification link is removed even in local dev
             resp_verify_dev = self.client.post(reverse('accounts:verification'), {'email': self.user.email})
             self.assertEqual(resp_verify_dev.status_code, 200)
-            self.assertIsNotNone(resp_verify_dev.context[-1]['verify_url'])
-            self.assertContains(resp_verify_dev, 'Simulated Verification Link (Local Dev)')
+            self.assertNotIn('verify_url', resp_verify_dev.context[-1])
+            self.assertNotIn('last_verify_url', self.client.session)
+            self.assertNotContains(resp_verify_dev, 'Simulated Verification Link (Local Dev)')
 

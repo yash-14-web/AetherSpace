@@ -26,11 +26,11 @@
                 <p class="orbit-intro">Sign in to continue to your workspace.</p>
 
                 <div class="orbit-tabs" role="tablist" aria-label="Authentication mode">
-                    <a href="{% url 'accounts:login' %}{% if next_url %}?next={{ next_url }}{% endif %}" class="orbit-tab active" role="tab" aria-selected="true">Sign in</a>
+                    <a href="{% url 'accounts:login' %}{% if next_url %}?next={{ next_url|urlencode }}{% endif %}" class="orbit-tab active" role="tab" aria-selected="true">Sign in</a>
                     <a href="{% url 'accounts:register' %}" class="orbit-tab" role="tab" aria-selected="false">Create account</a>
                 </div>
 
-                <form method="post" action="{% url 'accounts:login' %}{% if next_url %}?next={{ next_url }}{% endif %}">
+                <form method="post" action="{% url 'accounts:login' %}{% if next_url %}?next={{ next_url|urlencode }}{% endif %}">
                     {% csrf_token %}
 
                     {% if form.non_field_errors %}

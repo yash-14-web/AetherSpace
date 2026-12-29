@@ -55,7 +55,14 @@ def login_view(request):
     if request.user.is_authenticated:
         return redirect('workspaces:dashboard')
 
-    next_url = request.POST.get('next') or request.GET.get('next', '')
+    raw_next = (request.POST.get('next') or request.GET.get('next') or '').strip()
+    from core.utils import safe_redirect, safe_redirect_target
+    _no_next = '\x00'
+    next_url = ''
+    if raw_next:
+        validated_next = safe_redirect_target(request, raw_next, fallback=_no_next)
+        if validated_next != _no_next:
+            next_url = validated_next
 
     if request.method == 'POST':
         from core.cache_utils import check_auth_rate_limit, reset_auth_rate_limit, safe_cache_set
@@ -94,7 +101,6 @@ def login_view(request):
                 request.session.set_expiry(0)
 
             # Validate redirect URL security using centralized helper
-            from core.utils import safe_redirect
             return safe_redirect(request, next_url, fallback='workspaces:dashboard')
     else:
         form = LoginForm()
@@ -191,10 +197,7 @@ def register_view(request):
             request.session['pending_user_name'] = user.full_name
             request.session['pending_user_email'] = user.email
             request.session['pending_verification_email'] = user.email
-            if settings.DEBUG:
-                request.session['last_verify_url'] = verify_url
-            else:
-                request.session.pop('last_verify_url', None)
+            request.session.pop('last_verify_url', None)
 
             # User must NOT be logged in! Pending accounts cannot bypass approval.
             messages.success(
@@ -330,10 +333,7 @@ def verification_view(request):
             user = User.objects.filter(email=target_email).first()
             if user and not user.is_verified:
                 verify_url = _build_verification_url(request, user)
-                if settings.DEBUG:
-                    request.session['last_verify_url'] = verify_url
-                else:
-                    request.session.pop('last_verify_url', None)
+                request.session.pop('last_verify_url', None)
                 resend_success = True
                 try:
                     from notifications.email_service import send_email_verification_email
@@ -346,7 +346,6 @@ def verification_view(request):
 
     return render(request, 'accounts/verification.html', {
         'email': email or 'your email address',
-        'verify_url': request.session.get('last_verify_url') if settings.DEBUG else None,
         'form': form,
         'resend_success': resend_success,
         'title': 'Verify Your Email — AetherSpace',

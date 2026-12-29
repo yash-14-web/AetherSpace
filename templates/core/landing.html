@@ -1318,7 +1318,7 @@
 {% endblock %}
 
 {% block extra_js %}
-<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js" integrity="sha384-vV17nr/rMaJqmeZkFUzXLpHdQ+ME5QHKdydaqqN+3Ga39RJlNrTatJxHwGV4ml2C" crossorigin="anonymous"></script>
 <script src="{% static 'js/landing.js' %}?v={% asset_version 'js/landing.js' %}"></script>
 <script src="{% static 'js/about_orbit.js' %}" defer></script>
 {% endblock %}

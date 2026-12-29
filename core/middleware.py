@@ -319,3 +319,104 @@ class UserActivityMiddleware:
         return self.get_response(request)
 
 
+def _normalize_origin(raw_value):
+    """Return a clean https://host[:port] origin string or None."""
+    if not raw_value or not isinstance(raw_value, str):
+        return None
+    from urllib.parse import urlparse
+
+    candidate = raw_value.strip()
+    if not candidate:
+        return None
+    parsed = urlparse(candidate if '://' in candidate else f'https://{candidate}')
+    if parsed.scheme not in ('http', 'https') or not parsed.netloc:
+        return None
+    # Strip any userinfo/path/query/fragment and reject whitespace or semicolons
+    origin = f'{parsed.scheme}://{parsed.netloc}'
+    if any(ch in origin for ch in (' ', ';', '"', "'", '\r', '\n')):
+        return None
+    return origin
+
+
+def _build_security_origins():
+    """Collect trusted Jitsi and Supabase origins from Django settings."""
+    jitsi_exact = ['https://meet.jit.si', 'https://8x8.vc']
+    custom_jitsi = _normalize_origin(getattr(settings, 'JITSI_DOMAIN', ''))
+    if custom_jitsi and custom_jitsi not in jitsi_exact:
+        jitsi_exact.append(custom_jitsi)
+
+    jitsi_csp = list(jitsi_exact) + ['https://*.8x8.vc']
+
+    supabase_csp = ['https://*.supabase.co']
+    custom_supabase = _normalize_origin(getattr(settings, 'SUPABASE_URL', ''))
+    if custom_supabase and custom_supabase not in supabase_csp:
+        supabase_csp.append(custom_supabase)
+
+    return jitsi_exact, jitsi_csp, supabase_csp
+
+
+class SecurityHeadersMiddleware:
+    """
+    Applies baseline defensive HTTP response headers (PROD-CHAT-SEC-01):
+    - Permissions-Policy preserving Jitsi camera/microphone/display-capture/fullscreen/autoplay.
+    - Content-Security-Policy-Report-Only (Report-Only first; does not block existing features).
+    - X-Robots-Tag: noindex, nofollow on authentication routes and HTTP error responses
+      so search engines can crawl the directive without relying on robots.txt blocking.
+    """
+
+    NOINDEX_PREFIXES = ('/auth/', '/accounts/')
+    NOINDEX_STATUS_CODES = frozenset({400, 401, 403, 404, 408, 429, 500, 503})
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        response = self.get_response(request)
+
+        jitsi_exact, jitsi_csp, supabase_csp = _build_security_origins()
+
+        if 'Permissions-Policy' not in response:
+            jitsi_pp = ' '.join(f'"{origin}"' for origin in jitsi_exact)
+            allow_media = f'(self {jitsi_pp})'
+            response['Permissions-Policy'] = ', '.join([
+                f'camera={allow_media}',
+                f'microphone={allow_media}',
+                f'display-capture={allow_media}',
+                f'fullscreen={allow_media}',
+                f'autoplay={allow_media}',
+                'geolocation=()',
+                'payment=()',
+                'usb=()',
+                'browsing-topics=()',
+            ])
+
+        if 'Content-Security-Policy-Report-Only' not in response:
+            jitsi_src = ' '.join(jitsi_csp)
+            supabase_src = ' '.join(supabase_csp)
+            response['Content-Security-Policy-Report-Only'] = '; '.join([
+                "default-src 'self'",
+                f"script-src 'self' 'unsafe-inline' 'unsafe-eval' https://cdn.jsdelivr.net {jitsi_src}",
+                "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdn.jsdelivr.net",
+                "font-src 'self' data: https://fonts.gstatic.com https://cdn.jsdelivr.net",
+                f"img-src 'self' data: blob: https: {supabase_src}",
+                f"media-src 'self' blob: https: {supabase_src}",
+                f"connect-src 'self' ws: wss: https://cdn.jsdelivr.net {jitsi_src} {supabase_src}",
+                f"frame-src 'self' {jitsi_src}",
+                "frame-ancestors 'none'",
+                "base-uri 'self'",
+                "form-action 'self'",
+                "object-src 'none'",
+            ])
+
+        path = request.path or ''
+        if (
+            any(path.startswith(prefix) for prefix in self.NOINDEX_PREFIXES)
+            or response.status_code in self.NOINDEX_STATUS_CODES
+        ):
+            if 'X-Robots-Tag' not in response:
+                response['X-Robots-Tag'] = 'noindex, nofollow'
+
+        return response
+
+
+
