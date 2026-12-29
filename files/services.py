@@ -1167,3 +1167,200 @@ def cleanup_unreferenced_attachment_file(stored_file):
 
     delete_stored_file_permanently(stored_file)
     return True
+
+
+# ---------------------------------------------------------------------------
+# Access Request Evidence — Private Storage & Validation Helpers (H4)
+# ---------------------------------------------------------------------------
+
+MAX_EVIDENCE_FILE_SIZE_BYTES = 5 * 1024 * 1024  # 5 MB limit
+PRIVATE_EVIDENCE_PREFIX = 'private:'
+ALLOWED_EVIDENCE_FORMATS = {
+    'png': ('image/png', frozenset({'image/png', 'image/x-png'})),
+    'jpg': ('image/jpeg', frozenset({'image/jpeg', 'image/jpg', 'image/pjpeg'})),
+    'jpeg': ('image/jpeg', frozenset({'image/jpeg', 'image/jpg', 'image/pjpeg'})),
+    'webp': ('image/webp', frozenset({'image/webp'})),
+    'gif': ('image/gif', frozenset({'image/gif'})),
+    'pdf': ('application/pdf', frozenset({'application/pdf', 'application/x-pdf'})),
+}
+_PILLOW_FORMAT_MAP = {
+    'png': 'PNG',
+    'jpg': 'JPEG',
+    'jpeg': 'JPEG',
+    'webp': 'WEBP',
+    'gif': 'GIF',
+}
+_LEGACY_EVIDENCE_PATH_RE = re.compile(r'^evidence/[A-Za-z0-9_.\-]+$')
+_PRIVATE_EVIDENCE_PATH_RE = re.compile(r'^evidence/[A-Za-z0-9\-]+/[a-f0-9]{32}\.(png|jpg|jpeg|webp|gif|pdf)$')
+
+
+def validate_access_request_evidence(file_obj) -> tuple[bool, str, str, str | None]:
+    """
+    Validate an optional access-request evidence upload (screenshot or PDF).
+    Enforces:
+      - <= 5 MB size limit
+      - explicit extension allowlist (blocks HTML, JS, SVG, XML, executables)
+      - client MIME consistency check (when non-generic MIME supplied)
+      - magic-byte signature verification and active-content rejection
+      - Pillow structural image verification for raster images
+
+    Returns:
+        (is_valid, canonical_ext, canonical_mime, error_message)
+    """
+    if not file_obj or not getattr(file_obj, 'name', ''):
+        return False, '', '', "Invalid evidence file."
+
+    size = int(getattr(file_obj, 'size', 0) or 0)
+    if size <= 0:
+        return False, '', '', "Uploaded evidence file is empty."
+    if size > MAX_EVIDENCE_FILE_SIZE_BYTES:
+        return False, '', '', "Evidence file exceeds maximum allowed limit of 5 MB."
+
+    original_name = str(file_obj.name)
+    if '\0' in original_name or '\r' in original_name or '\n' in original_name:
+        return False, '', '', "Evidence filename contains illegal control characters."
+
+    ext = os.path.splitext(original_name)[1].lstrip('.').lower()
+    if ext in DANGEROUS_EXTENSIONS or ext in ('svg', 'svgz', 'html', 'htm', 'xhtml', 'js', 'mjs', 'cjs', 'php', 'xml', 'sh', 'py'):
+        return False, '', '', f"File type '.{ext or 'unknown'}' is not allowed for evidence uploads."
+    if ext not in ALLOWED_EVIDENCE_FORMATS:
+        return False, '', '', "Unsupported evidence file type. Allowed formats: PNG, JPG, WEBP, GIF, PDF."
+
+    canonical_mime, allowed_mimes = ALLOWED_EVIDENCE_FORMATS[ext]
+    raw_content_type = (getattr(file_obj, 'content_type', '') or '').split(';')[0].strip().lower()
+    if raw_content_type and raw_content_type != 'application/octet-stream' and raw_content_type not in allowed_mimes:
+        return False, '', '', f"Evidence file MIME type '{raw_content_type}' does not match '.{ext}'."
+
+    file_obj.seek(0)
+    raw_bytes = file_obj.read(MAX_EVIDENCE_FILE_SIZE_BYTES + 1)
+    file_obj.seek(0)
+
+    if len(raw_bytes) > MAX_EVIDENCE_FILE_SIZE_BYTES:
+        return False, '', '', "Evidence file exceeds maximum allowed limit of 5 MB."
+    if not raw_bytes:
+        return False, '', '', "Uploaded evidence file is empty."
+
+    # Reject executable or active-markup prefixes regardless of extension
+    head_bytes = raw_bytes[:512]
+    head_lower = head_bytes.lstrip().lower()
+    if (
+        raw_bytes.startswith(b'MZ')
+        or raw_bytes.startswith(b'\x7fELF')
+        or head_lower.startswith((b'<!doctype', b'<html', b'<script', b'<svg', b'<?xml', b'javascript:'))
+    ):
+        return False, '', '', "Evidence file content failed security validation."
+
+    if ext == 'pdf':
+        if not raw_bytes.startswith(b'%PDF-'):
+            return False, '', '', "Uploaded PDF file has an invalid signature."
+        return True, 'pdf', canonical_mime, None
+
+    # Magic-byte verification for raster image formats
+    magic_ok = False
+    if ext == 'png':
+        magic_ok = raw_bytes.startswith(b'\x89PNG\r\n\x1a\n')
+    elif ext in ('jpg', 'jpeg'):
+        magic_ok = raw_bytes.startswith(b'\xff\xd8\xff')
+    elif ext == 'webp':
+        magic_ok = len(raw_bytes) >= 12 and raw_bytes[:4] == b'RIFF' and raw_bytes[8:12] == b'WEBP'
+    elif ext == 'gif':
+        magic_ok = raw_bytes.startswith((b'GIF87a', b'GIF89a'))
+
+    if not magic_ok:
+        return False, '', '', f"Uploaded file content does not match '.{ext}' format."
+
+    # Verify image structure with Pillow
+    try:
+        import io
+        from PIL import Image
+        with Image.open(io.BytesIO(raw_bytes)) as img:
+            expected_fmt = _PILLOW_FORMAT_MAP[ext]
+            if (img.format or '').upper() != expected_fmt:
+                return False, '', '', f"Uploaded image content does not match '.{ext}' format."
+            img.verify()
+    except Exception:
+        return False, '', '', "Uploaded image file could not be verified as a valid image."
+
+    canonical_ext = 'jpg' if ext == 'jpeg' else ext
+    return True, canonical_ext, canonical_mime, None
+
+
+def parse_access_request_evidence_ref(raw_ref: str) -> tuple[str, str]:
+    """
+    Parse a stored GlobalAccessRequest.evidence_file reference safely.
+
+    Returns:
+        ('private', object_path) — object stored in `aetherspace-private` bucket
+        ('legacy', object_path)  — legacy relative path under `MEDIA_ROOT/evidence/`
+        ('invalid', '')          — empty, malformed, or path-traversal attempt
+    """
+    ref = (raw_ref or '').strip()
+    if not ref or '\x00' in ref or '\\' in ref or '..' in ref:
+        return 'invalid', ''
+
+    if ref.startswith(PRIVATE_EVIDENCE_PREFIX):
+        obj_path = ref[len(PRIVATE_EVIDENCE_PREFIX):].lstrip('/')
+        if _PRIVATE_EVIDENCE_PATH_RE.match(obj_path):
+            return 'private', obj_path
+        return 'invalid', ''
+
+    normalized = ref.lstrip('/')
+    if _LEGACY_EVIDENCE_PATH_RE.match(normalized):
+        return 'legacy', normalized
+    return 'invalid', ''
+
+
+def store_access_request_evidence(file_obj, user_id) -> tuple[str, str]:
+    """
+    Validate and upload access-request evidence fail-closed to `aetherspace-private`.
+    Never falls back to public or local disk storage.
+
+    Returns:
+        (stored_ref, object_path) where stored_ref starts with 'private:'.
+    """
+    from django.core.exceptions import ValidationError
+
+    is_valid, canonical_ext, canonical_mime, err_msg = validate_access_request_evidence(file_obj)
+    if not is_valid:
+        raise ValidationError(err_msg)
+
+    private_bucket = SupabaseStorageService.get_private_bucket()
+    safe_user_id = re.sub(r'[^A-Za-z0-9\-]', '', str(user_id)) or 'unknown'
+    object_path = f"evidence/{safe_user_id}/{uuid.uuid4().hex}.{canonical_ext}"
+
+    uploaded_path = SupabaseStorageService.upload_file(
+        file_obj=file_obj,
+        workspace_id='access-requests',
+        filename=f"{uuid.uuid4().hex}.{canonical_ext}",
+        content_type=canonical_mime,
+        bucket=private_bucket,
+        storage_path=object_path,
+        allow_local_fallback=False,
+        upsert=False,
+    )
+    return f"{PRIVATE_EVIDENCE_PREFIX}{uploaded_path}", uploaded_path
+
+
+def cleanup_orphaned_access_request_evidence(object_path: str, workspace=None) -> bool:
+    """
+    Best-effort cleanup for an uploaded evidence object when DB persistence rolls back.
+    Must be called OUTSIDE any rolled-back transaction so outbox enqueueing persists.
+    """
+    if not object_path:
+        return True
+    private_bucket = SupabaseStorageService.get_private_bucket()
+    deleted = SupabaseStorageService.delete_file(
+        object_path,
+        bucket=private_bucket,
+        allow_local=False,
+        workspace=workspace,
+        enqueue_on_failure=False,
+    )
+    if not deleted:
+        enqueue_pending_storage_deletion(
+            bucket=private_bucket,
+            storage_path=object_path,
+            workspace=workspace,
+            error_message='Orphaned access-request evidence cleanup after DB failure',
+        )
+    return deleted

@@ -30,4 +30,5 @@ urlpatterns = [
     path('w/<slug:slug>/support/<str:ticket_code>/', views.workspace_support_detail, name='support_request_detail'),
     path('w/<slug:slug>/request-access/', views.request_access, name='request_access'),
     path('access-request/submit/', views.submit_access_request, name='submit_access_request'),
+    path('access-request/<uuid:request_id>/evidence/', views.access_request_evidence_view, name='access_request_evidence'),
 ]

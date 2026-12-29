@@ -981,6 +981,17 @@ def workspace_requests(request):
             else:
                 unsafe_url_blocked = True
 
+        evidence_kind = ''
+        evidence_download_url = ''
+        evidence_label = ''
+        if req.is_global and req.evidence_file:
+            from files.services import parse_access_request_evidence_ref
+            parsed_kind, parsed_path = parse_access_request_evidence_ref(req.evidence_file)
+            if parsed_kind in ('private', 'legacy'):
+                evidence_kind = parsed_kind
+                evidence_download_url = reverse('workspaces:access_request_evidence', args=[req.id])
+                evidence_label = os.path.basename(parsed_path)
+
         requests_payload[str(req.id)] = {
             'id': str(req.id),
             'requester': req.user.email,
@@ -997,7 +1008,10 @@ def workspace_requests(request):
             'goal': req.goal_description or '',
             'evidence_url': safe_url,
             'evidence_url_blocked': unsafe_url_blocked,
-            'evidence_file': req.evidence_file or '',
+            'evidence_file': bool(evidence_download_url),
+            'evidence_download_url': evidence_download_url,
+            'evidence_label': evidence_label,
+            'evidence_is_legacy': evidence_kind == 'legacy',
             'created_at': req.created_at.strftime('%b %d, %Y %H:%M') if req.created_at else '',
             'is_workspace_join': (not req.is_global) or (req.action == AccessRequestAction.WORKSPACE_ACCESS),
         }

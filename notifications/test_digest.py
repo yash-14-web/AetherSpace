@@ -1253,14 +1253,19 @@ class PR7ReviewCorrectionsTests(TestCase):
         }
 
         def submit(target, evidence=False):
+            import base64
             data = dict(payload, target_resource_id=target)
             if evidence:
-                data['evidence_file'] = SimpleUploadedFile('evidence.png', b'evidence', content_type='image/png')
+                valid_png = base64.b64decode(
+                    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII='
+                )
+                data['evidence_file'] = SimpleUploadedFile('evidence.png', valid_png, content_type='image/png')
             with self.captureOnCommitCallbacks(execute=True):
                 return self.client.post(url, data, HTTP_X_REQUESTED_WITH='XMLHttpRequest')
 
+        fake_obj_path = f'evidence/{self.member.id}/' + ('a' * 32) + '.png'
         with patch('notifications.email_service.send_notification_email', return_value=True) as mail, \
-                patch('workspaces.views.default_storage.save', return_value='evidence/accepted.png') as storage:
+                patch('files.services.store_access_request_evidence', return_value=(f'private:{fake_obj_path}', fake_obj_path)) as storage:
             self.assertEqual(submit('123456', evidence=True).status_code, 200)
             self.assertEqual(storage.call_count, 1)
             self.assertGreaterEqual(mail.call_count, 1)

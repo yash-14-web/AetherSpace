@@ -118,3 +118,5 @@ Provides platform-level governance, user registration approval queues, immutable
   * **`ADM-POL-01`**: Rewrote outdated `12_ADMINISTRATION.md` sections (`3–14`) to match actual routes, templates, decorators, governance policies, and test verification.
 
 </details>
+
+- 29 Dec 2026 — Final `PROD-CHAT-SEC-01` (`H4`): 🔵 **IMPLEMENTED** — Admin Access Request Center dossier (`admin_panel/views.py`, `templates/admin_panel/requests/workspace_requests.html`) now renders an authorized link to `workspaces:access_request_evidence` (and sanitized basename + `Legacy` badge for pre-H4 records) instead of raw internal `evidence_file` storage paths.

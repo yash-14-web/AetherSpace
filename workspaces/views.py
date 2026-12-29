@@ -2408,21 +2408,29 @@ def submit_access_request(request):
 
         # 4. Validate optional evidence before accepting a request; do not upload
         # until the duplicate/rate checks have passed under the requester lock.
+        from files.services import (
+            PrivateStorageUploadError,
+            cleanup_orphaned_access_request_evidence,
+            store_access_request_evidence,
+            validate_access_request_evidence,
+        )
         uploaded_file = request.FILES.get('evidence_file')
-        if uploaded_file and uploaded_file.size > 0:
-            if uploaded_file.size > 5 * 1024 * 1024:
-                err_msg = "Evidence file exceeds maximum allowed limit of 5 MB."
+        if uploaded_file is not None:
+            is_valid_ev, _ev_ext, _ev_mime, ev_err = validate_access_request_evidence(uploaded_file)
+            if not is_valid_ev:
                 if is_ajax:
-                    return JsonResponse({'status': 'error', 'message': err_msg}, status=400)
-                messages.error(request, err_msg)
+                    return JsonResponse({'status': 'error', 'message': ev_err}, status=400)
+                messages.error(request, ev_err)
                 return safe_redirect(request, request.META.get('HTTP_REFERER'), fallback='workspaces:dashboard')
 
         # 5. Concurrency-safe duplicate pending check + per-user rate limits + persistence
         from datetime import timedelta
+        from django.core.exceptions import ValidationError as DjangoValidationError
         from django.db import connection, transaction
         now_ts = timezone.now()
         per_hour_limit = max(1, int(getattr(settings, 'ACCESS_REQUEST_RATE_LIMIT_PER_HOUR', 5)))
         per_day_limit = max(1, int(getattr(settings, 'ACCESS_REQUEST_RATE_LIMIT_PER_DAY', 10)))
+        upload_state = {'object_path': ''}
 
         def _check_and_create_request():
             with transaction.atomic():
@@ -2456,15 +2464,16 @@ def submit_access_request(request):
                 if day_count >= per_day_limit:
                     return None, 'rate_limited', f"Daily limit reached ({per_day_limit} access requests per 24 hours). Please try again tomorrow."
 
-                evidence_file_path = ''
-                if uploaded_file and uploaded_file.size > 0:
-                    import uuid
-                    ext = uploaded_file.name.split('.')[-1].lower() if '.' in uploaded_file.name else 'png'
-                    safe_name = f"evidence/{uuid.uuid4().hex[:12]}_{request.user.id}.{ext}"
+                evidence_file_ref = ''
+                if uploaded_file is not None:
                     try:
-                        evidence_file_path = default_storage.save(safe_name, uploaded_file)
-                    except Exception:
-                        evidence_file_path = ''
+                        evidence_file_ref, uploaded_obj_path = store_access_request_evidence(uploaded_file, request.user.id)
+                        upload_state['object_path'] = uploaded_obj_path
+                    except DjangoValidationError as exc:
+                        msg = "; ".join(exc.messages) if hasattr(exc, 'messages') else str(exc)
+                        return None, 'invalid_evidence', msg
+                    except PrivateStorageUploadError:
+                        return None, 'storage_unavailable', "Evidence storage is temporarily unavailable. Your access request was not submitted."
 
                 req_obj = GlobalAccessRequest.objects.create(
                     user=request.user,
@@ -2475,20 +2484,32 @@ def submit_access_request(request):
                     goal_description=goal_description,
                     urgency=urgency,
                     evidence_url=evidence_url[:1024],
-                    evidence_file=evidence_file_path[:1024],
+                    evidence_file=evidence_file_ref[:1024],
                     requested_duration=requested_duration,
                     status=AccessRequestStatus.PENDING,
                 )
                 return req_obj, 'ok', ''
 
-        if connection.vendor == 'postgresql':
-            access_req, req_state, req_err = _check_and_create_request()
-        else:
-            with _ACCESS_REQUEST_LOCK:
+        try:
+            if connection.vendor == 'postgresql':
                 access_req, req_state, req_err = _check_and_create_request()
+            else:
+                with _ACCESS_REQUEST_LOCK:
+                    access_req, req_state, req_err = _check_and_create_request()
+        except Exception:
+            if upload_state['object_path']:
+                cleanup_orphaned_access_request_evidence(upload_state['object_path'], workspace=workspace)
+            raise
 
         if req_state != 'ok':
-            http_status = 409 if req_state == 'duplicate' else 429
+            if req_state == 'duplicate':
+                http_status = 409
+            elif req_state == 'rate_limited':
+                http_status = 429
+            elif req_state == 'invalid_evidence':
+                http_status = 400
+            else:
+                http_status = 503
             if is_ajax:
                 return JsonResponse({'status': 'error', 'message': req_err}, status=http_status)
             if req_state == 'duplicate':
@@ -2604,6 +2625,109 @@ def submit_access_request(request):
             }, status=500)
         messages.error(request, generic_err)
         return safe_redirect(request, request.META.get('HTTP_REFERER'), fallback='workspaces:dashboard')
+
+
+def access_request_evidence_view(request, request_id):
+    """
+    Authorized retrieval endpoint for access-request evidence attachments (H4).
+    - Requires authentication (401 JSON for AJAX, login redirect for browsers).
+    - Strictly permits only active Platform Admins (or superusers) and the requester.
+      Workspace-only admins and unrelated users receive HTTP 403.
+    - Private-bucket objects return short-lived signed URLs (60s TTL).
+    - Legacy local evidence files are streamed safely as attachments with nosniff
+      instead of redirecting to the blocked /media/evidence/ route.
+    """
+    from django.http import HttpResponse, HttpResponseRedirect
+    from admin_panel.permissions import is_platform_admin
+    from files.services import (
+        ALLOWED_EVIDENCE_FORMATS,
+        SupabaseStorageService,
+        parse_access_request_evidence_ref,
+        sanitize_filename,
+    )
+
+    accept = request.headers.get('accept', '')
+    is_ajax = (
+        request.headers.get('x-requested-with') == 'XMLHttpRequest'
+        or ('application/json' in accept and 'text/html' not in accept)
+    )
+
+    if not request.user.is_authenticated:
+        if is_ajax:
+            return JsonResponse({'status': 'error', 'message': 'Authentication required.'}, status=401)
+        return redirect_to_login_with_next(request)
+
+    access_req = get_object_or_404(
+        GlobalAccessRequest.objects.select_related('user', 'workspace'),
+        id=request_id,
+    )
+
+    is_authorized = (
+        access_req.user_id == request.user.id
+        or is_platform_admin(request.user)
+    )
+    if not is_authorized:
+        msg = "You do not have permission to view this access request evidence."
+        if is_ajax:
+            return JsonResponse({'status': 'error', 'message': msg}, status=403)
+        raise PermissionDenied(msg)
+
+    kind, object_path = parse_access_request_evidence_ref(access_req.evidence_file)
+    if kind == 'invalid':
+        msg = "Evidence file not found."
+        if is_ajax:
+            return JsonResponse({'status': 'error', 'message': msg}, status=404)
+        return HttpResponse(msg, status=404, content_type='text/plain')
+
+    safe_download_name = sanitize_filename(os.path.basename(object_path))
+
+    if kind == 'private':
+        ttl = 60
+        signed_url = SupabaseStorageService.create_signed_url(
+            object_path,
+            expires_in=ttl,
+            bucket=SupabaseStorageService.get_private_bucket(),
+            download_name=safe_download_name,
+        )
+        if not signed_url:
+            msg = "Evidence storage is temporarily unavailable. Please try again later."
+            if is_ajax:
+                resp = JsonResponse({'status': 'error', 'message': msg}, status=503)
+            else:
+                resp = HttpResponse(msg, status=503, content_type='text/plain')
+            resp['Cache-Control'] = 'no-store, private'
+            return resp
+
+        if is_ajax:
+            resp = JsonResponse({'status': 'ok', 'url': signed_url, 'expires_in': ttl})
+        else:
+            resp = HttpResponseRedirect(signed_url)
+        resp['Cache-Control'] = 'no-store, private'
+        resp['X-Content-Type-Options'] = 'nosniff'
+        return resp
+
+    # Legacy compatibility: read strictly from local default_storage and always force download
+    try:
+        if not default_storage.exists(object_path):
+            msg = "Legacy evidence file is not available."
+            if is_ajax:
+                return JsonResponse({'status': 'error', 'message': msg}, status=404)
+            return HttpResponse(msg, status=404, content_type='text/plain')
+        with default_storage.open(object_path, 'rb') as fh:
+            payload = fh.read()
+    except Exception:
+        msg = "Unable to retrieve legacy evidence file."
+        if is_ajax:
+            return JsonResponse({'status': 'error', 'message': msg}, status=503)
+        return HttpResponse(msg, status=503, content_type='text/plain')
+
+    ext = os.path.splitext(safe_download_name)[1].lstrip('.').lower()
+    mime_type = ALLOWED_EVIDENCE_FORMATS[ext][0] if ext in ALLOWED_EVIDENCE_FORMATS else 'application/octet-stream'
+    resp = HttpResponse(payload, content_type=mime_type)
+    resp['Content-Disposition'] = f'attachment; filename="{safe_download_name}"'
+    resp['X-Content-Type-Options'] = 'nosniff'
+    resp['Cache-Control'] = 'no-store, private'
+    return resp
 
 
 def _get_github_links(workspace):

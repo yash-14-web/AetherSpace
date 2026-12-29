@@ -47,9 +47,15 @@ def _block_private_workspace_media(request, path=''):
     return HttpResponseForbidden("Direct access to private workspace files is forbidden.")
 
 
+def _block_private_evidence_media(request, path=''):
+    """Block direct unauthenticated/unscoped access to access-request evidence under /media/evidence/ even in DEBUG mode."""
+    return HttpResponseForbidden("Direct access to access request evidence is forbidden.")
+
+
 urlpatterns += [
     re_path(r'^media/chat/(?P<path>.*)$', _block_private_chat_media),
     re_path(r'^media/workspaces/(?P<path>.*)$', _block_private_workspace_media),
+    re_path(r'^media/evidence/(?P<path>.*)$', _block_private_evidence_media),
     re_path(r'^media/(?P<path>.*)$', serve, {'document_root': settings.MEDIA_ROOT}),
 ]
 

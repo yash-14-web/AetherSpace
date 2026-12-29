@@ -398,6 +398,12 @@ Remove-Item -Force "$dir\aetherspace_db_$ts.dump"
 - Generate per-file SHA-256 manifest, reconcile byte totals against `StorageSyncService.get_storage_metrics()`, pack with `tar -czf`, encrypt with `gpg --symmetric --cipher-algo AES256`, and remove plaintext staging files immediately.
 
 **Step 4 — Isolated Restore & Permissions/RLS Verification (Never Target Production):**
+
+### 7.6 Legacy Access-Request Evidence Compatibility & Migration Plan (`H4`, `29 Dec 2026`)
+- Direct `/media/evidence/*` serving is blocked with `403 Forbidden` even in `DEBUG=True`.
+- New evidence uploads store `private:evidence/<user_id>/<uuid32>.<ext>` inside `aetherspace-private` (zero DB migration; `60s` signed URLs via `workspaces:access_request_evidence` restricted to requester & Platform Admin).
+- Pre-H4 legacy records (bare `evidence/<filename>`) remain untouched and require **explicit owner approval** before any production migration or deletion. While on disk, authorized requesters/Platform Admins can retrieve them safely via `workspaces:access_request_evidence` (`Content-Disposition: attachment`, `X-Content-Type-Options: nosniff`, `application/octet-stream` for non-allowlisted types).
+- **Safe future migration procedure (owner approval required):** (1) inventory `GlobalAccessRequest.objects.exclude(evidence_file='').exclude(evidence_file__startswith='private:')` read-only, (2) verify matching files on disk/backup, (3) validate content & upload to `aetherspace-private`, (4) verify SHA-256 checksum & signed URL retrieval, (5) update `evidence_file` to `private:evidence/...`, and (6) only then delete legacy local copies after backup retention.
 ```powershell
 gpg --decrypt --output "$dir\verify.dump" "$dir\aetherspace_db_$ts.dump.gpg"
 createdb aetherspace_restore_verify
