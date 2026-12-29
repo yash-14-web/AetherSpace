@@ -194,3 +194,32 @@ Focused remediation addressing the Google Search Console phishing/deceptive-page
 | **Separate batch (untouched)** | `19` open `medium` CodeQL `py/stack-trace-exposure` alerts (`calendars/views.py`, `tasks/views.py`, `meetings/views.py`, `chat/views.py`) remain tracked separately as Option A domain exceptions. | 🟣 **DEFERRED:** Separate batch. |
 
 - **Verification Summary (`29 Dec 2026`):** `tests.test_prod_chat_sec_01` + `tests.test_redirect_security` + `accounts`: **`77/77` OK (`104.696s`)**; `core.tests`: **`37/37` OK** (run in prior batch; untouched by the `accounts/views.py` fix); `manage.py check --deploy` (`DJANGO_DEBUG=False`): **`0` issues**; `manage.py makemigrations --check --dry-run`: **`No changes detected`**.
+
+---
+
+## 6. Final `PROD-CHAT-SEC-01` Remediation — Access Request Fix & `H4` Evidence Upload Security (`29 Dec 2026`)
+
+Continues on `staging/production-improvements` (synced to merged PR #10 `main` `35c2fd5`). **Status:** 🔵 **IMPLEMENTED** — awaiting PR review, merge, deployment, owner manual testing, and Google Safe Browsing reassessment. No database migrations, no production storage changes, no email scheduler modifications.
+
+| Item | Root Cause & Remediation |
+|---|---|
+| **P1 — Access Request Modal `404` (`POST /admin-panel/[object%20HTMLSelectElement]`)** | In `templates/components/request_access_modal.html`, `<select name="action">` shadowed the native `HTMLFormElement.action` property, so `fetch(formEl.action, ...)` coerced the `<select>` element to `"[object HTMLSelectElement]"`. Replaced with `formEl.getAttribute('action')` (with empty-URL fail-closed guard) pointing to `{% url 'workspaces:submit_access_request' %}`. Audited all other `form.action` / `name="action"` usages across `templates/` and `static/js/` — no other collision exists. |
+| **P1 — `H4` Evidence Upload Security (Zero-Migration)** | Added centralized `validate_access_request_evidence()`, `parse_access_request_evidence_ref()`, `store_access_request_evidence()`, and `cleanup_orphaned_access_request_evidence()` in `files/services.py`: enforces `<= 5 MB`, raster image allowlist **`png`/`jpg`/`jpeg`/`webp`/`gif` only** (blocks PDF, HTML, JS, SVG, XML, executables on new uploads), MIME consistency, magic-byte signatures, active-markup/`%PDF-` prefix rejection, and Pillow `.verify()`. Uploads fail-closed to `aetherspace-private` (`evidence/<user_id>/<uuid32>.<ext>`, `allow_local_fallback=False`, `upsert=False`, stored with `private:` prefix in existing `evidence_file` column). Storage outages return HTTP `503` truthfully without creating requests or dropping attachments. `SupabaseStorageService.delete_file()` supports `require_cloud_confirmation=True` (default `False` preserving legacy callers), so unconfigured/unavailable cloud storage returns `False` instead of false-positive `True`. Post-upload DB failures and **ambiguous upload failures** (network timeout / HTTP `5xx` / `408`) trigger `cleanup_orphaned_access_request_evidence()` **outside** the rolled-back transaction (with `PendingStorageDeletion` outbox fallback); `process_pending_storage_deletions()` / `_attempt_outbox_entry_cleanup()` enforce `require_cloud_confirmation` on `aetherspace-private` and `is_storage_object_referenced()` / `_lock_outbox_object_scope()` protect active `GlobalAccessRequest.evidence_file` refs. |
+| **P1 — `H4` Authorized Evidence Retrieval & `/media/evidence/` Block** | Added `workspaces:access_request_evidence` (`/workspaces/access-request/<uuid:request_id>/evidence/`) permitting **only** active Platform Admins (or superusers) and the requester (`401` AJAX / login redirect for anon, `403` for workspace-only admins and unrelated users). Private objects return short-lived `60s` signed URLs (`Cache-Control: no-store, private`, `X-Content-Type-Options: nosniff`); signing failures return `503`. Legacy bare `evidence/<filename>` paths remain readable strictly via this endpoint with forced `Content-Disposition: attachment`, `nosniff`, and `application/octet-stream` for non-allowlisted extensions. Blocked direct `/media/evidence/` access with `403 Forbidden` in `aetherspace/urls.py` even when `DEBUG=True`. Updated Admin Access Request Dossier (`admin_panel/views.py`, `workspace_requests.html`) to expose only the authorized endpoint URL and sanitized basename (never raw `private:` object paths). |
+| **Related Upload Audit — Channel Avatar SVG Hardening** | Replaced naive `'<script' in svg_text.lower()` check in `chat/services.py:process_and_save_channel_avatar()` with centralized `core.utils.validate_svg_bytes()` (blocking `<svg onload=...>`, DTD/XXE, foreign elements, and event handlers). |
+| **Separately Reported Pre-Existing Finding (Untouched)** | In `chat/services.py:1114`, when Supabase Storage is configured, `public_url` is computed for uploaded channel avatars but never assigned to `channel.avatar`. Reported without changing unrelated avatar URL behavior. Also, public/branding local fallbacks (`accounts/services.py` avatars/banners, `workspaces/services.py` logos, `chat/services.py` channel avatars) remain preserved on `/media/` intentionally. |
+
+- **Owner Local Manual Verification (`29 Dec 2026` — `7/7` PASS on PR #11):**
+  1. Access Request submission (`POST /workspaces/access-request/submit/`): **PASS**
+  2. Valid image evidence upload (`aetherspace-private`): **PASS**
+  3. Authorized administrator download: **PASS**
+  4. Direct `/media/evidence/` access returns `403`: **PASS**
+  5. Unauthorized contributor access returns `403`: **PASS**
+  6. Anonymous evidence retrieval returns `302` to login: **PASS**
+  7. Expired Supabase signed URL returns `400 InvalidJWT` (`exp` claim timestamp check failed): **PASS**
+- **Automated Verification (`29 Dec 2026`):**
+  - Final targeted corrections batch (`tests.test_access_request_and_h4_security`, `admin_panel.tests.AdminAlertsIntegrationsAndAccessRequestTests`, `admin_panel.tests.AdminPhaseBRemediationTests`, `files.tests`): **`54/54` OK (`116.688s`)**
+  - Prior PR #11 suites: `workspaces.tests` + `H4` (`55/55` OK), `AdminWorkspaceAndRequestsTests` + `test_adm_sec_01` (`22/22` OK), `tests.test_stack_trace_exposure_security` + `tests.test_redirect_security` + `notifications.test_digest` (`74/74` OK)
+  - Node DOM shadowing check: `shadowed: [object HTMLSelectElement]` / `safe: /workspaces/access-request/submit/`
+  - `manage.py check --deploy` (`DJANGO_DEBUG=False`): **`0` issues**
+  - `manage.py makemigrations --check --dry-run`: **`No changes detected`**

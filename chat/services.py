@@ -1055,11 +1055,12 @@ def process_and_save_channel_avatar(channel, file_obj=None, avatar_url=None, ico
             final_bytes = None
 
             if ext == 'svg':
+                from core.utils import validate_svg_bytes
                 file_obj.seek(0)
                 svg_content = file_obj.read()
-                svg_text = svg_content.decode('utf-8', errors='ignore')
-                if '<script' in svg_text.lower():
-                    return False, "SVG files containing scripts are rejected for security."
+                is_safe_svg, svg_err = validate_svg_bytes(svg_content)
+                if not is_safe_svg:
+                    return False, svg_err or "SVG file failed security validation."
                 content_type = 'image/svg+xml'
                 filename = f"avatar_{channel.slug}.svg"
                 final_bytes = svg_content

@@ -85,3 +85,11 @@ Provides centralized asset management, hierarchical folder organization, file ve
 
 ## 14. Future Work
 * Full-text search indexing of PDF and text document contents.
+
+---
+
+### `H4` Access-Request Evidence Private Storage Helpers (`29 Dec 2026`)
+- Added centralized `validate_access_request_evidence()`, `parse_access_request_evidence_ref()`, `store_access_request_evidence()`, and `cleanup_orphaned_access_request_evidence()` in `files/services.py` reusing `SupabaseStorageService` (`aetherspace-private`, `allow_local_fallback=False`, `upsert=False`, `60s` signed URLs).
+- Enforces `<= 5 MB`, raster-image upload allowlist (`png`/`jpg`/`jpeg`/`webp`/`gif`; PDF uploads rejected while `LEGACY_EVIDENCE_SAFE_MIMES` preserves read-only access to legitimate legacy PDFs), MIME consistency, magic-byte & Pillow verification.
+- `SupabaseStorageService.delete_file(..., require_cloud_confirmation=True)` ensures unconfigured/unavailable cloud storage returns `False` instead of false-positive `True` for `aetherspace-private` cleanup and outbox retries; ambiguous upload failures (timeout / `5xx` / `408`) enqueue durable `PendingStorageDeletion` rows outside rolled-back transactions while `is_storage_object_referenced()` protects active `GlobalAccessRequest.evidence_file` refs.
+- Direct `/media/evidence/` access is blocked with `403 Forbidden` in `aetherspace/urls.py` even when `DEBUG=True`.
