@@ -70,7 +70,7 @@ def _serve_public_media(request, path=''):
         normalized = posixpath.normpath('/' + candidate.replace('\\', '/')).lstrip('/')
         top_segment = normalized.split('/', 1)[0].lower() if normalized else ''
         if top_segment in _BLOCKED_PRIVATE_MEDIA_PREFIXES:
-            return HttpResponseForbidden(f"Direct access to private {top_segment} files is forbidden.")
+            return HttpResponseForbidden("Direct access to private files is forbidden.")
     return serve(request, path, document_root=settings.MEDIA_ROOT)
 
 

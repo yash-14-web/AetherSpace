@@ -2469,9 +2469,8 @@ def submit_access_request(request):
                     try:
                         evidence_file_ref, uploaded_obj_path = store_access_request_evidence(uploaded_file, request.user.id)
                         upload_state['object_path'] = uploaded_obj_path
-                    except DjangoValidationError as exc:
-                        msg = "; ".join(exc.messages) if hasattr(exc, 'messages') else str(exc)
-                        return None, 'invalid_evidence', msg
+                    except DjangoValidationError:
+                        return None, 'invalid_evidence', "Uploaded evidence file failed security validation. Allowed formats: PNG, JPG, WEBP, GIF (max 5 MB)."
                     except PrivateStorageUploadError as exc:
                         if getattr(exc, 'ambiguous', False) and getattr(exc, 'storage_path', ''):
                             upload_state['object_path'] = exc.storage_path
