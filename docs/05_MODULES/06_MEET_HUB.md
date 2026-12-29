@@ -193,3 +193,4 @@ Before Meet Hub can be ungated:
 - [ ] Screen sharing verified with display-capture permissions.
 - [ ] Real-time two-user concurrent call QA (`A+C → B` busy rejection, `A ↔ B` cross-calling first-call preservation, Channel-call / Meet Hub room busy rejection, `Ready_State.mp3` single-tab loop & autoplay unlock across tabs/pages, 45s timeout, 30s F5 accept grace, opaque restricted-recipient message, DM `CALL_INVITE` card & `scope=chat_calls` outcome sync).
 - [ ] Host meeting termination verifies that attendees are disconnected and meeting status updates to `ENDED`.
+- 🟣 **Pending Separate Enhancement (29 Dec 2026):** Meet Hub pre-joining enhancement remains tracked separately (not included in PR #10/#11).
