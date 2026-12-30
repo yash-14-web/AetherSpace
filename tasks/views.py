@@ -196,7 +196,12 @@ def task_board_view(request, slug):
     workspace = request.workspace
     membership = request.membership
 
-    tasks_qs = Task.objects.filter(workspace=workspace).select_related('assignee', 'reporter', 'sprint_ref')
+    tasks_qs = Task.objects.filter(workspace=workspace).select_related(
+        'assignee', 'assignee__profile', 'reporter', 'reporter__profile', 'sprint_ref'
+    ).annotate(
+        board_subtask_count=Count('subtasks', distinct=True),
+        board_completed_subtask_count=Count('subtasks', filter=Q(subtasks__is_completed=True), distinct=True),
+    )
 
     # Optional quick search/assignee filter on Kanban board
     q = request.GET.get('q', '').strip()
@@ -296,10 +301,18 @@ def task_board_view(request, slug):
         },
     ]
 
-    active_members = WorkspaceMembership.objects.filter(
-        workspace=workspace,
-        status=MembershipStatus.ACTIVE
-    ).select_related('user')
+    active_members = list(
+        WorkspaceMembership.objects.filter(
+            workspace=workspace,
+            status=MembershipStatus.ACTIVE
+        ).select_related('user', 'user__profile')
+    )
+
+    from core.cache_utils import attach_users_availability
+    board_users = [request.user] + [m.user for m in active_members]
+    for t in all_tasks:
+        board_users.extend([t.assignee, t.reporter])
+    attach_users_availability(board_users)
 
     workspace_sprints = Sprint.objects.filter(workspace=workspace).order_by('-created_at')
 
@@ -3531,10 +3544,12 @@ def sprint_planning_view(request, slug):
         b.assignee_initials = get_user_initials(b.assignee) if b.assignee else ""
 
     # 5. Members and Profiles JSON for Non-Clipping People Hover Card
-    active_members = WorkspaceMembership.objects.filter(
-        workspace=workspace,
-        status=MembershipStatus.ACTIVE
-    ).select_related('user')
+    active_members = list(
+        WorkspaceMembership.objects.filter(
+            workspace=workspace,
+            status=MembershipStatus.ACTIVE
+        ).select_related('user', 'user__profile')
+    )
 
     members_profile_data = {}
     for m in active_members:

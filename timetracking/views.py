@@ -109,7 +109,9 @@ def workspace_timesheet(request, slug):
         range_label = 'All Time'
 
     # Base Queryset with workspace isolation & relationships
-    qs = TimeEntry.objects.filter(workspace=workspace).select_related('user', 'task', 'task__sprint_ref')
+    qs = TimeEntry.objects.filter(workspace=workspace).select_related(
+        'workspace', 'user', 'user__profile', 'task', 'task__sprint_ref'
+    )
 
     # RBAC Filtering
     member_filter = request.GET.get('member', '').strip()
@@ -143,16 +145,28 @@ def workspace_timesheet(request, slug):
             Q(user__email__icontains=search_query)
         )
 
-    # Real Database Metrics Aggregations for User
+    # Real Database Metrics Aggregations for User (single conditional aggregate)
+    from django.db.models import Count
     user_qs = TimeEntry.objects.filter(workspace=workspace, user=request.user)
     start_of_week = today - timedelta(days=today.weekday())
     start_of_month = today.replace(day=1)
+    yesterday = today - timedelta(days=1)
+    last_week_start = start_of_week - timedelta(days=7)
+    last_week_end = start_of_week - timedelta(days=1)
+
+    kpi_agg = user_qs.aggregate(
+        today_secs=Sum('duration_seconds', filter=Q(started_at__date=today)),
+        today_task_count=Count('task', filter=Q(started_at__date=today, task__isnull=False), distinct=True),
+        yesterday_secs=Sum('duration_seconds', filter=Q(started_at__date=yesterday)),
+        week_secs=Sum('duration_seconds', filter=Q(started_at__date__gte=start_of_week)),
+        last_week_secs=Sum('duration_seconds', filter=Q(started_at__date__gte=last_week_start, started_at__date__lte=last_week_end)),
+        month_secs=Sum('duration_seconds', filter=Q(started_at__date__gte=start_of_month)),
+    )
 
     # 1. Today's Hours & Task Count
-    today_secs = user_qs.filter(started_at__date=today).aggregate(s=Sum('duration_seconds'))['s'] or 0
-    today_task_count = user_qs.filter(started_at__date=today, task__isnull=False).values('task').distinct().count()
-    yesterday = today - timedelta(days=1)
-    yesterday_secs = user_qs.filter(started_at__date=yesterday).aggregate(s=Sum('duration_seconds'))['s'] or 0
+    today_secs = kpi_agg['today_secs'] or 0
+    today_task_count = kpi_agg['today_task_count'] or 0
+    yesterday_secs = kpi_agg['yesterday_secs'] or 0
     if yesterday_secs > 0:
         today_trend_pct = round(((today_secs - yesterday_secs) / yesterday_secs) * 100)
     elif today_secs > 0:
@@ -161,10 +175,8 @@ def workspace_timesheet(request, slug):
         today_trend_pct = 0
 
     # 2. This Week's Hours & Comparison
-    week_secs = user_qs.filter(started_at__date__gte=start_of_week).aggregate(s=Sum('duration_seconds'))['s'] or 0
-    last_week_start = start_of_week - timedelta(days=7)
-    last_week_end = start_of_week - timedelta(days=1)
-    last_week_secs = user_qs.filter(started_at__date__gte=last_week_start, started_at__date__lte=last_week_end).aggregate(s=Sum('duration_seconds'))['s'] or 0
+    week_secs = kpi_agg['week_secs'] or 0
+    last_week_secs = kpi_agg['last_week_secs'] or 0
     if last_week_secs > 0:
         week_trend_pct = round(((week_secs - last_week_secs) / last_week_secs) * 100)
     elif week_secs > 0:
@@ -173,7 +185,7 @@ def workspace_timesheet(request, slug):
         week_trend_pct = 0
 
     # 3. This Month's Hours & Comparison
-    month_secs = user_qs.filter(started_at__date__gte=start_of_month).aggregate(s=Sum('duration_seconds'))['s'] or 0
+    month_secs = kpi_agg['month_secs'] or 0
     month_trend_pct = 15
 
     # 4. Workspace Team Total (Month / Week)
@@ -236,8 +248,8 @@ def workspace_timesheet(request, slug):
     # Tasks & Defects query with contributor vs manager filtering
     from bugs.models import Bug, BugStatus
 
-    base_tasks = Task.objects.filter(workspace=workspace).exclude(status=TaskStatus.DONE).select_related('sprint_ref')
-    base_bugs = Bug.objects.filter(workspace=workspace).exclude(status=BugStatus.CLOSED).select_related('linked_task')
+    base_tasks = Task.objects.filter(workspace=workspace).exclude(status=TaskStatus.DONE).select_related('sprint_ref', 'assignee')
+    base_bugs = Bug.objects.filter(workspace=workspace).exclude(status=BugStatus.CLOSED).select_related('linked_task', 'assignee')
 
     assigned_tasks = list(base_tasks.filter(assignee=request.user).order_by('-created_at')[:40])
     assigned_bugs = list(base_bugs.filter(assignee=request.user).order_by('-created_at')[:40])
@@ -257,13 +269,17 @@ def workspace_timesheet(request, slug):
     from tasks.models import Sprint
     available_sprints = Sprint.objects.filter(workspace=workspace).order_by('-created_at')[:20]
 
-    # Workspace members for filter (Managers/Admins)
+    # Workspace members for filter & hover-card hierarchy cache (Managers/Admins)
     workspace_members = []
     if is_privileged:
-        workspace_members = WorkspaceMembership.objects.filter(
-            workspace=workspace,
-            status=MembershipStatus.ACTIVE
-        ).select_related('user').order_by('user__full_name', 'user__email')
+        workspace_members = list(
+            WorkspaceMembership.objects.filter(
+                workspace=workspace,
+                status=MembershipStatus.ACTIVE
+            ).select_related(
+                'workspace', 'user', 'user__profile', 'reporting_to', 'reporting_to__user', 'reporting_to__user__profile'
+            ).order_by('user__full_name', 'user__email')
+        )
 
     # Today's Timeline Calculation & Non-overlapping Lane Packing
     today_target_date = target_day if date_filter == 'today' else today
@@ -411,17 +427,22 @@ def workspace_timesheet(request, slug):
             elif e.entry_type == TimeEntryType.MANUAL:
                 day_manual_secs += dur
 
-    # This Week Overview Calculation (7 Days — proportional to highest recorded day, NO min floor or 8h target)
+    # This Week Overview Calculation (7 Days in 1 conditional aggregate; proportional to highest day)
     week_days = []
     day_abbrs = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
+    week_dates = [start_of_week + timedelta(days=i) for i in range(7)]
+    week_day_agg = user_qs.aggregate(**{
+        f"d{i}": Sum(
+            'duration_seconds',
+            filter=Q(work_date=week_dates[i]) | Q(work_date__isnull=True, started_at__date=week_dates[i]),
+        )
+        for i in range(7)
+    })
     day_secs_list = []
     peak_day_secs = 0
     week_overview_total_secs = 0
-    for i in range(7):
-        d_date = start_of_week + timedelta(days=i)
-        d_secs = user_qs.filter(
-            Q(work_date=d_date) | Q(work_date__isnull=True, started_at__date=d_date)
-        ).aggregate(s=Sum('duration_seconds'))['s'] or 0
+    for i, d_date in enumerate(week_dates):
+        d_secs = week_day_agg.get(f"d{i}") or 0
         # Include live elapsed seconds of currently running entry on its local day
         if active_timer and (active_timer.status == TimerStatus.RUNNING or active_timer.is_running):
             if (active_timer.work_date or today) == d_date:
@@ -451,33 +472,47 @@ def workspace_timesheet(request, slug):
     paginator = Paginator(qs, 20)
     page_number = request.GET.get('page', 1)
     logs_page = paginator.get_page(page_number)
+    page_entries = list(logs_page.object_list)
 
-    # Batch-fetch workspace memberships for users in logs_page to prevent N+1 queries in hover cards
-    page_user_ids = {entry.user_id for entry in logs_page}
-    memberships_by_user = {
-        m.user_id: m
-        for m in WorkspaceMembership.objects.filter(
-            workspace=workspace,
-            user_id__in=page_user_ids
-        ).select_related('user', 'workspace')
-    }
-    for entry in logs_page:
+    # Batch-fetch workspace memberships & precompute hierarchy cache to prevent hover-card N+1s
+    from workspaces.views import _attach_member_hierarchy_cache
+    from core.cache_utils import attach_users_availability
+    if workspace_members:
+        hierarchy_members = workspace_members
+    elif page_entries:
+        hierarchy_members = list(
+            WorkspaceMembership.objects.filter(
+                workspace=workspace,
+                status=MembershipStatus.ACTIVE
+            ).select_related(
+                'workspace', 'user', 'user__profile', 'reporting_to', 'reporting_to__user', 'reporting_to__user__profile'
+            )
+        )
+    else:
+        hierarchy_members = []
+    if hierarchy_members:
+        _attach_member_hierarchy_cache(workspace, hierarchy_members)
+    memberships_by_user = {m.user_id: m for m in hierarchy_members}
+    for entry in page_entries:
         entry.workspace_member = memberships_by_user.get(entry.user_id)
+    attach_users_availability(
+        [request.user] + [m.user for m in hierarchy_members] + [entry.user for entry in page_entries]
+    )
 
     # Batch-fetch bug models to prevent N+1 queries when accessing entry.linked_bug
-    page_bug_codes = {e.linked_bug_code for e in logs_page if e.linked_bug_code}
+    page_bug_codes = {e.linked_bug_code for e in page_entries if e.linked_bug_code}
     if page_bug_codes:
         page_bugs_by_code = {b.bug_code: b for b in Bug.objects.filter(workspace=workspace, bug_code__in=page_bug_codes).select_related('linked_task')}
     else:
         page_bugs_by_code = {}
-    for entry in logs_page:
+    for entry in page_entries:
         code = entry.linked_bug_code
         entry._cached_bug = page_bugs_by_code.get(code) if code else None
 
     # Consolidated Daily Rows: 1 row per (user, workspace, work_item, local_date) with expandable session history
     from collections import OrderedDict
     daily_groups_map = OrderedDict()
-    for entry in logs_page:
+    for entry in page_entries:
         w_date = entry.work_date or get_local_date_for_dt(entry.started_at)
         wi_key = work_item_key_for_entry(entry)
         group_key = (str(entry.user_id), str(entry.workspace_id), wi_key, w_date)

@@ -87,3 +87,4 @@ Provides defect tracking, severity triage, reproduction steps documentation, env
 
 ## 14. Future Work
 * Sentry / crash-report webhook ingestion to automatically generate draft defect records.
+* **`PROD-PERF-01` Bug List Optimization (`bugs/views.py` — 30 Dec 2026):** `bug_list_view` consolidates all 6 status tab `.count()` queries into 1 conditional `.aggregate()`, reuses `paginator.count` for `total_filtered`, eagerly selects `assignee__profile`/`reporter__profile`/`user__profile`, materializes `active_members` & `page_bugs`, and batches presence via `attach_users_availability()`. Verified O(1) query scaling across 5/25/50 users: **`35→17` (`-51.4%`)**, **`33→17` (`-48.5%`)**, **`33→17` (`-48.5%`, `15→0` dups)**.

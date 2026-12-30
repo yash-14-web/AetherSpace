@@ -89,16 +89,33 @@ class StorageSyncService:
         return f"{size_bytes:.1f} PB"
 
     @classmethod
-    def get_storage_metrics(cls):
+    def get_storage_metrics(cls, include_details=True):
         """Aggregate real deduplicated storage statistics across all workspaces and Supabase buckets."""
         from files.models import FileVersion, PendingStorageDeletion
         from files.services import get_workspaces_storage_bytes_map
         from chat.models import MessageAttachment
 
-        total_files = StoredFile.objects.filter(is_trashed=False).count()
-        physical_files_count = StoredFile.objects.filter(is_trashed=False, is_external_link=False).count()
-        trashed_files_count = StoredFile.objects.filter(is_trashed=True, is_external_link=False).count()
-        total_external_links = StoredFile.objects.filter(is_trashed=False, is_external_link=True).count()
+        if not include_details:
+            total_files = StoredFile.objects.filter(is_trashed=False).count()
+            ws_ids = list(Workspace.objects.values_list('id', flat=True))
+            storage_bytes_map = get_workspaces_storage_bytes_map(ws_ids)
+            total_bytes = sum(storage_bytes_map.values())
+            return {
+                'total_files': total_files,
+                'total_bytes': total_bytes,
+                'formatted_total_bytes': cls.format_bytes(total_bytes),
+            }
+
+        sf_counts = StoredFile.objects.aggregate(
+            total_files=Count('id', filter=Q(is_trashed=False)),
+            physical_files_count=Count('id', filter=Q(is_trashed=False, is_external_link=False)),
+            trashed_files_count=Count('id', filter=Q(is_trashed=True, is_external_link=False)),
+            total_external_links=Count('id', filter=Q(is_trashed=False, is_external_link=True)),
+        )
+        total_files = sf_counts['total_files'] or 0
+        physical_files_count = sf_counts['physical_files_count'] or 0
+        trashed_files_count = sf_counts['trashed_files_count'] or 0
+        total_external_links = sf_counts['total_external_links'] or 0
         total_folders = Folder.objects.count()
         pending_deletions_count = PendingStorageDeletion.objects.filter(resolved_at__isnull=True).count()
         versions_count = FileVersion.objects.filter(file__is_external_link=False).count()
@@ -498,35 +515,60 @@ class SystemHealthService:
         """Aggregate comprehensive real platform metrics."""
         db_latency, db_status = cls.get_database_latency_ms()
 
-        # Users
-        total_users = User.objects.count()
-        active_users = User.objects.filter(is_active=True).count()
-        verified_users = User.objects.filter(is_verified=True).count()
-        admins_count = User.objects.filter(Q(role=UserRole.ADMIN) | Q(is_superuser=True)).count()
-        managers_count = User.objects.filter(role=UserRole.MANAGER).count()
-        contributors_count = User.objects.filter(role=UserRole.CONTRIBUTOR).count()
+        # Users (single conditional aggregate)
+        user_agg = User.objects.aggregate(
+            total_users=Count('id'),
+            active_users=Count('id', filter=Q(is_active=True)),
+            verified_users=Count('id', filter=Q(is_verified=True)),
+            admins_count=Count('id', filter=Q(role=UserRole.ADMIN) | Q(is_superuser=True)),
+            managers_count=Count('id', filter=Q(role=UserRole.MANAGER)),
+            contributors_count=Count('id', filter=Q(role=UserRole.CONTRIBUTOR)),
+        )
+        total_users = user_agg['total_users'] or 0
+        active_users = user_agg['active_users'] or 0
+        verified_users = user_agg['verified_users'] or 0
+        admins_count = user_agg['admins_count'] or 0
+        managers_count = user_agg['managers_count'] or 0
+        contributors_count = user_agg['contributors_count'] or 0
 
-        # Workspaces
-        total_workspaces = Workspace.objects.count()
-        active_workspaces = Workspace.objects.filter(status=WorkspaceStatus.ACTIVE).count()
-        suspended_workspaces = Workspace.objects.filter(status=WorkspaceStatus.SUSPENDED).count()
-        archived_workspaces = Workspace.objects.filter(status=WorkspaceStatus.ARCHIVED).count()
+        # Workspaces (single conditional aggregate)
+        ws_agg = Workspace.objects.aggregate(
+            total_workspaces=Count('id'),
+            active_workspaces=Count('id', filter=Q(status=WorkspaceStatus.ACTIVE)),
+            suspended_workspaces=Count('id', filter=Q(status=WorkspaceStatus.SUSPENDED)),
+            archived_workspaces=Count('id', filter=Q(status=WorkspaceStatus.ARCHIVED)),
+        )
+        total_workspaces = ws_agg['total_workspaces'] or 0
+        active_workspaces = ws_agg['active_workspaces'] or 0
+        suspended_workspaces = ws_agg['suspended_workspaces'] or 0
+        archived_workspaces = ws_agg['archived_workspaces'] or 0
 
-        # Tasks & Bugs
-        total_tasks = Task.objects.count()
-        open_tasks = Task.objects.exclude(status=TaskStatus.DONE).count()
-        done_tasks = Task.objects.filter(status=TaskStatus.DONE).count()
+        # Tasks & Bugs (single conditional aggregate per table)
+        task_agg = Task.objects.aggregate(
+            total_tasks=Count('id'),
+            open_tasks=Count('id', filter=~Q(status=TaskStatus.DONE)),
+            done_tasks=Count('id', filter=Q(status=TaskStatus.DONE)),
+        )
+        total_tasks = task_agg['total_tasks'] or 0
+        open_tasks = task_agg['open_tasks'] or 0
+        done_tasks = task_agg['done_tasks'] or 0
 
-        total_bugs = Bug.objects.count()
-        open_bugs = Bug.objects.filter(status__in=[BugStatus.OPEN, BugStatus.IN_PROGRESS]).count()
-        resolved_bugs = Bug.objects.filter(status__in=[BugStatus.RESOLVED, BugStatus.CLOSED]).count()
-        critical_bugs = Bug.objects.filter(
-            status__in=[BugStatus.OPEN, BugStatus.IN_PROGRESS],
-            severity__in=[BugSeverity.SEV1, BugSeverity.SEV2]
-        ).count()
+        bug_agg = Bug.objects.aggregate(
+            total_bugs=Count('id'),
+            open_bugs=Count('id', filter=Q(status__in=[BugStatus.OPEN, BugStatus.IN_PROGRESS])),
+            resolved_bugs=Count('id', filter=Q(status__in=[BugStatus.RESOLVED, BugStatus.CLOSED])),
+            critical_bugs=Count('id', filter=Q(
+                status__in=[BugStatus.OPEN, BugStatus.IN_PROGRESS],
+                severity__in=[BugSeverity.SEV1, BugSeverity.SEV2],
+            )),
+        )
+        total_bugs = bug_agg['total_bugs'] or 0
+        open_bugs = bug_agg['open_bugs'] or 0
+        resolved_bugs = bug_agg['resolved_bugs'] or 0
+        critical_bugs = bug_agg['critical_bugs'] or 0
 
-        # Storage
-        storage_meta = StorageSyncService.get_storage_metrics()
+        # Storage (lightweight overview mode — skips detail tables & redundant scans)
+        storage_meta = StorageSyncService.get_storage_metrics(include_details=False)
 
         # Invitations & Requests
         pending_invitations = WorkspaceInvitation.objects.filter(status=InvitationStatus.PENDING).count()
