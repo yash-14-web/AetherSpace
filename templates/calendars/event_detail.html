@@ -370,7 +370,17 @@
             <!-- Tab 2: People (Screen 4) -->
             <div x-show="activeTab === 'people'" class="pt-5 space-y-4">
                 <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                    <h4 class="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400">Attendees &amp; Invitees</h4>
+                    <div class="space-y-1.5">
+                        <h4 class="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400">Attendees &amp; Invitees</h4>
+                        {% if rsvp_counts %}
+                        <div class="flex flex-wrap gap-1.5 text-[10px] font-semibold">
+                            <span class="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-400">Accepted: {{ rsvp_counts.accepted }}</span>
+                            <span class="px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-400">Maybe: {{ rsvp_counts.tentative }}</span>
+                            <span class="px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-400">Declined: {{ rsvp_counts.declined }}</span>
+                            <span class="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 dark:bg-zinc-800 dark:text-zinc-400">Invited: {{ rsvp_counts.invited }}</span>
+                        </div>
+                        {% endif %}
+                    </div>
 
                     {% if can_rsvp %}
                         <form method="POST" action="{% url 'calendars:event_rsvp' slug=workspace.slug event_id=event.id %}" class="flex flex-wrap items-center gap-1.5">
@@ -382,7 +392,7 @@
                             </button>
                             <button type="submit" name="status" value="TENTATIVE"
                                     class="px-2.5 py-1 rounded-lg text-[11px] font-bold border transition cursor-pointer {% if user_attendee and user_attendee.status == 'TENTATIVE' %}bg-amber-500 text-white border-amber-500{% else %}bg-white dark:bg-zinc-900 text-amber-600 dark:text-amber-400 border-amber-500/30 hover:bg-amber-50 dark:hover:bg-amber-950/30{% endif %}">
-                                Tentative
+                                Maybe
                             </button>
                             <button type="submit" name="status" value="DECLINED"
                                     class="px-2.5 py-1 rounded-lg text-[11px] font-bold border transition cursor-pointer {% if user_attendee and user_attendee.status == 'DECLINED' %}bg-rose-600 text-white border-rose-600{% else %}bg-white dark:bg-zinc-900 text-rose-600 dark:text-rose-400 border-rose-500/30 hover:bg-rose-50 dark:hover:bg-rose-950/30{% endif %}">
@@ -411,8 +421,8 @@
                                     </div>
                                 </div>
                             </div>
-                            <span class="px-2 py-0.5 rounded text-[10px] font-semibold bg-slate-200 dark:bg-zinc-800 text-slate-700 dark:text-zinc-300">
-                                {{ att.get_status_display }}
+                            <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold {% if att.status == 'ACCEPTED' %}bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-400{% elif att.status == 'TENTATIVE' %}bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-400{% elif att.status == 'DECLINED' %}bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-400{% else %}bg-slate-200 dark:bg-zinc-800 text-slate-700 dark:text-zinc-300{% endif %}">
+                                {% if att.status == 'TENTATIVE' %}Maybe{% else %}{{ att.get_status_display }}{% endif %}
                             </span>
                         </div>
                     {% empty %}

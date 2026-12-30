@@ -257,7 +257,7 @@ class JaaSIntegrationAndSecurityTests(TestCase):
                 'slug': self.workspace.slug,
                 'meeting_code': self.meeting.meeting_code
             })
-            resp = self.client.get(url)
+            resp = self.client.post(url, {'mic_enabled': 'false', 'camera_enabled': 'false'})
             self.assertEqual(resp.status_code, 200)
             self.assertTrue(resp.context['is_jaas'])
             self.assertIsNotNone(resp.context['jaas_jwt'])
@@ -275,7 +275,7 @@ class JaaSIntegrationAndSecurityTests(TestCase):
             self.assertContains(resp, 'Pop-out')
 
     def test_meeting_room_view_with_jaas_error_no_fallback(self):
-        """When JaaS is configured but credentials fail, show error and do not load public Jitsi."""
+        """When JaaS is configured but credentials fail, show error and do not load public Jitsi or record attendance."""
         self.client.force_login(self.host_user)
         with override_settings(
             JAAS_APP_ID='vpaas-magic-cookie-aether-test',
@@ -286,11 +286,24 @@ class JaaSIntegrationAndSecurityTests(TestCase):
                 'slug': self.workspace.slug,
                 'meeting_code': self.meeting.meeting_code
             })
-            resp = self.client.get(url)
-            self.assertEqual(resp.status_code, 200)
-            self.assertIsNotNone(resp.context['jaas_error'])
-            self.assertIsNone(resp.context['jaas_jwt'])
-            self.assertContains(resp, '8×8 JaaS Service Configuration Error')
+            # GET pre-join surfaces error safely without minting JWT or loading external_api.js
+            get_resp = self.client.get(url)
+            self.assertEqual(get_resp.status_code, 200)
+            self.assertTemplateUsed(get_resp, 'meetings/meeting_prejoin.html')
+            self.assertIsNotNone(get_resp.context['jaas_error'])
+            self.assertFalse(get_resp.context['jitsi_meet_enabled'])
+            self.assertNotContains(get_resp, 'external_api.js')
+            self.assertContains(get_resp, 'Conference engine unavailable')
+
+            # POST confirm-join fails closed with 503 and leaves zero attendance records
+            from meetings.models import MeetingParticipant
+            before_count = MeetingParticipant.objects.filter(meeting=self.meeting).count()
+            post_resp = self.client.post(url, {'mic_enabled': 'false', 'camera_enabled': 'false'})
+            self.assertEqual(post_resp.status_code, 503)
+            self.assertTemplateUsed(post_resp, 'meetings/meeting_prejoin.html')
+            self.assertIsNotNone(post_resp.context['jaas_error'])
+            self.assertNotContains(post_resp, 'external_api.js', status_code=503)
+            self.assertEqual(MeetingParticipant.objects.filter(meeting=self.meeting).count(), before_count)
 
     def test_meeting_maintenance_gate_blocks_room_view(self):
         """Coming Soon / Maintenance gate returns 503 Service Unavailable."""

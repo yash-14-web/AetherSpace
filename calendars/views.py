@@ -391,10 +391,16 @@ def event_detail_view(request, slug, event_id):
         id=event_id
     )
 
-    attendees = event.attendees.select_related('user').all()
+    attendees = list(event.attendees.select_related('user').all())
     attachments = event.attachments.select_related('file').all()
     can_manage = (event.created_by == request.user or membership.can_manage_content)
     user_attendee = next((a for a in attendees if a.user_id == request.user.id), None)
+    rsvp_counts = {
+        'accepted': sum(1 for a in attendees if a.status == AttendeeStatus.ACCEPTED),
+        'tentative': sum(1 for a in attendees if a.status == AttendeeStatus.TENTATIVE),
+        'declined': sum(1 for a in attendees if a.status == AttendeeStatus.DECLINED),
+        'invited': sum(1 for a in attendees if a.status == AttendeeStatus.INVITED),
+    }
 
     meet_allowed, meet_restriction = check_user_meet_access(request.user)
     can_join_linked_meeting = False
@@ -425,7 +431,8 @@ def event_detail_view(request, slug, event_id):
         'event': event,
         'attendees': attendees,
         'attachments': attachments,
-        'attendee_count': attendees.count(),
+        'attendee_count': len(attendees),
+        'rsvp_counts': rsvp_counts,
         'attachment_count': attachments.count(),
         'can_manage': can_manage,
         'user_attendee': user_attendee,
@@ -555,7 +562,7 @@ def email_rsvp_view(request, token):
             id=target_id,
         ).first()
         if meeting:
-            event = getattr(meeting, 'linked_calendar_event', None)
+            event = meeting.calendar_events.order_by('created_at').first()
 
     if not event and not meeting:
         return render(
@@ -632,22 +639,8 @@ def email_rsvp_view(request, token):
         if chosen not in (AttendeeStatus.ACCEPTED, AttendeeStatus.TENTATIVE, AttendeeStatus.DECLINED):
             chosen = token_decision
 
-        if event:
-            apply_rsvp_decision(event, request.user, chosen)
-        elif meeting:
-            meet_status = (
-                'ACCEPTED' if chosen == AttendeeStatus.ACCEPTED
-                else ('DECLINED' if chosen == AttendeeStatus.DECLINED else 'PENDING')
-            )
-            with transaction.atomic():
-                invite, created = MeetingInvite.objects.get_or_create(
-                    meeting=meeting,
-                    user=request.user,
-                    defaults={'status': meet_status},
-                )
-                if not created and invite.status != meet_status:
-                    invite.status = meet_status
-                    invite.save(update_fields=['status'])
+        from .services import apply_meeting_or_event_rsvp
+        apply_meeting_or_event_rsvp(request.user, chosen, meeting=meeting, event=event)
 
         decision_label = dict(AttendeeStatus.choices).get(chosen, chosen)
         return render(

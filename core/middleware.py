@@ -387,7 +387,6 @@ class SecurityHeadersMiddleware:
                 'geolocation=()',
                 'payment=()',
                 'usb=()',
-                'browsing-topics=()',
             ])
 
         if 'Content-Security-Policy-Report-Only' not in response:

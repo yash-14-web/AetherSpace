@@ -1,0 +1,87 @@
+{% extends 'emails/base_email.html' %}
+{% load tz %}
+
+{% block email_content %}
+  <span class="badge {% if decision == 'ACCEPTED' %}badge-emerald{% elif decision == 'TENTATIVE' %}badge-amber{% else %}badge-rose{% endif %}">
+    Meet Hub &bull; RSVP {{ decision_label }}
+  </span>
+  <h1>{{ responder_name }} responded {{ decision_label }}</h1>
+  <p>{% if user %}Hello <strong>{{ user.full_name|default:user.email }}</strong>,{% else %}Hello,{% endif %}</p>
+  <p>
+    <strong>{{ responder_name }}</strong>
+    {% if previous_label and previous_label != decision_label %}
+      updated their RSVP from <strong>{{ previous_label }}</strong> to <strong>{{ decision_label }}</strong>
+    {% else %}
+      responded <strong>{{ decision_label }}</strong>
+    {% endif %}
+    for <strong>{{ item_title }}</strong>.
+  </p>
+
+  <table border="0" cellpadding="0" cellspacing="0" width="100%" role="presentation" class="metadata-card" style="margin: 20px 0; background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px;">
+    <tr>
+      <td class="metadata-label" style="font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: #64748b; padding: 10px 16px; width: 35%; border-bottom: 1px solid #e2e8f0;">
+        {% if meeting %}Meeting{% else %}Event{% endif %}
+      </td>
+      <td class="metadata-value" style="font-size: 13px; font-weight: 600; color: #0f172a; padding: 10px 16px; width: 65%; border-bottom: 1px solid #e2e8f0;">
+        {{ item_title }}
+      </td>
+    </tr>
+    <tr>
+      <td class="metadata-label" style="font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: #64748b; padding: 10px 16px; width: 35%; border-bottom: 1px solid #e2e8f0;">
+        Response
+      </td>
+      <td class="metadata-value" style="font-size: 13px; font-weight: 700; color: {% if decision == 'ACCEPTED' %}#059669{% elif decision == 'TENTATIVE' %}#b45309{% else %}#be123c{% endif %}; padding: 10px 16px; width: 65%; border-bottom: 1px solid #e2e8f0;">
+        {{ decision_label }}{% if previous_label and previous_label != decision_label %} <span style="font-weight: 500; color: #64748b;">(was {{ previous_label }})</span>{% endif %}
+      </td>
+    </tr>
+    {% if meeting %}
+    <tr>
+      <td class="metadata-label" style="font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: #64748b; padding: 10px 16px; width: 35%; border-bottom: 1px solid #e2e8f0;">
+        Room Code
+      </td>
+      <td class="metadata-value" style="font-size: 13px; font-weight: 700; font-family: monospace; color: #4f46e5; padding: 10px 16px; width: 65%; border-bottom: 1px solid #e2e8f0;">
+        {{ meeting.meeting_code }}
+      </td>
+    </tr>
+    {% endif %}
+    {% if local_start %}
+    <tr>
+      <td class="metadata-label" style="font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: #64748b; padding: 10px 16px; width: 35%; border-bottom: 1px solid #e2e8f0;">
+        When
+      </td>
+      <td class="metadata-value" style="font-size: 13px; font-weight: 600; color: #0f172a; padding: 10px 16px; width: 65%; border-bottom: 1px solid #e2e8f0;">
+        <span>{{ local_start|date:"D, M d, Y • g:i A" }}{% if local_end %} – {{ local_end|date:"g:i A T" }}{% endif %}</span>
+        <span style="display: block; font-size: 11px; font-weight: 500; color: #64748b; margin-top: 2px;">
+          {{ start_dt|utc|date:"M d, Y H:i" }} UTC ({{ tz_name|default:"UTC" }})
+        </span>
+      </td>
+    </tr>
+    {% endif %}
+    {% if workspace %}
+    <tr>
+      <td class="metadata-label" style="font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: #64748b; padding: 10px 16px; width: 35%; border-bottom: {% if rsvp_counts %}1px solid #e2e8f0{% else %}none{% endif %};">
+        Workspace
+      </td>
+      <td class="metadata-value" style="font-size: 13px; font-weight: 500; color: #334155; padding: 10px 16px; width: 65%; border-bottom: {% if rsvp_counts %}1px solid #e2e8f0{% else %}none{% endif %};">
+        {{ workspace.name }}
+      </td>
+    </tr>
+    {% endif %}
+    {% if rsvp_counts %}
+    <tr>
+      <td class="metadata-label" style="font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: #64748b; padding: 10px 16px; width: 35%; border-bottom: none;">
+        Current Totals
+      </td>
+      <td class="metadata-value" style="font-size: 12px; font-weight: 600; color: #334155; padding: 10px 16px; width: 65%; border-bottom: none;">
+        Accepted: {{ rsvp_counts.accepted }} &bull; Maybe: {{ rsvp_counts.tentative }} &bull; Declined: {{ rsvp_counts.declined }} &bull; Pending: {{ rsvp_counts.pending }}
+      </td>
+    </tr>
+    {% endif %}
+  </table>
+
+  <div style="margin: 24px 0 8px 0;">
+    <a href="{{ action_url }}" class="btn" style="display: inline-block; padding: 12px 22px; background-color: #284ed2; color: #ffffff; border-radius: 7px; font-weight: 600; font-size: 14px; text-decoration: none;">
+      {% if meeting %}View Meeting Details{% else %}View Event Details{% endif %}
+    </a>
+  </div>
+{% endblock %}

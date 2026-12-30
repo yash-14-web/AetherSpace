@@ -659,9 +659,16 @@ function aetherMeetRoomState() {
                 this.startInitTimeout(18);
 
                 const domain = "{{ jitsi_domain }}";
+                const isAudioOnly = {{ is_audio_only|yesno:"true,false" }};
+                let preferredDevices = {};
+                try {
+                    preferredDevices = JSON.parse('{{ preferred_devices_json|default:"{}"|escapejs }}');
+                } catch (e) {
+                    preferredDevices = {};
+                }
                 const toolbarButtons = [
                     'microphone',
-                    'camera',
+                    ...(isAudioOnly ? [] : ['camera']),
                     'closedcaptions',
                     'desktop',
                     'fullscreen',
@@ -693,7 +700,7 @@ function aetherMeetRoomState() {
                         prejoinPageEnabled: false,
                         requireDisplayName: false,
                         startWithAudioMuted: {{ start_audio_muted|yesno:"true,false" }},
-                        startWithVideoMuted: {{ start_video_muted|yesno:"true,false" }},
+                        startWithVideoMuted: isAudioOnly ? true : {{ start_video_muted|yesno:"true,false" }},
                         disableDeepLinking: true,
                         enableWelcomePage: false,
                         enableClosePage: false,
@@ -741,6 +748,20 @@ function aetherMeetRoomState() {
                     this.connectionState = 'connected';
                     this.isConnecting = false;
                     this.jitsiError = false;
+                    // Best-effort device handoff from pre-join selection
+                    try {
+                        if (preferredDevices.audioInput && preferredDevices.audioInput !== 'default' && typeof this.jitsiApi.setAudioInputDevice === 'function') {
+                            this.jitsiApi.setAudioInputDevice('', preferredDevices.audioInput);
+                        }
+                        if (!isAudioOnly && preferredDevices.videoInput && preferredDevices.videoInput !== 'default' && typeof this.jitsiApi.setVideoInputDevice === 'function') {
+                            this.jitsiApi.setVideoInputDevice('', preferredDevices.videoInput);
+                        }
+                        if (preferredDevices.audioOutput && preferredDevices.audioOutput !== 'default' && typeof this.jitsiApi.setAudioOutputDevice === 'function') {
+                            this.jitsiApi.setAudioOutputDevice('', preferredDevices.audioOutput);
+                        }
+                    } catch (e) {
+                        console.warn("Preferred device handoff skipped:", e);
+                    }
                     syncCount();
                 });
 

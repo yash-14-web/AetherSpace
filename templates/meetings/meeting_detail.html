@@ -434,20 +434,25 @@
                     {% if user_invite %}
                     <span class="px-2 py-0.5 rounded-full text-[10px] font-bold
                         {% if user_invite.status == 'ACCEPTED' %}bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-400
+                        {% elif user_invite.status == 'TENTATIVE' %}bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-400
                         {% elif user_invite.status == 'DECLINED' %}bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-400
                         {% else %}bg-slate-100 text-slate-700 dark:bg-zinc-800 dark:text-zinc-300{% endif %}">
-                        {{ user_invite.get_status_display|default:user_invite.status }}
+                        {{ user_invite.status_label }}
                     </span>
                     {% endif %}
                 </div>
-                <form method="post" action="{% url 'meetings:meeting_rsvp' slug=workspace.slug meeting_code=meeting.meeting_code %}" class="grid grid-cols-2 gap-2">
+                <form method="post" action="{% url 'meetings:meeting_rsvp' slug=workspace.slug meeting_code=meeting.meeting_code %}" class="grid grid-cols-3 gap-2">
                     {% csrf_token %}
                     <button type="submit" name="status" value="ACCEPTED"
-                            class="py-2 px-3 text-xs font-bold rounded-xl border transition {% if user_invite and user_invite.status == 'ACCEPTED' %}bg-emerald-600 text-white border-emerald-600{% else %}border-emerald-300 dark:border-emerald-800 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/40{% endif %}">
+                            class="py-2 px-2 text-xs font-bold rounded-xl border transition {% if user_invite and user_invite.status == 'ACCEPTED' %}bg-emerald-600 text-white border-emerald-600{% else %}border-emerald-300 dark:border-emerald-800 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/40{% endif %}">
                         ✓ Accept
                     </button>
+                    <button type="submit" name="status" value="TENTATIVE"
+                            class="py-2 px-2 text-xs font-bold rounded-xl border transition {% if user_invite and user_invite.status == 'TENTATIVE' %}bg-amber-500 text-white border-amber-500{% else %}border-amber-300 dark:border-amber-800 text-amber-700 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-950/40{% endif %}">
+                        ? Maybe
+                    </button>
                     <button type="submit" name="status" value="DECLINED"
-                            class="py-2 px-3 text-xs font-bold rounded-xl border transition {% if user_invite and user_invite.status == 'DECLINED' %}bg-rose-600 text-white border-rose-600{% else %}border-rose-300 dark:border-rose-800 text-rose-700 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40{% endif %}">
+                            class="py-2 px-2 text-xs font-bold rounded-xl border transition {% if user_invite and user_invite.status == 'DECLINED' %}bg-rose-600 text-white border-rose-600{% else %}border-rose-300 dark:border-rose-800 text-rose-700 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40{% endif %}">
                         ✕ Decline
                     </button>
                 </form>
@@ -455,11 +460,21 @@
             {% endif %}
 
             <div class="meet-card p-6 shadow-xl space-y-4">
-                <div class="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-zinc-800">
-                    <h3 class="text-sm font-bold meet-title">
-                        Guests ({{ invites|length|default:total_participant_count }})
-                    </h3>
-                    <span class="text-[10px] font-bold meet-sub uppercase tracking-wider">RSVP Status</span>
+                <div class="space-y-2 pb-3 border-b border-slate-100 dark:border-zinc-800">
+                    <div class="flex items-center justify-between">
+                        <h3 class="text-sm font-bold meet-title">
+                            Guests ({{ invites|length|default:total_participant_count }})
+                        </h3>
+                        <span class="text-[10px] font-bold meet-sub uppercase tracking-wider">RSVP Status</span>
+                    </div>
+                    {% if rsvp_counts %}
+                    <div class="flex flex-wrap gap-1.5 text-[10px] font-semibold">
+                        <span class="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-400">Accepted: {{ rsvp_counts.accepted }}</span>
+                        <span class="px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-400">Maybe: {{ rsvp_counts.tentative }}</span>
+                        <span class="px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-400">Declined: {{ rsvp_counts.declined }}</span>
+                        <span class="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 dark:bg-zinc-800 dark:text-zinc-400">Pending: {{ rsvp_counts.pending }}</span>
+                    </div>
+                    {% endif %}
                 </div>
 
                 <div class="space-y-3">
@@ -494,9 +509,10 @@
                         </div>
                         <span class="px-2 py-0.5 rounded-full text-[10px] font-bold 
                             {% if inv.status == 'ACCEPTED' %}bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800
+                            {% elif inv.status == 'TENTATIVE' %}bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-400 border border-amber-200 dark:border-amber-800
                             {% elif inv.status == 'DECLINED' %}bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-400 border border-rose-200 dark:border-rose-900
                             {% else %}bg-slate-100 text-slate-700 dark:bg-zinc-800 dark:text-zinc-400 border border-slate-200 dark:border-zinc-700{% endif %}">
-                            {{ inv.get_status_display }}
+                            {{ inv.status_label }}
                         </span>
                     </div>
                     {% endif %}

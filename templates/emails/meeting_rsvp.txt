@@ -1,0 +1,15 @@
+{% load tz %}MEET HUB — RSVP {{ decision_label|upper }}
+============================================================
+{{ item_title }}
+
+Hello {{ user.full_name|default:user.email|default:"there" }},
+
+{{ responder_name }} {% if previous_label and previous_label != decision_label %}updated their RSVP from {{ previous_label }} to {{ decision_label }}{% else %}responded {{ decision_label }}{% endif %} for "{{ item_title }}".
+
+Response  : {{ decision_label }}{% if previous_label and previous_label != decision_label %} (was {{ previous_label }}){% endif %}
+{% if meeting %}Room Code : {{ meeting.meeting_code }}
+{% endif %}{% if workspace %}Workspace : {{ workspace.name }}
+{% endif %}{% if local_start %}When      : {{ local_start|date:"D, M d, Y g:i A" }}{% if local_end %} - {{ local_end|date:"g:i A T" }}{% endif %} ({{ start_dt|utc|date:"M d, Y H:i" }} UTC)
+{% endif %}{% if rsvp_counts %}Totals    : Accepted {{ rsvp_counts.accepted }} | Maybe {{ rsvp_counts.tentative }} | Declined {{ rsvp_counts.declined }} | Pending {{ rsvp_counts.pending }}
+{% endif %}
+{% if meeting %}View Meeting Details{% else %}View Event Details{% endif %}: {{ action_url }}

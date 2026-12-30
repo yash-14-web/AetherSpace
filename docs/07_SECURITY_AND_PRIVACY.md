@@ -220,3 +220,10 @@ Merged via **[PR #11](https://github.com/yash-14-web/AetherSpace/pull/11)** (fin
   - Node DOM shadowing check: `shadowed: [object HTMLSelectElement]` / `safe: /workspaces/access-request/submit/`
   - `manage.py check --deploy` (`DJANGO_DEBUG=False`): **`0` issues**
   - `manage.py makemigrations --check --dry-run`: **`No changes detected`**
+
+---
+
+## 7. `MEET-PREJOIN-01` & `Permissions-Policy` Refinement (`30 Dec 2026`)
+
+- 🟢 **`MEET-PREJOIN-01` Privacy & Admission Controls (PR #13 Pending Merge):** Camera and microphone start OFF by default with explicit user consent before `getUserMedia()`, race-safe track cleanup (`camReqSeq`/`micReqSeq`), server-side session admission enforced on room `POST`, WebSocket (`4003`), heartbeat (`403`), and leave beacons, failed-JaaS `503` without false attendance, and corrected `"Encrypted in transit (WebRTC/TLS)"` disclosure on `meeting_start.html`.
+- 🟢 **Deprecated Header Directive Cleanup (`core/middleware.py`):** Removed deprecated `browsing-topics=()` from `Permissions-Policy` (eliminating browser DevTools console warning) while preserving all active directives (`camera`, `microphone`, `display-capture`, `fullscreen`, `autoplay`, `geolocation=()`, `payment=()`, `usb=()`) and `Content-Security-Policy-Report-Only`. Verified by `tests.test_prod_chat_sec_01` (`8/8` PASS).
