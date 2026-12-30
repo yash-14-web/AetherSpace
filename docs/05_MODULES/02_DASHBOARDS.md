@@ -84,3 +84,4 @@ Provides high-altitude executive visibility and operational focus across three t
 
 ## 14. Future Work
 * Exportable sprint velocity and burndown reports in PDF/CSV format.
+* **`PROD-PERF-01` Baseline Check (30 Dec 2026, `perf/prod-perf-01`):** `workspace_dashboard` (`42` queries, `1` dup) and `master_dashboard` (`34` queries, `0` dups) verified already O(1) across 5, 25, and 50 synthetic users and kept as **separate follow-up items** outside F4–F7. Admin Dashboard optimized separately (`52→26` queries, `0` dups — see `12_ADMINISTRATION.md`).

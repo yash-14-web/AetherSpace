@@ -1583,18 +1583,23 @@ def workspace_team(request, slug):
     workspace = request.workspace
     membership = request.membership
 
-    members = WorkspaceMembership.objects.filter(
-        workspace=workspace,
-        status=MembershipStatus.ACTIVE
-    ).select_related('user', 'user__profile', 'reporting_to', 'reporting_to__user').order_by('-role', 'joined_at')
+    members = list(
+        WorkspaceMembership.objects.filter(
+            workspace=workspace,
+            status=MembershipStatus.ACTIVE
+        ).select_related(
+            'workspace', 'user', 'user__profile', 'reporting_to', 'reporting_to__user', 'reporting_to__user__profile'
+        ).order_by('-role', 'joined_at')
+    )
+    _attach_member_hierarchy_cache(workspace, members)
 
-    # Build hierarchy tree for visual organization chart
+    # Build hierarchy tree for visual organization chart using precomputed O(N) cache
     children_map = {str(m.id): [] for m in members}
     root_members = []
     member_dict = {str(m.id): m for m in members}
 
     for m in members:
-        mgr = m.effective_reporting_to
+        mgr = m._effective_reporting_to_cache
         if mgr and str(mgr.id) in member_dict and str(mgr.id) != str(m.id):
             children_map[str(mgr.id)].append(m)
         else:
@@ -1651,15 +1656,26 @@ def workspace_team(request, slug):
 
     if membership.can_manage_workspace:
         invite_form = WorkspaceInviteForm()
-        invitations = WorkspaceInvitation.objects.filter(
-            workspace=workspace,
-            status=InvitationStatus.PENDING,
-            expires_at__gt=timezone.now()
-        ).select_related('invited_by')
-        access_requests = WorkspaceAccessRequest.objects.filter(
-            workspace=workspace,
-            status=AccessRequestStatus.PENDING
-        ).select_related('user')
+        invitations = list(
+            WorkspaceInvitation.objects.filter(
+                workspace=workspace,
+                status=InvitationStatus.PENDING,
+                expires_at__gt=timezone.now()
+            ).select_related('invited_by', 'invited_by__profile')
+        )
+        access_requests = list(
+            WorkspaceAccessRequest.objects.filter(
+                workspace=workspace,
+                status=AccessRequestStatus.PENDING
+            ).select_related('user', 'user__profile')
+        )
+
+    # Batch-resolve presence statuses across members, inviters, and requesters (prevents hover-card N+1)
+    from core.cache_utils import attach_users_availability
+    team_users = [request.user] + [m.user for m in members]
+    team_users.extend(inv.invited_by for inv in invitations if inv.invited_by_id)
+    team_users.extend(ar.user for ar in access_requests if ar.user_id)
+    attach_users_availability(team_users)
 
     context = {
         'title': f"{workspace.name} — Team Members",

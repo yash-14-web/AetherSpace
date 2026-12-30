@@ -152,16 +152,26 @@ def bug_list_view(request, slug):
     workspace = request.workspace
     membership = request.membership
 
-    bugs_qs = Bug.objects.filter(workspace=workspace).select_related('assignee', 'reporter', 'module', 'linked_task')
+    bugs_qs = Bug.objects.filter(workspace=workspace).select_related(
+        'assignee', 'assignee__profile', 'reporter', 'reporter__profile', 'module', 'linked_task'
+    )
 
-    # Status counts for tabs
+    # Status counts for tabs (single conditional aggregate)
+    bug_tab_agg = Bug.objects.filter(workspace=workspace).aggregate(
+        all=Count('id'),
+        open=Count('id', filter=Q(status=BugStatus.OPEN)),
+        in_progress=Count('id', filter=Q(status=BugStatus.IN_PROGRESS)),
+        resolved=Count('id', filter=Q(status=BugStatus.RESOLVED)),
+        closed=Count('id', filter=Q(status=BugStatus.CLOSED)),
+        my_bugs=Count('id', filter=Q(assignee=request.user)),
+    )
     status_counts = {
-        'all': bugs_qs.count(),
-        'open': bugs_qs.filter(status=BugStatus.OPEN).count(),
-        'in_progress': bugs_qs.filter(status=BugStatus.IN_PROGRESS).count(),
-        'resolved': bugs_qs.filter(status=BugStatus.RESOLVED).count(),
-        'closed': bugs_qs.filter(status=BugStatus.CLOSED).count(),
-        'my_bugs': bugs_qs.filter(assignee=request.user).count(),
+        'all': bug_tab_agg['all'] or 0,
+        'open': bug_tab_agg['open'] or 0,
+        'in_progress': bug_tab_agg['in_progress'] or 0,
+        'resolved': bug_tab_agg['resolved'] or 0,
+        'closed': bug_tab_agg['closed'] or 0,
+        'my_bugs': bug_tab_agg['my_bugs'] or 0,
     }
 
     # Filters
@@ -221,11 +231,20 @@ def bug_list_view(request, slug):
     except EmptyPage:
         page_obj = paginator.page(paginator.num_pages)
 
-    # Active workspace members for assignee dropdown
-    active_members = WorkspaceMembership.objects.filter(
-        workspace=workspace,
-        status=MembershipStatus.ACTIVE
-    ).select_related('user')
+    # Active workspace members for assignee dropdown & hover cards
+    active_members = list(
+        WorkspaceMembership.objects.filter(
+            workspace=workspace,
+            status=MembershipStatus.ACTIVE
+        ).select_related('user', 'user__profile')
+    )
+    page_bugs = list(page_obj.object_list)
+
+    from core.cache_utils import attach_users_availability
+    bug_page_users = [request.user] + [m.user for m in active_members]
+    for b in page_bugs:
+        bug_page_users.extend([b.assignee, b.reporter])
+    attach_users_availability(bug_page_users)
 
     workspace_modules = WorkspaceModule.objects.filter(workspace=workspace).order_by('name')
 
@@ -233,7 +252,7 @@ def bug_list_view(request, slug):
         'workspace': workspace,
         'membership': membership,
         'page_obj': page_obj,
-        'total_filtered': bugs_qs.count(),
+        'total_filtered': paginator.count,
         'status_counts': status_counts,
         'active_members': active_members,
         'workspace_modules': workspace_modules,
