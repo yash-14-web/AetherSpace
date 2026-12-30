@@ -843,7 +843,7 @@ def send_meeting_scheduled_email(meeting, participant_user=None, recipient=None,
     if not target or (actor and actor.id == target.id):
         return False
 
-    linked_event = getattr(meeting, 'linked_calendar_event', None)
+    linked_event = meeting.calendar_events.order_by('created_at').first() if hasattr(meeting, 'calendar_events') else None
     rsvp_target_type = 'calendar_event' if linked_event else 'meeting'
     rsvp_target_id = linked_event.id if linked_event else meeting.id
     ws_slug = meeting.workspace.slug if meeting.workspace_id else ''
@@ -901,7 +901,7 @@ def send_meeting_status_email(meeting, participant_user=None, recipient=None, st
         if norm in ('cancelled', 'cancel', 'removed')
         else f"/meetings/w/{ws_slug}/room/{meeting.meeting_code}/"
     )
-    linked_event = getattr(meeting, 'linked_calendar_event', None)
+    linked_event = meeting.calendar_events.order_by('created_at').first() if hasattr(meeting, 'calendar_events') else None
     rsvp_target_type = 'calendar_event' if linked_event else 'meeting'
     rsvp_target_id = linked_event.id if linked_event else meeting.id
 
@@ -921,6 +921,93 @@ def send_meeting_status_email(meeting, participant_user=None, recipient=None, st
         subject=subject,
         template_name='emails/meeting_event.html',
         context=context
+    )
+
+
+def send_meeting_rsvp_email(
+    organizer,
+    responder,
+    decision,
+    previous_status=None,
+    meeting=None,
+    event=None,
+    workspace=None,
+    rsvp_counts=None,
+    idempotency_key=None,
+):
+    """
+    Immediately notify a meeting/event organizer when an invitee responds Accepted,
+    Maybe (TENTATIVE), or Declined.
+    Reuses EmailEventType.MEETING_UPDATED so meeting_reminders preference, global opt-out,
+    shared Brevo optional-email soft quota, and EmailDeliveryLog apply with zero migrations.
+    CTA links to meeting_detail (or event_detail for standalone calendar events), never /room/.
+    """
+    if not organizer or not responder or organizer.id == responder.id:
+        return False
+    if not meeting and not event:
+        return False
+
+    label_map = {
+        'ACCEPTED': 'Accepted',
+        'TENTATIVE': 'Maybe',
+        'DECLINED': 'Declined',
+        'PENDING': 'Pending',
+        'INVITED': 'Pending',
+    }
+    decision_norm = str(decision or '').strip().upper()
+    if decision_norm not in ('ACCEPTED', 'TENTATIVE', 'DECLINED'):
+        return False
+    decision_label = label_map[decision_norm]
+    prev_norm = str(previous_status or '').strip().upper()
+    previous_label = label_map.get(prev_norm) if prev_norm in ('ACCEPTED', 'TENTATIVE', 'DECLINED') else ''
+
+    ws = workspace or (meeting.workspace if meeting else event.workspace)
+    ws_slug = ws.slug if ws else ''
+    item_title = meeting.title if meeting else event.title
+    responder_name = (
+        getattr(responder, 'full_name', '')
+        or (responder.get_full_name() if hasattr(responder, 'get_full_name') else '')
+        or getattr(responder, 'username', '')
+        or responder.email
+    )
+
+    if meeting:
+        action_url = reverse('meetings:meeting_detail', kwargs={'slug': ws_slug, 'meeting_code': meeting.meeting_code})
+        start_dt = meeting.scheduled_start
+        end_dt = meeting.scheduled_end
+    else:
+        action_url = reverse('calendars:event_detail', kwargs={'slug': ws_slug, 'event_id': event.id})
+        start_dt = event.start_at
+        end_dt = event.end_at
+
+    if previous_label and previous_label != decision_label:
+        preheader = f"{responder_name} changed RSVP from {previous_label} to {decision_label} for {item_title}."
+    else:
+        preheader = f"{responder_name} responded {decision_label} to {item_title}."
+
+    subject = f"[AetherSpace] RSVP {decision_label}: {item_title} — {responder_name}"
+    context = {
+        'meeting': meeting,
+        'event': event,
+        'workspace': ws,
+        'item_title': item_title,
+        'responder_name': responder_name,
+        'decision': decision_norm,
+        'decision_label': decision_label,
+        'previous_label': previous_label,
+        'rsvp_counts': rsvp_counts,
+        'start_dt': start_dt,
+        'preheader': preheader,
+        'action_url': action_url,
+        **_format_schedule_context(start_dt, end_dt),
+    }
+    return send_notification_email(
+        recipient_user=organizer,
+        event_type=EmailEventType.MEETING_UPDATED,
+        subject=subject,
+        template_name='emails/meeting_rsvp.html',
+        context=context,
+        idempotency_key=idempotency_key,
     )
 
 

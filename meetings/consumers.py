@@ -407,7 +407,12 @@ class MeetingSignalingConsumer(AsyncJsonWebsocketConsumer):
 
     @database_sync_to_async
     def validate_meeting_access(self, slug, meeting_code, user):
-        from .services import extract_meeting_code, user_can_access_meeting
+        from .services import (
+            extract_meeting_code,
+            has_meeting_admission,
+            is_private_chat_call,
+            user_can_access_meeting,
+        )
         clean_code = extract_meeting_code(meeting_code)
         ws = Workspace.objects.filter(slug=slug).first()
         if not ws:
@@ -435,11 +440,17 @@ class MeetingSignalingConsumer(AsyncJsonWebsocketConsumer):
         if meeting.status in (MeetingStatus.CANCELLED, MeetingStatus.ENDED):
             return None
 
-        # Auto-activate scheduled meeting when host or member arrives
-        if meeting.status == MeetingStatus.SCHEDULED:
-            meeting.status = MeetingStatus.LIVE
-            meeting.actual_start = timezone.now()
-            meeting.save(update_fields=["status", "actual_start", "updated_at"])
+        # MEET-PREJOIN-01: Require confirmed pre-join admission in session for Meet Hub
+        # meetings before activating SCHEDULED -> LIVE or recording attendance.
+        # Direct Chat Hub calls remain unchanged.
+        if not is_private_chat_call(meeting):
+            if not has_meeting_admission(self.scope.get("session"), meeting):
+                logger.info(
+                    "Meeting WebSocket rejected: pre-join admission required for %s (user=%s)",
+                    meeting.meeting_code,
+                    user.id,
+                )
+                return None
 
         is_host = (meeting.host == user or getattr(membership, "can_manage_content", False))
         return {

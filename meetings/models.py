@@ -262,6 +262,16 @@ class MeetingInvite(models.Model):
         user_name = self.user.full_name or self.user.email
         return f"Invite for {user_name} to {self.meeting.title}"
 
+    @property
+    def status_label(self):
+        """Human-readable RSVP label without requiring a schema migration."""
+        return {
+            'ACCEPTED': 'Accepted',
+            'TENTATIVE': 'Maybe',
+            'DECLINED': 'Declined',
+            'PENDING': 'Pending',
+        }.get((self.status or '').upper(), (self.status or 'Pending').title())
+
 
 class CallStatus(models.TextChoices):
     RINGING = 'RINGING', _('Ringing')

@@ -41,6 +41,7 @@ from .services import (
     cancel_call_session, timeout_call_session, mark_call_connected,
     generate_jaas_jwt, get_jaas_status, validate_jaas_credentials,
     extract_meeting_code, get_meethub_meetings_base_queryset, user_can_access_meeting,
+    is_private_chat_call, grant_meeting_admission, has_meeting_admission, clear_meeting_admission,
 )
 
 
@@ -136,7 +137,8 @@ def meet_hub_view(request, slug):
     membership = request.membership
 
     now = timezone.now()
-    today_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    local_now = timezone.localtime(now)
+    today_start = local_now.replace(hour=0, minute=0, second=0, microsecond=0)
     today_end = today_start + timedelta(days=1)
 
     # Auto-close stale or abandoned live meetings
@@ -244,8 +246,8 @@ def meeting_start_view(request, slug):
         if form.is_valid():
             title = form.cleaned_data['title']
             m_type = form.cleaned_data.get('meeting_type') or MeetingType.INSTANT
-            camera_off = request.POST.get('camera_enabled') in ('false', 'False', '0', 'off')
-            mic_off = request.POST.get('mic_enabled') in ('false', 'False', '0', 'off')
+            camera_on = request.POST.get('camera_enabled') in ('true', 'True', '1', 'on')
+            mic_on = request.POST.get('mic_enabled') in ('true', 'True', '1', 'on')
             is_audio_only = (
                 (request.POST.get('call_mode') == 'AUDIO') or
                 form.cleaned_data.get('is_audio_only', False)
@@ -260,8 +262,8 @@ def meeting_start_view(request, slug):
                 add_host_participant=False,
             )
             request.session[f'meeting_media_{meeting.meeting_code}'] = {
-                'video_muted': bool(is_audio_only or camera_off),
-                'audio_muted': bool(mic_off),
+                'video_muted': bool(is_audio_only or not camera_on),
+                'audio_muted': bool(not mic_on),
             }
             start_url = reverse('meetings:meeting_start', kwargs={'slug': workspace.slug})
             return redirect(f"{start_url}?created={meeting.meeting_code}")
@@ -576,14 +578,139 @@ def meeting_room_view(request, slug, meeting_code):
             'can_reopen': is_host
         })
 
-    # Auto-record join session with coarse admission metadata (no fingerprinting)
+    # Determine whether this is a direct Chat Hub call (bypasses pre-join) or a Meet Hub meeting
+    is_private_call = is_private_chat_call(meeting)
+    is_host = (meeting.host == request.user or membership.can_manage_content)
+
+    # Format meeting code like abc-defg-hij if matching 9+ alpha characters
+    code_raw = meeting.meeting_code
+    if len(code_raw) >= 9 and '-' not in code_raw:
+        meeting_code_formatted = f"{code_raw[:3]}-{code_raw[3:7]}-{code_raw[7:]}".lower()
+    else:
+        meeting_code_formatted = code_raw.lower()
+
+    default_user_name = request.user.full_name or request.user.get_full_name() or request.user.username or request.user.email.split('@')[0]
+    custom_display_name = request.session.get(f'meeting_display_name_{meeting.meeting_code}', '').strip()
+    user_name = custom_display_name or default_user_name
+    user_initials = ''.join([part[0].upper() for part in user_name.split()[:2]]) or user_name[:1].upper()
+    user_role_label = 'Meeting host' if is_host else ('Manager' if getattr(membership, 'role', '') == 'manager' else 'Contributor')
+    user_avatar_url = request.user.avatar if getattr(request.user, 'avatar', None) and not request.user.avatar.startswith('preset:') else ''
+
+    jitsi_domain = getattr(settings, 'JITSI_DOMAIN', 'meet.jit.si')
+    jitsi_meet_enabled = getattr(settings, 'JITSI_MEET_ENABLED', True)
+    jaas_app_id = getattr(settings, 'JAAS_APP_ID', '').strip()
+    is_jaas = bool(jaas_app_id)
+    jaas_jwt = None
+    jaas_error = None
+
+    if is_jaas:
+        configured_domain = getattr(settings, 'JITSI_DOMAIN', '')
+        jitsi_domain = configured_domain if configured_domain and configured_domain != 'meet.jit.si' else '8x8.vc'
+        jitsi_room_name = f"{jaas_app_id}/{meeting.jitsi_room_name}"
+        jaas_script_url = f"https://{jitsi_domain}/external_api.js"
+    else:
+        jitsi_domain = getattr(settings, 'JITSI_DOMAIN', 'meet.jit.si')
+        jitsi_room_name = meeting.jitsi_room_name
+        jaas_script_url = f"https://{jitsi_domain}/external_api.js"
+
+    shareable_url = request.build_absolute_uri(
+        reverse('meetings:meeting_room_global', kwargs={'meeting_code': meeting.meeting_code})
+    )
+
+    def _sanitize_device_label(raw_val):
+        val = (raw_val or '').strip()
+        if not val or len(val) > 128 or any(ord(ch) < 32 or ord(ch) == 127 for ch in val):
+            return ''
+        return val
+
+    def _build_prejoin_context(error_msg=None, http_status=200):
+        return render(request, 'meetings/meeting_prejoin.html', {
+            'workspace': workspace,
+            'membership': membership,
+            'meeting': meeting,
+            'is_host': is_host,
+            'user_role_label': user_role_label,
+            'is_jaas': is_jaas,
+            'jaas_error': error_msg,
+            'jitsi_meet_enabled': bool(jitsi_meet_enabled and not error_msg),
+            'jitsi_domain': jitsi_domain,
+            'meeting_code_formatted': meeting_code_formatted,
+            'user_display_name': user_name,
+            'user_initials': user_initials,
+            'user_avatar': user_avatar_url,
+            'shareable_url': shareable_url,
+            'room_join_url': reverse('meetings:meeting_room', kwargs={'slug': workspace.slug, 'meeting_code': meeting.meeting_code}),
+            'cancel_url': reverse('meetings:meet_hub', kwargs={'slug': workspace.slug}),
+            'is_audio_only': bool(meeting.is_audio_only),
+        }, status=http_status)
+
+    # ------------------------------------------------------------------
+    # MEET-PREJOIN-01: Meet Hub meetings (Scheduled & Instant) require
+    # explicit user consent on the pre-join screen before attendance,
+    # presence broadcasts, JWT issuance, WebSocket connect, or heartbeats.
+    # Direct Chat Hub calls (is_private_call=True) remain unchanged.
+    # ------------------------------------------------------------------
+    preferred_audio_device_label = ''
+    preferred_video_device_label = ''
+    preferred_speaker_device_label = ''
+
+    if not is_private_call and request.method != 'POST':
+        prejoin_jaas_error = None
+        if is_jaas:
+            creds_ok, creds_diag = validate_jaas_credentials()
+            if not creds_ok:
+                prejoin_jaas_error = creds_diag
+        return _build_prejoin_context(error_msg=prejoin_jaas_error, http_status=200)
+
+    if not is_private_call and request.method == 'POST':
+        submitted_name = (request.POST.get('display_name') or '').strip()
+        if submitted_name:
+            user_name = submitted_name[:120]
+            user_initials = ''.join([part[0].upper() for part in user_name.split()[:2]]) or user_name[:1].upper()
+            request.session[f'meeting_display_name_{meeting.meeting_code}'] = user_name
+
+        mic_on = request.POST.get('mic_enabled') in ('true', 'True', '1', 'on')
+        cam_on = (not meeting.is_audio_only) and (request.POST.get('camera_enabled') in ('true', 'True', '1', 'on'))
+        start_audio_muted = not mic_on
+        start_video_muted = bool(meeting.is_audio_only or not cam_on)
+
+        # Transient labels only (never persisted in session; resolved in provider iframe origin)
+        preferred_audio_device_label = '' if start_audio_muted else _sanitize_device_label(request.POST.get('audio_device_label'))
+        preferred_video_device_label = '' if start_video_muted else _sanitize_device_label(request.POST.get('video_device_label'))
+        preferred_speaker_device_label = _sanitize_device_label(request.POST.get('speaker_device_label'))
+
+        request.session[f'meeting_media_{meeting.meeting_code}'] = {
+            'audio_muted': start_audio_muted,
+            'video_muted': start_video_muted,
+        }
+    else:
+        # Direct Chat Hub call path (unchanged behavior)
+        media_prefs = request.session.get(f'meeting_media_{meeting.meeting_code}', {}) or {}
+        start_audio_muted = bool(media_prefs.get('audio_muted', False))
+        start_video_muted = bool(meeting.is_audio_only or media_prefs.get('video_muted', False))
+
+    # SECURITY: Validate/generate JaaS JWT BEFORE recording attendance so failed
+    # provider initialization never leaves false attendance or presence records.
+    if is_jaas:
+        jaas_jwt, jaas_error = generate_jaas_jwt(
+            meeting=meeting,
+            user=request.user,
+            is_moderator=is_host
+        )
+        if jaas_error:
+            jitsi_meet_enabled = False
+
+    if not is_private_call and (jaas_error or not jitsi_meet_enabled):
+        provider_err = jaas_error or "The conference media engine is currently disabled in workspace settings."
+        return _build_prejoin_context(error_msg=provider_err, http_status=503)
+
+    # Record join session with coarse admission metadata (no fingerprinting)
     client_meta = parse_client_metadata(request.META.get('HTTP_USER_AGENT', ''))
     record_participant_join(meeting, request.user, client_meta=client_meta)
     mark_call_connected(meeting.meeting_code, request.user)
+    if not is_private_call:
+        grant_meeting_admission(request.session, meeting)
 
-    is_host = (meeting.host == request.user or membership.can_manage_content)
-    jitsi_domain = getattr(settings, 'JITSI_DOMAIN', 'meet.jit.si')
-    jitsi_meet_enabled = getattr(settings, 'JITSI_MEET_ENABLED', True)
     participants = meeting.participants.select_related('user').order_by('joined_at')
     workspace_members = WorkspaceMembership.objects.filter(
         workspace=workspace,
@@ -595,16 +722,6 @@ def meeting_room_view(request, slug, meeting_code):
     active_participants_qs = meeting.participants.filter(left_at__isnull=True).select_related('user').order_by('joined_at')
     active_participants_list = []
     has_self = False
-
-    default_user_name = request.user.full_name or request.user.get_full_name() or request.user.username or request.user.email.split('@')[0]
-    custom_display_name = request.session.get(f'meeting_display_name_{meeting.meeting_code}', '').strip()
-    user_name = custom_display_name or default_user_name
-    media_prefs = request.session.get(f'meeting_media_{meeting.meeting_code}', {}) or {}
-    start_audio_muted = bool(media_prefs.get('audio_muted', False))
-    start_video_muted = bool(meeting.is_audio_only or media_prefs.get('video_muted', False))
-    user_initials = ''.join([part[0].upper() for part in user_name.split()[:2]]) or user_name[:1].upper()
-    user_role_label = 'Meeting host' if is_host else ('Manager' if getattr(membership, 'role', '') == 'manager' else 'Contributor')
-    user_avatar_url = request.user.avatar if getattr(request.user, 'avatar', None) and not request.user.avatar.startswith('preset:') else ''
 
     for p in active_participants_qs:
         is_self = (p.user == request.user)
@@ -623,8 +740,8 @@ def meeting_room_view(request, slug, meeting_code):
             'avatar': p_avatar,
             'role': p_role_label,
             'is_self': is_self,
-            'is_camera_on': True,
-            'is_muted': False,
+            'is_camera_on': (not start_video_muted) if is_self else True,
+            'is_muted': start_audio_muted if is_self else False,
             'screen_sharing': False,
         })
 
@@ -637,19 +754,12 @@ def meeting_room_view(request, slug, meeting_code):
             'avatar': user_avatar_url,
             'role': user_role_label,
             'is_self': True,
-            'is_camera_on': True,
-            'is_muted': False,
+            'is_camera_on': not start_video_muted,
+            'is_muted': start_audio_muted,
             'screen_sharing': False,
         })
 
     participants_json = json.dumps(active_participants_list)
-
-    # Format meeting code like abc-defg-hij if matching 9+ alpha characters
-    code_raw = meeting.meeting_code
-    if len(code_raw) >= 9 and '-' not in code_raw:
-        meeting_code_formatted = f"{code_raw[:3]}-{code_raw[3:7]}-{code_raw[7:]}".lower()
-    else:
-        meeting_code_formatted = code_raw.lower()
 
     ice_servers = getattr(settings, 'WEBRTC_ICE_SERVERS', [
         {"urls": "stun:stun.l.google.com:19302"},
@@ -676,32 +786,11 @@ def meeting_room_view(request, slug, meeting_code):
         jitsi_user_info['avatarUrl'] = user_avatar_url
     jitsi_user_info_json = json.dumps(jitsi_user_info)
 
-    # JaaS (8x8) Integration & Domain/Room Configuration
-    jaas_app_id = getattr(settings, 'JAAS_APP_ID', '').strip()
-    is_jaas = bool(jaas_app_id)
-    jaas_jwt = None
-    jaas_error = None
-
-    if is_jaas:
-        configured_domain = getattr(settings, 'JITSI_DOMAIN', '')
-        jitsi_domain = configured_domain if configured_domain and configured_domain != 'meet.jit.si' else '8x8.vc'
-        jitsi_room_name = f"{jaas_app_id}/{meeting.jitsi_room_name}"
-        jaas_script_url = f"https://{jitsi_domain}/external_api.js"
-        # Generate RS256 JWT with host/manager getting moderator permissions
-        jaas_jwt, jaas_error = generate_jaas_jwt(
-            meeting=meeting,
-            user=request.user,
-            is_moderator=is_host
-        )
-        # SECURITY: If JaaS is enabled but JWT generation failed, do NOT fall
-        # back to public Jitsi. Disable the media engine so the template shows
-        # the error banner and a "Return to Dashboard" link instead.
-        if jaas_error:
-            jitsi_meet_enabled = False
-    else:
-        jitsi_domain = getattr(settings, 'JITSI_DOMAIN', 'meet.jit.si')
-        jitsi_room_name = meeting.jitsi_room_name
-        jaas_script_url = f"https://{jitsi_domain}/external_api.js"
+    preferred_devices_json = json.dumps({
+        'audioInputLabel': preferred_audio_device_label,
+        'videoInputLabel': preferred_video_device_label,
+        'audioOutputLabel': preferred_speaker_device_label,
+    })
 
     # Workspace Companion Navigation Links (allows access without terminating meeting)
     workspace_nav = {
@@ -726,6 +815,7 @@ def meeting_room_view(request, slug, meeting_code):
         'jitsi_room_name': jitsi_room_name,
         'jitsi_meet_enabled': jitsi_meet_enabled,
         'jitsi_user_info_json': jitsi_user_info_json,
+        'preferred_devices_json': preferred_devices_json,
         'user_display_name': user_name,
         'user_initials': user_initials,
         'user_email': request.user.email,
@@ -740,8 +830,9 @@ def meeting_room_view(request, slug, meeting_code):
         'workspace_nav': workspace_nav,
         'start_audio_muted': start_audio_muted,
         'start_video_muted': start_video_muted,
-        'is_private_call': bool(meeting.meeting_type == MeetingType.CHAT_CALL or meeting.channel_id or CallSession.objects.filter(meeting=meeting).exists()),
-        'shareable_url': request.build_absolute_uri(reverse('meetings:meeting_room_global', kwargs={'meeting_code': meeting.meeting_code})),
+        'is_audio_only': bool(meeting.is_audio_only),
+        'is_private_call': is_private_call,
+        'shareable_url': shareable_url,
     }
     return render(request, 'meetings/meeting_room.html', context)
 
@@ -838,8 +929,15 @@ def meeting_detail_view(request, slug, meeting_code):
         return redirect('meetings:meet_hub', slug=workspace.slug)
 
     participants = meeting.participants.select_related('user').order_by('joined_at')
-    invites = meeting.invites.select_related('user').all()
-    user_invite = invites.filter(user=request.user).first()
+    invites = list(meeting.invites.select_related('user').all())
+    user_invite = next((inv for inv in invites if inv.user_id == request.user.id), None)
+    non_host_invites = [inv for inv in invites if inv.user_id != meeting.host_id]
+    rsvp_counts = {
+        'accepted': sum(1 for inv in non_host_invites if inv.status == 'ACCEPTED'),
+        'tentative': sum(1 for inv in non_host_invites if inv.status == 'TENTATIVE'),
+        'declined': sum(1 for inv in non_host_invites if inv.status == 'DECLINED'),
+        'pending': sum(1 for inv in non_host_invites if inv.status not in ('ACCEPTED', 'TENTATIVE', 'DECLINED')),
+    }
     is_host = (meeting.host == request.user or request.membership.can_manage_content)
     is_chat_call = (
         meeting.meeting_type == MeetingType.CHAT_CALL or
@@ -854,6 +952,7 @@ def meeting_detail_view(request, slug, meeting_code):
         'participants': participants,
         'total_participant_count': meeting.total_participants_count,
         'invites': invites,
+        'rsvp_counts': rsvp_counts,
         'user_invite': user_invite,
         'is_host': is_host,
         'can_manage': is_host,
@@ -898,7 +997,14 @@ def meeting_edit_view(request, slug, meeting_code):
             update_fields = ['title', 'description', 'meeting_type', 'is_audio_only', 'updated_at']
             meeting.title = title
             meeting.description = description
-            if meeting_type in dict(MeetingType.choices):
+            if meeting.status == MeetingStatus.SCHEDULED:
+                allowed_types = {
+                    val for val, _ in MeetingType.choices
+                    if val not in (MeetingType.INSTANT, MeetingType.CHAT_CALL)
+                }
+            else:
+                allowed_types = dict(MeetingType.choices)
+            if meeting_type in allowed_types:
                 meeting.meeting_type = meeting_type
             meeting.is_audio_only = is_audio_only
 
@@ -980,11 +1086,18 @@ def meeting_edit_view(request, slug, meeting_code):
     if meeting.scheduled_start and meeting.scheduled_end:
         est_duration = max(15, int((meeting.scheduled_end - meeting.scheduled_start).total_seconds() / 60))
 
+    meeting_type_choices = (
+        [c for c in MeetingType.choices if c[0] not in (MeetingType.INSTANT, MeetingType.CHAT_CALL)]
+        if meeting.status == MeetingStatus.SCHEDULED
+        else list(MeetingType.choices)
+    )
+
     context = {
         'workspace': workspace,
         'membership': request.membership,
         'meeting': meeting,
         'MeetingType': MeetingType,
+        'meeting_type_choices': meeting_type_choices,
         'workspace_members': workspace_members,
         'existing_invitee_ids': existing_invitee_ids,
         'scheduled_date_val': local_start.strftime('%Y-%m-%d') if local_start else '',
@@ -1070,29 +1183,22 @@ def meeting_rsvp_view(request, slug, meeting_code):
     if not allowed:
         raise PermissionDenied(denial_reason)
 
-    decision = (request.POST.get('status') or '').upper()
-    if decision not in ('ACCEPTED', 'DECLINED'):
+    if meeting.status in (MeetingStatus.CANCELLED, MeetingStatus.ENDED):
+        messages.error(request, "Cannot RSVP to a cancelled or ended meeting.")
+        return redirect('meetings:meeting_detail', slug=workspace.slug, meeting_code=meeting.meeting_code)
+
+    decision = (request.POST.get('status') or '').strip().upper()
+    if decision not in ('ACCEPTED', 'TENTATIVE', 'DECLINED'):
         messages.error(request, "Invalid RSVP choice.")
         return redirect('meetings:meeting_detail', slug=workspace.slug, meeting_code=meeting.meeting_code)
 
-    invite, _ = MeetingInvite.objects.get_or_create(meeting=meeting, user=request.user)
-    invite.status = decision
-    invite.save(update_fields=['status'])
+    from calendars.services import apply_meeting_or_event_rsvp
+    apply_meeting_or_event_rsvp(request.user, decision, meeting=meeting)
 
-    from calendars.models import CalendarEvent, CalendarEventAttendee
-    for linked_ev in CalendarEvent.objects.filter(linked_meeting=meeting):
-        att, created = CalendarEventAttendee.objects.get_or_create(
-            event=linked_ev,
-            user=request.user,
-            defaults={'status': decision},
-        )
-        if not created and att.status != decision:
-            att.status = decision
-            att.save(update_fields=['status'])
-
+    decision_label = {'ACCEPTED': 'Accepted', 'TENTATIVE': 'Maybe', 'DECLINED': 'Declined'}[decision]
     messages.success(
         request,
-        f"RSVP updated to {'Accepted' if decision == 'ACCEPTED' else 'Declined'} for '{meeting.title}'."
+        f"RSVP updated to {decision_label} for '{meeting.title}'."
     )
     return redirect('meetings:meeting_detail', slug=workspace.slug, meeting_code=meeting.meeting_code)
 
@@ -1283,6 +1389,15 @@ def meeting_ping_api(request, slug, meeting_code):
         else:
             expire_meeting_if_grace_elapsed(meeting)
     else:
+        if not is_private_chat_call(meeting) and not has_meeting_admission(request.session, meeting):
+            return JsonResponse({
+                'success': False,
+                'status': 'admission_required',
+                'error': 'Please join through the pre-join screen before connecting.',
+            }, status=403)
+        # Renew admission on authorized active participant heartbeats (never grants new admission)
+        if not is_private_chat_call(meeting):
+            grant_meeting_admission(request.session, meeting)
         p = record_participant_join(
             meeting,
             request.user,
@@ -1431,6 +1546,7 @@ def meeting_end_api(request, slug, meeting_code):
             messages.error(request, "Only the meeting host or manager can end the meeting for all participants.")
             return redirect(redirect_url)
 
+        clear_meeting_admission(request.session, meeting.meeting_code)
         end_meeting(meeting, request.user)
         channel_layer = get_channel_layer()
         if channel_layer:
@@ -1450,13 +1566,25 @@ def meeting_end_api(request, slug, meeting_code):
             )
         messages.success(request, f"Meeting '{meeting.title}' has ended.")
     else:
+        # MEET-PREJOIN-01: Ignore leave beacons from users who never completed pre-join admission
+        has_active_participant = MeetingParticipant.objects.filter(
+            meeting=meeting,
+            user=request.user,
+            left_at__isnull=True,
+        ).exists()
+        if not is_private_chat_call(meeting) and not has_meeting_admission(request.session, meeting) and not has_active_participant:
+            return JsonResponse({
+                'success': True,
+                'status': 'not_joined',
+                'redirect_url': redirect_url,
+            })
         # Action is 'leave': Participant leaves conference
-        # Check multi-tab presence
+        # Check multi-tab presence BEFORE clearing shared session admission
         from core.cache_utils import safe_cache_get
         active_sockets = safe_cache_get(f"meeting_{meeting.id}_user_{request.user.id}_sockets", 0) or 0
 
         # If user still has other active tabs or sockets in this meeting (e.g. Pop-out window),
-        # do not mark them as left or end the meeting.
+        # preserve shared admission and do not mark them as left or end the meeting.
         if active_sockets > 0:
             if request.headers.get('x-requested-with') == 'XMLHttpRequest' or request.content_type == 'application/json':
                 return JsonResponse({
@@ -1468,6 +1596,8 @@ def meeting_end_api(request, slug, meeting_code):
                 })
             return redirect(redirect_url)
 
+        if not is_unload:
+            clear_meeting_admission(request.session, meeting.meeting_code)
         record_participant_leave(meeting, request.user)
 
         # Notify room peers via Channels

@@ -97,6 +97,66 @@ def user_can_access_meeting(meeting: Meeting, user):
     return True, ""
 
 
+MEETING_ADMISSION_TTL_SECONDS = 3600
+
+
+def is_private_chat_call(meeting: Meeting) -> bool:
+    """
+    Return True for direct Chat Hub DM / channel calls (which bypass Meet Hub pre-join).
+    """
+    if not meeting:
+        return False
+    return bool(
+        meeting.meeting_type == MeetingType.CHAT_CALL
+        or meeting.channel_id
+        or CallSession.objects.filter(meeting=meeting).exists()
+    )
+
+
+def meeting_admission_session_key(meeting_code: str) -> str:
+    return f"meeting_admitted_{(meeting_code or '').strip().lower()}"
+
+
+def grant_meeting_admission(session, meeting: Meeting) -> None:
+    """Mark a meeting as explicitly admitted in the user's Django session."""
+    import time
+    if session is None or not meeting:
+        return
+    session[meeting_admission_session_key(meeting.meeting_code)] = {
+        'meeting_id': str(meeting.id),
+        'granted_at': int(time.time()),
+    }
+    session.modified = True
+
+
+def has_meeting_admission(session, meeting: Meeting) -> bool:
+    """Return True iff the user holds a valid, unexpired pre-join admission for this meeting."""
+    import time
+    if session is None or not meeting:
+        return False
+    entry = session.get(meeting_admission_session_key(meeting.meeting_code))
+    if not isinstance(entry, dict):
+        return False
+    if str(entry.get('meeting_id') or '') != str(meeting.id):
+        return False
+    try:
+        granted_at = int(entry.get('granted_at') or 0)
+    except (TypeError, ValueError):
+        return False
+    age = int(time.time()) - granted_at
+    return 0 <= age <= MEETING_ADMISSION_TTL_SECONDS
+
+
+def clear_meeting_admission(session, meeting_code: str) -> None:
+    """Clear a meeting's pre-join admission flag from the user's Django session."""
+    if session is None:
+        return
+    key = meeting_admission_session_key(meeting_code)
+    if key in session:
+        session.pop(key, None)
+        session.modified = True
+
+
 def generate_unique_meeting_code() -> str:
     """
     Generate a unique, collision-safe meeting code formatted as 'meet-xxxx-xxxx'.
@@ -300,15 +360,29 @@ def sync_meeting_to_calendar(meeting: Meeting):
         else:
             event = CalendarEvent.objects.create(linked_meeting=meeting, **defaults)
 
-    invite_user_ids = set(meeting.invites.values_list('user_id', flat=True))
+    invite_status_map = {
+        inv.user_id: inv.status
+        for inv in meeting.invites.all()
+    }
+    invite_user_ids = set(invite_status_map.keys())
     if meeting.host_id:
         invite_user_ids.add(meeting.host_id)
     CalendarEventAttendee.objects.filter(event=event).exclude(user_id__in=invite_user_ids).delete()
+    rsvp_to_attendee = {
+        'ACCEPTED': AttendeeStatus.ACCEPTED,
+        'TENTATIVE': AttendeeStatus.TENTATIVE,
+        'DECLINED': AttendeeStatus.DECLINED,
+    }
     for uid in invite_user_ids:
+        default_status = (
+            AttendeeStatus.ACCEPTED
+            if uid == meeting.host_id
+            else rsvp_to_attendee.get(invite_status_map.get(uid, ''), AttendeeStatus.INVITED)
+        )
         CalendarEventAttendee.objects.get_or_create(
             event=event,
             user_id=uid,
-            defaults={'status': AttendeeStatus.ACCEPTED if uid == meeting.host_id else AttendeeStatus.INVITED}
+            defaults={'status': default_status}
         )
 
     return event

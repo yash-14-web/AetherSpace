@@ -55,7 +55,7 @@
                 <div class="relative">
                     <select id="id_meeting_type" name="meeting_type"
                             class="meet-input-field w-full pl-4 pr-10 py-2.5 text-xs sm:text-sm focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none cursor-pointer transition">
-                        {% for val, label in MeetingType.choices %}
+                        {% for val, label in meeting_type_choices %}
                         <option value="{{ val }}" {% if meeting.meeting_type == val %}selected{% endif %}>{{ label }}</option>
                         {% endfor %}
                     </select>

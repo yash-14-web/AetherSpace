@@ -101,8 +101,9 @@ class ProdChatSec01RemediationTests(TestCase):
         pp = resp['Permissions-Policy']
         for feature in ('camera', 'microphone', 'display-capture', 'fullscreen', 'autoplay'):
             self.assertIn(f'{feature}=(self "https://meet.jit.si" "https://8x8.vc"', pp)
-        for denied in ('geolocation=()', 'payment=()', 'usb=()', 'browsing-topics=()'):
+        for denied in ('geolocation=()', 'payment=()', 'usb=()'):
             self.assertIn(denied, pp)
+        self.assertNotIn('browsing-topics', pp)
 
         # Report-Only only; must NOT enforce Content-Security-Policy yet
         self.assertIn('Content-Security-Policy-Report-Only', resp)

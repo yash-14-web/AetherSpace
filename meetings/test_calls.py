@@ -660,8 +660,9 @@ class MeetHubCallingAPITests(TestCase):
             status=MeetingStatus.LIVE
         )
         self.client.force_login(self.caller)
-        resp = self.client.get(
-            reverse('meetings:meeting_room', kwargs={'slug': self.workspace.slug, 'meeting_code': meeting.meeting_code})
+        resp = self.client.post(
+            reverse('meetings:meeting_room', kwargs={'slug': self.workspace.slug, 'meeting_code': meeting.meeting_code}),
+            {'mic_enabled': 'false', 'camera_enabled': 'false'}
         )
         self.assertEqual(resp.status_code, 200)
         self.assertContains(resp, 'clearInterval(pollTimer);')

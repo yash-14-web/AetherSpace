@@ -573,7 +573,7 @@ class JitsiIntegrationTests(TestCase):
             'slug': self.workspace.slug,
             'meeting_code': self.meeting.meeting_code
         })
-        response = self.client.get(url)
+        response = self.client.post(url, {'mic_enabled': 'false', 'camera_enabled': 'false'})
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.context['jitsi_domain'], 'meet.jit.si')
         self.assertEqual(response.context['jitsi_room_name'], self.meeting.jitsi_room_name)
@@ -682,7 +682,7 @@ class JitsiIntegrationTests(TestCase):
             'slug': self.workspace.slug,
             'meeting_code': self.meeting.meeting_code
         })
-        response = self.client.get(url)
+        response = self.client.post(url, {'mic_enabled': 'false', 'camera_enabled': 'false'})
         self.assertEqual(response.status_code, 200)
         info_json = response.context['jitsi_user_info_json']
         user_info = json.loads(info_json)
@@ -868,7 +868,7 @@ class MeetHubSubphase52UIFixesTests(TestCase):
             'slug': self.workspace.slug,
             'meeting_code': self.meeting.meeting_code
         })
-        resp = self.client.get(url)
+        resp = self.client.post(url, {'mic_enabled': 'false', 'camera_enabled': 'false'})
         self.assertEqual(resp.status_code, 200)
         self.assertContains(resp, 'w-[calc(100vw-2rem)] sm:w-80 max-w-sm')
         self.assertNotContains(resp, 'top-8 w-80 p-4')
@@ -880,7 +880,7 @@ class MeetHubSubphase52UIFixesTests(TestCase):
             'slug': self.workspace.slug,
             'meeting_code': self.meeting.meeting_code
         })
-        resp = self.client.get(url)
+        resp = self.client.post(url, {'mic_enabled': 'false', 'camera_enabled': 'false'})
         self.assertEqual(resp.status_code, 200)
         self.assertContains(resp, 'id="jitsi-loading-container"')
         self.assertContains(resp, 'Connecting to conference…')
@@ -894,7 +894,7 @@ class MeetHubSubphase52UIFixesTests(TestCase):
             'slug': self.workspace.slug,
             'meeting_code': self.meeting.meeting_code
         })
-        resp = self.client.get(url)
+        resp = self.client.post(url, {'mic_enabled': 'false', 'camera_enabled': 'false'})
         self.assertEqual(resp.status_code, 200)
         self.assertContains(resp, "copiedCodeNotice ? 'Copied code!' :")
         self.assertContains(resp, "copyMeetingCode")
@@ -907,7 +907,7 @@ class MeetHubSubphase52UIFixesTests(TestCase):
             'slug': self.workspace.slug,
             'meeting_code': self.meeting.meeting_code
         })
-        resp = self.client.get(url)
+        resp = self.client.post(url, {'mic_enabled': 'false', 'camera_enabled': 'false'})
         self.assertEqual(resp.status_code, 200)
         self.assertContains(resp, "companionWin.closed")
         self.assertContains(resp, "Pop-up blocked: Please allow pop-ups for AetherSpace")
@@ -1200,10 +1200,15 @@ class MeetHubAuditFixesTests(TestCase):
             'slug': self.ws1.slug,
             'meeting_code': created.meeting_code
         })
-        room_resp = self.client.get(f"{room_url}?cam=0&mic=0")
+        prejoin_resp = self.client.get(f"{room_url}?cam=0&mic=0")
+        self.assertEqual(prejoin_resp.status_code, 200)
+        self.assertTemplateUsed(prejoin_resp, 'meetings/meeting_prejoin.html')
+        self.assertContains(prejoin_resp, 'camOn: false')
+        self.assertContains(prejoin_resp, 'micOn: false')
+        room_resp = self.client.post(room_url, {'camera_enabled': 'false', 'mic_enabled': 'false'})
         self.assertEqual(room_resp.status_code, 200)
         self.assertContains(room_resp, 'startWithAudioMuted: true')
-        self.assertContains(room_resp, 'startWithVideoMuted: true')
+        self.assertContains(room_resp, 'startWithVideoMuted: isAudioOnly ? true : true')
 
     def test_unassigned_contributor_gets_403_on_meet_router_and_global_join(self):
         from accounts.models import UserRole, ApprovalStatus

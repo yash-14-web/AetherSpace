@@ -1,0 +1,1039 @@
+{% extends 'base.html' %}
+{% load static %}
+
+{% block title %}Join {{ meeting.title }} ({{ meeting_code_formatted|default:meeting.meeting_code }}) — AetherSpace Meet{% endblock %}
+
+{% block extra_head %}
+<style>
+    .prejoin-shell {
+        --pj-bg: #f8fafc;
+        --pj-surface: #ffffff;
+        --pj-surface-elevated: #f1f5f9;
+        --pj-stage: #0f172a;
+        --pj-border: #e2e8f0;
+        --pj-border-strong: #cbd5e1;
+        --pj-text: #0f172a;
+        --pj-text-secondary: #64748b;
+        --pj-accent: #2563eb;
+        --pj-accent-hover: #1d4ed8;
+        --pj-accent-soft: rgba(37, 99, 235, 0.10);
+        --pj-danger: #e11d48;
+        --pj-danger-soft: rgba(225, 29, 72, 0.12);
+        --pj-ok: #059669;
+        --pj-ok-soft: rgba(5, 150, 105, 0.12);
+        --pj-warn: #d97706;
+        --pj-warn-soft: rgba(217, 119, 6, 0.12);
+        --pj-shadow: 0 20px 45px rgba(15, 23, 42, 0.08);
+        min-height: 100vh;
+        background: var(--pj-bg);
+        color: var(--pj-text);
+        display: flex;
+        flex-direction: column;
+        transition: background 0.18s ease, color 0.18s ease;
+    }
+
+    html.dark .prejoin-shell {
+        --pj-bg: #09090b;
+        --pj-surface: #131314;
+        --pj-surface-elevated: #18181b;
+        --pj-stage: #111113;
+        --pj-border: #27272a;
+        --pj-border-strong: #3f3f46;
+        --pj-text: #f4f4f5;
+        --pj-text-secondary: #a1a1aa;
+        --pj-accent: #2563eb;
+        --pj-accent-hover: #3b82f6;
+        --pj-accent-soft: rgba(37, 99, 235, 0.16);
+        --pj-danger: #f43f5e;
+        --pj-danger-soft: rgba(244, 63, 94, 0.16);
+        --pj-ok: #10b981;
+        --pj-ok-soft: rgba(16, 185, 129, 0.16);
+        --pj-warn: #f59e0b;
+        --pj-warn-soft: rgba(245, 158, 11, 0.16);
+        --pj-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+    }
+
+    .pj-topbar {
+        height: 56px;
+        padding: 0 24px;
+        border-bottom: 1px solid var(--pj-border);
+        background: var(--pj-surface);
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        flex-shrink: 0;
+    }
+    .pj-brand {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        font-weight: 800;
+        font-size: 14px;
+        letter-spacing: -0.01em;
+        min-width: 0;
+    }
+    .pj-brand-badge {
+        width: 28px;
+        height: 28px;
+        border-radius: 8px;
+        background: linear-gradient(135deg, #2563eb, #4f46e5);
+        color: #fff;
+        display: grid;
+        place-items: center;
+        font-size: 13px;
+        font-weight: 900;
+        flex-shrink: 0;
+    }
+    .pj-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 11px;
+        font-weight: 600;
+        padding: 5px 10px;
+        border-radius: 999px;
+        border: 1px solid var(--pj-border);
+        background: var(--pj-surface-elevated);
+        color: var(--pj-text-secondary);
+        white-space: nowrap;
+    }
+    .pj-pill-ok { background: var(--pj-ok-soft); border-color: rgba(16, 185, 129, 0.35); color: var(--pj-ok); }
+    .pj-pill-blue { background: var(--pj-accent-soft); border-color: rgba(37, 99, 235, 0.35); color: #2563eb; }
+    html.dark .pj-pill-blue { color: #60a5fa; }
+    .pj-pill-warn { background: var(--pj-warn-soft); border-color: rgba(245, 158, 11, 0.35); color: var(--pj-warn); }
+    .pj-dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: currentColor;
+        display: inline-block;
+    }
+    .pj-icon-btn {
+        height: 32px;
+        padding: 0 12px;
+        border-radius: 8px;
+        border: 1px solid var(--pj-border);
+        background: var(--pj-surface-elevated);
+        color: var(--pj-text);
+        font-size: 12px;
+        font-weight: 600;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        transition: background 0.15s ease, border-color 0.15s ease;
+    }
+    .pj-icon-btn:hover { border-color: var(--pj-border-strong); }
+
+    .pj-main {
+        flex: 1;
+        max-width: 1120px;
+        width: 100%;
+        margin: 0 auto;
+        padding: 28px 20px 36px;
+        display: grid;
+        grid-template-columns: minmax(0, 1.35fr) minmax(300px, 0.85fr);
+        gap: 24px;
+        align-items: start;
+    }
+    @media (max-width: 880px) {
+        .pj-main { grid-template-columns: 1fr; padding-top: 20px; }
+        .pj-topbar { padding: 0 14px; }
+    }
+
+    .pj-card {
+        background: var(--pj-surface);
+        border: 1px solid var(--pj-border);
+        border-radius: 20px;
+        box-shadow: var(--pj-shadow);
+        overflow: hidden;
+    }
+
+    .pj-stage {
+        position: relative;
+        aspect-ratio: 16 / 9;
+        background: var(--pj-stage);
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        overflow: hidden;
+    }
+    .pj-stage.cam-on {
+        background: #09090b;
+    }
+    .pj-video {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        transform: scaleX(-1);
+    }
+    .pj-stage-fallback {
+        position: relative;
+        z-index: 1;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 10px;
+        color: #e4e4e7;
+        text-align: center;
+        padding: 20px;
+    }
+    .pj-avatar {
+        width: 84px;
+        height: 84px;
+        border-radius: 50%;
+        background: linear-gradient(135deg, #2563eb, #4f46e5);
+        color: #fff;
+        font-size: 28px;
+        font-weight: 800;
+        display: grid;
+        place-items: center;
+        overflow: hidden;
+        box-shadow: 0 12px 32px rgba(37, 99, 235, 0.35);
+    }
+    .pj-avatar img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+    }
+    .pj-stage-top {
+        position: absolute;
+        top: 14px;
+        left: 14px;
+        right: 14px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        z-index: 2;
+        flex-wrap: wrap;
+    }
+    .pj-stage-chip {
+        font-size: 11px;
+        font-weight: 600;
+        padding: 4px 10px;
+        border-radius: 999px;
+        background: rgba(9, 9, 11, 0.72);
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        color: #e4e4e7;
+        backdrop-filter: blur(8px);
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+    }
+    .pj-meter-track {
+        width: 80px;
+        height: 5px;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.18);
+        overflow: hidden;
+        display: inline-block;
+    }
+    .pj-meter-fill {
+        height: 100%;
+        background: #10b981;
+        transition: width 0.08s linear;
+    }
+    .pj-stage-controls {
+        position: absolute;
+        bottom: 16px;
+        left: 50%;
+        transform: translateX(-50%);
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        z-index: 2;
+    }
+    .pj-media-btn {
+        height: 46px;
+        padding: 0 18px;
+        border-radius: 999px;
+        border: 1px solid rgba(255, 255, 255, 0.18);
+        background: rgba(24, 24, 27, 0.86);
+        color: #fff;
+        font-size: 12px;
+        font-weight: 700;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        backdrop-filter: blur(8px);
+        white-space: nowrap;
+        transition: transform 0.12s ease, background 0.15s ease, border-color 0.15s ease;
+    }
+    .pj-media-btn:hover:not(:disabled) { transform: translateY(-1px); }
+    .pj-media-btn.off {
+        background: rgba(225, 29, 72, 0.90);
+        border-color: rgba(251, 113, 133, 0.45);
+    }
+    .pj-media-btn.on {
+        background: rgba(37, 99, 235, 0.92);
+        border-color: rgba(96, 165, 250, 0.45);
+    }
+    .pj-media-btn:disabled {
+        opacity: 0.48;
+        cursor: not-allowed;
+    }
+
+    .pj-device-bar {
+        padding: 16px 20px;
+        border-top: 1px solid var(--pj-border);
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 12px;
+    }
+    @media (max-width: 640px) {
+        .pj-device-bar { grid-template-columns: 1fr; }
+    }
+    .pj-field label {
+        display: block;
+        font-size: 10px;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
+        color: var(--pj-text-secondary);
+        margin-bottom: 5px;
+    }
+    .pj-field select,
+    .pj-field input {
+        width: 100%;
+        height: 36px;
+        padding: 0 10px;
+        border-radius: 10px;
+        border: 1px solid var(--pj-border);
+        background: var(--pj-surface-elevated);
+        color: var(--pj-text);
+        font-size: 12px;
+        font-family: inherit;
+        outline: none;
+    }
+    .pj-field select:focus,
+    .pj-field input:focus {
+        border-color: var(--pj-accent);
+        box-shadow: 0 0 0 3px var(--pj-accent-soft);
+    }
+    .pj-field select:disabled {
+        opacity: 0.55;
+        cursor: not-allowed;
+    }
+
+    .pj-panel {
+        padding: 24px;
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+    }
+    .pj-code-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        padding: 10px 12px;
+        border-radius: 12px;
+        border: 1px solid var(--pj-border);
+        background: var(--pj-surface-elevated);
+        font-size: 12px;
+    }
+    .pj-privacy-box {
+        padding: 12px 14px;
+        border-radius: 12px;
+        border: 1px solid rgba(16, 185, 129, 0.28);
+        background: var(--pj-ok-soft);
+        font-size: 11.5px;
+        line-height: 1.5;
+        color: var(--pj-text);
+    }
+    .pj-privacy-box strong { color: var(--pj-ok); }
+
+    .pj-alert {
+        padding: 12px 14px;
+        border-radius: 12px;
+        font-size: 11.5px;
+        line-height: 1.45;
+        color: var(--pj-text);
+    }
+    .pj-alert-warn {
+        border: 1px solid rgba(245, 158, 11, 0.35);
+        background: var(--pj-warn-soft);
+    }
+    .pj-alert-danger {
+        border: 1px solid rgba(244, 63, 94, 0.35);
+        background: var(--pj-danger-soft);
+    }
+
+    .pj-btn-primary {
+        width: 100%;
+        height: 44px;
+        border-radius: 12px;
+        border: none;
+        background: var(--pj-accent);
+        color: #fff;
+        font-size: 13px;
+        font-weight: 700;
+        cursor: pointer;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        transition: background 0.15s ease, opacity 0.15s ease;
+    }
+    .pj-btn-primary:hover:not(:disabled) { background: var(--pj-accent-hover); }
+    .pj-btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
+    .pj-btn-secondary {
+        width: 100%;
+        height: 40px;
+        border-radius: 12px;
+        border: 1px solid var(--pj-border);
+        background: var(--pj-surface-elevated);
+        color: var(--pj-text);
+        font-size: 12px;
+        font-weight: 600;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        transition: border-color 0.15s ease;
+    }
+    .pj-btn-secondary:hover { border-color: var(--pj-border-strong); }
+</style>
+{% endblock %}
+
+{% block layout %}
+<div class="prejoin-shell" id="meeting-prejoin-root" x-data="aetherMeetPrejoin()">
+    <!-- Top Header Bar -->
+    <header class="pj-topbar">
+        <div class="pj-brand">
+            <div class="pj-brand-badge">A</div>
+            <span>AetherSpace Meet</span>
+            <span class="pj-pill pj-pill-blue">
+                {% if meeting.meeting_type == 'INSTANT' %}Instant Meeting{% else %}{{ meeting.get_meeting_type_display }}{% endif %}
+            </span>
+            {% if is_audio_only %}
+            <span class="pj-pill pj-pill-warn">Audio Only</span>
+            {% endif %}
+        </div>
+        <div class="flex items-center gap-2 shrink-0">
+            <span class="pj-pill pj-pill-ok"><span class="pj-dot"></span> Not joined yet</span>
+            <button type="button"
+                    class="pj-icon-btn"
+                    @click="toggleTheme()"
+                    :aria-label="theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'">
+                <span x-text="theme === 'dark' ? '☀ Light' : '☾ Dark'">Theme</span>
+            </button>
+        </div>
+    </header>
+
+    <!-- Main Pre-Join Workspace -->
+    <main class="pj-main">
+        <!-- LEFT: Media Preview & Device Selection -->
+        <section class="pj-card" aria-label="Camera and microphone preview">
+            <div class="pj-stage" :class="{ 'cam-on': camOn && hasLiveVideo && !isAudioOnly }">
+                <!-- Live Video Element (attached only after explicit user consent) -->
+                <video x-ref="previewVideo"
+                       x-show="camOn && hasLiveVideo && !isAudioOnly"
+                       x-cloak
+                       autoplay
+                       playsinline
+                       muted
+                       class="pj-video"
+                       aria-label="Local camera preview"></video>
+
+                <!-- Top Status Chips -->
+                <div class="pj-stage-top">
+                    <span class="pj-stage-chip">
+                        <span class="pj-dot" :style="{ color: (camOn && hasLiveVideo && !isAudioOnly) ? '#10b981' : '#f43f5e' }"></span>
+                        <span x-text="isAudioOnly ? 'Camera disabled (audio only)' : (camLoading ? 'Starting camera…' : (camOn && hasLiveVideo ? 'Camera preview active' : 'Camera off'))">Camera off</span>
+                    </span>
+                    <span class="pj-stage-chip">
+                        <span class="pj-dot" :style="{ color: (micOn && hasLiveAudio) ? '#10b981' : '#f43f5e' }"></span>
+                        <span x-text="micLoading ? 'Starting mic…' : (micOn && hasLiveAudio ? 'Microphone live' : 'Microphone muted')">Microphone muted</span>
+                        <span x-show="micOn && hasLiveAudio" x-cloak class="pj-meter-track" aria-hidden="true">
+                            <span class="pj-meter-fill" :style="{ width: micLevel + '%' }"></span>
+                        </span>
+                    </span>
+                </div>
+
+                <!-- Avatar / Privacy Placeholder -->
+                <div class="pj-stage-fallback" x-show="!(camOn && hasLiveVideo && !isAudioOnly)">
+                    <div class="pj-avatar">
+                        {% if user_avatar %}
+                        <img src="{{ user_avatar }}" alt="{{ user_display_name }}">
+                        {% else %}
+                        <span x-text="initials">{{ user_initials }}</span>
+                        {% endif %}
+                    </div>
+                    <div class="text-sm font-bold text-zinc-100" x-text="stageHeadline">Camera is off for your privacy</div>
+                    <div class="text-xs text-zinc-400 max-w-sm leading-relaxed" x-text="stageSubtext">
+                        No camera or microphone access is requested until you explicitly turn them on.
+                    </div>
+                </div>
+
+                <!-- Media Toggle Controls -->
+                <div class="pj-stage-controls">
+                    <button type="button"
+                            id="prejoin-toggle-mic"
+                            class="pj-media-btn"
+                            :class="micOn && hasLiveAudio ? 'on' : 'off'"
+                            :aria-pressed="String(micOn && hasLiveAudio)"
+                            :disabled="micLoading || engineBlocked || isSubmitting"
+                            @click="toggleMic()">
+                        <span x-text="micLoading ? 'Requesting mic…' : (micOn && hasLiveAudio ? 'Mute mic' : 'Turn mic on')">Turn mic on</span>
+                    </button>
+                    <button type="button"
+                            id="prejoin-toggle-cam"
+                            class="pj-media-btn"
+                            :class="camOn && hasLiveVideo && !isAudioOnly ? 'on' : 'off'"
+                            :aria-pressed="String(camOn && hasLiveVideo && !isAudioOnly)"
+                            :disabled="isAudioOnly || camLoading || engineBlocked || isSubmitting"
+                            :title="isAudioOnly ? 'Camera is disabled for audio-only meetings' : ''"
+                            @click="toggleCam()">
+                        <span x-text="isAudioOnly ? 'Audio only' : (camLoading ? 'Requesting cam…' : (camOn && hasLiveVideo ? 'Turn camera off' : 'Turn camera on'))">Turn camera on</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Device Selectors -->
+            <div class="pj-device-bar">
+                <div class="pj-field">
+                    <label for="prejoin-camera-select">Camera</label>
+                    <select id="prejoin-camera-select"
+                            x-model="camDeviceId"
+                            :disabled="isAudioOnly || engineBlocked || isSubmitting"
+                            @change="onCamDeviceChange()">
+                        <option value="default">System Default Camera</option>
+                        <template x-for="dev in cameras" :key="dev.deviceId">
+                            <option :value="dev.deviceId" x-text="dev.label"></option>
+                        </template>
+                    </select>
+                </div>
+                <div class="pj-field">
+                    <label for="prejoin-mic-select">Microphone</label>
+                    <select id="prejoin-mic-select"
+                            x-model="micDeviceId"
+                            :disabled="engineBlocked || isSubmitting"
+                            @change="onMicDeviceChange()">
+                        <option value="default">System Default Microphone</option>
+                        <template x-for="dev in mics" :key="dev.deviceId">
+                            <option :value="dev.deviceId" x-text="dev.label"></option>
+                        </template>
+                    </select>
+                </div>
+                <div class="pj-field">
+                    <label for="prejoin-speaker-select">Speakers</label>
+                    <select id="prejoin-speaker-select"
+                            x-model="speakerDeviceId"
+                            :disabled="engineBlocked || isSubmitting">
+                        <option value="default">System Default Output</option>
+                        <template x-for="dev in speakers" :key="dev.deviceId">
+                            <option :value="dev.deviceId" x-text="dev.label"></option>
+                        </template>
+                    </select>
+                </div>
+            </div>
+        </section>
+
+        <!-- RIGHT: Meeting Details, Privacy Guarantee & Join Form -->
+        <aside class="pj-card pj-panel" aria-label="Meeting join details">
+            <div class="flex flex-col gap-2">
+                <span class="pj-pill w-fit">Workspace: {{ workspace.name }}</span>
+                <h1 class="text-xl font-extrabold tracking-tight leading-snug m-0">{{ meeting.title }}</h1>
+                <p class="text-xs leading-relaxed m-0" style="color: var(--pj-text-secondary);">
+                    {% if meeting.meeting_type == 'INSTANT' %}
+                        Room ready · 10-minute empty-room grace active
+                    {% elif meeting.scheduled_start %}
+                        {{ meeting.scheduled_start|date:"D, M j · g:i A" }}{% if meeting.scheduled_end %} – {{ meeting.scheduled_end|date:"g:i A" }}{% endif %}
+                        {% if meeting.host %} · Hosted by {{ meeting.host.full_name|default:meeting.host.username }}{% endif %}
+                    {% else %}
+                        Meeting ready to join{% if meeting.host %} · Hosted by {{ meeting.host.full_name|default:meeting.host.username }}{% endif %}
+                    {% endif %}
+                </p>
+            </div>
+
+            <div class="pj-code-row">
+                <span style="color: var(--pj-text-secondary);">Meeting code</span>
+                <div class="flex items-center gap-2">
+                    <code class="font-mono font-bold">{{ meeting_code_formatted|default:meeting.meeting_code }}</code>
+                    <button type="button"
+                            class="pj-icon-btn"
+                            style="height: 26px; padding: 0 8px; font-size: 11px;"
+                            @click="copyMeetingCode('{{ meeting_code_formatted|default:meeting.meeting_code|escapejs }}')">
+                        <span x-text="copiedCode ? 'Copied' : 'Copy'">Copy</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Confirm-Join Form (POST to same route) -->
+            <form method="post"
+                  action="{{ room_join_url }}"
+                  x-ref="joinForm"
+                  @submit.prevent="submitJoin()"
+                  class="flex flex-col gap-4">
+                {% csrf_token %}
+                <input type="hidden" name="camera_enabled" :value="(!isAudioOnly && camOn && hasLiveVideo) ? 'true' : 'false'">
+                <input type="hidden" name="mic_enabled" :value="(micOn && hasLiveAudio) ? 'true' : 'false'">
+                <input type="hidden" name="audio_device_label" :value="(micOn && hasLiveAudio) ? selectedDeviceLabel(mics, micDeviceId) : ''">
+                <input type="hidden" name="video_device_label" :value="(!isAudioOnly && camOn && hasLiveVideo) ? selectedDeviceLabel(cameras, camDeviceId) : ''">
+                <input type="hidden" name="speaker_device_label" :value="selectedDeviceLabel(speakers, speakerDeviceId)">
+
+                <div class="pj-field">
+                    <label for="prejoin-display-name">Your display name</label>
+                    <input id="prejoin-display-name"
+                           name="display_name"
+                           type="text"
+                           maxlength="120"
+                           x-model="displayName"
+                           :disabled="isSubmitting"
+                           autocomplete="name">
+                </div>
+
+                <div class="pj-privacy-box">
+                    <strong>Privacy check:</strong> Camera and microphone start <strong>OFF</strong>. Attendance, presence (<em>"In a meeting"</em>), and Jitsi/JaaS conference initialization do <strong>not</strong> start until you click <strong>Join Meeting</strong>.
+                </div>
+
+                <!-- Permission / Hardware Warning Banner -->
+                <div x-show="permissionError" x-cloak class="pj-alert pj-alert-warn" role="alert">
+                    <strong>Media access notice:</strong> <span x-text="permissionError"></span>
+                </div>
+
+                <!-- Provider / JaaS Configuration Error Banner -->
+                {% if jaas_error %}
+                <div class="pj-alert pj-alert-danger" role="alert">
+                    <strong>Conference engine unavailable:</strong> {{ jaas_error }}
+                    Public Jitsi fallback is disabled to protect workspace privacy.
+                </div>
+                {% elif not jitsi_meet_enabled %}
+                <div class="pj-alert pj-alert-danger" role="alert">
+                    <strong>Conference engine unavailable:</strong> The conference media engine is currently disabled in workspace settings.
+                </div>
+                {% endif %}
+
+                <div class="flex flex-col gap-2.5 pt-1">
+                    <button type="submit"
+                            id="prejoin-join-btn"
+                            class="pj-btn-primary"
+                            :disabled="engineBlocked || isSubmitting">
+                        <span x-text="joinButtonLabel">Join Meeting (Mic &amp; Cam Off)</span>
+                    </button>
+                    <button type="button"
+                            id="prejoin-cancel-btn"
+                            class="pj-btn-secondary"
+                            @click="cancelAndLeave()">
+                        Cancel &amp; Return to Meet Hub
+                    </button>
+                </div>
+            </form>
+        </aside>
+    </main>
+</div>
+
+<script>
+function aetherMeetPrejoin() {
+    return {
+        camOn: false,
+        micOn: false,
+        hasLiveVideo: false,
+        hasLiveAudio: false,
+        camLoading: false,
+        micLoading: false,
+        isAudioOnly: {{ is_audio_only|yesno:"true,false" }},
+        engineBlocked: {% if jaas_error or not jitsi_meet_enabled %}true{% else %}false{% endif %},
+        displayName: "{{ user_display_name|escapejs }}",
+        camDeviceId: 'default',
+        micDeviceId: 'default',
+        speakerDeviceId: 'default',
+        cameras: [],
+        mics: [],
+        speakers: [],
+        camStream: null,
+        micStream: null,
+        camReqSeq: 0,
+        micReqSeq: 0,
+        audioCtx: null,
+        analyser: null,
+        meterRaf: null,
+        micLevel: 0,
+        permissionError: '',
+        copiedCode: false,
+        isSubmitting: false,
+        isCancelled: false,
+
+        get initials() {
+            const parts = (this.displayName || '').trim().split(/\s+/).filter(Boolean);
+            const built = parts.slice(0, 2).map((p) => p[0].toUpperCase()).join('');
+            return built || 'U';
+        },
+
+        get stageHeadline() {
+            if (this.isAudioOnly) return 'Audio-only meeting';
+            if (this.camLoading) return 'Requesting camera permission…';
+            if (this.permissionError && !this.hasLiveVideo) return 'Camera unavailable';
+            return 'Camera is off for your privacy';
+        },
+
+        get stageSubtext() {
+            if (this.isAudioOnly) {
+                return 'Video is disabled by the host for this meeting. Enable your microphone below to test audio before joining.';
+            }
+            if (this.camLoading) {
+                return 'Approve camera access in your browser prompt to preview your video.';
+            }
+            return 'No camera or microphone access is requested until you explicitly turn them on.';
+        },
+
+        get joinButtonLabel() {
+            if (this.isSubmitting) return 'Joining meeting…';
+            const micLive = this.micOn && this.hasLiveAudio;
+            const camLive = !this.isAudioOnly && this.camOn && this.hasLiveVideo;
+            if (!micLive && !camLive) return 'Join Meeting (Mic & Cam Off)';
+            if (micLive && !camLive) return 'Join Meeting (Mic On, Cam Off)';
+            if (!micLive && camLive) return 'Join Meeting (Mic Off, Cam On)';
+            return 'Join Meeting (Mic & Cam On)';
+        },
+
+        init() {
+            // Never request camera/microphone automatically on load.
+            // Only populate already-visible device metadata passively if supported.
+            this.refreshDevices();
+
+            if (navigator.mediaDevices && typeof navigator.mediaDevices.addEventListener === 'function') {
+                navigator.mediaDevices.addEventListener('devicechange', () => {
+                    this.refreshDevices();
+                });
+            }
+
+            const releaseAll = () => {
+                this.cleanupMediaStreams();
+            };
+            window.addEventListener('beforeunload', releaseAll);
+            window.addEventListener('pagehide', releaseAll);
+        },
+
+        stopStreamTracks(stream) {
+            if (!stream) return;
+            try {
+                stream.getTracks().forEach((track) => {
+                    try { track.stop(); } catch (e) {}
+                });
+            } catch (e) {}
+        },
+
+        stopCamStream() {
+            this.camReqSeq++;
+            this.camLoading = false;
+            if (this.camStream) {
+                this.stopStreamTracks(this.camStream);
+                this.camStream = null;
+            }
+            if (this.$refs.previewVideo) {
+                this.$refs.previewVideo.srcObject = null;
+            }
+            this.hasLiveVideo = false;
+        },
+
+        stopMicMeter() {
+            if (this.meterRaf !== null) {
+                cancelAnimationFrame(this.meterRaf);
+                this.meterRaf = null;
+            }
+            this.micLevel = 0;
+            if (this.audioCtx) {
+                try {
+                    const ctx = this.audioCtx;
+                    this.audioCtx = null;
+                    this.analyser = null;
+                    if (ctx.state !== 'closed' && typeof ctx.close === 'function') {
+                        ctx.close().catch(() => {});
+                    }
+                } catch (e) {}
+            }
+        },
+
+        stopMicStream() {
+            this.micReqSeq++;
+            this.micLoading = false;
+            this.stopMicMeter();
+            if (this.micStream) {
+                this.stopStreamTracks(this.micStream);
+                this.micStream = null;
+            }
+            this.hasLiveAudio = false;
+        },
+
+        cleanupMediaStreams() {
+            this.stopCamStream();
+            this.stopMicStream();
+        },
+
+        mapMediaError(err, kindLabel) {
+            const name = err && err.name ? err.name : '';
+            if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
+                return `Your browser denied ${kindLabel} access. You can still join muted and adjust permissions later in the browser address bar.`;
+            }
+            if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
+                return `No ${kindLabel} device was found on this system. You can still join without it.`;
+            }
+            if (name === 'NotReadableError' || name === 'TrackStartError') {
+                return `Your ${kindLabel} appears to be in use by another application. Close the other app or join without it.`;
+            }
+            if (name === 'OverconstrainedError') {
+                return `The selected ${kindLabel} device is unavailable. Falling back to system default.`;
+            }
+            return `Unable to access ${kindLabel}. You can still join with it muted.`;
+        },
+
+        async refreshDevices() {
+            if (!navigator.mediaDevices || typeof navigator.mediaDevices.enumerateDevices !== 'function') {
+                return;
+            }
+            try {
+                const devices = await navigator.mediaDevices.enumerateDevices();
+                const cams = [];
+                const mics = [];
+                const spks = [];
+                let camIdx = 1;
+                let micIdx = 1;
+                let spkIdx = 1;
+                devices.forEach((d) => {
+                    if (!d.deviceId || d.deviceId === 'default') return;
+                    if (d.kind === 'videoinput') {
+                        cams.push({ deviceId: d.deviceId, label: d.label || `Camera ${camIdx++}` });
+                    } else if (d.kind === 'audioinput') {
+                        mics.push({ deviceId: d.deviceId, label: d.label || `Microphone ${micIdx++}` });
+                    } else if (d.kind === 'audiooutput') {
+                        spks.push({ deviceId: d.deviceId, label: d.label || `Speaker ${spkIdx++}` });
+                    }
+                });
+                this.cameras = cams;
+                this.mics = mics;
+                this.speakers = spks;
+            } catch (e) {}
+        },
+
+        async startCamera() {
+            if (this.isAudioOnly || this.engineBlocked || this.isCancelled || this.isSubmitting) return;
+            if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') {
+                this.camOn = false;
+                this.permissionError = 'Camera preview is not supported in this browser context. You can still join without preview.';
+                return;
+            }
+
+            this.stopCamStream();
+            const seq = ++this.camReqSeq;
+            this.camLoading = true;
+            this.permissionError = '';
+
+            const videoConstraint = (this.camDeviceId && this.camDeviceId !== 'default')
+                ? { deviceId: { exact: this.camDeviceId } }
+                : true;
+
+            try {
+                const stream = await navigator.mediaDevices.getUserMedia({ video: videoConstraint, audio: false });
+                // Race-condition guard: if user cancelled, toggled off, switched devices, or joined while awaiting permission, release immediately.
+                if (seq !== this.camReqSeq || !this.camOn || this.isCancelled || this.isSubmitting || this.isAudioOnly) {
+                    this.stopStreamTracks(stream);
+                    return;
+                }
+                this.camStream = stream;
+                this.hasLiveVideo = stream.getVideoTracks().length > 0;
+                this.camLoading = false;
+                if (this.$refs.previewVideo) {
+                    this.$refs.previewVideo.srcObject = stream;
+                }
+                this.refreshDevices();
+            } catch (err) {
+                if (seq !== this.camReqSeq) return;
+                this.camLoading = false;
+                this.camOn = false;
+                this.hasLiveVideo = false;
+                this.permissionError = this.mapMediaError(err, 'camera');
+                if (err && err.name === 'OverconstrainedError') {
+                    this.camDeviceId = 'default';
+                }
+            }
+        },
+
+        async startMic() {
+            if (this.engineBlocked || this.isCancelled || this.isSubmitting) return;
+            if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') {
+                this.micOn = false;
+                this.permissionError = 'Microphone testing is not supported in this browser context. You can still join muted.';
+                return;
+            }
+
+            this.stopMicStream();
+            const seq = ++this.micReqSeq;
+            this.micLoading = true;
+            this.permissionError = '';
+
+            const audioConstraint = (this.micDeviceId && this.micDeviceId !== 'default')
+                ? { deviceId: { exact: this.micDeviceId }, echoCancellation: true, noiseSuppression: true }
+                : { echoCancellation: true, noiseSuppression: true };
+
+            try {
+                const stream = await navigator.mediaDevices.getUserMedia({ audio: audioConstraint, video: false });
+                // Race-condition guard: stop resolved tracks immediately if state changed while permission prompt was open.
+                if (seq !== this.micReqSeq || !this.micOn || this.isCancelled || this.isSubmitting) {
+                    this.stopStreamTracks(stream);
+                    return;
+                }
+                this.micStream = stream;
+                this.hasLiveAudio = stream.getAudioTracks().length > 0;
+                this.micLoading = false;
+                this.startMicMeter(stream);
+                this.refreshDevices();
+            } catch (err) {
+                if (seq !== this.micReqSeq) return;
+                this.micLoading = false;
+                this.micOn = false;
+                this.hasLiveAudio = false;
+                this.permissionError = this.mapMediaError(err, 'microphone');
+                if (err && err.name === 'OverconstrainedError') {
+                    this.micDeviceId = 'default';
+                }
+            }
+        },
+
+        startMicMeter(stream) {
+            this.stopMicMeter();
+            const AudioContextCtor = window.AudioContext || window.webkitAudioContext;
+            if (!AudioContextCtor) return;
+            try {
+                const ctx = new AudioContextCtor();
+                const source = ctx.createMediaStreamSource(stream);
+                const analyser = ctx.createAnalyser();
+                analyser.fftSize = 256;
+                source.connect(analyser);
+                this.audioCtx = ctx;
+                this.analyser = analyser;
+                const data = new Uint8Array(analyser.frequencyBinCount);
+                const tick = () => {
+                    if (!this.analyser || !this.micOn || !this.hasLiveAudio) {
+                        this.micLevel = 0;
+                        return;
+                    }
+                    this.analyser.getByteFrequencyData(data);
+                    let sum = 0;
+                    for (let i = 0; i < data.length; i++) sum += data[i];
+                    const avg = sum / Math.max(1, data.length);
+                    this.micLevel = Math.min(100, Math.round(avg * 1.6));
+                    this.meterRaf = requestAnimationFrame(tick);
+                };
+                this.meterRaf = requestAnimationFrame(tick);
+            } catch (e) {}
+        },
+
+        toggleCam() {
+            if (this.isAudioOnly || this.engineBlocked || this.isSubmitting) return;
+            if (this.camOn) {
+                this.camOn = false;
+                this.stopCamStream();
+            } else {
+                this.camOn = true;
+                this.startCamera();
+            }
+        },
+
+        toggleMic() {
+            if (this.engineBlocked || this.isSubmitting) return;
+            if (this.micOn) {
+                this.micOn = false;
+                this.stopMicStream();
+            } else {
+                this.micOn = true;
+                this.startMic();
+            }
+        },
+
+        onCamDeviceChange() {
+            if (this.camOn && !this.isAudioOnly) {
+                this.startCamera();
+            }
+        },
+
+        onMicDeviceChange() {
+            if (this.micOn) {
+                this.startMic();
+            }
+        },
+
+        selectedDeviceLabel(list, deviceId) {
+            if (!deviceId || deviceId === 'default' || !Array.isArray(list)) return '';
+            const match = list.find((d) => d.deviceId === deviceId);
+            return (match && match.label) ? String(match.label).trim() : '';
+        },
+
+        submitJoin() {
+            if (this.engineBlocked || this.isSubmitting) return;
+            // Snapshot intended media state and transient device labels BEFORE releasing preview tracks.
+            const finalMicOn = Boolean(this.micOn && this.hasLiveAudio);
+            const finalCamOn = Boolean(!this.isAudioOnly && this.camOn && this.hasLiveVideo);
+            const finalAudioLabel = finalMicOn ? this.selectedDeviceLabel(this.mics, this.micDeviceId) : '';
+            const finalVideoLabel = finalCamOn ? this.selectedDeviceLabel(this.cameras, this.camDeviceId) : '';
+            const finalSpeakerLabel = this.selectedDeviceLabel(this.speakers, this.speakerDeviceId);
+            this.isSubmitting = true;
+
+            // Release all local preview tracks synchronously before entering the room.
+            this.cleanupMediaStreams();
+            const form = this.$refs.joinForm;
+            if (form) {
+                const micInput = form.querySelector('input[name="mic_enabled"]');
+                const camInput = form.querySelector('input[name="camera_enabled"]');
+                const audioLblInput = form.querySelector('input[name="audio_device_label"]');
+                const videoLblInput = form.querySelector('input[name="video_device_label"]');
+                const speakerLblInput = form.querySelector('input[name="speaker_device_label"]');
+                if (micInput) micInput.value = finalMicOn ? 'true' : 'false';
+                if (camInput) camInput.value = finalCamOn ? 'true' : 'false';
+                if (audioLblInput) audioLblInput.value = finalAudioLabel;
+                if (videoLblInput) videoLblInput.value = finalVideoLabel;
+                if (speakerLblInput) speakerLblInput.value = finalSpeakerLabel;
+                form.submit();
+            }
+        },
+
+        cancelAndLeave() {
+            this.isCancelled = true;
+            this.camOn = false;
+            this.micOn = false;
+            this.cleanupMediaStreams();
+            window.location.href = "{{ cancel_url|escapejs }}";
+        },
+
+        copyMeetingCode(code) {
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+                navigator.clipboard.writeText(code).then(() => {
+                    this.copiedCode = true;
+                    setTimeout(() => { this.copiedCode = false; }, 1600);
+                }).catch(() => {
+                    this.fallbackCopy(code);
+                });
+            } else {
+                this.fallbackCopy(code);
+            }
+        },
+
+        fallbackCopy(text) {
+            try {
+                const ta = document.createElement('textarea');
+                ta.value = text;
+                ta.style.position = 'fixed';
+                ta.style.left = '-9999px';
+                document.body.appendChild(ta);
+                ta.focus();
+                ta.select();
+                const ok = document.execCommand('copy');
+                document.body.removeChild(ta);
+                if (ok) {
+                    this.copiedCode = true;
+                    setTimeout(() => { this.copiedCode = false; }, 1600);
+                }
+            } catch (e) {}
+        }
+    };
+}
+</script>
+{% endblock %}

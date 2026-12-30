@@ -4,6 +4,7 @@ from datetime import timedelta
 from django.core.cache import cache
 from django.test import TestCase, TransactionTestCase, override_settings
 from django.contrib.auth import get_user_model
+from django.contrib.sessions.backends.db import SessionStore
 from django.utils import timezone
 from channels.testing import WebsocketCommunicator
 from aetherspace.asgi import application
@@ -14,6 +15,7 @@ from meetings.services import (
     create_instant_meeting,
     end_meeting,
     generate_jaas_jwt,
+    grant_meeting_admission,
 )
 from meetings.views import cleanup_stale_meetings
 
@@ -102,6 +104,9 @@ class MeetingWebRTCSignalingTests(TransactionTestCase):
         path = f"/ws/meetings/{self.workspace.slug}/{self.meeting.meeting_code}/"
         communicator = WebsocketCommunicator(application, path, headers=[(b"origin", b"http://localhost")])
         communicator.scope["user"] = self.host
+        session = SessionStore()
+        grant_meeting_admission(session, self.meeting)
+        communicator.scope["session"] = session
         connected, _ = await communicator.connect()
         self.assertTrue(connected)
 
@@ -128,6 +133,9 @@ class MeetingWebRTCSignalingTests(TransactionTestCase):
         # 1. Alice connects
         alice_comm = WebsocketCommunicator(application, path, headers=[(b"origin", b"http://localhost")])
         alice_comm.scope["user"] = self.host
+        alice_session = SessionStore()
+        grant_meeting_admission(alice_session, self.meeting)
+        alice_comm.scope["session"] = alice_session
         alice_connected, _ = await alice_comm.connect()
         self.assertTrue(alice_connected)
         alice_state = await alice_comm.receive_json_from()
@@ -136,6 +144,9 @@ class MeetingWebRTCSignalingTests(TransactionTestCase):
         # 2. Bob connects
         bob_comm = WebsocketCommunicator(application, path, headers=[(b"origin", b"http://localhost")])
         bob_comm.scope["user"] = self.attendee
+        bob_session = SessionStore()
+        grant_meeting_admission(bob_session, self.meeting)
+        bob_comm.scope["session"] = bob_session
         bob_connected, _ = await bob_comm.connect()
         self.assertTrue(bob_connected)
         bob_state = await bob_comm.receive_json_from()
@@ -200,11 +211,17 @@ class MeetingWebRTCSignalingTests(TransactionTestCase):
 
         alice_comm = WebsocketCommunicator(application, path, headers=[(b"origin", b"http://localhost")])
         alice_comm.scope["user"] = self.host
+        alice_session = SessionStore()
+        grant_meeting_admission(alice_session, self.meeting)
+        alice_comm.scope["session"] = alice_session
         await alice_comm.connect()
         await alice_comm.receive_json_from() # room_state
 
         bob_comm = WebsocketCommunicator(application, path, headers=[(b"origin", b"http://localhost")])
         bob_comm.scope["user"] = self.attendee
+        bob_session = SessionStore()
+        grant_meeting_admission(bob_session, self.meeting)
+        bob_comm.scope["session"] = bob_session
         await bob_comm.connect()
         await bob_comm.receive_json_from() # room_state
         await alice_comm.receive_json_from() # peer_joined
@@ -266,6 +283,9 @@ class MeetingWebRTCSignalingTests(TransactionTestCase):
         # Alice opens Tab 1
         alice_tab1 = WebsocketCommunicator(application, path, headers=[(b"origin", b"http://localhost")])
         alice_tab1.scope["user"] = self.host
+        alice_session = SessionStore()
+        grant_meeting_admission(alice_session, self.meeting)
+        alice_tab1.scope["session"] = alice_session
         connected1, _ = await alice_tab1.connect()
         self.assertTrue(connected1)
         await alice_tab1.receive_json_from()  # room_state
@@ -273,6 +293,9 @@ class MeetingWebRTCSignalingTests(TransactionTestCase):
         # Bob connects
         bob_comm = WebsocketCommunicator(application, path, headers=[(b"origin", b"http://localhost")])
         bob_comm.scope["user"] = self.attendee
+        bob_session = SessionStore()
+        grant_meeting_admission(bob_session, self.meeting)
+        bob_comm.scope["session"] = bob_session
         connected_bob, _ = await bob_comm.connect()
         self.assertTrue(connected_bob)
         await bob_comm.receive_json_from()  # room_state
@@ -281,6 +304,7 @@ class MeetingWebRTCSignalingTests(TransactionTestCase):
         # Alice opens duplicate Tab 2 (Pop-out)
         alice_tab2 = WebsocketCommunicator(application, path, headers=[(b"origin", b"http://localhost")])
         alice_tab2.scope["user"] = self.host
+        alice_tab2.scope["session"] = alice_session
         connected2, _ = await alice_tab2.connect()
         self.assertTrue(connected2)
         await alice_tab2.receive_json_from()  # room_state
@@ -367,7 +391,7 @@ class MeetingRoomViewTests(TestCase):
         """Room view returns 200 and passes ice_servers_json, current_user_json, user_id_str."""
         self.client.force_login(self.host)
         url = f"/meetings/w/{self.workspace.slug}/room/{self.meeting.meeting_code}/"
-        response = self.client.get(url)
+        response = self.client.post(url, {'mic_enabled': 'false', 'camera_enabled': 'false'})
         self.assertEqual(response.status_code, 200)
 
         self.assertIn("ice_servers_json", response.context)
@@ -457,6 +481,10 @@ class MeetingLifecycleAndMultiTabTests(TestCase):
         When a tab refreshes (F5), pagehide sends a beacon with is_unload=True.
         The endpoint must preserve the meeting session and not immediately terminate it.
         """
+        # Confirm-join first so session has valid admission
+        room_url = f"/meetings/w/{self.workspace.slug}/room/{self.meeting.meeting_code}/"
+        self.client.post(room_url, {"mic_enabled": "false", "camera_enabled": "false"})
+
         url = f"/meetings/w/{self.workspace.slug}/{self.meeting.meeting_code}/api/end/"
         resp = self.client.post(
             url,
@@ -495,6 +523,11 @@ class MeetingLifecycleAndMultiTabTests(TestCase):
         Frontend 25-second ping updates the meeting's updated_at timestamp,
         preventing background cleanup from marking an active room as stale.
         """
+        # Confirm-join first so session holds valid server-side admission
+        room_url = f"/meetings/w/{self.workspace.slug}/room/{self.meeting.meeting_code}/"
+        join_resp = self.client.post(room_url, {'mic_enabled': 'false', 'camera_enabled': 'false'})
+        self.assertEqual(join_resp.status_code, 200)
+
         old_time = timezone.now() - timedelta(minutes=10)
         Meeting.objects.filter(id=self.meeting.id).update(updated_at=old_time)
         self.meeting.refresh_from_db()

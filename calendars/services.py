@@ -951,41 +951,243 @@ def build_email_rsvp_links(user, workspace_slug, target_type, target_id, site_ur
     return links
 
 
-def apply_rsvp_decision(event, user, decision):
+def _dispatch_organizer_rsvp_notification(
+    *,
+    organizer_id,
+    responder_id,
+    workspace_id,
+    meeting_id,
+    event_id,
+    previous_status,
+    decision,
+    transition_id,
+):
     """
-    Atomically persist CalendarEventAttendee RSVP decision and bidirectionally
-    synchronize linked MeetingInvite without downgrading TENTATIVE to INVITED.
+    Post-commit organizer RSVP notification dispatcher (MEET-RSVP-02).
+    Revalidates state, authorization, and workspace membership before creating
+    the in-app notification and sending the immediate email.
     """
+    import logging
+    from django.contrib.auth import get_user_model
+    from django.urls import reverse
     from .models import AttendeeStatus
-    from meetings.models import MeetingInvite
+    from workspaces.models import Workspace
+    from workspaces.permissions import has_active_workspace_access
+    from meetings.models import Meeting, MeetingStatus
+    from notifications.models import NotificationCategory, NotificationType
+    from notifications.services import create_notification
+    from notifications.email_service import send_meeting_rsvp_email
+
+    logger = logging.getLogger(__name__)
+    if not organizer_id or not responder_id or str(organizer_id) == str(responder_id):
+        return
+
+    User = get_user_model()
+    organizer = User.objects.filter(id=organizer_id).first()
+    responder = User.objects.filter(id=responder_id).first()
+    workspace = Workspace.objects.filter(id=workspace_id).first()
+    if not organizer or not responder or not workspace:
+        return
+    if not has_active_workspace_access(organizer, workspace):
+        return
+
+    meeting = Meeting.objects.select_related('workspace', 'channel').filter(id=meeting_id).first() if meeting_id else None
+    event = CalendarEvent.objects.select_related('workspace', 'linked_meeting').filter(id=event_id).first() if event_id else None
+    if not meeting and not event:
+        return
+
+    if meeting and meeting.status in (MeetingStatus.CANCELLED, MeetingStatus.ENDED):
+        return
+    if event and event.status == EventStatus.CANCELLED:
+        return
+    if meeting and meeting.channel_id and not meeting.channel.has_member(organizer):
+        return
+
+    if meeting:
+        non_host_invites = list(meeting.invites.exclude(user_id=meeting.host_id).values_list('status', flat=True))
+        rsvp_counts = {
+            'accepted': sum(1 for s in non_host_invites if s == 'ACCEPTED'),
+            'tentative': sum(1 for s in non_host_invites if s == 'TENTATIVE'),
+            'declined': sum(1 for s in non_host_invites if s == 'DECLINED'),
+            'pending': sum(1 for s in non_host_invites if s not in ('ACCEPTED', 'TENTATIVE', 'DECLINED')),
+        }
+        action_url = reverse('meetings:meeting_detail', kwargs={'slug': workspace.slug, 'meeting_code': meeting.meeting_code})
+        item_title = meeting.title
+        target_type, target_id = 'meeting', meeting.id
+    else:
+        ev_statuses = list(event.attendees.exclude(user_id=event.created_by_id).values_list('status', flat=True))
+        rsvp_counts = {
+            'accepted': sum(1 for s in ev_statuses if s == AttendeeStatus.ACCEPTED),
+            'tentative': sum(1 for s in ev_statuses if s == AttendeeStatus.TENTATIVE),
+            'declined': sum(1 for s in ev_statuses if s == AttendeeStatus.DECLINED),
+            'pending': sum(1 for s in ev_statuses if s not in (AttendeeStatus.ACCEPTED, AttendeeStatus.TENTATIVE, AttendeeStatus.DECLINED)),
+        }
+        action_url = reverse('calendars:event_detail', kwargs={'slug': workspace.slug, 'event_id': event.id})
+        item_title = event.title
+        target_type, target_id = 'calendar_event', event.id
+
+    label_map = {'ACCEPTED': 'Accepted', 'TENTATIVE': 'Maybe', 'DECLINED': 'Declined'}
+    decision_label = label_map.get(decision, decision)
+    prev_label = label_map.get(previous_status) if previous_status in label_map else ''
+    responder_name = (
+        getattr(responder, 'full_name', '')
+        or (responder.get_full_name() if hasattr(responder, 'get_full_name') else '')
+        or getattr(responder, 'username', '')
+        or responder.email
+    )
+
+    if prev_label and prev_label != decision_label:
+        body = f"{responder_name} updated their RSVP from {prev_label} to {decision_label} for '{item_title}'."
+    else:
+        body = f"{responder_name} responded {decision_label} to '{item_title}'."
+
+    try:
+        create_notification(
+            recipient=organizer,
+            actor=responder,
+            workspace=workspace,
+            category=NotificationCategory.MEETING,
+            notification_type=NotificationType.GENERAL,
+            title=f"RSVP {decision_label}: {item_title}",
+            body=body,
+            action_url=action_url,
+        )
+    except Exception as exc:
+        logger.warning("Organizer RSVP in-app notification failed (%s)", type(exc).__name__)
+
+    idem_key = f"meeting_rsvp:{target_type}:{target_id}:{responder.id}:{previous_status or 'NONE'}->{decision}:{transition_id}"
+    try:
+        send_meeting_rsvp_email(
+            organizer=organizer,
+            responder=responder,
+            decision=decision,
+            previous_status=previous_status,
+            meeting=meeting,
+            event=event,
+            workspace=workspace,
+            rsvp_counts=rsvp_counts,
+            idempotency_key=idem_key,
+        )
+    except Exception as exc:
+        logger.warning("Organizer RSVP email dispatch failed (%s)", type(exc).__name__)
+
+
+def apply_meeting_or_event_rsvp(user, decision, meeting=None, event=None):
+    """
+    Centralized, concurrency-safe RSVP writer for Meet Hub, Calendar, and Email RSVP flows.
+    Uses consistent row-level locking order (Meeting -> CalendarEvent(s)) inside an atomic
+    transaction to detect duplicate/unchanged submissions accurately, preserve TENTATIVE
+    bidirectionally, and dispatch organizer notifications strictly on commit.
+    Returns (invite_or_attendee, status_changed).
+    """
+    import uuid
+    from .models import AttendeeStatus
+    from meetings.models import Meeting, MeetingInvite
+
+    decision_norm = str(decision or '').strip().upper()
+    if decision_norm not in (AttendeeStatus.ACCEPTED, AttendeeStatus.TENTATIVE, AttendeeStatus.DECLINED):
+        raise ValueError(f"Unsupported RSVP decision: {decision}")
 
     with transaction.atomic():
-        attendee = CalendarEventAttendee.objects.filter(event=event, user=user).first()
-        if attendee is None:
-            attendee = CalendarEventAttendee.objects.create(
-                event=event,
-                user=user,
-                status=decision,
-            )
-        else:
-            attendee.status = decision
-            attendee.save(update_fields=['status'])
+        locked_meeting = None
+        locked_events = []
 
-        if event.linked_meeting_id:
-            meet_status = (
-                'ACCEPTED' if decision == AttendeeStatus.ACCEPTED
-                else ('DECLINED' if decision == AttendeeStatus.DECLINED else 'PENDING')
-            )
-            invite, created = MeetingInvite.objects.get_or_create(
-                meeting=event.linked_meeting,
-                user=user,
-                defaults={'status': meet_status},
-            )
-            if not created and invite.status != meet_status:
-                invite.status = meet_status
-                invite.save(update_fields=['status'])
+        # Deterministic lock ordering: always lock Meeting before CalendarEvent(s).
+        target_meeting_id = meeting.id if meeting is not None else (event.linked_meeting_id if event is not None else None)
+        if target_meeting_id:
+            locked_meeting = Meeting.objects.select_for_update().select_related('workspace').filter(id=target_meeting_id).first()
 
-    return attendee
+        if locked_meeting is not None:
+            locked_events = list(
+                CalendarEvent.objects.select_for_update()
+                .filter(linked_meeting_id=locked_meeting.id)
+                .order_by('id')
+            )
+            if event is not None and all(ev.id != event.id for ev in locked_events):
+                extra_ev = CalendarEvent.objects.select_for_update().filter(id=event.id).first()
+                if extra_ev:
+                    locked_events.append(extra_ev)
+        elif event is not None:
+            ev = CalendarEvent.objects.select_for_update().filter(id=event.id).first()
+            if ev:
+                locked_events = [ev]
+
+        previous_status = None
+        primary_record = None
+
+        if locked_meeting is not None:
+            invite = MeetingInvite.objects.filter(meeting=locked_meeting, user=user).first()
+            if invite is not None:
+                previous_status = (invite.status or '').strip().upper()
+                if previous_status != decision_norm:
+                    invite.status = decision_norm
+                    invite.save(update_fields=['status'])
+            else:
+                invite = MeetingInvite.objects.create(
+                    meeting=locked_meeting,
+                    user=user,
+                    status=decision_norm,
+                )
+            primary_record = invite
+
+        for ev in locked_events:
+            att = CalendarEventAttendee.objects.filter(event=ev, user=user).first()
+            if att is not None:
+                if previous_status is None:
+                    previous_status = (att.status or '').strip().upper()
+                if att.status != decision_norm:
+                    att.status = decision_norm
+                    att.save(update_fields=['status'])
+            else:
+                att = CalendarEventAttendee.objects.create(
+                    event=ev,
+                    user=user,
+                    status=decision_norm,
+                )
+            if primary_record is None:
+                primary_record = att
+
+        status_changed = (previous_status != decision_norm)
+        organizer_id = (
+            locked_meeting.host_id
+            if locked_meeting is not None
+            else (locked_events[0].created_by_id if locked_events else None)
+        )
+        workspace_id = (
+            locked_meeting.workspace_id
+            if locked_meeting is not None
+            else (locked_events[0].workspace_id if locked_events else None)
+        )
+
+        if status_changed and organizer_id and str(organizer_id) != str(user.id):
+            notify_kwargs = {
+                'organizer_id': organizer_id,
+                'responder_id': user.id,
+                'workspace_id': workspace_id,
+                'meeting_id': locked_meeting.id if locked_meeting is not None else None,
+                'event_id': locked_events[0].id if locked_events else None,
+                'previous_status': previous_status,
+                'decision': decision_norm,
+                'transition_id': uuid.uuid4().hex,
+            }
+            transaction.on_commit(lambda kw=notify_kwargs: _dispatch_organizer_rsvp_notification(**kw))
+
+    return primary_record, status_changed
+
+
+def apply_rsvp_decision(event, user, decision):
+    """
+    Atomically persist CalendarEventAttendee RSVP decision, bidirectionally
+    synchronize linked MeetingInvite (preserving TENTATIVE), and notify the
+    organizer on commit when status changes.
+    """
+    _, _ = apply_meeting_or_event_rsvp(
+        user=user,
+        decision=decision,
+        meeting=event.linked_meeting if getattr(event, 'linked_meeting_id', None) else None,
+        event=event,
+    )
+    return CalendarEventAttendee.objects.filter(event=event, user=user).first()
 
 
 def sync_calendar_event_to_meeting(event, actor=None):
@@ -1005,7 +1207,14 @@ def sync_calendar_event_to_meeting(event, actor=None):
     from meetings.services import cancel_meeting
 
     with transaction.atomic():
-        meeting = event.linked_meeting
+        from meetings.models import Meeting
+        meeting = (
+            Meeting.objects.select_for_update()
+            .filter(pk=event.linked_meeting_id)
+            .first()
+        )
+        if not meeting:
+            return None
         if meeting.workspace_id != event.workspace_id:
             raise ValidationError("Linked meeting does not belong to this workspace.")
         if meeting.meeting_type in (MeetingType.INSTANT, MeetingType.CHAT_CALL):
@@ -1057,12 +1266,16 @@ def sync_calendar_event_to_meeting(event, actor=None):
                 continue
             mapped_status = (
                 'ACCEPTED' if att.status == 'ACCEPTED'
-                else ('DECLINED' if att.status == 'DECLINED' else 'PENDING')
+                else ('DECLINED' if att.status == 'DECLINED'
+                      else ('TENTATIVE' if att.status == 'TENTATIVE' else 'PENDING'))
             )
-            MeetingInvite.objects.get_or_create(
+            invite, created = MeetingInvite.objects.get_or_create(
                 meeting=meeting,
                 user_id=att.user_id,
                 defaults={'status': mapped_status},
             )
+            if not created and invite.status != mapped_status:
+                invite.status = mapped_status
+                invite.save(update_fields=['status'])
 
         return meeting

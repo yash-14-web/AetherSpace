@@ -659,9 +659,16 @@ function aetherMeetRoomState() {
                 this.startInitTimeout(18);
 
                 const domain = "{{ jitsi_domain }}";
+                const isAudioOnly = {{ is_audio_only|yesno:"true,false" }};
+                let preferredDevices = {};
+                try {
+                    preferredDevices = JSON.parse('{{ preferred_devices_json|default:"{}"|escapejs }}');
+                } catch (e) {
+                    preferredDevices = {};
+                }
                 const toolbarButtons = [
                     'microphone',
-                    'camera',
+                    ...(isAudioOnly ? [] : ['camera']),
                     'closedcaptions',
                     'desktop',
                     'fullscreen',
@@ -693,7 +700,7 @@ function aetherMeetRoomState() {
                         prejoinPageEnabled: false,
                         requireDisplayName: false,
                         startWithAudioMuted: {{ start_audio_muted|yesno:"true,false" }},
-                        startWithVideoMuted: {{ start_video_muted|yesno:"true,false" }},
+                        startWithVideoMuted: isAudioOnly ? true : {{ start_video_muted|yesno:"true,false" }},
                         disableDeepLinking: true,
                         enableWelcomePage: false,
                         enableClosePage: false,
@@ -735,12 +742,45 @@ function aetherMeetRoomState() {
                 };
 
                 // Jitsi Participant Lifecycle Listeners
-                this.jitsiApi.addEventListener('videoConferenceJoined', (event) => {
+                this.jitsiApi.addEventListener('videoConferenceJoined', async (event) => {
                     console.info("Connected to Jitsi conference:", event);
                     this.clearInitTimeout();
                     this.connectionState = 'connected';
                     this.isConnecting = false;
                     this.jitsiError = false;
+                    // Resolve pre-join device labels strictly within the Jitsi/JaaS iframe origin.
+                    // Never forward parent-origin deviceIds, never match ambiguous duplicate labels,
+                    // and never activate a mic/camera explicitly disabled on the pre-join screen.
+                    const startAudioMuted = {{ start_audio_muted|yesno:"true,false" }};
+                    const startVideoMuted = isAudioOnly ? true : {{ start_video_muted|yesno:"true,false" }};
+                    const wantAudio = !startAudioMuted && Boolean(preferredDevices.audioInputLabel);
+                    const wantVideo = !isAudioOnly && !startVideoMuted && Boolean(preferredDevices.videoInputLabel);
+                    const wantSpeaker = Boolean(preferredDevices.audioOutputLabel);
+                    if ((wantAudio || wantVideo || wantSpeaker) && typeof this.jitsiApi.getAvailableDevices === 'function') {
+                        try {
+                            const devices = await this.jitsiApi.getAvailableDevices();
+                            const findUniqueByLabel = (list, targetLabel) => {
+                                if (!Array.isArray(list) || !targetLabel) return null;
+                                const norm = String(targetLabel).trim().toLowerCase();
+                                const matches = list.filter((d) => d && d.deviceId && String(d.label || '').trim().toLowerCase() === norm);
+                                return matches.length === 1 ? matches[0] : null;
+                            };
+                            if (wantAudio && typeof this.jitsiApi.setAudioInputDevice === 'function') {
+                                const mic = findUniqueByLabel(devices && devices.audioInput, preferredDevices.audioInputLabel);
+                                if (mic) await Promise.resolve(this.jitsiApi.setAudioInputDevice(mic.label, mic.deviceId));
+                            }
+                            if (wantVideo && typeof this.jitsiApi.setVideoInputDevice === 'function') {
+                                const cam = findUniqueByLabel(devices && devices.videoInput, preferredDevices.videoInputLabel);
+                                if (cam) await Promise.resolve(this.jitsiApi.setVideoInputDevice(cam.label, cam.deviceId));
+                            }
+                            if (wantSpeaker && typeof this.jitsiApi.setAudioOutputDevice === 'function') {
+                                const spk = findUniqueByLabel(devices && devices.audioOutput, preferredDevices.audioOutputLabel);
+                                if (spk) await Promise.resolve(this.jitsiApi.setAudioOutputDevice(spk.label, spk.deviceId));
+                            }
+                        } catch (e) {
+                            console.warn("Provider-origin device handoff skipped:", e);
+                        }
+                    }
                     syncCount();
                 });
 

@@ -89,3 +89,13 @@ Provides time-based operational coordination, standalone calendar events, team m
 * **Scanner-Safe Confirmation:** `GET /calendar/rsvp/<token>/` (`calendars/views.py:email_rsvp_view`) never mutates state; it validates authentication, recipient identity, active workspace membership, event/meeting status, and Meet Governance access, then renders `templates/calendars/email_rsvp_confirm.html`. Actual RSVP persistence executes only on CSRF-protected `POST` via `apply_rsvp_decision()` with bidirectional `CalendarEventAttendee` <-> `MeetingInvite` synchronization (preserving `TENTATIVE`).
 
 </details>
+
+---
+
+### RSVP Synchronization & Organizer Notifications (`MEET-RSVP-02`, 30 Dec 2026)
+
+- 🟢 **Completed (PR #13 Pending Merge — Owner manual QA & isolated PostgreSQL 17.12 concurrency verification passed):**
+  - Centralized `apply_meeting_or_event_rsvp()` in `calendars/services.py` (deterministic `select_for_update()` lock order: `Meeting` → `CalendarEvent(s)`) used identically by Meet Hub (`meeting_rsvp_view`), Calendar (`event_rsvp_view`), and signed email RSVP links (`email_rsvp_view`).
+  - Fixed reverse relation lookup (`meeting.calendar_events.order_by('created_at').first()` replacing invalid `linked_calendar_event`) in `calendars/views.py` and `notifications/email_service.py`.
+  - Preserved `TENTATIVE` (**Maybe**) bidirectionally with zero downgrade to `PENDING`; added RSVP count chips and color-coded status badges to `templates/calendars/event_detail.html`.
+  - Triggers immediate organizer email (`EmailEventType.MEETING_UPDATED`) and matching in-app notification strictly after DB commit (`transaction.on_commit`), suppressing unchanged duplicates and self-notifications while allowing subsequent RSVP changes (`ACCEPTED → DECLINED → ACCEPTED`).

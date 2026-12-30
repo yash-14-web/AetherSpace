@@ -7,6 +7,11 @@ from .services import extract_meeting_code
 
 User = get_user_model()
 
+SCHEDULED_MEETING_TYPE_CHOICES = [
+    choice for choice in MeetingType.choices
+    if choice[0] not in (MeetingType.INSTANT, MeetingType.CHAT_CALL)
+]
+
 
 class StartMeetingForm(forms.Form):
     title = forms.CharField(
@@ -52,7 +57,7 @@ class ScheduleMeetingForm(forms.Form):
         })
     )
     meeting_type = forms.ChoiceField(
-        choices=MeetingType.choices,
+        choices=SCHEDULED_MEETING_TYPE_CHOICES,
         initial=MeetingType.GENERAL,
         widget=forms.Select(attrs={
             'class': 'w-full px-4 py-2.5 text-xs sm:text-sm rounded-xl bg-white dark:bg-[#0c1322] border border-slate-300 dark:border-zinc-700 text-slate-900 dark:text-zinc-100 focus:ring-2 focus:ring-aether-blue focus:border-transparent outline-none transition'
