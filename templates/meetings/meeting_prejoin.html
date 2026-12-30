@@ -576,9 +576,9 @@
                 {% csrf_token %}
                 <input type="hidden" name="camera_enabled" :value="(!isAudioOnly && camOn && hasLiveVideo) ? 'true' : 'false'">
                 <input type="hidden" name="mic_enabled" :value="(micOn && hasLiveAudio) ? 'true' : 'false'">
-                <input type="hidden" name="audio_device_id" :value="micDeviceId">
-                <input type="hidden" name="video_device_id" :value="isAudioOnly ? '' : camDeviceId">
-                <input type="hidden" name="speaker_device_id" :value="speakerDeviceId">
+                <input type="hidden" name="audio_device_label" :value="(micOn && hasLiveAudio) ? selectedDeviceLabel(mics, micDeviceId) : ''">
+                <input type="hidden" name="video_device_label" :value="(!isAudioOnly && camOn && hasLiveVideo) ? selectedDeviceLabel(cameras, camDeviceId) : ''">
+                <input type="hidden" name="speaker_device_label" :value="selectedDeviceLabel(speakers, speakerDeviceId)">
 
                 <div class="pj-field">
                     <label for="prejoin-display-name">Your display name</label>
@@ -961,11 +961,20 @@ function aetherMeetPrejoin() {
             }
         },
 
+        selectedDeviceLabel(list, deviceId) {
+            if (!deviceId || deviceId === 'default' || !Array.isArray(list)) return '';
+            const match = list.find((d) => d.deviceId === deviceId);
+            return (match && match.label) ? String(match.label).trim() : '';
+        },
+
         submitJoin() {
             if (this.engineBlocked || this.isSubmitting) return;
-            // Snapshot intended media state BEFORE releasing preview tracks.
+            // Snapshot intended media state and transient device labels BEFORE releasing preview tracks.
             const finalMicOn = Boolean(this.micOn && this.hasLiveAudio);
             const finalCamOn = Boolean(!this.isAudioOnly && this.camOn && this.hasLiveVideo);
+            const finalAudioLabel = finalMicOn ? this.selectedDeviceLabel(this.mics, this.micDeviceId) : '';
+            const finalVideoLabel = finalCamOn ? this.selectedDeviceLabel(this.cameras, this.camDeviceId) : '';
+            const finalSpeakerLabel = this.selectedDeviceLabel(this.speakers, this.speakerDeviceId);
             this.isSubmitting = true;
 
             // Release all local preview tracks synchronously before entering the room.
@@ -974,8 +983,14 @@ function aetherMeetPrejoin() {
             if (form) {
                 const micInput = form.querySelector('input[name="mic_enabled"]');
                 const camInput = form.querySelector('input[name="camera_enabled"]');
+                const audioLblInput = form.querySelector('input[name="audio_device_label"]');
+                const videoLblInput = form.querySelector('input[name="video_device_label"]');
+                const speakerLblInput = form.querySelector('input[name="speaker_device_label"]');
                 if (micInput) micInput.value = finalMicOn ? 'true' : 'false';
                 if (camInput) camInput.value = finalCamOn ? 'true' : 'false';
+                if (audioLblInput) audioLblInput.value = finalAudioLabel;
+                if (videoLblInput) videoLblInput.value = finalVideoLabel;
+                if (speakerLblInput) speakerLblInput.value = finalSpeakerLabel;
                 form.submit();
             }
         },

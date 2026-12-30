@@ -617,9 +617,9 @@ def meeting_room_view(request, slug, meeting_code):
         reverse('meetings:meeting_room_global', kwargs={'meeting_code': meeting.meeting_code})
     )
 
-    def _sanitize_device_id(raw_val):
+    def _sanitize_device_label(raw_val):
         val = (raw_val or '').strip()
-        if not val or len(val) > 128 or any(ch in val for ch in ('\r', '\n', '\0')):
+        if not val or len(val) > 128 or any(ord(ch) < 32 or ord(ch) == 127 for ch in val):
             return ''
         return val
 
@@ -650,9 +650,9 @@ def meeting_room_view(request, slug, meeting_code):
     # presence broadcasts, JWT issuance, WebSocket connect, or heartbeats.
     # Direct Chat Hub calls (is_private_call=True) remain unchanged.
     # ------------------------------------------------------------------
-    preferred_audio_device_id = ''
-    preferred_video_device_id = ''
-    preferred_speaker_device_id = ''
+    preferred_audio_device_label = ''
+    preferred_video_device_label = ''
+    preferred_speaker_device_label = ''
 
     if not is_private_call and request.method != 'POST':
         prejoin_jaas_error = None
@@ -674,16 +674,14 @@ def meeting_room_view(request, slug, meeting_code):
         start_audio_muted = not mic_on
         start_video_muted = bool(meeting.is_audio_only or not cam_on)
 
-        preferred_audio_device_id = _sanitize_device_id(request.POST.get('audio_device_id'))
-        preferred_video_device_id = _sanitize_device_id(request.POST.get('video_device_id'))
-        preferred_speaker_device_id = _sanitize_device_id(request.POST.get('speaker_device_id'))
+        # Transient labels only (never persisted in session; resolved in provider iframe origin)
+        preferred_audio_device_label = '' if start_audio_muted else _sanitize_device_label(request.POST.get('audio_device_label'))
+        preferred_video_device_label = '' if start_video_muted else _sanitize_device_label(request.POST.get('video_device_label'))
+        preferred_speaker_device_label = _sanitize_device_label(request.POST.get('speaker_device_label'))
 
         request.session[f'meeting_media_{meeting.meeting_code}'] = {
             'audio_muted': start_audio_muted,
             'video_muted': start_video_muted,
-            'audio_device_id': preferred_audio_device_id,
-            'video_device_id': preferred_video_device_id,
-            'speaker_device_id': preferred_speaker_device_id,
         }
     else:
         # Direct Chat Hub call path (unchanged behavior)
@@ -789,9 +787,9 @@ def meeting_room_view(request, slug, meeting_code):
     jitsi_user_info_json = json.dumps(jitsi_user_info)
 
     preferred_devices_json = json.dumps({
-        'audioInput': preferred_audio_device_id,
-        'videoInput': preferred_video_device_id,
-        'audioOutput': preferred_speaker_device_id,
+        'audioInputLabel': preferred_audio_device_label,
+        'videoInputLabel': preferred_video_device_label,
+        'audioOutputLabel': preferred_speaker_device_label,
     })
 
     # Workspace Companion Navigation Links (allows access without terminating meeting)
@@ -1397,6 +1395,9 @@ def meeting_ping_api(request, slug, meeting_code):
                 'status': 'admission_required',
                 'error': 'Please join through the pre-join screen before connecting.',
             }, status=403)
+        # Renew admission on authorized active participant heartbeats (never grants new admission)
+        if not is_private_chat_call(meeting):
+            grant_meeting_admission(request.session, meeting)
         p = record_participant_join(
             meeting,
             request.user,
@@ -1577,15 +1578,13 @@ def meeting_end_api(request, slug, meeting_code):
                 'status': 'not_joined',
                 'redirect_url': redirect_url,
             })
-        if not is_unload:
-            clear_meeting_admission(request.session, meeting.meeting_code)
         # Action is 'leave': Participant leaves conference
-        # Check multi-tab presence
+        # Check multi-tab presence BEFORE clearing shared session admission
         from core.cache_utils import safe_cache_get
         active_sockets = safe_cache_get(f"meeting_{meeting.id}_user_{request.user.id}_sockets", 0) or 0
 
         # If user still has other active tabs or sockets in this meeting (e.g. Pop-out window),
-        # do not mark them as left or end the meeting.
+        # preserve shared admission and do not mark them as left or end the meeting.
         if active_sockets > 0:
             if request.headers.get('x-requested-with') == 'XMLHttpRequest' or request.content_type == 'application/json':
                 return JsonResponse({
@@ -1597,6 +1596,8 @@ def meeting_end_api(request, slug, meeting_code):
                 })
             return redirect(redirect_url)
 
+        if not is_unload:
+            clear_meeting_admission(request.session, meeting.meeting_code)
         record_participant_leave(meeting, request.user)
 
         # Notify room peers via Channels

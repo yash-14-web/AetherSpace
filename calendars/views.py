@@ -703,6 +703,26 @@ def event_edit_view(request, slug, event_id):
             remaining_users = []
             try:
                 with transaction.atomic():
+                    # Maintain consistent lock order across RSVP & Calendar edits:
+                    # always lock linked Meeting row(s) BEFORE locking/saving CalendarEvent.
+                    new_linked = form.cleaned_data.get('linked_meeting')
+                    meeting_ids_to_lock = sorted(
+                        {
+                            mid for mid in (
+                                event.linked_meeting_id,
+                                new_linked.id if new_linked else None,
+                            ) if mid
+                        },
+                        key=lambda x: str(x),
+                    )
+                    if meeting_ids_to_lock:
+                        list(
+                            Meeting.objects.select_for_update()
+                            .filter(id__in=meeting_ids_to_lock)
+                            .order_by('id')
+                        )
+                    CalendarEvent.objects.select_for_update().filter(id=event.id).first()
+
                     event = form.save(commit=False)
                     event.start_at = form.cleaned_data['computed_start_at']
                     event.end_at = form.cleaned_data['computed_end_at']

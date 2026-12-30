@@ -205,7 +205,7 @@ class MeetPrejoinPrivacyTests(TestCase):
         self.assertFalse(has_meeting_admission(self.client.session, self.instant_meeting))
 
     def test_all_four_camera_and_microphone_combinations_preserved(self):
-        """POST confirm-join preserves all 4 mic/cam combinations, display name, and device IDs."""
+        """POST confirm-join preserves all 4 mic/cam combinations, display name, and transient device labels."""
         combos = [
             ('false', 'false', True, True),
             ('true', 'false', False, True),
@@ -222,9 +222,9 @@ class MeetPrejoinPrivacyTests(TestCase):
                         'mic_enabled': mic_flag,
                         'camera_enabled': cam_flag,
                         'display_name': f'Tester {mic_flag}-{cam_flag}',
-                        'audio_device_id': 'mic-usb-1',
-                        'video_device_id': 'cam-hd-2',
-                        'speaker_device_id': 'spk-bt-3',
+                        'audio_device_label': 'USB Microphone',
+                        'video_device_label': 'HD Webcam',
+                        'speaker_device_label': 'Bluetooth Speaker',
                     },
                 )
                 self.assertEqual(resp.status_code, 200)
@@ -233,9 +233,12 @@ class MeetPrejoinPrivacyTests(TestCase):
                 self.assertEqual(resp.context['start_video_muted'], expect_video_muted)
                 self.assertEqual(resp.context['user_display_name'], f'Tester {mic_flag}-{cam_flag}')
                 devices = json.loads(resp.context['preferred_devices_json'])
-                self.assertEqual(devices['audioInput'], 'mic-usb-1')
-                self.assertEqual(devices['videoInput'], 'cam-hd-2')
-                self.assertEqual(devices['audioOutput'], 'spk-bt-3')
+                self.assertEqual(devices['audioInputLabel'], '' if expect_audio_muted else 'USB Microphone')
+                self.assertEqual(devices['videoInputLabel'], '' if expect_video_muted else 'HD Webcam')
+                self.assertEqual(devices['audioOutputLabel'], 'Bluetooth Speaker')
+                # Ensure no device IDs or labels are persisted inside the server session
+                session_media = client.session.get(f'meeting_media_{self.instant_meeting.meeting_code}', {})
+                self.assertEqual(set(session_media.keys()), {'audio_muted', 'video_muted'})
 
                 participants = json.loads(resp.context['participants_json'])
                 self_entry = next(p for p in participants if p['is_self'])
@@ -587,6 +590,214 @@ class MeetPrejoinPrivacyTests(TestCase):
         self.assertNotIn('browsing-topics', pp)
         for kept in ('camera=', 'microphone=', 'display-capture=', 'geolocation=()', 'payment=()', 'usb=()'):
             self.assertIn(kept, pp)
+
+    def test_f1_heartbeat_renews_admission_over_one_hour_and_blocks_revoked_or_ended(self):
+        """Active authorized heartbeats renew admission past 1 hr; stale, unadmitted, revoked, and ended stay blocked."""
+        ping_url = reverse(
+            'meetings:meeting_ping_api',
+            kwargs={'slug': self.workspace.slug, 'meeting_code': self.scheduled_meeting.meeting_code},
+        )
+        # Keep scheduled_end safely in the future while simulated epoch advances
+        self.scheduled_meeting.scheduled_end = timezone.now() + timedelta(hours=4)
+        self.scheduled_meeting.save(update_fields=['scheduled_end'])
+
+        t0 = 1_700_000_000
+        self.client.force_login(self.member)
+        with patch('time.time', return_value=t0):
+            join_resp = self.client.post(
+                self._room_url(self.scheduled_meeting),
+                {'mic_enabled': 'false', 'camera_enabled': 'false'},
+            )
+            self.assertEqual(join_resp.status_code, 200)
+            self.assertTrue(has_meeting_admission(self.client.session, self.scheduled_meeting))
+
+        # 50 minutes later: heartbeat succeeds and renews granted_at to t0 + 3000
+        with patch('time.time', return_value=t0 + 3000):
+            hb1 = self.client.post(ping_url, data=json.dumps({'action': 'ping'}), content_type='application/json')
+            self.assertEqual(hb1.status_code, 200)
+            self.assertTrue(hb1.json().get('success'))
+
+        # 100 minutes after initial join (> 1 hr continuous, 50 min after hb1): still admitted & WS reconnect succeeds
+        with patch('time.time', return_value=t0 + 6000):
+            self.assertTrue(has_meeting_admission(self.client.session, self.scheduled_meeting))
+            hb2 = self.client.post(ping_url, data=json.dumps({'action': 'ping'}), content_type='application/json')
+            self.assertEqual(hb2.status_code, 200)
+            self.assertTrue(hb2.json().get('success'))
+
+            consumer = MeetingSignalingConsumer()
+            consumer.user = self.member
+            consumer.workspace_slug = self.workspace.slug
+            consumer.meeting_code = self.scheduled_meeting.meeting_code
+            consumer.scope = {'session': self.client.session}
+            ws_ok = async_to_sync(consumer.validate_meeting_access)(
+                self.workspace.slug, self.scheduled_meeting.meeting_code, self.member
+            )
+            self.assertIsNotNone(ws_ok)
+
+        # Idle > 3600s after hb2: admission expires and heartbeat CANNOT self-grant admission
+        with patch('time.time', return_value=t0 + 9700):
+            self.assertFalse(has_meeting_admission(self.client.session, self.scheduled_meeting))
+            hb_expired = self.client.post(ping_url, data=json.dumps({'action': 'ping'}), content_type='application/json')
+            self.assertEqual(hb_expired.status_code, 403)
+            self.assertEqual(hb_expired.json().get('status'), 'admission_required')
+            self.assertFalse(has_meeting_admission(self.client.session, self.scheduled_meeting))
+
+        # Re-admit then verify suspended member and ended meeting remain blocked
+        with patch('time.time', return_value=t0 + 9800):
+            self.assertEqual(
+                self.client.post(self._room_url(self.scheduled_meeting), {'mic_enabled': 'false', 'camera_enabled': 'false'}).status_code,
+                200,
+            )
+            WorkspaceMembership.objects.filter(workspace=self.workspace, user=self.member).update(
+                status=MembershipStatus.SUSPENDED
+            )
+            self.assertEqual(
+                self.client.post(ping_url, data=json.dumps({'action': 'ping'}), content_type='application/json').status_code,
+                403,
+            )
+            WorkspaceMembership.objects.filter(workspace=self.workspace, user=self.member).update(
+                status=MembershipStatus.ACTIVE
+            )
+            self.scheduled_meeting.status = MeetingStatus.ENDED
+            self.scheduled_meeting.save(update_fields=['status'])
+            hb_ended = self.client.post(ping_url, data=json.dumps({'action': 'ping'}), content_type='application/json')
+            self.assertEqual(hb_ended.status_code, 200)
+            self.assertEqual(hb_ended.json().get('status'), 'ended')
+
+    def test_f2_multitab_leave_preserves_admission_until_final_tab_exits(self):
+        """Closing a secondary tab preserves shared admission; final explicit leave clears it."""
+        ping_url = reverse(
+            'meetings:meeting_ping_api',
+            kwargs={'slug': self.workspace.slug, 'meeting_code': self.instant_meeting.meeting_code},
+        )
+        end_url = reverse(
+            'meetings:meeting_end_api',
+            kwargs={'slug': self.workspace.slug, 'meeting_code': self.instant_meeting.meeting_code},
+        )
+        self.client.force_login(self.member)
+        self.assertEqual(
+            self.client.post(self._room_url(self.instant_meeting), {'mic_enabled': 'false', 'camera_enabled': 'false'}).status_code,
+            200,
+        )
+        self.assertTrue(has_meeting_admission(self.client.session, self.instant_meeting))
+
+        # Secondary tab closes while 1 socket remains open -> admission preserved, surviving tab heartbeat OK
+        with patch('core.cache_utils.safe_cache_get', return_value=1):
+            leave_tab1 = self.client.post(
+                end_url,
+                data=json.dumps({'action': 'leave'}),
+                content_type='application/json',
+                HTTP_X_REQUESTED_WITH='XMLHttpRequest',
+            )
+        self.assertEqual(leave_tab1.status_code, 200)
+        self.assertEqual(leave_tab1.json().get('active_sockets'), 1)
+        self.assertTrue(has_meeting_admission(self.client.session, self.instant_meeting))
+        hb_surviving = self.client.post(ping_url, data=json.dumps({'action': 'ping'}), content_type='application/json')
+        self.assertEqual(hb_surviving.status_code, 200)
+        self.assertTrue(hb_surviving.json().get('success'))
+
+        # Page reload / unload beacon preserves admission even when active_sockets == 0
+        with patch('core.cache_utils.safe_cache_get', return_value=0):
+            unload_resp = self.client.post(
+                end_url,
+                data=json.dumps({'action': 'leave', 'is_unload': True}),
+                content_type='application/json',
+                HTTP_X_REQUESTED_WITH='XMLHttpRequest',
+            )
+        self.assertEqual(unload_resp.status_code, 200)
+        self.assertTrue(has_meeting_admission(self.client.session, self.instant_meeting))
+
+        # Final explicit leave with active_sockets == 0 clears admission and marks participant left
+        with patch('core.cache_utils.safe_cache_get', return_value=0):
+            final_leave = self.client.post(
+                end_url,
+                data=json.dumps({'action': 'leave'}),
+                content_type='application/json',
+                HTTP_X_REQUESTED_WITH='XMLHttpRequest',
+            )
+        self.assertEqual(final_leave.status_code, 200)
+        self.assertFalse(has_meeting_admission(self.client.session, self.instant_meeting))
+        participant = MeetingParticipant.objects.get(meeting=self.instant_meeting, user=self.member)
+        self.assertIsNotNone(participant.left_at)
+
+    def test_f3_event_edit_syncs_linked_meeting_under_consistent_lock_order(self):
+        """event_edit_view locks linked Meeting row(s) before CalendarEvent and syncs title/schedule."""
+        linked_event = self.scheduled_meeting.calendar_events.order_by('created_at').first()
+        self.assertIsNotNone(linked_event)
+        edit_url = reverse(
+            'calendars:event_edit',
+            kwargs={'slug': self.workspace.slug, 'event_id': linked_event.id},
+        )
+        new_start_local = (timezone.now() + timedelta(days=1)).astimezone(timezone.get_current_timezone())
+        new_end_local = new_start_local + timedelta(minutes=45)
+        self.client.force_login(self.host)
+        resp = self.client.post(
+            edit_url,
+            {
+                'title': 'Updated Sync Title',
+                'event_type': linked_event.event_type,
+                'calendar_category': linked_event.calendar_category,
+                'repeat': linked_event.repeat,
+                'start_date': new_start_local.strftime('%Y-%m-%d'),
+                'start_time': new_start_local.strftime('%H:%M'),
+                'end_date': new_end_local.strftime('%Y-%m-%d'),
+                'end_time': new_end_local.strftime('%H:%M'),
+                'meeting_link': '',
+                'linked_meeting': str(self.scheduled_meeting.id),
+                'invitees': [str(self.member.id)],
+            },
+        )
+        self.assertEqual(resp.status_code, 302)
+        linked_event.refresh_from_db()
+        self.scheduled_meeting.refresh_from_db()
+        self.assertEqual(linked_event.title, 'Updated Sync Title')
+        self.assertEqual(self.scheduled_meeting.title, 'Updated Sync Title')
+        self.assertEqual(self.scheduled_meeting.scheduled_start, linked_event.start_at)
+        self.assertEqual(self.scheduled_meeting.scheduled_end, linked_event.end_at)
+
+    def test_f4_cross_origin_provider_device_resolution_contract(self):
+        """Verify provider-origin label matching, no foreign deviceIds, and muted/audio-only safety."""
+        from pathlib import Path
+        prejoin_html = Path('templates/meetings/meeting_prejoin.html').read_text(encoding='utf-8')
+        room_html = Path('templates/meetings/meeting_room.html').read_text(encoding='utf-8')
+
+        # Pre-join sends transient labels only, never origin-scoped deviceIds
+        for field in ('audio_device_label', 'video_device_label', 'speaker_device_label'):
+            self.assertIn(f'name="{field}"', prejoin_html)
+        for old_field in ('audio_device_id', 'video_device_id', 'speaker_device_id'):
+            self.assertNotIn(f'name="{old_field}"', prejoin_html)
+        self.assertIn('selectedDeviceLabel(', prejoin_html)
+
+        # Room resolves labels inside provider iframe origin with uniqueness check and mute guards
+        self.assertNotIn('.innerHTML', room_html)
+        self.assertIn('getAvailableDevices', room_html)
+        self.assertIn('matches.length === 1', room_html)
+        self.assertIn('preferredDevices.audioInputLabel', room_html)
+        self.assertIn('preferredDevices.videoInputLabel', room_html)
+        self.assertIn('preferredDevices.audioOutputLabel', room_html)
+        self.assertIn('!startAudioMuted && Boolean(preferredDevices.audioInputLabel)', room_html)
+        self.assertIn('!isAudioOnly && !startVideoMuted && Boolean(preferredDevices.videoInputLabel)', room_html)
+        self.assertIn('setAudioInputDevice(mic.label, mic.deviceId)', room_html)
+        self.assertIn('setVideoInputDevice(cam.label, cam.deviceId)', room_html)
+        self.assertIn('setAudioOutputDevice(spk.label, spk.deviceId)', room_html)
+
+        # Server clears video_device_label on audio-only meetings even if spoofed
+        self.client.force_login(self.member)
+        post_audio = self.client.post(
+            self._room_url(self.audio_only_meeting),
+            {
+                'mic_enabled': 'true',
+                'camera_enabled': 'true',
+                'audio_device_label': 'Desk Mic',
+                'video_device_label': 'Spoofed Cam',
+                'speaker_device_label': 'Headphones',
+            },
+        )
+        self.assertEqual(post_audio.status_code, 200)
+        devices = json.loads(post_audio.context['preferred_devices_json'])
+        self.assertEqual(devices['audioInputLabel'], 'Desk Mic')
+        self.assertEqual(devices['videoInputLabel'], '')
+        self.assertEqual(devices['audioOutputLabel'], 'Headphones')
 
 
 class MeetOrganizerRsvpNotificationTests(TestCase):

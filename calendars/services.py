@@ -1207,7 +1207,14 @@ def sync_calendar_event_to_meeting(event, actor=None):
     from meetings.services import cancel_meeting
 
     with transaction.atomic():
-        meeting = event.linked_meeting
+        from meetings.models import Meeting
+        meeting = (
+            Meeting.objects.select_for_update()
+            .filter(pk=event.linked_meeting_id)
+            .first()
+        )
+        if not meeting:
+            return None
         if meeting.workspace_id != event.workspace_id:
             raise ValidationError("Linked meeting does not belong to this workspace.")
         if meeting.meeting_type in (MeetingType.INSTANT, MeetingType.CHAT_CALL):
