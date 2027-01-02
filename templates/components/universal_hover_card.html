@@ -4,8 +4,9 @@
      @mouseover.window="handleMouseOver($event)"
      @mouseout.window="handleMouseOut($event)"
      @mousemove.window.passive="handleWindowMouseMove($event)"
-     @scroll.window.passive="hideImmediate()"
      @click.window="handleClickOutside($event)"
+     @keydown.escape.window="hideImmediate()"
+     @blur.window="hideImmediate()"
      class="relative z-[9999]">
 
     <!-- Floating Popover Card -->
@@ -225,9 +226,84 @@ function universalUserHoverCard() {
         showTimeout: null,
         hideTimeout: null,
         currentTarget: null,
+        pendingTarget: null,
+        abortController: null,
+        activeRequestId: 0,
+        _onScroll: null,
+        _onVisibilityChange: null,
+        _onViewportLeave: null,
+        _onCaptureClick: null,
         cardTop: 0,
         cardLeft: 0,
         data: {},
+
+        init() {
+            this._onScroll = (e) => {
+                const card = this.$refs.popoverCard;
+                if (card && e && e.target && card.contains(e.target)) return;
+                if (this.open || this.loading || this.showTimeout) {
+                    this.hideImmediate();
+                }
+            };
+            this._onVisibilityChange = () => {
+                if (document.hidden) {
+                    this.hideImmediate();
+                }
+            };
+            this._onViewportLeave = () => {
+                if (this.open || this.loading || this.showTimeout) {
+                    this.hide();
+                }
+            };
+            this._onCaptureClick = (e) => {
+                this.handleClickOutside(e);
+            };
+            window.addEventListener('scroll', this._onScroll, { capture: true, passive: true });
+            document.addEventListener('visibilitychange', this._onVisibilityChange);
+            document.documentElement.addEventListener('mouseleave', this._onViewportLeave);
+            document.addEventListener('click', this._onCaptureClick, true);
+        },
+
+        destroy() {
+            this.hideImmediate();
+            if (this._onScroll) window.removeEventListener('scroll', this._onScroll, { capture: true });
+            if (this._onVisibilityChange) document.removeEventListener('visibilitychange', this._onVisibilityChange);
+            if (this._onViewportLeave) document.documentElement.removeEventListener('mouseleave', this._onViewportLeave);
+            if (this._onCaptureClick) document.removeEventListener('click', this._onCaptureClick, true);
+        },
+
+        clearShowTimer() {
+            if (this.showTimeout) {
+                clearTimeout(this.showTimeout);
+                this.showTimeout = null;
+            }
+        },
+
+        clearHideTimer() {
+            if (this.hideTimeout) {
+                clearTimeout(this.hideTimeout);
+                this.hideTimeout = null;
+            }
+        },
+
+        abortActiveRequest() {
+            this.activeRequestId += 1;
+            if (this.abortController) {
+                try {
+                    this.abortController.abort();
+                } catch (_) {}
+                this.abortController = null;
+            }
+        },
+
+        resetCardState() {
+            this.loading = false;
+            this.loaded = false;
+            this.notFound = false;
+            this.notFoundName = '';
+            this.data = {};
+            this.expandedWorkspaces = false;
+        },
 
         getRoleBadge(m) {
             if (!m) return { text: 'Contributor', bg: 'bg-emerald-600 dark:bg-emerald-600 text-white' };
@@ -254,43 +330,78 @@ function universalUserHoverCard() {
         },
 
         handleMouseOver(e) {
-            const trigger = e.target.closest('[data-user-hover], .aether-mention');
+            const targetEl = e.target instanceof Element ? e.target : null;
+            if (!targetEl) return;
+            const trigger = targetEl.closest('[data-user-hover], .aether-mention');
             if (!trigger) return;
 
-            // If hovering over the same trigger that's already open, cancel any hide timer
-            if (this.currentTarget === trigger && this.open) {
+            // Hovering within the same active or loading trigger: keep it alive without restarting fetch
+            if (this.currentTarget === trigger && (this.open || this.loading || this.showTimeout)) {
                 this.cancelHide();
                 return;
             }
 
+            // Moving to a different trigger: immediately cancel prior request/timers and clear stale data
+            this.clearHideTimer();
+            this.clearShowTimer();
+            this.abortActiveRequest();
+            if (this.currentTarget !== trigger) {
+                this.open = false;
+                this.resetCardState();
+            }
             this.currentTarget = trigger;
-            clearTimeout(this.hideTimeout);
-            clearTimeout(this.showTimeout);
+            this.pendingTarget = trigger;
 
             this.showTimeout = setTimeout(() => {
+                this.showTimeout = null;
+                if (this.currentTarget !== trigger || !document.contains(trigger)) {
+                    this.hideImmediate();
+                    return;
+                }
                 this.showFor(trigger);
             }, 150);
         },
 
         handleMouseOut(e) {
-            const trigger = e.target.closest('[data-user-hover], .aether-mention');
+            const targetEl = e.target instanceof Element ? e.target : null;
+            if (!targetEl) return;
+            const trigger = targetEl.closest('[data-user-hover], .aether-mention');
             if (!trigger) return;
-            clearTimeout(this.showTimeout);
+
+            // Ignore mouseout caused by moving between child elements inside the same trigger or into the card
+            const related = e.relatedTarget instanceof Node ? e.relatedTarget : null;
+            const card = this.$refs.popoverCard;
+            if (related && (trigger.contains(related) || (card && card.contains(related)))) {
+                return;
+            }
+            if (this.currentTarget && this.currentTarget !== trigger) {
+                return;
+            }
+
+            this.clearShowTimer();
             this.hide();
         },
 
         handleWindowMouseMove(e) {
-            if (!this.open && !this.showTimeout) return;
+            if (!this.open && !this.loading && !this.showTimeout) return;
+            if (this.currentTarget && !document.contains(this.currentTarget)) {
+                this.hideImmediate();
+                return;
+            }
+            const targetNode = e.target instanceof Node ? e.target : null;
             const card = this.$refs.popoverCard;
-            const isOverTrigger = this.currentTarget && (this.currentTarget === e.target || this.currentTarget.contains(e.target));
-            const isOverCard = card && (card === e.target || card.contains(e.target));
+            const isOverTrigger = Boolean(
+                this.currentTarget && targetNode && (this.currentTarget === targetNode || this.currentTarget.contains(targetNode))
+            );
+            const isOverCard = Boolean(
+                card && targetNode && (card === targetNode || card.contains(targetNode))
+            );
 
             if (!isOverTrigger && !isOverCard) {
-                if (this.open && !this.hideTimeout) {
-                    this.hide();
-                } else if (!this.open && this.showTimeout) {
-                    clearTimeout(this.showTimeout);
-                    this.showTimeout = null;
+                if (this.open) {
+                    if (!this.hideTimeout) this.hide();
+                } else {
+                    this.hideImmediate();
                 }
             } else {
                 this.cancelHide();
@@ -298,14 +409,18 @@ function universalUserHoverCard() {
         },
 
         handleClickOutside(e) {
+            if (!this.open && !this.loading && !this.showTimeout) return;
             const card = this.$refs.popoverCard;
-            if (this.open && card && !card.contains(e.target) && (!this.currentTarget || !this.currentTarget.contains(e.target))) {
+            const targetNode = e.target instanceof Node ? e.target : null;
+            const inCard = Boolean(card && targetNode && card.contains(targetNode));
+            const inTrigger = Boolean(this.currentTarget && targetNode && this.currentTarget.contains(targetNode));
+            if (!inCard && !inTrigger) {
                 this.hideImmediate();
             }
         },
 
         adjustPosition() {
-            if (!this.currentTarget) return;
+            if (!this.currentTarget || !document.contains(this.currentTarget)) return;
             const rect = this.currentTarget.getBoundingClientRect();
             const cardWidth = 350;
             const rowCount = this.data.memberships && this.data.memberships.length ? (this.expandedWorkspaces ? this.data.memberships.length : Math.min(this.data.memberships.length, 3)) : 1;
@@ -327,12 +442,19 @@ function universalUserHoverCard() {
         },
 
         showFor(trigger) {
+            if (!trigger || !document.contains(trigger) || this.currentTarget !== trigger) {
+                this.hideImmediate();
+                return;
+            }
             const identifier = trigger.getAttribute('data-user-id') ||
                                trigger.getAttribute('data-contributor-id') ||
                                trigger.getAttribute('data-user-name') ||
                                trigger.textContent.replace('@', '').trim();
 
-            if (!identifier) return;
+            if (!identifier) {
+                this.hideImmediate();
+                return;
+            }
 
             const rect = trigger.getBoundingClientRect();
             const cardWidth = 350;
@@ -357,62 +479,87 @@ function universalUserHoverCard() {
                 const match = window.location.pathname.match(/\/w\/([^\/]+)/);
                 if (match) wsSlug = match[1];
             }
-            this.fetchData(identifier, wsSlug);
+            this.fetchData(identifier, wsSlug, trigger);
         },
 
-        async fetchData(identifier, wsSlug) {
+        async fetchData(identifier, wsSlug, trigger) {
+            this.abortActiveRequest();
+            const reqId = this.activeRequestId;
+            const controller = new AbortController();
+            this.abortController = controller;
+            this.pendingTarget = trigger;
             this.loading = true;
             this.loaded = false;
             this.notFound = false;
+
+            const isStale = () => (
+                reqId !== this.activeRequestId ||
+                this.pendingTarget !== trigger ||
+                this.currentTarget !== trigger ||
+                !document.contains(trigger)
+            );
+
             try {
                 const url = `/auth/api/user-card/${encodeURIComponent(identifier)}/?workspace=${encodeURIComponent(wsSlug)}`;
-                const res = await fetch(url);
+                const res = await fetch(url, { signal: controller.signal });
+                if (isStale()) return;
+
                 if (res.ok) {
-                    this.data = await res.json();
+                    const payload = await res.json();
+                    if (isStale()) return;
+                    this.data = payload;
                     this.loaded = true;
                     this.notFound = false;
                     this.open = true;
                 } else {
                     // Mention target not registered in AetherSpace (e.g. @yash)
+                    this.data = {};
                     this.notFound = true;
                     this.notFoundName = identifier;
                     this.loaded = false;
                     this.open = true;
                 }
             } catch (err) {
+                if ((err && err.name === 'AbortError') || isStale()) return;
+                this.data = {};
                 this.notFound = true;
                 this.notFoundName = identifier;
                 this.loaded = false;
                 this.open = true;
             } finally {
-                this.loading = false;
+                if (reqId === this.activeRequestId) {
+                    this.abortController = null;
+                    this.loading = false;
+                }
             }
         },
 
         hide() {
-            clearTimeout(this.showTimeout);
+            this.clearShowTimer();
+            // If card is not yet open (e.g. fetch still in flight), abort & dismiss immediately
+            if (!this.open) {
+                this.hideImmediate();
+                return;
+            }
             if (this.hideTimeout) return;
             this.hideTimeout = setTimeout(() => {
-                this.open = false;
-                this.currentTarget = null;
                 this.hideTimeout = null;
-                this.expandedWorkspaces = false;
+                this.hideImmediate();
             }, 150);
         },
 
         hideImmediate() {
-            clearTimeout(this.showTimeout);
-            clearTimeout(this.hideTimeout);
-            this.hideTimeout = null;
-            this.showTimeout = null;
+            this.clearShowTimer();
+            this.clearHideTimer();
+            this.abortActiveRequest();
             this.open = false;
             this.currentTarget = null;
-            this.expandedWorkspaces = false;
+            this.pendingTarget = null;
+            this.resetCardState();
         },
 
         cancelHide() {
-            clearTimeout(this.hideTimeout);
-            this.hideTimeout = null;
+            this.clearHideTimer();
         }
     };
 }
