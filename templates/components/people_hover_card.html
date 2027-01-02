@@ -16,6 +16,14 @@ Props:
     open: false,
     showTimeout: null,
     hideTimeout: null,
+    abortController: null,
+    activeRequestId: 0,
+    _onScroll: null,
+    _onBlur: null,
+    _onKeyDown: null,
+    _onVisibilityChange: null,
+    _onCaptureClick: null,
+    _listenersAttached: false,
     cardTop: 0,
     cardLeft: 0,
     placement: 'bottom',
@@ -114,14 +122,52 @@ Props:
         this.cardLeft = Math.round(left);
         this.cardTop = Math.round(this.cardTop);
     },
+    attachGlobalListeners() {
+        if (this._listenersAttached) return;
+        this._listenersAttached = true;
+        this._onScroll = (e) => {
+            if ((this.open || this.loading || this.showTimeout) && (!this.$refs.card || !e.target || !this.$refs.card.contains(e.target))) {
+                this.hideImmediate();
+            }
+        };
+        this._onBlur = () => this.hideImmediate();
+        this._onKeyDown = (e) => { if (e.key === 'Escape') this.hideImmediate(); };
+        this._onVisibilityChange = () => { if (document.hidden) this.hideImmediate(); };
+        this._onCaptureClick = (e) => {
+            const targetNode = e.target instanceof Node ? e.target : null;
+            const inCard = Boolean(this.$refs.card && targetNode && this.$refs.card.contains(targetNode));
+            const inTrigger = Boolean(this.$refs.trigger && targetNode && this.$refs.trigger.contains(targetNode));
+            if (!inCard && !inTrigger) this.hideImmediate();
+        };
+        window.addEventListener('scroll', this._onScroll, { capture: true, passive: true });
+        window.addEventListener('blur', this._onBlur);
+        window.addEventListener('keydown', this._onKeyDown);
+        document.addEventListener('visibilitychange', this._onVisibilityChange);
+        document.addEventListener('click', this._onCaptureClick, true);
+    },
+    detachGlobalListeners() {
+        if (!this._listenersAttached) return;
+        this._listenersAttached = false;
+        if (this._onScroll) window.removeEventListener('scroll', this._onScroll, { capture: true });
+        if (this._onBlur) window.removeEventListener('blur', this._onBlur);
+        if (this._onKeyDown) window.removeEventListener('keydown', this._onKeyDown);
+        if (this._onVisibilityChange) document.removeEventListener('visibilitychange', this._onVisibilityChange);
+        if (this._onCaptureClick) document.removeEventListener('click', this._onCaptureClick, true);
+    },
+    destroy() {
+        this.hideImmediate();
+    },
     show() {
         clearTimeout(this.hideTimeout);
         this.hideTimeout = null;
-        if (this.open) return;
+        if (this.open || this.showTimeout) return;
         this.showTimeout = setTimeout(() => {
+            this.showTimeout = null;
+            if (this.$el && !document.contains(this.$el)) return;
             this.computePosition();
             this.open = true;
-            if (!this.loaded) {
+            this.attachGlobalListeners();
+            if (!this.loaded && !this.loading) {
                 this.fetchData();
             }
         }, 40);
@@ -133,49 +179,76 @@ Props:
         this.showTimeout = null;
         this.computePosition();
         this.open = true;
-        if (!this.loaded) {
+        this.attachGlobalListeners();
+        if (!this.loaded && !this.loading) {
             this.fetchData();
         }
     },
     hide() {
         clearTimeout(this.showTimeout);
         this.showTimeout = null;
+        if (!this.open) {
+            this.hideImmediate();
+            return;
+        }
+        if (this.hideTimeout) return;
         this.hideTimeout = setTimeout(() => {
-            this.open = false;
-            this.expandedWorkspaces = false;
-        }, 280);
+            this.hideTimeout = null;
+            this.hideImmediate();
+        }, 220);
+    },
+    hideImmediate() {
+        clearTimeout(this.showTimeout);
+        clearTimeout(this.hideTimeout);
+        this.showTimeout = null;
+        this.hideTimeout = null;
+        this.activeRequestId += 1;
+        if (this.abortController) {
+            try { this.abortController.abort(); } catch (_) {}
+            this.abortController = null;
+        }
+        this.loading = false;
+        this.open = false;
+        this.expandedWorkspaces = false;
+        this.detachGlobalListeners();
     },
     cancelHide() {
         clearTimeout(this.hideTimeout);
         this.hideTimeout = null;
     },
     async fetchData() {
+        if (this.abortController) {
+            try { this.abortController.abort(); } catch (_) {}
+        }
+        this.activeRequestId += 1;
+        const reqId = this.activeRequestId;
+        const controller = new AbortController();
+        this.abortController = controller;
         this.loading = true;
         try {
             const wsParam = '{{ workspace_slug|default:''|escapejs }}';
             const url = `/auth/api/user-card/{{ target_user.id }}/?workspace=${encodeURIComponent(wsParam)}`;
-            const res = await fetch(url);
+            const res = await fetch(url, { signal: controller.signal });
+            if (reqId !== this.activeRequestId || !this.open) return;
             if (res.ok) {
                 const json = await res.json();
+                if (reqId !== this.activeRequestId || !this.open) return;
                 this.data = { ...this.data, ...json };
                 this.loaded = true;
-                this.$nextTick(() => { this.computePosition(); });
+                this.$nextTick(() => { if (this.open) this.computePosition(); });
             }
         } catch (e) {
+            if (e && e.name === 'AbortError') return;
             console.error('Failed to load user card:', e);
         } finally {
-            this.loading = false;
+            if (reqId === this.activeRequestId) {
+                this.abortController = null;
+                this.loading = false;
+            }
         }
     }
-}" 
-x-init="
-    window.addEventListener('scroll', (e) => {
-        if (open && (!this.$refs.card || !this.$refs.card.contains(e.target))) {
-            open = false;
-        }
-    }, { passive: true });
-"
-@mouseenter="show()" 
+}"
+@mouseenter="show()"
 @mouseleave="hide()" 
 class="relative inline-flex items-center {{ extra_classes|default:'' }}">
 
@@ -188,7 +261,7 @@ class="relative inline-flex items-center {{ extra_classes|default:'' }}">
          @click.stop="open ? hide() : showImmediately()"
          @focus="show()"
          @blur="hide()"
-         @keydown.escape="open = false"
+         @keydown.escape="hideImmediate()"
          class="inline-flex items-center gap-2 cursor-pointer group focus:outline-none focus:ring-2 focus:ring-blue-500/50 rounded-lg">
         {% if avatar_size != 'hidden' %}
             {% include 'components/avatar.html' with user=target_user size=avatar_size text_size='text-xs' %}
