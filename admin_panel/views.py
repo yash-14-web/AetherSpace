@@ -1074,10 +1074,15 @@ def decide_workspace_request(request, request_id):
     expires_at = now + timezone.timedelta(hours=1)
 
     with transaction.atomic():
-        access_request = GlobalAccessRequest.objects.select_for_update().select_related('user', 'workspace').filter(id=request_id).first()
+        access_request = (
+            GlobalAccessRequest.objects.select_for_update(of=('self',))
+            .select_related('user', 'workspace')
+            .filter(id=request_id)
+            .first()
+        )
         if not access_request:
             access_request = get_object_or_404(
-                WorkspaceAccessRequest.objects.select_for_update().select_related('user', 'workspace'),
+                WorkspaceAccessRequest.objects.select_for_update(of=('self',)).select_related('user', 'workspace'),
                 id=request_id
             )
             is_global = False
