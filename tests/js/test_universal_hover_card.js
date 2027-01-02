@@ -15,8 +15,14 @@ const html = fs.readFileSync(
   'utf8'
 );
 assert(!html.includes('.innerHTML'), 'universal_hover_card.html must not contain .innerHTML');
-const scriptMatch = html.match(/<script>([\s\S]*?)<\/script>/);
-assert(scriptMatch, 'Script block not found in universal_hover_card.html');
+const openTag = '<script>';
+const closeTag = '</script>';
+const startIdx = html.indexOf(openTag);
+assert(startIdx !== -1, 'Opening <script> tag not found in universal_hover_card.html');
+const contentStart = startIdx + openTag.length;
+const endIdx = html.indexOf(closeTag, contentStart);
+assert(endIdx !== -1, 'Closing </script> tag not found in universal_hover_card.html');
+const scriptSource = html.slice(contentStart, endIdx);
 
 const phcHtml = fs.readFileSync(
   path.join(repoRoot, 'templates', 'components', 'people_hover_card.html'),
@@ -89,7 +95,7 @@ global.fetch = (url, opts) => new Promise((resolve, reject) => {
   fetches.push(entry);
 });
 
-const factory = new Function(`${scriptMatch[1]}; return universalUserHoverCard;`)();
+const factory = new Function(`${scriptSource}; return universalUserHoverCard;`)();
 const makeCard = () => {
   const c = factory();
   c.$refs = { popoverCard: new FakeElement() };
