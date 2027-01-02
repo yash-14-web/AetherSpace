@@ -2545,5 +2545,173 @@ class AdminPhaseBRemediationTests(TestCase):
         self.assertFalse(ModuleStatus.is_module_available('meetings'))
 
 
+class ProdAccess01RowLockRegressionTests(TestCase):
+    """
+    Regression tests for PROD-ACCESS-01:
+    decide_workspace_request() must scope select_for_update(of=('self',)) so PostgreSQL
+    never fails with NotSupportedError on GlobalAccessRequest's nullable workspace FK.
+    Compatible with both SQLite development tests and PostgreSQL CI/verification runs.
+    """
+
+    def setUp(self):
+        self.admin = User.objects.create_user(
+            username='prodacc_admin',
+            email='prodacc.admin@aetherspace.io',
+            password='Password123!',
+            full_name='Prod Access Admin',
+            role=UserRole.ADMIN,
+            is_active=True,
+            is_verified=True,
+        )
+        self.requester = User.objects.create_user(
+            username='prodacc_user',
+            email='prodacc.user@aetherspace.io',
+            password='Password123!',
+            full_name='Prod Access User',
+            role=UserRole.CONTRIBUTOR,
+            is_active=True,
+            is_verified=True,
+        )
+        self.workspace = Workspace.objects.create(
+            name='Prod Access WS',
+            slug='prod-access-ws',
+            owner=self.admin,
+            status=WorkspaceStatus.ACTIVE,
+            max_seats=5,
+        )
+        WorkspaceMembership.objects.create(
+            workspace=self.workspace,
+            user=self.admin,
+            role=WorkspaceRole.ADMIN,
+            status=MembershipStatus.ACTIVE,
+        )
+
+    def _decide_url(self, request_id):
+        return reverse('admin_panel:decide_workspace_request', kwargs={'request_id': request_id})
+
+    def test_nullable_workspace_row_lock_scoped_to_self(self):
+        """Query lock is strictly scoped to of=('self',) and emits FOR UPDATE OF on PostgreSQL."""
+        from unittest.mock import patch
+        from django.db import connection, transaction
+        from django.db.models.query import QuerySet
+
+        if connection.vendor == 'postgresql':
+            with transaction.atomic():
+                sql_str = str(
+                    GlobalAccessRequest.objects.select_for_update(of=('self',))
+                    .select_related('user', 'workspace')
+                    .query
+                )
+            self.assertIn('FOR UPDATE OF "workspaces_globalaccessrequest"', sql_str)
+
+        req = GlobalAccessRequest.objects.create(
+            user=self.requester,
+            workspace=None,
+            action=AccessRequestAction.DOCS_INTERNAL,
+            status=AccessRequestStatus.PENDING,
+            reason='Need docs access',
+        )
+        observed_of = []
+        orig_sfu = QuerySet.select_for_update
+
+        def _spy_sfu(qs_self, *args, **kwargs):
+            if qs_self.model in (GlobalAccessRequest, WorkspaceAccessRequest):
+                observed_of.append((qs_self.model.__name__, kwargs.get('of')))
+            return orig_sfu(qs_self, *args, **kwargs)
+
+        self.client.force_login(self.admin)
+        with patch.object(QuerySet, 'select_for_update', autospec=True, side_effect=_spy_sfu):
+            resp = self.client.post(self._decide_url(req.id), {'decision': 'APPROVE'})
+        self.assertEqual(resp.status_code, 302)
+        self.assertIn(('GlobalAccessRequest', ('self',)), observed_of)
+
+    def test_approve_reject_nullable_workspace_and_duplicate_prevention(self):
+        """Verify approve, reject (reason required), replay prevention, and RBAC on nullable workspace requests."""
+        from unittest.mock import patch
+        from notifications.models import Notification
+
+        self.client.force_login(self.admin)
+        sent = []
+
+        def _mock_email(req, scenario, **kwargs):
+            sent.append((str(req.id), scenario))
+
+        with patch('notifications.email_service.send_access_request_email', side_effect=_mock_email):
+            # 1. Approve GlobalAccessRequest with workspace=None
+            req_approve = GlobalAccessRequest.objects.create(
+                user=self.requester,
+                workspace=None,
+                action=AccessRequestAction.DOCS_INTERNAL,
+                status=AccessRequestStatus.PENDING,
+                reason='Internal docs review',
+            )
+            with self.captureOnCommitCallbacks(execute=True):
+                resp = self.client.post(self._decide_url(req_approve.id), {'decision': 'APPROVE', 'admin_note': 'OK'})
+            self.assertEqual(resp.status_code, 302)
+            req_approve.refresh_from_db()
+            self.requester.refresh_from_db()
+            self.assertEqual(req_approve.status, AccessRequestStatus.APPROVED)
+            self.assertTrue(self.requester.can_access_internal_docs)
+            self.assertEqual(
+                AuditLog.objects.filter(action='ACCESS_REQUEST_APPROVED', target_id=str(req_approve.id)).count(),
+                1,
+            )
+            self.assertEqual(len(sent), 1)
+
+            # 2. Duplicate/replay decision prevention (both APPROVE and REJECT ignored)
+            with self.captureOnCommitCallbacks(execute=True):
+                self.client.post(self._decide_url(req_approve.id), {'decision': 'APPROVE'})
+                self.client.post(self._decide_url(req_approve.id), {'decision': 'REJECT', 'rejection_reason': 'Too late'})
+            req_approve.refresh_from_db()
+            self.assertEqual(req_approve.status, AccessRequestStatus.APPROVED)
+            self.assertEqual(AuditLog.objects.filter(target_id=str(req_approve.id)).count(), 1)
+            self.assertEqual(len(sent), 1)
+
+            # 3. Reject GlobalAccessRequest with workspace=None (empty reason blocked, valid reason succeeds)
+            req_reject = GlobalAccessRequest.objects.create(
+                user=self.requester,
+                workspace=None,
+                action=AccessRequestAction.DOCS_INTERNAL,
+                status=AccessRequestStatus.PENDING,
+                reason='Second docs request',
+            )
+            self.client.post(self._decide_url(req_reject.id), {'decision': 'REJECT', 'rejection_reason': ''})
+            req_reject.refresh_from_db()
+            self.assertEqual(req_reject.status, AccessRequestStatus.PENDING)
+
+            with self.captureOnCommitCallbacks(execute=True):
+                resp_rej = self.client.post(
+                    self._decide_url(req_reject.id),
+                    {'decision': 'REJECT', 'rejection_reason': 'Insufficient justification'},
+                )
+            self.assertEqual(resp_rej.status_code, 302)
+            req_reject.refresh_from_db()
+            self.assertEqual(req_reject.status, AccessRequestStatus.REJECTED)
+            self.assertEqual(req_reject.rejection_reason, 'Insufficient justification')
+            self.assertEqual(
+                AuditLog.objects.filter(action='ACCESS_REQUEST_REJECTED', target_id=str(req_reject.id)).count(),
+                1,
+            )
+            self.assertEqual(Notification.objects.filter(recipient=self.requester).count(), 2)
+            self.assertEqual(len(sent), 2)
+
+            # 4. Self-approval/rejection blocked and contributor denied (403)
+            req_self = GlobalAccessRequest.objects.create(
+                user=self.admin,
+                workspace=None,
+                action=AccessRequestAction.DOCS_INTERNAL,
+                status=AccessRequestStatus.PENDING,
+                reason='Self request',
+            )
+            self.client.post(self._decide_url(req_self.id), {'decision': 'APPROVE'})
+            self.client.post(self._decide_url(req_self.id), {'decision': 'REJECT', 'rejection_reason': 'Nope'})
+            req_self.refresh_from_db()
+            self.assertEqual(req_self.status, AccessRequestStatus.PENDING)
+            self.assertEqual(AuditLog.objects.filter(target_id=str(req_self.id)).count(), 0)
+
+            self.client.force_login(self.requester)
+            self.assertEqual(self.client.post(self._decide_url(req_self.id), {'decision': 'APPROVE'}).status_code, 403)
+
+
 
 
